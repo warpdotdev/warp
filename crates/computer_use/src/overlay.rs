@@ -230,9 +230,9 @@ const PILL_BOTTOM_MARGIN: i32 = 90;
 /// blocked gap the cut removes; the post-action window is longer so the action's
 /// on-screen effect (and its overlay pill) stays visible. Neither is a
 /// transition and neither changes the 1x playback rate inside a segment.
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 const SEGMENT_MARGIN_PRE: Duration = Duration::from_millis(250);
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 const SEGMENT_MARGIN_POST: Duration = Duration::from_millis(1000);
 
 // --- Pointer (click ripple / drag trail) annotation constants ----------------
@@ -307,7 +307,7 @@ fn drag_trail_fade_duration() -> Duration {
 /// of the 1x source master that is kept; `output_start` is where that interval
 /// begins on the compacted output timeline (segments are concatenated in source
 /// order with all gaps removed).
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct KeepSegment {
     pub(crate) source_start: Duration,
@@ -315,7 +315,7 @@ pub(crate) struct KeepSegment {
     pub(crate) output_start: Duration,
 }
 
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 fn frame_duration(frame_rate: u32) -> Duration {
     Duration::from_secs_f64(1.0 / frame_rate.max(1) as f64)
 }
@@ -325,7 +325,7 @@ fn frame_duration(frame_rate: u32) -> Duration {
 /// and finish collapse into the same frame (for example an instantaneous call).
 /// Returns `None` when the clamped interval is empty (the group falls entirely
 /// at or beyond `source_duration`).
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 fn group_source_interval(
     entry: &ActionLogEntry,
     source_duration: Duration,
@@ -381,7 +381,7 @@ fn overlay_display_interval(
 /// windows become one contiguous segment), and each merged segment is assigned
 /// an `output_start` equal to the cumulative duration of the segments before
 /// it. Source gaps between merged segments are removed entirely by the cut.
-#[cfg(any(linux, windows, test))]
+#[cfg(any(not(noop), test))]
 pub(crate) fn build_keep_segments(
     entries: &[ActionLogEntry],
     source_duration: Duration,

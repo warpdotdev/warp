@@ -1,11 +1,15 @@
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(any(linux, windows))]
 use tokio::process::Command;
 
-use super::{burn_overlays_into_cut, post_process_recording, subtitles_filter_context};
+use super::post_process_recording;
+#[cfg(any(linux, windows))]
+use super::{burn_overlays_into_cut, subtitles_filter_context};
 use crate::RecordingError;
 
+#[cfg(any(linux, windows))]
 #[test]
 fn keeps_subtitle_directory_characters_out_of_filtergraph() {
     let path = Path::new("runner's temp").join("warp-recording-overlay-123.ass");
@@ -18,6 +22,7 @@ fn keeps_subtitle_directory_characters_out_of_filtergraph() {
     );
 }
 
+#[cfg(any(linux, windows))]
 #[tokio::test]
 async fn burns_subtitles_from_directory_with_filter_special_characters() {
     if Command::new("ffmpeg")

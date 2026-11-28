@@ -514,9 +514,6 @@ impl TryFrom<api::message::tool_call::StartRecording> for AIAgentActionType {
 
     fn try_from(value: api::message::tool_call::StartRecording) -> Result<Self, Self::Error> {
         let limits = value.limits;
-        // Only carry values > 1 (0 means unset; 1 means real-time).
-        let playback_speed_multiplier =
-            (value.playback_speed_multiplier > 1).then_some(value.playback_speed_multiplier);
         let window = match convert_recording_target(value.target)? {
             Some(target @ computer_use::Target::Window { .. }) => Some(target),
             Some(computer_use::Target::Screen) | None => None,
@@ -534,7 +531,6 @@ impl TryFrom<api::message::tool_call::StartRecording> for AIAgentActionType {
                 .map(|bytes| bytes as u64),
             summary: (!value.summary.trim().is_empty()).then_some(value.summary),
             description: (!value.description.trim().is_empty()).then_some(value.description),
-            playback_speed_multiplier,
             window,
         })
     }
