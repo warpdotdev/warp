@@ -33,7 +33,7 @@ async fn invalid_capture_is_deleted_with_its_log() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 #[tokio::test]
 async fn invalid_processed_recording_falls_back_to_validated_raw() {
     if !tokio::process::Command::new("ffmpeg")

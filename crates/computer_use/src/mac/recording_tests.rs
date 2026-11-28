@@ -22,12 +22,8 @@ fn argv(config: &RecordingConfig) -> Vec<String> {
 }
 
 #[test]
-fn captures_real_time_despite_playback_speed_hint() {
-    let config = RecordingConfig {
-        playback_speed_multiplier: 4.0,
-        ..RecordingConfig::default()
-    };
-    let args = argv(&config);
+fn captures_at_real_time() {
+    let args = argv(&RecordingConfig::default());
 
     assert!(
         !args

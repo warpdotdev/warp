@@ -12,16 +12,16 @@ mod mock;
 mod noop;
 mod overlay;
 mod recording_action_log;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 mod recording_metadata;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 mod recording_paths;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 mod recording_post_process;
 mod recording_prepare;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 mod screenshot_utils;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
 mod thumbnail;
 
 use std::borrow::Cow;
@@ -334,7 +334,7 @@ pub async fn post_process_recording(
     source_duration: Duration,
     frame_rate: u32,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(all(any(macos, linux, windows), not(noop)))]
+    #[cfg(not(noop))]
     {
         recording_post_process::post_process_recording(
             input,
@@ -345,7 +345,7 @@ pub async fn post_process_recording(
         )
         .await
     }
-    #[cfg(not(all(any(macos, linux, windows), not(noop))))]
+    #[cfg(noop)]
     {
         let _ = (entries, dimensions, source_duration, frame_rate);
         Ok(input.to_path_buf())
@@ -353,11 +353,11 @@ pub async fn post_process_recording(
 }
 /// Reads the duration encoded in a finalized recording's media timeline.
 pub async fn finalized_video_duration(input: &Path) -> Result<Duration, RecordingError> {
-    #[cfg(any(macos, linux, windows))]
+    #[cfg(not(noop))]
     {
         recording_metadata::video_duration(input).await
     }
-    #[cfg(not(any(macos, linux, windows)))]
+    #[cfg(noop)]
     {
         let _ = input;
         Err(RecordingError::Finalize {
@@ -382,7 +382,7 @@ pub async fn generate_video_thumbnail(
     video: &Path,
     artifact_uid: &str,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(any(macos, linux, windows))]
+    #[cfg(not(noop))]
     {
         thumbnail::generate_video_thumbnail(
             video,
@@ -391,7 +391,7 @@ pub async fn generate_video_thumbnail(
         )
         .await
     }
-    #[cfg(not(any(macos, linux, windows)))]
+    #[cfg(noop)]
     {
         let _ = (video, artifact_uid);
         Err(RecordingError::Finalize {
@@ -426,9 +426,6 @@ pub struct RecordingConfig {
     pub max_duration: Duration,
     /// Maximum output size in bytes before the runtime auto-stops recording.
     pub max_size_bytes: u64,
-    /// Legacy playback-speed hint, accepted for request compatibility. Recorders capture at 1x
-    /// so action offsets stay aligned; smart trimming removes inactive gaps instead.
-    pub playback_speed_multiplier: f32,
     /// The surface to capture. `Screen` records the whole X display (legacy behavior);
     /// `Window` records the targeted window after making it foreground-visible when supported.
     pub target: Target,
@@ -442,7 +439,6 @@ impl Default for RecordingConfig {
             // NOTE: Bounds every capture so an unattended recording can't grow without bound (~10 min / 1 GiB).
             max_duration: Duration::from_secs(10 * 60),
             max_size_bytes: 1024 * 1024 * 1024,
-            playback_speed_multiplier: 4.0,
             target: Target::Screen,
         }
     }
@@ -459,15 +455,15 @@ pub struct RecordingHandle {
     // The live capture process plus the fields used to finalize it are only
     // populated by the real platform recorders; the no-op recorders never
     // construct a handle.
-    #[cfg(any(linux, macos, windows))]
+    #[cfg(not(noop))]
     path: PathBuf,
-    #[cfg(any(linux, macos, windows))]
+    #[cfg(not(noop))]
     started_at: instant::Instant,
-    #[cfg(any(linux, macos, windows))]
+    #[cfg(not(noop))]
     process: Option<tokio::process::Child>,
     // The handle owns and deletes partial output until `Recorder::stop`
     // validates the file and transfers its path to `RecordingOutput`.
-    #[cfg(any(linux, macos, windows))]
+    #[cfg(not(noop))]
     cleanup_on_drop: bool,
 }
 
@@ -497,7 +493,7 @@ impl RecordingHandle {
             return Some(kind);
         }
 
-        #[cfg(any(linux, macos, windows))]
+        #[cfg(not(noop))]
         if let Some(process) = self.process.as_mut()
             && let Ok(Some(status)) = process.try_wait()
         {
@@ -524,20 +520,20 @@ impl RecordingHandle {
             height,
             capture_origin: Vector2I::new(0, 0),
             exit_state: exit_state.clone(),
-            #[cfg(any(linux, macos, windows))]
+            #[cfg(not(noop))]
             path: PathBuf::new(),
-            #[cfg(any(linux, macos, windows))]
+            #[cfg(not(noop))]
             started_at: instant::Instant::now(),
-            #[cfg(any(linux, macos, windows))]
+            #[cfg(not(noop))]
             process: None,
-            #[cfg(any(linux, macos, windows))]
+            #[cfg(not(noop))]
             cleanup_on_drop: false,
         };
         (handle, exit_state)
     }
 }
 
-#[cfg(any(linux, macos, windows))]
+#[cfg(not(noop))]
 impl Drop for RecordingHandle {
     fn drop(&mut self) {
         if self.cleanup_on_drop {
