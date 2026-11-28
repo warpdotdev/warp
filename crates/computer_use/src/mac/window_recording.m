@@ -268,7 +268,7 @@ static double hostTime(void) {
     dispatch_source_cancel(timer);
     timer = nil;
   }
-  [stream stopCaptureWithCompletionHandler:^(NSError *error){
+  [stream stopCaptureWithCompletionHandler:^(NSError *){
   }];
   stream = nil;
   if (!hadFrame || writer.status != AVAssetWriterStatusWriting) {
@@ -387,7 +387,7 @@ void warp_window_capture_dispose(void *handle) {
         dispatch_source_cancel(capture->timer);
         capture->timer = nil;
       }
-      [capture->stream stopCaptureWithCompletionHandler:^(NSError *error){
+      [capture->stream stopCaptureWithCompletionHandler:^(NSError *){
       }];
       capture->stream = nil;
       if (capture->writer.status == AVAssetWriterStatusWriting) {
