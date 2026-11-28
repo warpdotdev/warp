@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::{Action, Key, MouseButton, ScrollDirection, TargetedAction, Vector2I};
 
-#[cfg(any(linux, windows, test))]
+#[cfg(any(linux, windows))]
 #[path = "overlay_end_card.rs"]
 pub(crate) mod end_card;
 
