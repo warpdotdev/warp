@@ -10,6 +10,104 @@ fn observes_synthetic_recording_exit() {
     assert_eq!(handle.poll_exit(), Some(RecordingExitKind::LimitReached));
 }
 
+#[cfg(macos)]
+#[tokio::test]
+async fn trims_idle_gaps_without_overlays_or_speedup() {
+    use tokio::process::Command;
+
+    if Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .await
+        .is_err()
+    {
+        eprintln!("skipped: ffmpeg is not available");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("warp-smart-cut-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let input = root.join("source.mp4");
+    let source = Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:size=64x64:rate=4:duration=3",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=black:size=64x64:rate=4:duration=4.75",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:size=64x64:rate=4:duration=2.25",
+            "-filter_complex",
+            "[0:v][1:v][2:v]concat=n=3:v=1:a=0",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&input)
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        source.status.success(),
+        "{}",
+        String::from_utf8_lossy(&source.stderr)
+    );
+    let entries = [(1, 2), (8, 9)].map(|(start, finish)| ActionLogEntry {
+        offset: Duration::from_secs(start),
+        finish_offset: Duration::from_secs(finish),
+        labels: vec!["Return".to_string()],
+        pointer_events: Vec::new(),
+    });
+
+    let output = post_process_recording(&input, &entries, (64, 64), Duration::from_secs(10), 4)
+        .await
+        .unwrap();
+
+    assert_eq!(output, input.with_extension("cut.mp4"));
+    assert_eq!(
+        finalized_video_duration(&output).await.unwrap(),
+        Duration::from_millis(4500)
+    );
+    let decoded = Command::new("ffmpeg")
+        .args(["-i"])
+        .arg(&output)
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        decoded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&decoded.stderr)
+    );
+    let frame_bytes = 64 * 64 * 3;
+    assert_eq!(decoded.stdout.len(), 18 * frame_bytes);
+    for (index, frame) in decoded.stdout.chunks_exact(frame_bytes).enumerate() {
+        let expected = if index < 9 {
+            [255_i16, 0, 0]
+        } else {
+            [0, 0, 255]
+        };
+        for pixel in frame.chunks_exact(3) {
+            assert!(
+                pixel
+                    .iter()
+                    .zip(expected)
+                    .all(|(&value, expected)| (i16::from(value) - expected).abs() < 10),
+                "frame {index} contains idle or overlay pixels: {pixel:?}"
+            );
+        }
+    }
+    assert!(input.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(linux)]
 #[test]
 fn removes_unclaimed_output_when_handle_is_dropped() {

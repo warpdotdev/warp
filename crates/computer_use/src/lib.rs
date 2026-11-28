@@ -16,7 +16,7 @@ mod recording_action_log;
 mod recording_metadata;
 #[cfg(any(macos, linux, windows))]
 mod recording_paths;
-#[cfg(any(linux, windows))]
+#[cfg(any(macos, linux, windows))]
 mod recording_post_process;
 mod recording_prepare;
 #[cfg(any(macos, linux, windows))]
@@ -325,8 +325,8 @@ pub fn create_recorder() -> Box<dyn Recorder> {
 }
 
 /// Applies platform-specific post-processing and returns the path to upload.
-/// Linux and Windows trim inactive gaps and burn action overlays; other
-/// platforms return `input` unchanged.
+/// macOS trims inactive gaps; Linux and Windows also burn action overlays. Other platforms return
+/// `input` unchanged.
 pub async fn post_process_recording(
     input: &Path,
     entries: &[ActionLogEntry],
@@ -334,7 +334,7 @@ pub async fn post_process_recording(
     source_duration: Duration,
     frame_rate: u32,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(all(any(linux, windows), not(noop)))]
+    #[cfg(all(any(macos, linux, windows), not(noop)))]
     {
         recording_post_process::post_process_recording(
             input,
@@ -345,7 +345,7 @@ pub async fn post_process_recording(
         )
         .await
     }
-    #[cfg(not(all(any(linux, windows), not(noop))))]
+    #[cfg(not(all(any(macos, linux, windows), not(noop))))]
     {
         let _ = (entries, dimensions, source_duration, frame_rate);
         Ok(input.to_path_buf())
@@ -426,10 +426,8 @@ pub struct RecordingConfig {
     pub max_duration: Duration,
     /// Maximum output size in bytes before the runtime auto-stops recording.
     pub max_size_bytes: u64,
-    /// How many times faster the output video should play back relative to real
-    /// time. For example, 4.0 makes a 4-minute recording play in 1 minute. A
-    /// value of 0.0 or 1.0 means real-time (no speedup). Applied via an ffmpeg
-    /// presentation-timestamp rescale filter on the output video.
+    /// Legacy playback-speed hint, accepted for request compatibility. Recorders capture at 1x
+    /// so action offsets stay aligned; smart trimming removes inactive gaps instead.
     pub playback_speed_multiplier: f32,
     /// The surface to capture. `Screen` records the whole X display (legacy behavior);
     /// `Window` records the targeted window after making it foreground-visible when supported.
@@ -444,9 +442,6 @@ impl Default for RecordingConfig {
             // NOTE: Bounds every capture so an unattended recording can't grow without bound (~10 min / 1 GiB).
             max_duration: Duration::from_secs(10 * 60),
             max_size_bytes: 1024 * 1024 * 1024,
-            // NOTE: 4x playback speed keeps demo videos short and watchable. A 4-minute
-            // recording plays in 1 minute. The server can override via the StartRecording
-            // tool call's playback_speed_multiplier field.
             playback_speed_multiplier: 4.0,
             target: Target::Screen,
         }
