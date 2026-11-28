@@ -329,7 +329,14 @@ impl Session {
             .recording
             .as_ref()
             .ok_or("Recording is disabled.")?;
-        recording::finish(self.recorder.as_ref(), recording, destination, reason).await
+        recording::finish(
+            self.recorder.as_ref(),
+            recording,
+            destination,
+            reason,
+            self.config.recording_end_card,
+        )
+        .await
     }
 
     #[cfg(test)]

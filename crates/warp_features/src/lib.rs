@@ -597,6 +597,9 @@ pub enum FeatureFlag {
     /// Enables video recording of computer-use sessions for cloud agents.
     VideoRecording,
 
+    /// Appends a branded end card to recordings when connected to staging.
+    VideoRecordingEndCard,
+
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
     /// [`FeatureFlag::VideoRecording`]. Windows capture is newer and less proven than the
     /// macOS/Linux ffmpeg paths, so it rolls out and can be killed independently of them.
@@ -1131,7 +1134,10 @@ pub const RELEASE_FLAGS: &[FeatureFlag] = &[
 ];
 
 /// Flags that we want to allow to switch at runtime (assuming RuntimeFeatureFlags is set)
-pub const RUNTIME_FEATURE_FLAGS: &[FeatureFlag] = &[FeatureFlag::LocalClaudeCodexChildHarnesses];
+pub const RUNTIME_FEATURE_FLAGS: &[FeatureFlag] = &[
+    FeatureFlag::LocalClaudeCodexChildHarnesses,
+    FeatureFlag::VideoRecordingEndCard,
+];
 
 impl FeatureFlag {
     pub fn is_enabled(&self) -> bool {

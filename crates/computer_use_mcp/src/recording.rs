@@ -61,6 +61,7 @@ pub(crate) async fn finish(
     recording: ActiveRecording,
     destination: &RecordingDestination,
     reason: RecordingFinalizeReason,
+    end_card_enabled: bool,
 ) -> Result<Value, ToolError> {
     let deadline = Instant::now() + STOP_RECORDING_TIMEOUT;
     let ActiveRecording {
@@ -77,7 +78,7 @@ pub(crate) async fn finish(
         .map_err(|error| format!("Failed to stop the recording: {error}"))?;
     // The harness may also drive the screen through other tools, so a recording without logged
     // actions is still published, just untrimmed.
-    let video = prepare_recording(&output, action_log.entries(), frame_rate)
+    let video = prepare_recording(&output, action_log.entries(), frame_rate, end_card_enabled)
         .await
         .map_err(|error| format!("The recording could not be finalized: {error}"))?;
     let published = publish::publish(

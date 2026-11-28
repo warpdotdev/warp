@@ -819,6 +819,9 @@ pub fn run() -> Result<()> {
             eprintln!("Error: Invalid session sharing server URL: {e:#}");
         }
     }
+    if ChannelState::uses_staging_server() {
+        FeatureFlag::VideoRecordingEndCard.set_enabled(true);
+    }
 
     if let Some(command) = args.command() {
         #[cfg(windows)]
@@ -1004,6 +1007,7 @@ fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -
         key_dialect,
         settle_delay: std::time::Duration::from_millis(args.settle_ms),
         recording,
+        recording_end_card: features::video_recording_end_card_enabled(),
     })
 }
 

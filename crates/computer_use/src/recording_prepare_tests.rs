@@ -26,7 +26,7 @@ async fn invalid_capture_is_deleted_with_its_log() {
         completion_status: RecordingCompletionStatus::Completed,
     };
 
-    assert!(prepare_recording(&output, &[], 15).await.is_err());
+    assert!(prepare_recording(&output, &[], 15, false).await.is_err());
 
     assert!(!raw.exists());
     assert!(!capture_log.exists());
