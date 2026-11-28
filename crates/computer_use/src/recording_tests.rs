@@ -171,6 +171,7 @@ fn removes_unclaimed_output_when_handle_is_dropped_macos() {
         path: path.clone(),
         started_at: instant::Instant::now(),
         process: None,
+        native: None,
         cleanup_on_drop: true,
     };
 
@@ -255,5 +256,11 @@ fn termination_reasons_explain_why_the_recording_stopped() {
     assert_eq!(
         RecordingFinalizeReason::RunEnded.termination_reason(RecordingCompletionStatus::Completed),
         "Finalized because the agent run ended without stopping the recording"
+    );
+    assert_eq!(
+        RecordingFinalizeReason::TargetUnavailable
+            .termination_reason(RecordingCompletionStatus::StoppedEarly),
+        "The selected window closed or became unavailable for capture; \
+         the recording was not widened to the screen"
     );
 }

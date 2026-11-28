@@ -94,6 +94,7 @@ pub fn is_supported_on_current_platform() -> bool {
 pub enum RecordingExitKind {
     LimitReached,
     Crashed,
+    TargetUnavailable,
 }
 
 pub type RecordingExitState = Arc<Mutex<Option<RecordingExitKind>>>;
@@ -426,8 +427,8 @@ pub struct RecordingConfig {
     pub max_duration: Duration,
     /// Maximum output size in bytes before the runtime auto-stops recording.
     pub max_size_bytes: u64,
-    /// The surface to capture. `Screen` records the whole X display (legacy behavior);
-    /// `Window` records the targeted window after making it foreground-visible when supported.
+    /// The surface to capture. macOS isolates a window without raising it; Linux requires the
+    /// window to be foreground-visible. An unavailable macOS window never widens to a screen.
     pub target: Target,
 }
 
@@ -461,6 +462,8 @@ pub struct RecordingHandle {
     started_at: instant::Instant,
     #[cfg(not(noop))]
     process: Option<tokio::process::Child>,
+    #[cfg(macos)]
+    native: Option<imp::window_recording::NativeRecording>,
     // The handle owns and deletes partial output until `Recorder::stop`
     // validates the file and transfers its path to `RecordingOutput`.
     #[cfg(not(noop))]
@@ -485,6 +488,12 @@ impl RecordingHandle {
 
     /// Checks whether capture exited without an explicit stop.
     pub fn poll_exit(&mut self) -> Option<RecordingExitKind> {
+        #[cfg(macos)]
+        if let Some(native) = self.native.as_ref()
+            && let Some(kind) = native.poll_exit()
+        {
+            return Some(kind);
+        }
         if let Some(kind) = *self
             .exit_state
             .lock()
@@ -526,6 +535,8 @@ impl RecordingHandle {
             started_at: instant::Instant::now(),
             #[cfg(not(noop))]
             process: None,
+            #[cfg(macos)]
+            native: None,
             #[cfg(not(noop))]
             cleanup_on_drop: false,
         };
@@ -536,6 +547,8 @@ impl RecordingHandle {
 #[cfg(not(noop))]
 impl Drop for RecordingHandle {
     fn drop(&mut self) {
+        #[cfg(macos)]
+        drop(self.native.take());
         if self.cleanup_on_drop {
             // Windows can't delete a file ffmpeg still has open, and `Drop` can't `.await` a
             // process reap, so cleanup runs on a background thread there instead of blocking
@@ -578,6 +591,7 @@ pub enum RecordingFinalizeReason {
     RunEnded,
     LimitReached,
     FfmpegExited,
+    TargetUnavailable,
     RunCancelled,
     FinalizationDropped,
 }
@@ -592,6 +606,7 @@ impl RecordingFinalizeReason {
             Self::RunEnded => "run_ended",
             Self::LimitReached => "limit_reached",
             Self::FfmpegExited => "encoding_failed",
+            Self::TargetUnavailable => "target_unavailable",
             Self::RunCancelled => "run_cancelled",
             Self::FinalizationDropped => "finalization_dropped",
         }
@@ -611,6 +626,10 @@ impl RecordingFinalizeReason {
             }
             Self::LimitReached => "Stopped at the configured duration or size limit",
             Self::FfmpegExited => "Capture process exited before the recording was stopped",
+            Self::TargetUnavailable => {
+                "The selected window closed or became unavailable for capture; \
+                                       the recording was not widened to the screen"
+            }
             Self::RunCancelled => "Recording was interrupted when the conversation was cancelled",
             Self::FinalizationDropped => "Recording finalization ended without producing a result",
         }

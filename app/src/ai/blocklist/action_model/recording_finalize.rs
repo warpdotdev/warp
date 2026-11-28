@@ -241,11 +241,16 @@ fn build_finalize_future(
 /// [`RecordingController::complete_finalization`] so waiters that only joined
 /// this work receive the actual reason it ran, not the reason they claimed.
 fn spawn_finalize(
-    recording: ActiveRecording,
-    reason: FinalizeReason,
+    mut recording: ActiveRecording,
+    mut reason: FinalizeReason,
     should_upload: bool,
     ctx: &mut ModelContext<RecordingController>,
 ) {
+    if should_upload
+        && recording.handle.poll_exit() == Some(computer_use::RecordingExitKind::TargetUnavailable)
+    {
+        reason = FinalizeReason::TargetUnavailable;
+    }
     let (recording_id, future) = build_finalize_future(recording, reason, should_upload, ctx);
     ctx.spawn(future, move |controller, result, _ctx| {
         controller.complete_finalization(&recording_id, result, reason);
@@ -344,6 +349,9 @@ pub(crate) fn spawn_recording_exit_watcher(
                             FinalizeReason::LimitReached
                         }
                         computer_use::RecordingExitKind::Crashed => FinalizeReason::FfmpegExited,
+                        computer_use::RecordingExitKind::TargetUnavailable => {
+                            FinalizeReason::TargetUnavailable
+                        }
                     };
                     spawn_finalize(*recording, reason, true, ctx);
                 }
