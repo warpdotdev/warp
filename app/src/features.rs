@@ -557,6 +557,7 @@ fn enabled_features() -> HashSet<FeatureFlag> {
     flags
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn video_recording_end_card_enabled() -> bool {
     ChannelState::uses_staging_server() && FeatureFlag::VideoRecordingEndCard.is_enabled()
 }

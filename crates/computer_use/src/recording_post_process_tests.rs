@@ -206,14 +206,23 @@ async fn appends_fading_end_card_after_retained_footage() {
         assert!((min_x + max_x).abs_diff(width as usize) < 10, "{name}");
         assert!((min_y + max_y).abs_diff(height as usize) < 10, "{name}");
         assert!(
-            (width as usize / 3..width as usize / 2).contains(&(max_x - min_x)),
+            (width as usize / 5..width as usize / 4).contains(&(max_x - min_x)),
             "{name}"
         );
         assert!(max_y - min_y < height as usize / 4, "{name}");
-        let appearing = frame(retained_frames + 5);
+        let appearing = frame(retained_frames + 10);
         assert!(
             (40..220).contains(&appearing[0]) && (60..220).contains(&appearing[2]),
             "{name}"
+        );
+        let appearing_green = white_pixels
+            .iter()
+            .map(|index| u64::from(appearing[index * 3 + 1]))
+            .sum::<u64>()
+            / white_pixels.len() as u64;
+        assert!(
+            (60..200).contains(&appearing_green),
+            "{name}: {appearing_green}"
         );
         let last = frame(retained_frames + 39);
         let average_green = white_pixels
