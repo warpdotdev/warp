@@ -1,9 +1,9 @@
 #import <AVFoundation/AVFoundation.h>
-#import <CoreImage/CoreImage.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef struct {
   uint32_t phase;
@@ -26,7 +26,6 @@ API_AVAILABLE(macos(12.3))
   AVAssetWriter *writer;
   AVAssetWriterInput *input;
   AVAssetWriterInputPixelBufferAdaptor *adaptor;
-  CIContext *imageContext;
   CVPixelBufferRef latestFrame;
   dispatch_source_t timer;
   NSString *path;
@@ -44,6 +43,39 @@ API_AVAILABLE(macos(12.3))
 
 static double hostTime(void) {
   return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()));
+}
+
+static BOOL copyFrame(CVPixelBufferRef source, CVPixelBufferRef destination) {
+  size_t width = CVPixelBufferGetWidth(source);
+  size_t height = CVPixelBufferGetHeight(source);
+  if (CVPixelBufferGetPixelFormatType(source) != kCVPixelFormatType_32BGRA ||
+      CVPixelBufferGetWidth(destination) != width ||
+      CVPixelBufferGetHeight(destination) != height ||
+      CVPixelBufferGetBytesPerRow(source) < width * 4 ||
+      CVPixelBufferGetBytesPerRow(destination) < width * 4) {
+    return NO;
+  }
+  if (CVPixelBufferLockBaseAddress(source, kCVPixelBufferLock_ReadOnly) !=
+      kCVReturnSuccess) {
+    return NO;
+  }
+  if (CVPixelBufferLockBaseAddress(destination, 0) != kCVReturnSuccess) {
+    CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
+    return NO;
+  }
+  const uint8_t *sourceBytes = CVPixelBufferGetBaseAddress(source);
+  uint8_t *destinationBytes = CVPixelBufferGetBaseAddress(destination);
+  BOOL copied = sourceBytes && destinationBytes;
+  if (copied) {
+    for (size_t row = 0; row < height; row++) {
+      memcpy(destinationBytes + row * CVPixelBufferGetBytesPerRow(destination),
+             sourceBytes + row * CVPixelBufferGetBytesPerRow(source),
+             width * 4);
+    }
+  }
+  CVPixelBufferUnlockBaseAddress(destination, 0);
+  CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
+  return copied;
 }
 
 @implementation WarpWindowCapture
@@ -128,7 +160,6 @@ static double hostTime(void) {
     return;
   }
   [writer startSessionAtSourceTime:kCMTimeZero];
-  imageContext = [CIContext contextWithOptions:nil];
   stream = [[NSClassFromString(@"SCStream") alloc] initWithFilter:filter
                                                     configuration:config
                                                          delegate:self];
@@ -212,10 +243,13 @@ static double hostTime(void) {
     [self fail:@"Cannot allocate the window video frame"];
     return;
   }
-  // A private copy prevents an idle window from holding ScreenCaptureKit's
-  // surface pool hostage.
-  [imageContext render:[CIImage imageWithCVPixelBuffer:image]
-       toCVPixelBuffer:copy];
+  // Complete the copy before returning so no GPU work retains a capture
+  // surface.
+  if (!copyFrame(image, copy)) {
+    CVPixelBufferRelease(copy);
+    [self fail:@"Cannot copy the window video frame"];
+    return;
+  }
   if (latestFrame) {
     CVPixelBufferRelease(latestFrame);
   }

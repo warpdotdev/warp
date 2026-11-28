@@ -13,7 +13,7 @@ fn main() {
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("computer_use_window_recording");
-        for framework in ["AVFoundation", "CoreMedia", "CoreVideo", "CoreImage"] {
+        for framework in ["AVFoundation", "CoreMedia", "CoreVideo"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }
