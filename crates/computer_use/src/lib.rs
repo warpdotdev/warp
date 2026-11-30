@@ -333,6 +333,7 @@ pub async fn post_process_recording(
     dimensions: (u32, u32),
     source_duration: Duration,
     frame_rate: u32,
+    end_card_enabled: bool,
 ) -> Result<PathBuf, RecordingError> {
     #[cfg(not(noop))]
     {
@@ -342,12 +343,19 @@ pub async fn post_process_recording(
             dimensions,
             source_duration,
             frame_rate,
+            end_card_enabled,
         )
         .await
     }
     #[cfg(noop)]
     {
-        let _ = (entries, dimensions, source_duration, frame_rate);
+        let _ = (
+            entries,
+            dimensions,
+            source_duration,
+            frame_rate,
+            end_card_enabled,
+        );
         Ok(input.to_path_buf())
     }
 }

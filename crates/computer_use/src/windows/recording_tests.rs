@@ -465,6 +465,7 @@ async fn records_real_virtual_desktop_when_requested() {
         (output.width, output.height),
         output.duration,
         15,
+        false,
     )
     .await
     .unwrap();

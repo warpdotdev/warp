@@ -18,6 +18,7 @@ pub(crate) fn test_config() -> ComputerUseMcpConfig {
         key_dialect: KeyDialect::Anthropic,
         settle_delay: Duration::from_millis(500),
         recording: None,
+        recording_end_card: false,
     }
 }
 

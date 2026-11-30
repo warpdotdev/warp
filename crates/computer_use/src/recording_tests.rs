@@ -65,9 +65,16 @@ async fn trims_idle_gaps_without_overlays_or_speedup() {
         pointer_events: Vec::new(),
     });
 
-    let output = post_process_recording(&input, &entries, (64, 64), Duration::from_secs(10), 4)
-        .await
-        .unwrap();
+    let output = post_process_recording(
+        &input,
+        &entries,
+        (64, 64),
+        Duration::from_secs(10),
+        4,
+        false,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(output, input.with_extension("cut.mp4"));
     assert_eq!(
