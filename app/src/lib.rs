@@ -314,7 +314,7 @@ use crate::settings::{AISettings, AccessibilitySettings, ScrollSettings, Selecti
 use crate::settings_view::DisplayCount;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::suggestions::ignored_suggestions_model::IgnoredSuggestionsModel;
-use crate::system::SystemStats;
+use crate::system::{SystemStats, SystemStatsEvent};
 use crate::tab::TabShortcutModifierState;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::keys::TerminalKeybindings;
@@ -2578,6 +2578,14 @@ pub(crate) fn initialize_app(
             _ => {}
         };
     });
+    if IapManager::as_ref(ctx).is_enabled() {
+        ctx.subscribe_to_model(&SystemStats::handle(ctx), |_, event, ctx| match event {
+            SystemStatsEvent::CpuWasAwakened => {
+                IapManager::handle(ctx).update(ctx, |manager, ctx| manager.handle_system_wake(ctx));
+            }
+            SystemStatsEvent::CpuWillSleep => {}
+        });
+    }
 
     let startup_authentication = match launch_mode {
         // CLI commands establish IAP access and refresh auth in their dispatch path so they can
