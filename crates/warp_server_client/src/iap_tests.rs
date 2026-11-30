@@ -40,10 +40,9 @@ fn fresh_token_rejection_waits_without_restarting_on_more_challenges() {
         manager.update(&mut app, |manager, ctx| {
             manager
                 .apply_refresh_result(Ok(cached("rejected", Some(Duration::from_secs(3600)))), ctx);
-            let now = manager.last_loaded_at.unwrap();
-            manager.handle_challenge_at(now, ctx);
+            manager.handle_challenge(ctx);
             let retry = manager.refresh_timer.as_ref().unwrap().future_id();
-            manager.handle_challenge_at(now + Duration::from_secs(1), ctx);
+            manager.handle_challenge(ctx);
 
             assert!(matches!(
                 manager.state(),
@@ -62,12 +61,12 @@ fn mint_success_does_not_reset_backoff_after_iap_rejects_the_token() {
         let manager = app.add_model(|_| test_manager());
         manager.update(&mut app, |manager, ctx| {
             manager.apply_refresh_result(Ok(cached("first", Some(Duration::from_secs(3600)))), ctx);
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
             manager.apply_refresh_result(
                 Ok(cached("replacement", Some(Duration::from_secs(3600)))),
                 ctx,
             );
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
 
             assert_eq!(manager.consecutive_failures, 2);
             assert!(matches!(
@@ -89,8 +88,8 @@ fn repeated_rejections_exhaust_automatic_retries() {
                 Ok(cached("still-rejected", Some(Duration::from_secs(3600)))),
                 ctx,
             );
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
+            manager.handle_challenge(ctx);
 
             assert_eq!(manager.consecutive_failures, MAX_FAILURE_RETRIES);
             assert!(manager.refresh_timer.is_none());

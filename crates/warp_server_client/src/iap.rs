@@ -300,26 +300,21 @@ impl IapManager {
     }
 
     /// A backward wall-clock jump since the last load counts as not recent.
-    fn loaded_recently(&self, now: SystemTime) -> bool {
+    fn loaded_recently(&self) -> bool {
         self.last_loaded_at.is_some_and(|loaded_at| {
-            now.duration_since(loaded_at)
+            loaded_at
+                .elapsed()
                 .is_ok_and(|elapsed| elapsed < BASE_FAILURE_RETRY_DELAY)
         })
     }
 
     pub fn handle_challenge(&mut self, ctx: &mut ModelContext<Self>) {
-        self.handle_challenge_at(SystemTime::now(), ctx);
-    }
-
-    fn handle_challenge_at(&mut self, now: SystemTime, ctx: &mut ModelContext<Self>) {
         let Some(state) = self.state() else {
             return;
         };
         match state {
             IapCredentialsState::Refreshing { .. } | IapCredentialsState::Failed { .. } => {}
-            IapCredentialsState::Loaded(cached)
-                if cached.is_valid() && self.loaded_recently(now) =>
-            {
+            IapCredentialsState::Loaded(cached) if cached.is_valid() && self.loaded_recently() => {
                 self.fresh_token_rejected = true;
                 self.apply_refresh_result(
                     Err(anyhow::anyhow!(
@@ -368,7 +363,7 @@ impl IapManager {
         self.cancel_scheduled_refresh();
         if matches!(state.state(), IapCredentialsState::Loaded(_))
             && self.last_loaded_at.is_some()
-            && !self.loaded_recently(SystemTime::now())
+            && !self.loaded_recently()
         {
             self.fresh_token_rejected = false;
             self.consecutive_failures = 0;
