@@ -16,7 +16,7 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_sdk::artifact_upload::{FileArtifactUploadRequest, FileArtifactUploader};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::features::video_recording_end_card_enabled;
+use crate::features::FeatureFlag;
 use crate::server::server_api::ServerApiProvider;
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -147,7 +147,7 @@ async fn finalize_recording(
         &output,
         action_log.entries(),
         frame_rate,
-        video_recording_end_card_enabled(),
+        FeatureFlag::VideoRecordingEndCard.is_enabled(),
     )
     .await
     {

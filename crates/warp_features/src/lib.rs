@@ -597,7 +597,7 @@ pub enum FeatureFlag {
     /// Enables video recording of computer-use sessions for cloud agents.
     VideoRecording,
 
-    /// Appends a branded end card to recordings when connected to staging.
+    /// Appends a branded end card to computer-use recordings.
     VideoRecordingEndCard,
 
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
@@ -1074,6 +1074,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::LocalComputerUse,
     FeatureFlag::ComputerUseMcp,
     FeatureFlag::VideoRecording,
+    FeatureFlag::VideoRecordingEndCard,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::OzLaunchModal,
     // These are enabled via 100% experiment on prod warp-server,

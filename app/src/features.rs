@@ -16,9 +16,6 @@ pub fn init_feature_flags() {
 fn enabled_features() -> HashSet<FeatureFlag> {
     // Enable features overridden for the given channel.
     let mut flags = ChannelState::additional_features();
-    if ChannelState::uses_staging_server() {
-        flags.insert(FeatureFlag::VideoRecordingEndCard);
-    }
 
     // Enable flags for release builds, if appropriate.
     if ChannelState::is_release_bundle() {
@@ -555,9 +552,4 @@ fn enabled_features() -> HashSet<FeatureFlag> {
     ]);
 
     flags
-}
-
-#[cfg(not(target_family = "wasm"))]
-pub(crate) fn video_recording_end_card_enabled() -> bool {
-    ChannelState::uses_staging_server() && FeatureFlag::VideoRecordingEndCard.is_enabled()
 }
