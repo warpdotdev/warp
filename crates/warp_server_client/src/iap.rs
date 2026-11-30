@@ -72,8 +72,7 @@ impl ManagedIapMint {
 #[derive(Debug, Clone)]
 pub struct CachedToken {
     pub token: String,
-    /// Wall-clock expiry from the JWT `exp` claim. Not an `Instant`: on macOS, `Instant` does not
-    /// advance while the system sleeps, so an `Instant`-based expiry outlives the real token.
+    /// Wall-clock expiry from the JWT `exp` claim.
     pub expires_at: SystemTime,
 }
 

@@ -2577,12 +2577,14 @@ pub(crate) fn initialize_app(
             _ => {}
         };
     });
-    ctx.subscribe_to_model(&SystemStats::handle(ctx), |_, event, ctx| match event {
-        SystemStatsEvent::CpuWasAwakened => {
-            IapManager::handle(ctx).update(ctx, |manager, ctx| manager.handle_system_wake(ctx));
-        }
-        SystemStatsEvent::CpuWillSleep => {}
-    });
+    if IapManager::as_ref(ctx).is_enabled() {
+        ctx.subscribe_to_model(&SystemStats::handle(ctx), |_, event, ctx| match event {
+            SystemStatsEvent::CpuWasAwakened => {
+                IapManager::handle(ctx).update(ctx, |manager, ctx| manager.handle_system_wake(ctx));
+            }
+            SystemStatsEvent::CpuWillSleep => {}
+        });
+    }
 
     let startup_authentication = match launch_mode {
         // CLI commands establish IAP access and refresh auth in their dispatch path so they can
