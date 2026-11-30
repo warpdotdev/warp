@@ -4,7 +4,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use futures::executor::block_on;
-use instant::Instant;
 use warp_core::channel::{ChannelState, IapConfig};
 use warpui_core::App;
 use warpui_core::r#async::BoxFuture;
@@ -104,6 +103,39 @@ fn repeated_rejections_exhaust_automatic_retries() {
 }
 
 #[test]
+fn system_wake_reschedules_refresh_for_loaded_token() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| test_manager());
+        manager.update(&mut app, |manager, ctx| {
+            manager.apply_refresh_result(Ok(cached("token", Some(Duration::from_secs(3600)))), ctx);
+            let generation = manager.refresh_generation;
+            manager.handle_system_wake(ctx);
+
+            assert!(manager.refresh_generation > generation);
+            assert!(manager.refresh_timer.is_some());
+            assert!(matches!(
+                manager.state(),
+                Some(IapCredentialsState::Loaded(_))
+            ));
+        });
+    });
+}
+
+#[test]
+fn system_wake_while_refreshing_is_noop() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| test_manager());
+        manager.update(&mut app, |manager, ctx| {
+            manager.state.as_ref().unwrap().set_refreshing();
+            let generation = manager.refresh_generation;
+            manager.handle_system_wake(ctx);
+
+            assert_eq!(manager.refresh_generation, generation);
+        });
+    });
+}
+
+#[test]
 fn manual_refresh_clears_the_rejection_streak() {
     App::test((), |mut app| async move {
         let manager = app.add_model(|_| test_manager());
@@ -134,9 +166,10 @@ fn test_state() -> IapState {
 }
 
 fn cached(token: &str, ttl: Option<Duration>) -> CachedToken {
-    // `None` produces an already-at-boundary instant, which `valid_token` treats
-    // as expired once the comparison reads a slightly later `Instant::now()`.
-    let expires_at = ttl.map_or_else(Instant::now, |d| Instant::now() + d);
+    let expires_at = ttl.map_or_else(
+        || SystemTime::now() - Duration::from_secs(1),
+        |d| SystemTime::now() + d,
+    );
     CachedToken {
         token: token.to_string(),
         expires_at,
@@ -190,7 +223,7 @@ fn parse_exp_from_jwt_invalid_base64_is_none() {
 fn get_expires_at_future_exp_is_ok() {
     let token = jwt_with_payload(&format!(r#"{{"exp": {}}}"#, now_unix() + 3600));
     let expires_at = get_expires_at(&token).expect("future exp should parse");
-    assert!(expires_at > Instant::now());
+    assert!(expires_at > SystemTime::now());
 }
 
 #[test]
@@ -378,7 +411,7 @@ fn fetch_iap_token_via_wif_returns_token_on_success() {
     .unwrap();
 
     assert_eq!(cached.token, id_token);
-    assert!(cached.expires_at > Instant::now());
+    assert!(cached.expires_at > SystemTime::now());
     assert_eq!(
         calls.load(Ordering::SeqCst),
         0,
