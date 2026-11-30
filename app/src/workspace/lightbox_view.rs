@@ -85,6 +85,7 @@ impl LightboxView {
             .min(params.images.len().saturating_sub(1));
         self.params = params;
         self.current_index = initial_index;
+        self.lightbox.reset_viewport();
         self.start_asset_loads(ctx);
     }
 
@@ -205,12 +206,14 @@ impl TypedActionView for LightboxView {
             LightboxViewAction::NavigatePrevious => {
                 if self.current_index > 0 {
                     self.current_index -= 1;
+                    self.lightbox.reset_viewport();
                     ctx.notify();
                 }
             }
             LightboxViewAction::NavigateNext => {
                 if self.current_index + 1 < self.params.images.len() {
                     self.current_index += 1;
+                    self.lightbox.reset_viewport();
                     ctx.notify();
                 }
             }
