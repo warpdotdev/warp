@@ -121,6 +121,29 @@ fn system_wake_reschedules_refresh_for_loaded_token() {
 }
 
 #[test]
+fn system_wake_with_expired_token_refreshes_immediately() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| IapManager {
+            managed_mint: Some(ManagedIapMint::new(fake_minter("unused").0)),
+            ..test_manager()
+        });
+        manager.update(&mut app, |manager, ctx| {
+            manager
+                .state
+                .as_ref()
+                .unwrap()
+                .set_loaded(cached("expired", None));
+            manager.handle_system_wake(ctx);
+
+            assert!(matches!(
+                manager.state(),
+                Some(IapCredentialsState::Refreshing { .. })
+            ));
+        });
+    });
+}
+
+#[test]
 fn system_wake_while_refreshing_is_noop() {
     App::test((), |mut app| async move {
         let manager = app.add_model(|_| test_manager());

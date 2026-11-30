@@ -344,6 +344,7 @@ impl IapManager {
             return;
         };
         match state {
+            IapCredentialsState::Loaded(cached) if !cached.is_valid() => self.refresh(ctx),
             IapCredentialsState::Loaded(cached) => {
                 self.schedule_next_refresh(cached.expires_at, ctx)
             }
