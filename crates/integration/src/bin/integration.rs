@@ -227,6 +227,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_native_shell_completions_reach_a_spec_command_native_only);
     register_test!(test_native_shell_completions_powershell_member_access);
     register_test!(test_with_launch_config);
+    register_test!(test_tab_config_uses_new_tab_working_directory);
     register_test!(test_command_xray_hover);
     register_test!(test_command_xray_for_partial_command);
     register_test!(test_ctrl_r_multi_cursor);

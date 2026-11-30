@@ -11,34 +11,51 @@ use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::available_shells::AvailableShells;
 use crate::terminal::session_settings::{NewSessionSource, SessionSettings};
 
-impl Workspace {
-    /// Helper function to compute the initial directory for a new session
-    /// that is inheriting its initial directory from the active session in
-    /// the given workspace.
-    fn initial_directory_from_active_session(&self, ctx: &AppContext) -> Option<PathBuf> {
-        (!self.tabs.is_empty())
-            .then(|| {
-                self.active_tab_pane_group().read(ctx, |pane_group, ctx| {
-                    pane_group.active_session_id(ctx).and_then(|base_pane_id| {
-                        pane_group.startup_path_for_new_session(Some(base_pane_id), ctx)
-                    })
-                })
-            })
-            .flatten()
-    }
+/// The previous session's directory and shell used to resolve new-session settings.
+#[derive(Debug, Default)]
+pub struct NewSessionDirectoryContext {
+    working_directory: Option<PathBuf>,
+    shell: Option<ShellLaunchData>,
+}
 
-    /// Helper function to retrieve the shell launch data of the active session,
-    /// which tells us whether it's a native or WSL session.
-    fn shell_launch_info_from_active_session(&self, ctx: &AppContext) -> Option<ShellLaunchData> {
-        (!self.tabs.is_empty())
-            .then(|| {
-                self.active_tab_pane_group().read(ctx, |pane_group, ctx| {
-                    pane_group.active_session_id(ctx).and_then(|base_pane_id| {
-                        pane_group.launch_data_for_session(base_pane_id, ctx)
-                    })
-                })
-            })
-            .flatten()
+impl NewSessionDirectoryContext {
+    pub(crate) fn startup_directory(
+        &self,
+        source: NewSessionSource,
+        chosen_shell: Option<&AvailableShell>,
+        ctx: &AppContext,
+    ) -> Option<PathBuf> {
+        cfg_if::cfg_if! {
+            if #[cfg(feature = "local_tty")] {
+                let is_wsl = new_session_shell(chosen_shell, ctx).wsl_distro().is_some();
+            } else {
+                let is_wsl = false;
+            }
+        }
+
+        let previous_directory = same_system(self.shell.as_ref(), chosen_shell, ctx)
+            .then(|| self.working_directory.clone())
+            .flatten();
+        SessionSettings::handle(ctx).read(ctx, |settings, _| {
+            settings
+                .working_directory_config
+                .initial_directory_for_new_session(source, previous_directory, is_wsl)
+        })
+    }
+}
+
+impl Workspace {
+    fn active_session_directory_context(&self, ctx: &AppContext) -> NewSessionDirectoryContext {
+        let Some(pane_group) = self.get_pane_group_view(self.active_tab_index) else {
+            return NewSessionDirectoryContext::default();
+        };
+        pane_group.read(ctx, |pane_group, ctx| {
+            let session_id = pane_group.active_session_id(ctx);
+            NewSessionDirectoryContext {
+                working_directory: pane_group.startup_path_for_new_session(session_id, ctx),
+                shell: session_id.and_then(|id| pane_group.launch_data_for_session(id, ctx)),
+            }
+        })
     }
 
     /// Helper function to compute the initial directory for a new session.
@@ -46,63 +63,40 @@ impl Workspace {
     /// session or using the user's custom path setting,
     /// and None if the default startup directory (the user's home directory) should be used.
     pub(super) fn get_new_tab_startup_directory(
-        &mut self,
+        &self,
         new_session_source: NewSessionSource,
         previous_session_window_id: Option<WindowId>,
         chosen_shell: Option<&AvailableShell>,
-        ctx: &mut ViewContext<Self>,
+        ctx: &ViewContext<Self>,
     ) -> Option<PathBuf> {
+        self.new_session_directory_context(previous_session_window_id, ctx)
+            .startup_directory(new_session_source, chosen_shell, ctx)
+    }
+
+    pub(super) fn new_session_directory_context(
+        &self,
+        previous_session_window_id: Option<WindowId>,
+        ctx: &ViewContext<Self>,
+    ) -> NewSessionDirectoryContext {
         // Get the Workspace from the window that hosted the previously-active
         // session.
-        let active_session_info = match previous_session_window_id {
+        match previous_session_window_id {
             // If the previous window is the one hosting this workspace, don't
             // do any indirection through AppContext.
-            Some(window_id) if window_id == ctx.window_id() => Some((
-                self.initial_directory_from_active_session(ctx),
-                self.shell_launch_info_from_active_session(ctx),
-            )),
+            Some(window_id) if window_id == ctx.window_id() => {
+                self.active_session_directory_context(ctx)
+            }
             // Otherwise, lookup the Workspace in that window and query it.
             Some(window_id) => {
                 let workspace_handle = ctx
                     .views_of_type::<Workspace>(window_id)
                     .and_then(|views| views.first().cloned());
-                workspace_handle.map(|workspace| {
-                    workspace.read(ctx, |workspace, ctx| {
-                        (
-                            workspace.initial_directory_from_active_session(ctx),
-                            workspace.shell_launch_info_from_active_session(ctx),
-                        )
-                    })
-                })
+                workspace_handle
+                    .map(|workspace| workspace.read(ctx, Self::active_session_directory_context))
+                    .unwrap_or_default()
             }
-            None => None,
-        };
-
-        let (prev_session_working_directory, prev_session_shell) =
-            active_session_info.unwrap_or_default();
-
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "local_tty")] {
-                let is_wsl = new_session_shell(chosen_shell, ctx)
-                .wsl_distro()
-                .is_some();
-            } else {
-                let is_wsl = false;
-            }
+            None => NewSessionDirectoryContext::default(),
         }
-
-        let is_same_system = same_system(prev_session_shell.as_ref(), chosen_shell, ctx);
-
-        compute_startup_directory_from_prev_session(
-            new_session_source,
-            if is_same_system {
-                prev_session_working_directory
-            } else {
-                None
-            },
-            is_wsl,
-            ctx,
-        )
     }
 }
 
@@ -149,23 +143,4 @@ const fn same_system(
     _ctx: &AppContext,
 ) -> bool {
     true
-}
-
-/// Helper function to compute the actual startup directory for the
-/// new session based on the user's settings.
-fn compute_startup_directory_from_prev_session(
-    new_session_source: NewSessionSource,
-    initial_directory_from_prev_session: Option<PathBuf>,
-    ignore_custom_directory: bool,
-    ctx: &ViewContext<Workspace>,
-) -> Option<PathBuf> {
-    SessionSettings::handle(ctx).read(ctx, |settings, _ctx| {
-        settings
-            .working_directory_config
-            .initial_directory_for_new_session(
-                new_session_source,
-                initial_directory_from_prev_session,
-                ignore_custom_directory,
-            )
-    })
 }

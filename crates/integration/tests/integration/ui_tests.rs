@@ -77,6 +77,7 @@ integration_tests! {
     // TODO(alokedesai): Determine why this test doesn't reliably pass on CI.
     #[cfg_attr(target_os="linux", ignore)]
     test_with_launch_config,
+    test_tab_config_uses_new_tab_working_directory,
     test_command_xray_hover,
     test_command_xray_for_partial_command,
     test_ctrl_r_multi_cursor,

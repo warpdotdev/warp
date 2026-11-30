@@ -125,6 +125,7 @@ pub struct TabConfigPaneNode {
 
     // -- Leaf fields --
     pub is_focused: Option<bool>,
+    /// Starting directory of a local pane. Falls back to the new tab setting when omitted.
     pub directory: Option<String>,
     pub commands: Option<Vec<String>>,
     /// Optional shell to use for this pane (e.g. `"pwsh"`, `"zsh"`, `"bash"`, `"fish"`).
@@ -215,7 +216,7 @@ pub fn render_tab_config(
     config: &TabConfig,
     param_values: &HashMap<String, String>,
     worktree_branch_name: Option<&str>,
-) -> (Option<String>, PaneTemplateType) {
+) -> (Option<String>, PaneTemplateType<Option<PathBuf>>) {
     let (unquoted_context, quoted_context) =
         build_template_contexts(param_values, worktree_branch_name);
 
@@ -229,7 +230,7 @@ pub fn render_tab_config(
         Err(err) => {
             log::warn!("Failed to resolve pane tree for '{}': {err}", config.name);
             PaneTemplateType::PaneTemplate {
-                cwd: PathBuf::new(),
+                cwd: Some(PathBuf::new()),
                 commands: Vec::new(),
                 is_focused: Some(true),
                 pane_mode: PaneMode::Terminal,
@@ -275,7 +276,7 @@ fn resolve_pane_tree(
     panes: &[TabConfigPaneNode],
     unquoted: &HashMap<String, String>,
     quoted: &HashMap<String, String>,
-) -> Result<PaneTemplateType, String> {
+) -> Result<PaneTemplateType<Option<PathBuf>>, String> {
     if panes.is_empty() {
         return Err("panes array is empty".to_string());
     }
@@ -314,7 +315,7 @@ fn resolve_pane_node(
     unquoted: &HashMap<String, String>,
     quoted: &HashMap<String, String>,
     auto_focus_first_leaf: bool,
-) -> Result<(PaneTemplateType, bool), String> {
+) -> Result<(PaneTemplateType<Option<PathBuf>>, bool), String> {
     if let Some(split_direction) = &node.split {
         // ── Split node ──────────────────────────────────────────────
         let children = node
@@ -368,14 +369,10 @@ fn resolve_pane_node(
             TabConfigPaneType::Cloud => PaneMode::Cloud,
         };
 
-        let cwd = node
-            .directory
-            .as_deref()
-            .map(|c| {
-                let rendered = handlebars::render_template(c, unquoted);
-                PathBuf::from(shellexpand::tilde(&rendered).into_owned())
-            })
-            .unwrap_or_default();
+        let cwd = node.directory.as_deref().map(|c| {
+            let rendered = handlebars::render_template(c, unquoted);
+            PathBuf::from(shellexpand::tilde(&rendered).into_owned())
+        });
 
         let commands: Vec<CommandTemplate> = node
             .commands
