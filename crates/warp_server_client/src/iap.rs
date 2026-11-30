@@ -209,7 +209,7 @@ pub struct IapManager {
     /// self-mint via WIF instead of shelling out to gcloud.
     managed_mint: Option<ManagedIapMint>,
     consecutive_failures: u32,
-    last_loaded_at: Option<Instant>,
+    last_loaded_at: Option<SystemTime>,
     fresh_token_rejected: bool,
     refresh_timer: Option<SpawnedFutureHandle>,
     refresh_generation: u64,
@@ -299,21 +299,26 @@ impl IapManager {
         self.refresh_generation += 1;
     }
 
-    pub fn handle_challenge(&mut self, ctx: &mut ModelContext<Self>) {
-        self.handle_challenge_at(Instant::now(), ctx);
+    /// A backward wall-clock jump since the last load counts as not recent.
+    fn loaded_recently(&self, now: SystemTime) -> bool {
+        self.last_loaded_at.is_some_and(|loaded_at| {
+            now.duration_since(loaded_at)
+                .is_ok_and(|elapsed| elapsed < BASE_FAILURE_RETRY_DELAY)
+        })
     }
 
-    fn handle_challenge_at(&mut self, now: Instant, ctx: &mut ModelContext<Self>) {
+    pub fn handle_challenge(&mut self, ctx: &mut ModelContext<Self>) {
+        self.handle_challenge_at(SystemTime::now(), ctx);
+    }
+
+    fn handle_challenge_at(&mut self, now: SystemTime, ctx: &mut ModelContext<Self>) {
         let Some(state) = self.state() else {
             return;
         };
         match state {
             IapCredentialsState::Refreshing { .. } | IapCredentialsState::Failed { .. } => {}
             IapCredentialsState::Loaded(cached)
-                if cached.is_valid()
-                    && self.last_loaded_at.is_some_and(|loaded_at| {
-                        now.saturating_duration_since(loaded_at) < BASE_FAILURE_RETRY_DELAY
-                    }) =>
+                if cached.is_valid() && self.loaded_recently(now) =>
             {
                 self.fresh_token_rejected = true;
                 self.apply_refresh_result(
@@ -362,9 +367,8 @@ impl IapManager {
         }
         self.cancel_scheduled_refresh();
         if matches!(state.state(), IapCredentialsState::Loaded(_))
-            && self
-                .last_loaded_at
-                .is_some_and(|loaded_at| loaded_at.elapsed() >= BASE_FAILURE_RETRY_DELAY)
+            && self.last_loaded_at.is_some()
+            && !self.loaded_recently(SystemTime::now())
         {
             self.fresh_token_rejected = false;
             self.consecutive_failures = 0;
@@ -437,7 +441,7 @@ impl IapManager {
         {
             let expires_at = cached.expires_at;
             state.set_loaded(cached);
-            self.last_loaded_at = Some(Instant::now());
+            self.last_loaded_at = Some(SystemTime::now());
             ctx.emit(IapManagerEvent::StateChanged);
             ctx.notify();
             self.schedule_next_refresh(expires_at, ctx);
@@ -497,7 +501,7 @@ impl IapManager {
                     cache::write(&cached.token);
                 }
                 state.set_loaded(cached);
-                self.last_loaded_at = Some(Instant::now());
+                self.last_loaded_at = Some(SystemTime::now());
                 // A successful mint does not prove that IAP accepts the token.
                 if !self.fresh_token_rejected {
                     self.consecutive_failures = 0;
