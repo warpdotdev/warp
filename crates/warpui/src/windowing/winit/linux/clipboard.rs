@@ -132,7 +132,11 @@ impl LinuxClipboard {
         &mut self,
         clipboard_kind: LinuxClipboardKind,
     ) -> Result<ClipboardContent, arboard::Error> {
-        let text_result = self.inner.get().text();
+        let text_result = self.inner.get().clipboard(clipboard_kind).text();
+        if let Err(err @ arboard::Error::ClipboardNotSupported) = text_result {
+            // Let the caller fall back before reading images from the regular clipboard.
+            return Err(err);
+        }
         let mut content = ClipboardContent {
             plain_text: text_result.as_ref().map(|s| s.clone()).unwrap_or_default(),
             ..Default::default()
