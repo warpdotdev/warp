@@ -4256,6 +4256,61 @@ fn pr_media_markdown_parses_with_run_id_from_env_or_flag() {
 }
 
 #[test]
+fn media_artifact_links_defaults_to_view_links_only() {
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "media-artifact-links",
+    ])
+    .unwrap();
+
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    assert_eq!(hs_args.run_id, "run-1");
+    let HarnessSupportCommand::MediaArtifactLinks(links_args) = &hs_args.command else {
+        panic!("Expected media-artifact-links subcommand");
+    };
+    assert!(!links_args.include_embeddable_urls);
+    assert_eq!(
+        hs_args.command.as_str_for_tracing(),
+        "harness-support media-artifact-links"
+    );
+}
+
+#[test]
+fn media_artifact_links_accepts_embeddable_urls_and_an_output_format() {
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "media-artifact-links",
+        "--include-embeddable-urls",
+        "--output-format",
+        "json",
+    ])
+    .unwrap();
+
+    assert_eq!(args.output_format(), OutputFormat::Json);
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    let HarnessSupportCommand::MediaArtifactLinks(links_args) = &hs_args.command else {
+        panic!("Expected media-artifact-links subcommand");
+    };
+    assert!(links_args.include_embeddable_urls);
+}
+
+#[test]
 fn report_external_reference_optional_title_parses() {
     let args = Args::try_parse_from([
         "warp",

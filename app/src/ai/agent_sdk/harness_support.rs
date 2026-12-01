@@ -4,8 +4,9 @@
 //! - [`ping`] — fetches the current run by task ID and prints its info.
 //! - [`report_artifact`] — reports an artifact (a PR, a screenshot, or a video recording)
 //!   back to the Oz platform.
-//! - [`pr_media_markdown`] — prints the links and managed media blocks for the run's pull
-//!   request description.
+//! - [`pr_media_markdown`] — prints the managed artifacts block for the run's pull request
+//!   description.
+//! - [`media_artifact_links`] — prints shareable links for the run's reported media.
 
 use std::path::Path;
 
@@ -15,14 +16,15 @@ use command::blocking::Command;
 use warp_cli::GlobalOptions;
 use warp_cli::agent::OutputFormat;
 use warp_cli::harness_support::{
-    FinishTaskArgs, HarnessSupportArgs, HarnessSupportCommand, NotifyUserArgs, ReportArtifactArgs,
-    ReportArtifactCommand, ReportExternalReferenceArgs, ReportShutdownArgs, ScreenshotArtifactArgs,
-    TaskStatus, VideoArtifactArgs, WaitForEventsArgs,
+    FinishTaskArgs, HarnessSupportArgs, HarnessSupportCommand, MediaArtifactLinksArgs,
+    NotifyUserArgs, ReportArtifactArgs, ReportArtifactCommand, ReportExternalReferenceArgs,
+    ReportShutdownArgs, ScreenshotArtifactArgs, TaskStatus, VideoArtifactArgs, WaitForEventsArgs,
 };
 use warp_core::features::FeatureFlag;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
+use super::ambient::is_http_status;
 use super::artifact_upload::{
     FileArtifactUploadRequest, FileArtifactUploader, file_size_and_prefix_for_path,
 };
@@ -31,7 +33,8 @@ use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{
-    HarnessSupportClient, PullRequestMediaMarkdown, ReportArtifactResponse, UploadTarget,
+    HarnessSupportClient, MediaArtifactLinks, PullRequestMediaMarkdown, ReportArtifactResponse,
+    UploadTarget,
 };
 use crate::server::server_api::presigned_upload::{FileUploadBody, upload_to_target};
 use crate::util::image::{MIME_SNIFF_BYTES, infer_mime_type};
@@ -61,6 +64,9 @@ pub fn run(
         ),
         HarnessSupportCommand::PrMediaMarkdown => {
             pr_media_markdown(ctx, runner, global_options.output_format)
+        }
+        HarnessSupportCommand::MediaArtifactLinks(links_args) => {
+            media_artifact_links(runner, links_args, global_options.output_format, ctx)
         }
         HarnessSupportCommand::ReportExternalReference(args) => {
             report_external_reference(ctx, runner, args, global_options.output_format)
@@ -289,7 +295,7 @@ fn with_content_type(target: &UploadTarget, mime_type: &str) -> UploadTarget {
     }
 }
 
-/// Print the links and managed media blocks the pull request description should carry.
+/// Print the managed artifacts block the pull request description should carry.
 fn pr_media_markdown(
     ctx: &mut AppContext,
     runner: ModelHandle<HarnessSupportRunner>,
@@ -325,31 +331,110 @@ fn pr_media_markdown(
     Ok(())
 }
 
-/// Lay out the media blocks for pasting into a pull request body: videos above screenshots,
-/// then regression context, plan links, and the session links.
+const PR_DESCRIPTION_ARTIFACTS_START: &str = "<!-- warp:pr-description-artifacts start -->";
+const PR_DESCRIPTION_ARTIFACTS_END: &str = "<!-- warp:pr-description-artifacts end -->";
+
+/// Lay out the pull request description content the way Oz runs are told to assemble it from
+/// the native `get_artifacts_for_pull_request_description` result: one outer artifacts block,
+/// present even when empty, holding videos, then screenshots, then plans, with regression
+/// context after the block as the final content.
 fn render_pr_media_markdown(media: &PullRequestMediaMarkdown) -> String {
-    let mut out = String::new();
-    for block in [
-        &media.video_markdown,
-        &media.screenshot_markdown,
-        &media.regressions_markdown,
-    ] {
+    let mut sections = vec![PR_DESCRIPTION_ARTIFACTS_START.to_owned()];
+    for block in [&media.video_markdown, &media.screenshot_markdown] {
         if !block.trim().is_empty() {
-            out.push_str(block.trim_end());
-            out.push_str("\n\n");
+            sections.push(block.trim_end().to_owned());
         }
     }
-    for plan in &media.plan_artifacts {
-        out.push_str(&format!("- Plan: [{}]({})\n", plan.title, plan.link));
-    }
     if !media.plan_artifacts.is_empty() {
-        out.push('\n');
+        let mut plans = String::from("_Plans_:");
+        for plan in &media.plan_artifacts {
+            plans.push_str(&format!("\n- _[{}]({})_", plan.title, plan.link));
+        }
+        sections.push(plans);
     }
-    out.push_str(&format!("Conversation: {}\n", media.conversation_link));
-    if !media.run_link.is_empty() {
-        out.push_str(&format!("Run: {}\n", media.run_link));
+    sections.push(PR_DESCRIPTION_ARTIFACTS_END.to_owned());
+    if !media.regressions_markdown.trim().is_empty() {
+        sections.push(media.regressions_markdown.trim_end().to_owned());
     }
+    let mut out = sections.join("\n\n");
+    out.push('\n');
     out
+}
+
+/// What the user is told when the server answers 404 for media artifact links. A server that
+/// predates the endpoint and one with the feature turned off both answer that way.
+const MEDIA_ARTIFACT_LINKS_UNAVAILABLE: &str = "Media artifact links are not available: this \
+    Warp server answered 404 Not Found, so it either predates `harness-support \
+    media-artifact-links` or has the feature turned off. No links were returned.";
+
+/// Print shareable links for the screenshots and video recordings the run reported.
+fn media_artifact_links(
+    runner: ModelHandle<HarnessSupportRunner>,
+    args: MediaArtifactLinksArgs,
+    output_format: OutputFormat,
+    ctx: &mut AppContext,
+) -> Result<()> {
+    runner.update(ctx, |_, ctx| {
+        let client = ServerApiProvider::as_ref(ctx).get_harness_support_client();
+
+        ctx.spawn(
+            async move {
+                let response = client
+                    .media_artifact_links(args.include_embeddable_urls)
+                    .await?;
+                match output_format {
+                    OutputFormat::Json | OutputFormat::Ndjson => Ok(response.to_string()),
+                    OutputFormat::Pretty | OutputFormat::Text => {
+                        let links: MediaArtifactLinks = serde_json::from_value(response)
+                            .context("Unexpected media artifact links response")?;
+                        Ok(render_media_artifact_links(&links))
+                    }
+                }
+            },
+            move |_, result: Result<String>, ctx| match result {
+                Ok(output) => {
+                    println!("{output}");
+                    ctx.terminate_app(TerminationMode::ForceTerminate, None);
+                }
+                // An older server is expected while this rolls out, so it gets a plain message
+                // instead of the fatal-error report.
+                Err(err) if is_http_status(&err, 404) => {
+                    ctx.terminate_app(
+                        TerminationMode::ForceTerminate,
+                        Some(Err(anyhow::anyhow!(MEDIA_ARTIFACT_LINKS_UNAVAILABLE))),
+                    );
+                }
+                Err(err) => {
+                    super::report_fatal_error(err, ctx);
+                }
+            },
+        );
+    });
+
+    Ok(())
+}
+
+/// List each artifact under the field names the JSON output uses, omitting fields the server
+/// left out.
+fn render_media_artifact_links(links: &MediaArtifactLinks) -> String {
+    if links.artifacts.is_empty() {
+        return "No screenshots or video recordings have been reported for this run.".to_owned();
+    }
+    let mut lines = Vec::new();
+    for artifact in &links.artifacts {
+        lines.push(format!("- kind: {}", artifact.kind));
+        if !artifact.description.is_empty() {
+            lines.push(format!("  description: {}", artifact.description));
+        }
+        lines.push(format!("  view_link: {}", artifact.view_link));
+        if let Some(embed_url) = &artifact.embed_url {
+            lines.push(format!("  embed_url: {embed_url}"));
+        }
+        if let Some(thumbnail_url) = &artifact.thumbnail_url {
+            lines.push(format!("  thumbnail_url: {thumbnail_url}"));
+        }
+    }
+    lines.join("\n")
 }
 
 /// Report a URL-addressable external reference back to the Oz platform.

@@ -143,6 +143,12 @@ impl HarnessSupportClient for FailingUploadTargetsClient {
     async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
         unimplemented!("not used by the coordinator")
     }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
+        unimplemented!("not used by the coordinator")
+    }
     async fn notify_user(&self, _message: &str) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
@@ -276,6 +282,12 @@ impl HarnessSupportClient for RecordingClient {
         unimplemented!("not used by the coordinator")
     }
     async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
         unimplemented!("not used by the coordinator")
     }
     async fn notify_user(&self, _message: &str) -> Result<()> {

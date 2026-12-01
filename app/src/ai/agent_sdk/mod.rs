@@ -2676,6 +2676,9 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
             HarnessSupportCommand::PrMediaMarkdown => {
                 CliTelemetryEvent::HarnessSupportPrMediaMarkdown
             }
+            HarnessSupportCommand::MediaArtifactLinks(_) => {
+                CliTelemetryEvent::HarnessSupportMediaArtifactLinks
+            }
             HarnessSupportCommand::ReportExternalReference(_) => {
                 CliTelemetryEvent::HarnessSupportReportArtifact {
                     artifact_type: "external_reference",

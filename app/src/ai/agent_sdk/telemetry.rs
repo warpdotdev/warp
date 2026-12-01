@@ -173,6 +173,8 @@ pub(super) enum CliTelemetryEvent {
     HarnessSupportReportShutdown,
     /// Executing `warp harness-support pr-media-markdown`
     HarnessSupportPrMediaMarkdown,
+    /// Executing `warp harness-support media-artifact-links`
+    HarnessSupportMediaArtifactLinks,
     /// Executing `warp runner list`
     RunnerList,
     /// Executing `warp runner create`
@@ -281,6 +283,7 @@ impl TelemetryEvent for CliTelemetryEvent {
             }
             CliTelemetryEvent::HarnessSupportReportShutdown => None,
             CliTelemetryEvent::HarnessSupportPrMediaMarkdown => None,
+            CliTelemetryEvent::HarnessSupportMediaArtifactLinks => None,
             CliTelemetryEvent::RunnerList => None,
             CliTelemetryEvent::RunnerCreate => None,
             CliTelemetryEvent::RunnerUpdate => None,
@@ -418,6 +421,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             }
             CliTelemetryEventDiscriminants::HarnessSupportPrMediaMarkdown => {
                 "CLI.Execute.HarnessSupport.PrMediaMarkdown"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportMediaArtifactLinks => {
+                "CLI.Execute.HarnessSupport.MediaArtifactLinks"
             }
             CliTelemetryEventDiscriminants::RunnerList => "CLI.Execute.Runner.List",
             CliTelemetryEventDiscriminants::RunnerCreate => "CLI.Execute.Runner.Create",
@@ -595,6 +601,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             CliTelemetryEventDiscriminants::HarnessSupportPrMediaMarkdown => {
                 "Rendered pull request media markdown via harness-support from the Warp CLI"
             }
+            CliTelemetryEventDiscriminants::HarnessSupportMediaArtifactLinks => {
+                "Fetched media artifact links via harness-support from the Warp CLI"
+            }
             CliTelemetryEventDiscriminants::RunnerList => "Listed runners from the Warp CLI",
             CliTelemetryEventDiscriminants::RunnerCreate => "Created a runner from the Warp CLI",
             CliTelemetryEventDiscriminants::RunnerUpdate => "Updated a runner from the Warp CLI",
@@ -612,7 +621,8 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             | Self::HarnessSupportNotifyUser
             | Self::HarnessSupportWaitForEvents
             | Self::HarnessSupportFinishTask
-            | Self::HarnessSupportPrMediaMarkdown => {
+            | Self::HarnessSupportPrMediaMarkdown
+            | Self::HarnessSupportMediaArtifactLinks => {
                 EnablementState::Flag(FeatureFlag::AgentHarness)
             }
             Self::ArtifactUpload | Self::ArtifactGet | Self::ArtifactDownload => {

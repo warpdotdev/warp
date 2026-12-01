@@ -330,6 +330,37 @@ pub struct PullRequestMediaMarkdown {
     pub regressions_markdown: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct MediaArtifactLinksRequest {
+    pub include_embeddable_urls: bool,
+}
+
+/// Shareable links for the screenshots and video recordings the current run reported, as the
+/// native `get_media_artifact_links` tool returns them for Oz runs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct MediaArtifactLinks {
+    #[serde(default)]
+    pub artifacts: Vec<MediaArtifactLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct MediaArtifactLink {
+    /// `IMAGE` or `VIDEO`. Kept as the server's string so a kind this client does not know
+    /// still renders.
+    pub kind: String,
+    #[serde(default)]
+    pub description: String,
+    /// A permission-checked page for viewing the artifact.
+    pub view_link: String,
+    /// A direct URL for embedding the media inline, present only when embeddable URLs were
+    /// requested and the team's artifact attachment policy allows embedding.
+    #[serde(default)]
+    pub embed_url: Option<String>,
+    /// A direct URL for a video's preview frame, under the same conditions as `embed_url`.
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+}
+
 #[derive(serde::Serialize)]
 struct NotifyUserRequest {
     message: String,
@@ -464,6 +495,14 @@ pub trait HarnessSupportClient: 'static + Send + Sync {
     /// Render the links and managed media blocks the current run's pull request description
     /// should carry.
     async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown>;
+
+    /// Get shareable links for the screenshots and video recordings the current run reported.
+    /// The response is the server's JSON, in the shape of [`MediaArtifactLinks`], so that fields
+    /// this client does not know about survive being passed on.
+    async fn media_artifact_links(
+        &self,
+        include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value>;
 
     /// Send a progress notification to the task's originating platform.
     async fn notify_user(&self, message: &str) -> Result<()>;
@@ -738,6 +777,19 @@ impl HarnessSupportClient for ServerApi {
         self.post_public_api(
             "harness-support/publish-pr-media",
             &serde_json::Map::<String, serde_json::Value>::new(),
+        )
+        .await
+    }
+
+    async fn media_artifact_links(
+        &self,
+        include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
+        self.post_public_api(
+            "harness-support/media-artifact-links",
+            &MediaArtifactLinksRequest {
+                include_embeddable_urls,
+            },
         )
         .await
     }

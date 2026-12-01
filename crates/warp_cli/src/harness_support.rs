@@ -29,6 +29,7 @@ impl HarnessSupportCommand {
             HarnessSupportCommand::FinishTask(_) => "harness-support finish-task",
             HarnessSupportCommand::ReportShutdown(_) => "harness-support report-shutdown",
             HarnessSupportCommand::PrMediaMarkdown => "harness-support pr-media-markdown",
+            HarnessSupportCommand::MediaArtifactLinks(_) => "harness-support media-artifact-links",
         }
     }
 }
@@ -62,6 +63,10 @@ pub enum HarnessSupportCommand {
     /// Print the links and managed media blocks (screenshots and video recordings reported
     /// by this run) that the pull request description should carry.
     PrMediaMarkdown,
+
+    /// Print shareable links for the screenshots and video recordings reported by this run, for
+    /// posting anywhere other than a pull request description.
+    MediaArtifactLinks(MediaArtifactLinksArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -118,6 +123,15 @@ pub struct VideoArtifactArgs {
     /// One or two sentences describing what happens in the recording.
     #[arg(long)]
     pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct MediaArtifactLinksArgs {
+    /// Also request direct URLs for embedding the media inline, which makes the run's media
+    /// publicly accessible to anyone with the link. They are returned only when the team's
+    /// artifact attachment policy allows embedding.
+    #[arg(long)]
+    pub include_embeddable_urls: bool,
 }
 
 #[derive(Debug, Clone, Args)]
