@@ -1,9 +1,17 @@
+use std::sync::Arc;
+
 use pathfinder_geometry::vector::vec2f;
+use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warpui::platform::WindowStyle;
 use warpui::{App, Entity, Event, TypedActionView, View};
 use warpui_core::event::ModifiersState;
 
+use super::super::{
+    CurrentImageState, Lightbox, LightboxImage, LightboxImageSource, Options, Params,
+};
 use super::*;
+use crate::Component;
 
 #[test]
 fn zoom_keeps_the_viewport_center_on_the_image() {
@@ -47,7 +55,7 @@ fn fit_resets_zoom_and_both_scroll_positions() {
 }
 
 struct ViewportView {
-    state: ViewportState,
+    lightbox: Lightbox,
 }
 
 impl TypedActionView for ViewportView {
@@ -64,16 +72,28 @@ impl View for ViewportView {
     }
 
     fn render(&self, _: &AppContext) -> Box<dyn Element> {
-        ConstrainedBox::new(
-            ImageViewport::new(
-                AssetSource::Raw {
-                    id: "diagram".into(),
+        ConstrainedBox::new(self.lightbox.render(
+            &Appearance::mock(),
+            Params {
+                images: &[LightboxImage {
+                    source: LightboxImageSource::Resolved {
+                        asset_source: AssetSource::Raw {
+                            id: "diagram".into(),
+                        },
+                    },
+                    description: None,
+                }],
+                current_index: 0,
+                on_dismiss: Arc::new(|_, _| {}),
+                current_image_state: CurrentImageState::Loaded {
+                    native_size: vec2f(800., 600.),
                 },
-                vec2f(800., 600.),
-                self.state.clone(),
-            )
-            .finish(),
-        )
+                options: Options {
+                    dismiss_keystroke: None,
+                    on_navigate: None,
+                },
+            },
+        ))
         .with_width(400.)
         .with_height(300.)
         .finish()
@@ -81,14 +101,37 @@ impl View for ViewportView {
 }
 
 #[test]
-fn control_wheel_zooms_and_plain_wheel_pans_both_axes() {
+fn enabled_lightbox_zooms_and_pans_while_disabled_lightbox_ignores_wheel() {
     App::test((), |mut app| async move {
+        let flag = FeatureFlag::LightboxZoom.override_enabled(false);
         let state = ViewportState::default();
         let (window_id, view) = app.add_window(WindowStyle::NotStealFocus, |_| ViewportView {
-            state: state.clone(),
+            lightbox: Lightbox {
+                viewport: state.clone(),
+                ..Default::default()
+            },
         });
         view.update(&mut app, |_, ctx| ctx.notify());
         let presenter = app.presenter(window_id).unwrap();
+        app.update(|ctx| {
+            presenter.borrow_mut().dispatch_event(
+                Event::ScrollWheel {
+                    position: vec2f(200., 150.),
+                    delta: vec2f(0., 20.),
+                    precise: true,
+                    modifiers: ModifiersState {
+                        ctrl: true,
+                        ..Default::default()
+                    },
+                },
+                ctx,
+            );
+        });
+        assert_eq!(state.zoom.get(), 1.);
+
+        drop(flag);
+        let _flag = FeatureFlag::LightboxZoom.override_enabled(true);
+        view.update(&mut app, |_, ctx| ctx.notify());
         app.update(|ctx| {
             presenter.borrow_mut().dispatch_event(
                 Event::ScrollWheel {

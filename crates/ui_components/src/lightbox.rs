@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use pathfinder_geometry::vector::{Vector2F, vec2f};
+use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warpui_core::assets::asset_cache::AssetSource;
-use warpui_core::elements::{Dismiss, Shrinkable};
+use warpui_core::elements::{
+    CacheOption, Dismiss, DispatchEventResult, EventHandler, Image, Shrinkable,
+};
 use warpui_core::keymap::Keystroke;
 use warpui_core::prelude::stack::*;
 use warpui_core::prelude::*;
@@ -143,6 +146,7 @@ impl Component for Lightbox {
         let on_dismiss = params.on_dismiss;
         let image_count = params.images.len();
         let current_index = params.current_index;
+        let zoom_enabled = FeatureFlag::LightboxZoom.is_enabled();
 
         // Extract current image data via direct indexing.
         let current_image = params.images.get(current_index);
@@ -174,8 +178,27 @@ impl Component for Lightbox {
             (
                 Some(LightboxImageSource::Resolved { asset_source }),
                 CurrentImageState::Loaded { native_size },
-            ) => ImageViewport::new(asset_source.clone(), native_size, self.viewport.clone())
-                .finish(),
+            ) => {
+                if zoom_enabled {
+                    ImageViewport::new(asset_source.clone(), native_size, self.viewport.clone())
+                        .finish()
+                } else {
+                    let image = ConstrainedBox::new(
+                        Image::new(asset_source.clone(), CacheOption::Original)
+                            .contain()
+                            .layout_using_paint_bounds()
+                            .before_load(Align::new(loading_element(appearance)).finish())
+                            .finish(),
+                    )
+                    .with_max_width(native_size.x())
+                    .with_max_height(native_size.y())
+                    .finish();
+
+                    EventHandler::new(image)
+                        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                        .finish()
+                }
+            }
             // No images provided at all.
             _ if image_count == 0 => Text::new("No images", appearance.ui_font_family(), text_size)
                 .with_color(ColorU::white())
@@ -226,7 +249,7 @@ impl Component for Lightbox {
 
         // Stack the scrim, close button, and optional navigation arrows.
         let mut content = Stack::new().with_child(scrim);
-        if matches!(params.current_image_state, CurrentImageState::Loaded { .. }) {
+        if zoom_enabled && matches!(params.current_image_state, CurrentImageState::Loaded { .. }) {
             let mut controls = Flex::row().with_spacing(8.);
             for (button, label, factor) in [
                 (&self.zoom_out_button, "−", Some(0.8)),
