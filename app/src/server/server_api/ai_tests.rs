@@ -470,6 +470,13 @@ fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors(
                             "event_type": "run_future_state",
                             "occurred_at": "2026-12-01T00:00:04Z",
                             "detail": {}
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-5",
+                            "sender_run_id": "child-5",
+                            "event_type": "run_idle",
+                            "occurred_at": "2026-12-01T00:00:05Z"
                         }
                     ]
                 })
@@ -526,6 +533,13 @@ fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors(
                 event_type: PendingLifecycleEventType::Other("run_future_state".into()),
                 occurred_at: "2026-12-01T00:00:04Z".into(),
                 detail: Some(PendingLifecycleEventDetail::default()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-5".into(),
+                sender_run_id: "child-5".into(),
+                event_type: PendingLifecycleEventType::Succeeded,
+                occurred_at: "2026-12-01T00:00:05Z".into(),
+                detail: None,
             },
         ]
     );

@@ -417,7 +417,6 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         first_drained_rx.recv().await.unwrap();
         assert_eq!(ack_batches.load(Ordering::SeqCst), 1);
 
-        // Trigger a lifecycle-only AgentWake.
         incoming.send(agent_wake_prompt()).await.unwrap();
         let second = prompts.recv().await.unwrap();
         assert!(

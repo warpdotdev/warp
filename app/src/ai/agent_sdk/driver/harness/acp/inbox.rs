@@ -96,6 +96,41 @@ async fn drain(
     }
 }
 
+enum SubmitOutcome {
+    Accepted,
+    Retry,
+    Closed,
+}
+
+async fn submit_inbox_prompt(
+    prompts: &Sender<ExternalHarnessPrompt>,
+    startup_ready: &Sender<()>,
+    text: String,
+    opening_context: &mut Option<String>,
+) -> SubmitOutcome {
+    let text = with_opening_context(text, opening_context);
+    let (accepted, receipt) = async_channel::bounded(1);
+    let prompt = ExternalHarnessPrompt {
+        text,
+        attachments: Vec::new(),
+        participant_id: ParticipantId::new(),
+        base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
+        accepted: Some(accepted),
+    };
+    if prompts.send(prompt).await.is_err() {
+        return SubmitOutcome::Closed;
+    }
+    let _ = startup_ready.try_send(());
+    // ACP has no prompt registration ACK. A successful response, or an injected steer, proves
+    // acceptance; a dropped unsent prompt closes the receipt without accepting it.
+    if receipt.recv().await.is_err() {
+        Timer::after(RETRY_DELAY).await;
+        return SubmitOutcome::Retry;
+    }
+    *opening_context = None;
+    SubmitOutcome::Accepted
+}
+
 async fn drain_pending_inputs(
     server: &ServerApi,
     task_id: &AmbientAgentTaskId,
@@ -123,26 +158,18 @@ async fn drain_pending_inputs(
                 continue;
             }
         };
-        let text = with_opening_context(format_pending_agent_inputs(&inputs), opening_context);
-        let (accepted, receipt) = async_channel::bounded(1);
-        let prompt = ExternalHarnessPrompt {
-            text,
-            attachments: Vec::new(),
-            participant_id: ParticipantId::new(),
-            base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
-            accepted: Some(accepted),
-        };
-        if prompts.send(prompt).await.is_err() {
-            return false;
+        match submit_inbox_prompt(
+            prompts,
+            startup_ready,
+            format_pending_agent_inputs(&inputs),
+            opening_context,
+        )
+        .await
+        {
+            SubmitOutcome::Accepted => {}
+            SubmitOutcome::Retry => continue,
+            SubmitOutcome::Closed => return false,
         }
-        let _ = startup_ready.try_send(());
-        // ACP has no prompt registration ACK. A successful response, or an injected steer,
-        // proves acceptance; a dropped unsent prompt closes the receipt without accepting it.
-        if receipt.recv().await.is_err() {
-            Timer::after(RETRY_DELAY).await;
-            continue;
-        }
-        *opening_context = None;
 
         let mut message_ids = Vec::new();
         let mut lifecycle_event_ids = Vec::new();
@@ -197,26 +224,18 @@ async fn drain_messages_only(
                 continue;
             }
         };
-        let text = with_opening_context(format_agent_messages(&messages), opening_context);
-        let (accepted, receipt) = async_channel::bounded(1);
-        let prompt = ExternalHarnessPrompt {
-            text,
-            attachments: Vec::new(),
-            participant_id: ParticipantId::new(),
-            base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
-            accepted: Some(accepted),
-        };
-        if prompts.send(prompt).await.is_err() {
-            return false;
+        match submit_inbox_prompt(
+            prompts,
+            startup_ready,
+            format_agent_messages(&messages),
+            opening_context,
+        )
+        .await
+        {
+            SubmitOutcome::Accepted => {}
+            SubmitOutcome::Retry => continue,
+            SubmitOutcome::Closed => return false,
         }
-        let _ = startup_ready.try_send(());
-        // ACP has no prompt registration ACK. A successful response, or an injected steer,
-        // proves acceptance; a dropped unsent prompt closes the receipt without accepting it.
-        if receipt.recv().await.is_err() {
-            Timer::after(RETRY_DELAY).await;
-            continue;
-        }
-        *opening_context = None;
         for message in messages {
             loop {
                 match server

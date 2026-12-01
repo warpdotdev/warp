@@ -522,8 +522,8 @@ impl<'de> serde::Deserialize<'de> for PendingLifecycleEventType {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
         Ok(match value.as_str() {
-            "run_in_progress" => Self::InProgress,
-            "run_succeeded" => Self::Succeeded,
+            "run_in_progress" | "run_started" | "run_restarted" => Self::InProgress,
+            "run_succeeded" | "run_idle" => Self::Succeeded,
             "run_failed" => Self::Failed,
             "run_errored" => Self::Errored,
             "run_blocked" => Self::Blocked,
