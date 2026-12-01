@@ -13,7 +13,8 @@ use tokio::sync::Mutex;
 use vec1::vec1;
 use warp_errors::report_error;
 use warp_managed_secrets::client::IdentityTokenOptions;
-use warpui::{ModelContext, ModelHandle, SingletonEntity};
+use warpui::r#async::Timer;
+use warpui::{AppContext, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::server::server_api::managed_secrets::{
     AppManagedSecretManager as ManagedSecretManager, IdentityTokenUserFacingError,
@@ -93,6 +94,14 @@ impl std::error::Error for LoadAwsCredentialsError {}
 
 pub(crate) const AWS_BEDROCK_STS_AUDIENCE: &str = "sts.amazonaws.com";
 pub(crate) const BEDROCK_IDENTITY_TOKEN_DURATION: Duration = Duration::from_secs(60 * 60);
+
+/// How long before loaded local-chain credentials expire to reload them.
+const LOCAL_CHAIN_REFRESH_LEAD_TIME: Duration = Duration::from_secs(5 * 60);
+/// Floor on the pre-expiry reload delay, so credentials that arrive near or past expiry cannot
+/// cause a tight reload loop.
+const LOCAL_CHAIN_MIN_REFRESH_DELAY: Duration = Duration::from_secs(60);
+const LOCAL_CHAIN_INITIAL_RETRY_DELAY: Duration = Duration::from_secs(5 * 60);
+const LOCAL_CHAIN_MAX_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone)]
 pub(crate) struct BedrockOidcCredentialsConfig {
@@ -243,15 +252,15 @@ impl AwsCredentialRefresher for ApiKeyManager {
     }
 
     fn subscribe_to_settings_changes(&mut self, ctx: &mut ModelContext<Self>) {
-        // Subscribe to UserWorkspaces events to refresh AWS credentials when workspace settings change
-        // (this also initializes AWS credentials on app startup via TeamsChanged)
+        // `TeamsChanged` fires on every team metadata poll, not only on real changes, and also
+        // performs the initial load on app startup.
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |manager, _, event, ctx| {
             if matches!(
                 event,
                 UserWorkspacesEvent::UpdateWorkspaceSettingsSuccess
                     | UserWorkspacesEvent::TeamsChanged
             ) {
-                refresh_local_chain_aws_credentials(manager, ctx);
+                refresh_local_chain_aws_credentials_if_needed(manager, ctx);
             }
         });
 
@@ -269,12 +278,13 @@ impl AwsCredentialRefresher for ApiKeyManager {
     }
 }
 
-/// Refreshes AWS credentials from the local AWS SDK credential chain (~/.aws).
+/// Reloads AWS credentials from the local AWS SDK credential chain (~/.aws) now, resetting any
+/// pending reload and retry backoff. For explicit triggers: Bedrock settings changes, the Refresh
+/// button, and the auth-command detector.
 ///
 /// No-op under [`AwsCredentialsRefreshStrategy::OidcManaged`]: those credentials are minted and
-/// refreshed by the agent driver, which holds the role, region, task id, and request scope. This
-/// runs from ambient triggers (team metadata, settings changes, the auth-command detector) and
-/// must not overwrite a live STS session with the local chain's answer.
+/// refreshed by the agent driver, which holds the role, region, task id, and request scope. The
+/// local chain must not overwrite a live STS session with its answer.
 pub(crate) fn refresh_local_chain_aws_credentials(
     manager: &mut ApiKeyManager,
     ctx: &mut ModelContext<ApiKeyManager>,
@@ -282,42 +292,158 @@ pub(crate) fn refresh_local_chain_aws_credentials(
     if manager.aws_credentials_refresh_strategy() == AwsCredentialsRefreshStrategy::OidcManaged {
         return;
     }
+    manager.set_local_aws_reload_timer(None);
+    manager.set_local_aws_load_failures(0);
+    start_local_chain_aws_credentials_load(manager, ctx);
+}
 
-    // Credential loading is a background `ApiKeyManager` job with no window behind it, and
-    // there is one local AWS credential store, so it runs if any of the user's teams enables
-    // Bedrock. Whether a given request may then carry those credentials is decided separately.
-    let is_available =
-        UserWorkspaces::as_ref(ctx).is_aws_bedrock_credentials_enabled_for_any_team(ctx);
+/// Loads local-chain AWS credentials only when nothing is loaded, loading, or scheduled to
+/// reload. Loading can run the user's credential provider (e.g. a `credential_process` helper
+/// that prompts for approval), so team metadata polls must not repeat it; loaded credentials
+/// are instead kept fresh by the reload scheduled ahead of their expiry.
+fn refresh_local_chain_aws_credentials_if_needed(
+    manager: &mut ApiKeyManager,
+    ctx: &mut ModelContext<ApiKeyManager>,
+) {
+    if manager.aws_credentials_refresh_strategy() == AwsCredentialsRefreshStrategy::OidcManaged {
+        return;
+    }
+    if !is_local_chain_available(ctx) {
+        disable_local_chain_aws_credentials(manager, ctx);
+        return;
+    }
+    if local_chain_load_needed(
+        manager.aws_credentials_state(),
+        manager.has_local_aws_reload_timer(),
+    ) {
+        start_local_chain_aws_credentials_load(manager, ctx);
+    }
+}
 
-    if !is_available {
+fn local_chain_load_needed(state: &AwsCredentialsState, has_pending_reload: bool) -> bool {
+    if has_pending_reload {
+        return false;
+    }
+    match state {
+        AwsCredentialsState::Missing
+        | AwsCredentialsState::Disabled
+        | AwsCredentialsState::Failed { .. } => true,
+        AwsCredentialsState::Refreshing | AwsCredentialsState::Loaded { .. } => false,
+    }
+}
+
+/// Credential loading is a background `ApiKeyManager` job with no window behind it, and there
+/// is one local AWS credential store, so it runs if any of the user's teams enables Bedrock.
+/// Whether a given request may then carry those credentials is decided separately.
+fn is_local_chain_available(ctx: &AppContext) -> bool {
+    UserWorkspaces::as_ref(ctx).is_aws_bedrock_credentials_enabled_for_any_team(ctx)
+}
+
+fn disable_local_chain_aws_credentials(
+    manager: &mut ApiKeyManager,
+    ctx: &mut ModelContext<ApiKeyManager>,
+) {
+    manager.set_local_aws_reload_timer(None);
+    manager.set_local_aws_load_failures(0);
+    if *manager.aws_credentials_state() != AwsCredentialsState::Disabled {
         manager.set_aws_credentials_state(AwsCredentialsState::Disabled, ctx);
+    }
+}
+
+fn start_local_chain_aws_credentials_load(
+    manager: &mut ApiKeyManager,
+    ctx: &mut ModelContext<ApiKeyManager>,
+) {
+    if manager.aws_credentials_refresh_strategy() != AwsCredentialsRefreshStrategy::LocalChain {
+        return;
+    }
+    if !is_local_chain_available(ctx) {
+        disable_local_chain_aws_credentials(manager, ctx);
         return;
     }
 
     let profile = (*AISettings::as_ref(ctx).aws_bedrock_profile).clone();
-
     manager.set_aws_credentials_state(AwsCredentialsState::Refreshing, ctx);
-
-    // credential fetch from aws cli's disk cache
     let _ = ctx.spawn(
         async move { load_aws_credentials_from_sdk(&profile).await },
-        move |manager, result, ctx| {
-            // Ignore a local-chain result that completed after the agent driver switched to OIDC.
-            if manager.aws_credentials_refresh_strategy()
-                != AwsCredentialsRefreshStrategy::LocalChain
-            {
-                return;
-            }
-            let new_state = match result {
-                Ok(credentials) => AwsCredentialsState::Loaded {
+        apply_local_chain_load_result,
+    );
+}
+
+fn apply_local_chain_load_result(
+    manager: &mut ApiKeyManager,
+    result: Result<AwsCredentials, LoadAwsCredentialsError>,
+    ctx: &mut ModelContext<ApiKeyManager>,
+) {
+    // Ignore a local-chain result that completed after the agent driver switched to OIDC.
+    if manager.aws_credentials_refresh_strategy() != AwsCredentialsRefreshStrategy::LocalChain {
+        return;
+    }
+    if !is_local_chain_available(ctx) {
+        disable_local_chain_aws_credentials(manager, ctx);
+        return;
+    }
+
+    match result {
+        Ok(credentials) => {
+            manager.set_local_aws_load_failures(0);
+            let reload_delay = credentials
+                .expires_at()
+                .map(|expires_at| local_chain_refresh_delay(expires_at, SystemTime::now()));
+            manager.set_aws_credentials_state(
+                AwsCredentialsState::Loaded {
                     credentials,
                     loaded_at: SystemTime::now(),
                 },
-                Err(err) => aws_credentials_state_for_error(err),
-            };
-            manager.set_aws_credentials_state(new_state, ctx);
+                ctx,
+            );
+            match reload_delay {
+                Some(delay) => schedule_local_chain_reload(delay, manager, ctx),
+                None => manager.set_local_aws_reload_timer(None),
+            }
+        }
+        Err(err) => {
+            let failures = manager.local_aws_load_failures().saturating_add(1);
+            manager.set_local_aws_load_failures(failures);
+            let delay = local_chain_retry_delay(failures);
+            log::info!(
+                "Local AWS credential load failed ({failures} consecutive); retrying in {}s",
+                delay.as_secs()
+            );
+            manager.set_aws_credentials_state(aws_credentials_state_for_error(err), ctx);
+            schedule_local_chain_reload(delay, manager, ctx);
+        }
+    }
+}
+
+fn schedule_local_chain_reload(
+    delay: Duration,
+    manager: &mut ApiKeyManager,
+    ctx: &mut ModelContext<ApiKeyManager>,
+) {
+    let timer = ctx.spawn(
+        async move { Timer::after(delay).await },
+        |manager, _, ctx| {
+            manager.set_local_aws_reload_timer(None);
+            start_local_chain_aws_credentials_load(manager, ctx);
         },
     );
+    manager.set_local_aws_reload_timer(Some(timer));
+}
+
+fn local_chain_refresh_delay(expires_at: SystemTime, now: SystemTime) -> Duration {
+    expires_at
+        .checked_sub(LOCAL_CHAIN_REFRESH_LEAD_TIME)
+        .and_then(|fire_at| fire_at.duration_since(now).ok())
+        .unwrap_or(Duration::ZERO)
+        .max(LOCAL_CHAIN_MIN_REFRESH_DELAY)
+}
+
+fn local_chain_retry_delay(consecutive_failures: u32) -> Duration {
+    let doublings = consecutive_failures.saturating_sub(1).min(16);
+    LOCAL_CHAIN_INITIAL_RETRY_DELAY
+        .saturating_mul(1 << doublings)
+        .min(LOCAL_CHAIN_MAX_RETRY_DELAY)
 }
 
 /// Refreshes credentials via OIDC identity token + STS AssumeRoleWithWebIdentity.

@@ -13,6 +13,8 @@ use uuid::Uuid;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
 use warp_multi_agent_api as api;
+#[cfg(not(target_family = "wasm"))]
+use warpui_core::r#async::SpawnedFutureHandle;
 use warpui_core::{Entity, ModelContext, SingletonEntity};
 use warpui_extras::secure_storage::{self, AppContextExt};
 
@@ -601,6 +603,13 @@ pub struct ApiKeyManager {
     pub(crate) geap_last_mint_failure: Option<SystemTime>,
     pub(crate) aws_credentials_state: AwsCredentialsState,
     aws_credentials_refresh_strategy: AwsCredentialsRefreshStrategy,
+    /// The pending one-shot reload of local-chain AWS credentials: either ahead of the loaded
+    /// credentials' expiry, or a retry after a failed load.
+    #[cfg(not(target_family = "wasm"))]
+    local_aws_reload_timer: Option<SpawnedFutureHandle>,
+    /// Consecutive failed local-chain AWS credential loads, which sizes the retry backoff.
+    #[cfg(not(target_family = "wasm"))]
+    local_aws_load_failures: u32,
     /// In-memory Gemini Enterprise (GEAP) credential state.
     pub(crate) geap_credentials_state: GeapCredentialsState,
     secure_storage_write_version: u64,
@@ -681,6 +690,10 @@ impl ApiKeyManager {
             geap_last_mint_failure: None,
             aws_credentials_state: AwsCredentialsState::Missing,
             aws_credentials_refresh_strategy: AwsCredentialsRefreshStrategy::default(),
+            #[cfg(not(target_family = "wasm"))]
+            local_aws_reload_timer: None,
+            #[cfg(not(target_family = "wasm"))]
+            local_aws_load_failures: 0,
             geap_credentials_state: GeapCredentialsState::Missing,
             secure_storage_write_version: 0,
             grok_secure_storage_write_version: 0,
@@ -1109,8 +1122,36 @@ impl ApiKeyManager {
     ) {
         if self.aws_credentials_refresh_strategy != strategy {
             self.aws_credentials_refresh_strategy = strategy;
+            #[cfg(not(target_family = "wasm"))]
+            {
+                self.set_local_aws_reload_timer(None);
+                self.local_aws_load_failures = 0;
+            }
             self.set_aws_credentials_state(AwsCredentialsState::Missing, ctx);
         }
+    }
+
+    /// Replaces the pending local-chain AWS credential reload, aborting the previous one.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn set_local_aws_reload_timer(&mut self, timer: Option<SpawnedFutureHandle>) {
+        if let Some(previous) = std::mem::replace(&mut self.local_aws_reload_timer, timer) {
+            previous.abort();
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn has_local_aws_reload_timer(&self) -> bool {
+        self.local_aws_reload_timer.is_some()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn local_aws_load_failures(&self) -> u32 {
+        self.local_aws_load_failures
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn set_local_aws_load_failures(&mut self, failures: u32) {
+        self.local_aws_load_failures = failures;
     }
 
     /// Builds the `CustomModelProviders` registry that ships with every agent request.
