@@ -2250,7 +2250,7 @@ impl ServerApi {
         task_id: &AmbientAgentTaskId,
         message_ids: &[String],
         lifecycle_event_ids: &[String],
-    ) -> anyhow::Result<(), anyhow::Error> {
+    ) -> anyhow::Result<()> {
         if message_ids.is_empty() && lifecycle_event_ids.is_empty() {
             return Ok(());
         }

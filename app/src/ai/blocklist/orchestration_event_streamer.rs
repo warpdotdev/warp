@@ -1844,31 +1844,34 @@ impl OrchestrationEventStreamer {
             }
 
             let server_api = self.server_api.clone();
-            let message_ids = newly_confirmed_message_ids.clone();
-            let lifecycle_event_ids = newly_confirmed_lifecycle_event_ids.clone();
             ctx.spawn(
                 async move {
-                    server_api
+                    let result = server_api
                         .mark_agent_inputs_delivered_for_task(
                             &task_id,
-                            &message_ids,
-                            &lifecycle_event_ids,
+                            &newly_confirmed_message_ids,
+                            &newly_confirmed_lifecycle_event_ids,
                         )
-                        .await
+                        .await;
+                    (
+                        result,
+                        newly_confirmed_message_ids,
+                        newly_confirmed_lifecycle_event_ids,
+                    )
                 },
-                move |me, result, _| {
+                move |me, (result, message_ids, lifecycle_event_ids), _| {
                     if let Err(err) = result {
                         log::warn!(
                             "Failed to confirm delivery for {} agent message(s) and {} lifecycle event(s): {err:#}",
-                            newly_confirmed_message_ids.len(),
-                            newly_confirmed_lifecycle_event_ids.len(),
+                            message_ids.len(),
+                            lifecycle_event_ids.len(),
                         );
                         // Remove failed IDs so a subsequent exchange update retries confirmation.
                         if let Some(stream) = me.streams.get_mut(&conversation_id) {
-                            for id in &newly_confirmed_message_ids {
+                            for id in &message_ids {
                                 stream.confirmed_message_ids.remove(id);
                             }
-                            for id in &newly_confirmed_lifecycle_event_ids {
+                            for id in &lifecycle_event_ids {
                                 stream.confirmed_lifecycle_event_ids.remove(id);
                             }
                         }

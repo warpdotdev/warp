@@ -311,10 +311,44 @@ fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
         let mut response = execution_bootstrap_response();
         response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
             json!(selected);
-        let request = mock_execution_bootstrap(response, "token-success", false);
+        let request = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2")
+                .match_query(Matcher::UrlEncoded(
+                    "op".into(),
+                    "ExecutionBootstrap".into(),
+                ))
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {
+                        "executionId": "1",
+                        "supportsDeferredRepositories": false,
+                        "supportsSessionLifecycleEvents": true,
+                        "secretsInput": {
+                            "taskId": "task-one",
+                            "workloadToken": "token-lifecycle-owner"
+                        },
+                        "taskInput": {"taskId": "task-one"}
+                    }
+                })))
+                .match_request(|request| {
+                    let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let query = body["query"].as_str().unwrap();
+                    query.contains("sessionLifecycleEvents")
+                })
+                .with_status(200)
+                .with_body(response.to_string())
+                .expect(1)
+                .create()
+        };
         let api = execution_bootstrap_server_api();
-        block_on(api.get_execution_bootstrap("task-one", "1", "token-success".into(), false))
-            .unwrap();
+        block_on(api.get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-lifecycle-owner".into(),
+            false,
+        ))
+        .unwrap();
 
         assert_eq!(api.uses_session_lifecycle_events("task-one"), selected);
         assert!(!api.uses_session_lifecycle_events("another-task"));

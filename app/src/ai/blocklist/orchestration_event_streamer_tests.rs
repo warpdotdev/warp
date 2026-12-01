@@ -4154,6 +4154,7 @@ async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &st
     request.assert();
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn exchange_echoing_messages_and_events(
     message_ids: &[&str],
     event_ids: &[&str],
