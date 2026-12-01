@@ -232,7 +232,7 @@ async fn report_video(
 ) -> Result<ReportArtifactResponse> {
     let request = FileArtifactUploadRequest {
         path: args.path.clone(),
-        run_id: Some(task_id.clone()),
+        run_id: Some(task_id),
         conversation_id: None,
         title: args.title,
         description: args.description,
@@ -322,13 +322,51 @@ fn pr_media_markdown(
                     ctx.terminate_app(TerminationMode::ForceTerminate, None);
                 }
                 Err(err) => {
-                    super::report_fatal_error(err, ctx);
+                    report_media_command_error(
+                        err,
+                        "Pull request media is",
+                        "pr-media-markdown",
+                        ctx,
+                    );
                 }
             },
         );
     });
 
     Ok(())
+}
+
+/// Ends a media command that failed. A server that predates the command's endpoint, or has the
+/// feature turned off, is expected while this rolls out, so it gets a plain message instead of
+/// the fatal-error report.
+fn report_media_command_error(
+    err: anyhow::Error,
+    subject: &str,
+    command: &str,
+    ctx: &mut AppContext,
+) {
+    match unavailable_on_server_error(&err, subject, command) {
+        Some(unavailable) => {
+            ctx.terminate_app(TerminationMode::ForceTerminate, Some(Err(unavailable)));
+        }
+        None => super::report_fatal_error(err, ctx),
+    }
+}
+
+/// The error to show in place of `err` when it is the server answering 404 for `command`, which
+/// both a server without the endpoint and one with the feature turned off do. `subject` names
+/// what is unavailable, with its verb (for example "Media artifact links are").
+fn unavailable_on_server_error(
+    err: &anyhow::Error,
+    subject: &str,
+    command: &str,
+) -> Option<anyhow::Error> {
+    is_http_status(err, 404).then(|| {
+        anyhow::anyhow!(
+            "{subject} not available: this Warp server answered 404 Not Found, which usually \
+             means it predates `harness-support {command}` or has the feature turned off."
+        )
+    })
 }
 
 const PR_DESCRIPTION_ARTIFACTS_START: &str = "<!-- warp:pr-description-artifacts start -->";
@@ -361,12 +399,6 @@ fn render_pr_media_markdown(media: &PullRequestMediaMarkdown) -> String {
     out
 }
 
-/// What the user is told when the server answers 404 for media artifact links. A server that
-/// predates the endpoint and one with the feature turned off both answer that way.
-const MEDIA_ARTIFACT_LINKS_UNAVAILABLE: &str = "Media artifact links are not available: this \
-    Warp server answered 404 Not Found, so it either predates `harness-support \
-    media-artifact-links` or has the feature turned off. No links were returned.";
-
 /// Print shareable links for the screenshots and video recordings the run reported.
 fn media_artifact_links(
     runner: ModelHandle<HarnessSupportRunner>,
@@ -396,16 +428,13 @@ fn media_artifact_links(
                     println!("{output}");
                     ctx.terminate_app(TerminationMode::ForceTerminate, None);
                 }
-                // An older server is expected while this rolls out, so it gets a plain message
-                // instead of the fatal-error report.
-                Err(err) if is_http_status(&err, 404) => {
-                    ctx.terminate_app(
-                        TerminationMode::ForceTerminate,
-                        Some(Err(anyhow::anyhow!(MEDIA_ARTIFACT_LINKS_UNAVAILABLE))),
-                    );
-                }
                 Err(err) => {
-                    super::report_fatal_error(err, ctx);
+                    report_media_command_error(
+                        err,
+                        "Media artifact links are",
+                        "media-artifact-links",
+                        ctx,
+                    );
                 }
             },
         );

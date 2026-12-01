@@ -1,7 +1,9 @@
 ---
 name: oz-report-pr
-description: Report a pull request back to the Oz platform after creating one.
+description: Report a pull request back to the Oz platform after creating one, and get the managed artifacts block (screenshots, video recordings, plans) that belongs in its description when creating the pull request or refreshing its artifacts.
 ---
+## Report the pull request
+
 After creating a pull request, report it to Oz by running:
 
 ```sh
@@ -10,4 +12,17 @@ After creating a pull request, report it to Oz by running:
 
 Replace `<url>` with the full pull request URL and `<branch>` with the branch name.
 
-If you reported screenshots or video recordings during this task (see the oz-browser-verification skill), run `"$OZ_CLI" harness-support pr-media-markdown` before writing the pull request body and insert the blocks it prints above the attribution line, videos above screenshots. Re-run it and replace the whole managed block whenever you report new captures.
+## Artifacts block in the pull request description
+
+The pull request description carries one managed artifacts block holding the video recordings, screenshots and plans this run produced. When creating a pull request or refreshing its managed artifacts (for example after reporting more screenshots or recordings), run:
+
+```sh
+"$OZ_CLI" harness-support pr-media-markdown
+```
+
+- It prints the complete block, from `<!-- warp:pr-description-artifacts start -->` to `<!-- warp:pr-description-artifacts end -->`, with its contents already in the required order: video recordings, then screenshots, then plans. Put it in the pull request description verbatim. Do not edit or reorder it, and do not wrap it in another pair of markers.
+- Always include the block, even when it is empty. If the pull request already exists and its description has no block yet, edit the description to add it.
+- Anything printed after the end marker is regression context. Paste it verbatim after the block, outside it, as the last content of the description. The only thing that may follow it is an attribution line your instructions tell you to put at the very bottom.
+- When refreshing, fetch the current pull request description and replace only the complete block, start marker through end marker, with the newly printed one, preserving every byte outside it. Keep at most one block.
+- The block only contains media that was published to this run: screenshots reported with the `report_screenshot` tool and recordings published by `stop_recording`. An image a tool merely showed you, or a file uploaded as a plain artifact, does not appear in it.
+- If the command fails, for example because this Warp server does not support it, write the description without the block. Do not write the markers or the media markdown by hand.

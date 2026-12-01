@@ -67,7 +67,11 @@ fn image_file_suffix(mime_type: &str) -> &'static str {
 
 /// Arguments for `harness-support report-artifact screenshot`, which authenticates with the
 /// `WARP_API_KEY` in its environment.
-pub(crate) fn report_screenshot_args(file: &Path, run_id: &str, description: &str) -> Vec<OsString> {
+pub(crate) fn report_screenshot_args(
+    file: &Path,
+    run_id: &str,
+    description: &str,
+) -> Vec<OsString> {
     vec![
         "harness-support".into(),
         "--run-id".into(),

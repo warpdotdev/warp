@@ -267,7 +267,9 @@ async fn screenshots_are_reported_through_the_cli_with_their_exact_bytes() {
         ]
     );
     assert_eq!(
-        image_path.extension().and_then(|extension| extension.to_str()),
+        image_path
+            .extension()
+            .and_then(|extension| extension.to_str()),
         Some("png")
     );
     assert!(!image_path.exists(), "the temporary image is cleaned up");

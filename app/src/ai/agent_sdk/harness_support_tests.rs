@@ -1,14 +1,45 @@
 use warp_cli::harness_support::ReportShutdownArgs;
+use warp_server_client::HttpStatusError;
 
 #[cfg(target_os = "linux")]
 use super::kernel_log_commands;
 use super::{
     OomDetectionResult, apply_oom_classification, detect_oom_shutdown, oom_kill_line_matches_pid,
-    render_media_artifact_links, render_pr_media_markdown,
+    render_media_artifact_links, render_pr_media_markdown, unavailable_on_server_error,
 };
 use crate::server::server_api::harness_support::{
     MediaArtifactLink, MediaArtifactLinks, PlanArtifactLink, PullRequestMediaMarkdown,
 };
+
+fn server_error(status: u16, body: &str) -> anyhow::Error {
+    anyhow::Error::new(HttpStatusError::new(status, body.to_string())).context("API request failed")
+}
+
+#[test]
+fn a_404_from_the_server_is_reported_as_the_command_being_unavailable() {
+    let err = server_error(404, "404 page not found");
+
+    let unavailable =
+        unavailable_on_server_error(&err, "Media artifact links are", "media-artifact-links")
+            .expect("a 404 means the server does not offer the command");
+
+    assert_eq!(
+        unavailable.to_string(),
+        "Media artifact links are not available: this Warp server answered 404 Not Found, which \
+         usually means it predates `harness-support media-artifact-links` or has the feature \
+         turned off."
+    );
+}
+
+#[test]
+fn other_server_errors_are_not_reported_as_the_command_being_unavailable() {
+    let err = server_error(403, r#"{"error":"forbidden"}"#);
+
+    assert!(
+        unavailable_on_server_error(&err, "Media artifact links are", "media-artifact-links")
+            .is_none()
+    );
+}
 
 fn pr_media(
     video_markdown: &str,
