@@ -46,6 +46,8 @@ pub struct ComputerUseMcpConfig {
     pub settle_delay: Duration,
     /// Where finished screen recordings go. `None` disables the recording tools.
     pub recording: Option<RecordingDestination>,
+    /// Whether finalized recordings include the branded end card.
+    pub recording_end_card: bool,
 }
 
 /// A failure the model can act on, reported as an error result of the tool call rather than as

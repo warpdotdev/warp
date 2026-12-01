@@ -597,6 +597,9 @@ pub enum FeatureFlag {
     /// Enables video recording of computer-use sessions for cloud agents.
     VideoRecording,
 
+    /// Appends a branded end card to computer-use recordings.
+    VideoRecordingEndCard,
+
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
     /// [`FeatureFlag::VideoRecording`]. Windows capture is newer and less proven than the
     /// macOS/Linux ffmpeg paths, so it rolls out and can be killed independently of them.
@@ -875,6 +878,8 @@ pub enum FeatureFlag {
     NamedAgents,
     /// Loads server-owned execution settings for paired cloud agent launches.
     CloudAgentExecutionConfig,
+    /// Delivers cloud agent messages through typed shared-session wakes.
+    SessionAgentMessages,
     /// Enables on-demand Factory repository checkouts and their credential scope.
     FactoryDeferredRepositories,
     /// Gates the driver behavior that writes GitHub credentials to disk
@@ -1069,6 +1074,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::LocalComputerUse,
     FeatureFlag::ComputerUseMcp,
     FeatureFlag::VideoRecording,
+    FeatureFlag::VideoRecordingEndCard,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::OzLaunchModal,
     // These are enabled via 100% experiment on prod warp-server,
@@ -1098,9 +1104,10 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::CtrlCCancelsThirdPartyHarness,
     FeatureFlag::WarpingModelName,
     FeatureFlag::StoredScreenshots,
-    FeatureFlag::PreviewUrlsMcp,
     FeatureFlag::GitMirrorCache,
     FeatureFlag::AgentPromptSteering,
+    FeatureFlag::CwdScopedCloudSkills,
+    FeatureFlag::SessionAgentMessages,
 ];
 
 /// Features enabled for feature preview build users (e.g.: Friends of Warp).

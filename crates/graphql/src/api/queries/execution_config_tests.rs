@@ -9,6 +9,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
         let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
             execution_id: "execution".into(),
             supports_deferred_repositories,
+            supports_session_agent_messages: supports_deferred_repositories,
             secrets_input: TaskSecretsInput {
                 task_id: "task".into(),
                 workload_token: "token".to_owned(),
@@ -57,6 +58,12 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             supports_deferred_repositories
         );
         assert!(query.contains("supportsAgentHooks: true"));
+        assert_eq!(
+            query
+                .lines()
+                .any(|line| line.trim() == "sessionAgentMessages"),
+            supports_deferred_repositories
+        );
         for field in ["agentHookSources", "onAsk", "strict"] {
             assert!(query.contains(field), "missing {field}");
         }
@@ -100,8 +107,18 @@ fn configuration_json() -> serde_json::Value {
         "skipInitialTurn": false,
         "idleOnCompleteSeconds": null,
         "idleOnFailSeconds": null,
-        "snapshotDisabled": false
+        "snapshotDisabled": false,
+        "agentHookSources": []
     })
+}
+
+/// A pre-warmed assignment carries every field the server knows, including ones added after this
+/// client was built, so a field the fragment does not select must not fail decoding.
+#[test]
+fn a_field_this_client_does_not_select_is_ignored() {
+    let mut json = configuration_json();
+    json["addedByANewerServer"] = serde_json::json!("value");
+    serde_json::from_value::<super::ExecutionConfiguration>(json).expect("decodes");
 }
 
 #[test]
