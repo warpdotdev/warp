@@ -94,6 +94,41 @@ fn pr_media_block_orders_videos_screenshots_and_plans_with_regressions_after_it(
 }
 
 #[test]
+fn pr_media_output_ends_on_the_last_line_of_the_regressions_section() {
+    let media = pr_media(
+        "",
+        "",
+        "## Runs addressed\n\
+         \n\
+         Self-improvement runs investigate scorer failures and may update agent instructions. \
+         Counts are consumed failure scores, not measured improvements.\n\
+         \n\
+         | Scorer | Consumed failures | Failed runs addressed |\n\
+         | --- | ---: | --- |\n\
+         | Accuracy | 2 | run-a, run-b |\n\
+         \n\
+         \n",
+        Vec::new(),
+    );
+
+    assert_eq!(
+        render_pr_media_markdown(&media),
+        "<!-- warp:pr-description-artifacts start -->\n\
+         \n\
+         <!-- warp:pr-description-artifacts end -->\n\
+         \n\
+         ## Runs addressed\n\
+         \n\
+         Self-improvement runs investigate scorer failures and may update agent instructions. \
+         Counts are consumed failure scores, not measured improvements.\n\
+         \n\
+         | Scorer | Consumed failures | Failed runs addressed |\n\
+         | --- | ---: | --- |\n\
+         | Accuracy | 2 | run-a, run-b |\n"
+    );
+}
+
+#[test]
 fn pr_media_block_is_present_when_there_is_nothing_to_put_in_it() {
     let media = pr_media("", "", "", Vec::new());
 

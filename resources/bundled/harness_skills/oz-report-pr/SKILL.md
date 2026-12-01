@@ -20,9 +20,10 @@ The pull request description carries one managed artifacts block holding the vid
 "$OZ_CLI" harness-support pr-media-markdown
 ```
 
-- It prints the complete block, from `<!-- warp:pr-description-artifacts start -->` to `<!-- warp:pr-description-artifacts end -->`, with its contents already in the required order: video recordings, then screenshots, then plans. Put it in the pull request description verbatim. Do not edit or reorder it, and do not wrap it in another pair of markers.
-- Always include the block, even when it is empty. If the pull request already exists and its description has no block yet, edit the description to add it.
-- Anything printed after the end marker is regression context. Paste it verbatim after the block, outside it, as the last content of the description. The only thing that may follow it is an attribution line your instructions tell you to put at the very bottom.
-- When refreshing, fetch the current pull request description and replace only the complete block, start marker through end marker, with the newly printed one, preserving every byte outside it. Keep at most one block.
+- It prints the complete block, from `<!-- warp:pr-description-artifacts start -->` to `<!-- warp:pr-description-artifacts end -->`, with its contents already in the required order: video recordings, then screenshots, then plans. Put what it prints at the end of the pull request description, verbatim, after the body you write. Do not edit or reorder it, and do not wrap it in another pair of markers.
+- Any attribution line your instructions ask for (for example a "This PR was created by Warp" line) is part of the body you write: put it at the end of that body, above the block, never below it.
+- Always include the block, even when it is empty. If the pull request already exists and its description has no block yet, edit the description to add it at the end.
+- Anything printed after the end marker is regression context. Keep it where it is printed: after the block, outside it, with nothing but blank lines between the end marker and it. It must be the very last content of the description. Add nothing after its last line, not even a blank line.
+- When refreshing, fetch the current pull request description and replace only the complete block, start marker through end marker, with the newly printed block, preserving every byte outside it. Keep at most one block.
 - The block only contains media that was published to this run: screenshots reported with the `report_screenshot` tool and recordings published by `stop_recording`. An image a tool merely showed you, or a file uploaded as a plain artifact, does not appear in it.
 - If the command fails, for example because this Warp server does not support it, write the description without the block. Do not write the markers or the media markdown by hand.

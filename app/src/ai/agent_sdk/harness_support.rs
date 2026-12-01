@@ -391,6 +391,8 @@ fn render_pr_media_markdown(media: &PullRequestMediaMarkdown) -> String {
         sections.push(plans);
     }
     sections.push(PR_DESCRIPTION_ARTIFACTS_END.to_owned());
+    // warp-server's self-improvement PR validator rejects a description with anything after the
+    // last line of the regressions section, a blank line included, so the output ends on it.
     if !media.regressions_markdown.trim().is_empty() {
         sections.push(media.regressions_markdown.trim_end().to_owned());
     }
