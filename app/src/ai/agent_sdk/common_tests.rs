@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use clap::Parser;
+use warp_cli::agent::{AgentCommand, Harness, RunAgentArgs};
 use warp_cli::environment::EnvironmentCreateArgs;
+use warp_cli::{Args, CliCommand, Command};
 use warpui::App;
 
 use super::{
@@ -320,6 +323,132 @@ fn add_model_validation_models(app: &mut App, teams: Vec<Team>) {
         AIExecutionProfilesModel::new(&LaunchMode::new_for_unit_test(), ctx)
     });
     app.add_singleton_model(LLMPreferences::new);
+}
+
+fn local_run_args() -> RunAgentArgs {
+    let parsed = Args::try_parse_from(["oz", "agent", "run", "--prompt", "test"]).unwrap();
+    let Some(Command::CommandLine(command)) = parsed.command() else {
+        panic!("expected CLI command");
+    };
+    let CliCommand::Agent(AgentCommand::Run(args)) = command.as_ref() else {
+        panic!("expected agent run");
+    };
+    args.clone()
+}
+
+#[test]
+fn local_run_resolves_retired_model_from_cli() {
+    App::test((), |mut app| async move {
+        let team_uid = ServerId::from(7);
+        add_model_validation_models(
+            &mut app,
+            vec![team_with_agent_model(team_uid, "claude-5-5-sonnet-high")],
+        );
+        let mut args = local_run_args();
+        args.model.model = Some("claude-4-5-sonnet".into());
+
+        let (config, task) = app.update(|ctx| {
+            super::super::build_merged_config_and_task(
+                &args,
+                &None,
+                &args.prompt_arg.to_prompt(),
+                Some(&HeadlessTeamScope::Team(team_uid)),
+                ctx,
+            )
+            .unwrap()
+        });
+
+        assert_eq!(task.model.unwrap().as_str(), "claude-5-5-sonnet-high");
+        assert_eq!(config.model_id.as_deref(), Some("claude-5-5-sonnet-high"));
+        assert_eq!(args.model.model.as_deref(), Some("claude-4-5-sonnet"));
+    });
+}
+
+#[test]
+fn local_run_resolves_retired_thinking_model_without_rewriting_config_file() {
+    App::test((), |mut app| async move {
+        let team_uid = ServerId::from(7);
+        add_model_validation_models(
+            &mut app,
+            vec![team_with_agent_model(team_uid, "claude-5-5-sonnet-max")],
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("agent.json");
+        let contents = r#"{"model_id":"claude-4-5-sonnet-thinking"}"#;
+        std::fs::write(&path, contents).unwrap();
+        let mut args = local_run_args();
+        args.config_file.file = Some(path.clone());
+
+        let (config, task) = app.update(|ctx| {
+            super::super::build_merged_config_and_task(
+                &args,
+                &None,
+                &args.prompt_arg.to_prompt(),
+                Some(&HeadlessTeamScope::Team(team_uid)),
+                ctx,
+            )
+            .unwrap()
+        });
+
+        assert_eq!(task.model.unwrap().as_str(), "claude-5-5-sonnet-max");
+        assert_eq!(config.model_id.as_deref(), Some("claude-5-5-sonnet-max"));
+        assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
+    });
+}
+
+#[test]
+fn local_run_rejects_retired_model_when_replacement_is_not_in_selected_team() {
+    App::test((), |mut app| async move {
+        let team_uid = ServerId::from(7);
+        add_model_validation_models(
+            &mut app,
+            vec![
+                team_with_agent_model(team_uid, "team-model"),
+                team_with_agent_model(ServerId::from(8), "claude-5-5-sonnet-high"),
+            ],
+        );
+        let mut args = local_run_args();
+        args.model.model = Some("claude-4-5-sonnet".into());
+
+        let result = app.update(|ctx| {
+            super::super::build_merged_config_and_task(
+                &args,
+                &None,
+                &args.prompt_arg.to_prompt(),
+                Some(&HeadlessTeamScope::Team(team_uid)),
+                ctx,
+            )
+        });
+
+        assert!(result.is_err());
+    });
+}
+
+#[test]
+fn local_run_preserves_third_party_harness_model() {
+    App::test((), |mut app| async move {
+        add_model_validation_models(&mut app, vec![]);
+        let mut args = local_run_args();
+        args.harness = Harness::Claude;
+        args.model.model = Some("claude-4-5-sonnet".into());
+
+        let (config, task) = app.update(|ctx| {
+            super::super::build_merged_config_and_task(
+                &args,
+                &None,
+                &args.prompt_arg.to_prompt(),
+                None,
+                ctx,
+            )
+            .unwrap()
+        });
+
+        assert!(task.model.is_none());
+        assert_eq!(
+            config.harness.unwrap().model_id.as_deref(),
+            Some("claude-4-5-sonnet")
+        );
+    });
 }
 
 #[test]

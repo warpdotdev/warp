@@ -35,6 +35,14 @@ use crate::workspaces::user_workspaces::{SoleTeamError, TeamScope, UserWorkspace
 /// How long to wait for workspace metadata to refresh.
 pub const WORKSPACE_METADATA_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub(super) fn resolve_runtime_model_id(model_id: &str) -> &str {
+    match model_id {
+        "claude-4-5-sonnet" => "claude-5-5-sonnet-high",
+        "claude-4-5-sonnet-thinking" => "claude-5-5-sonnet-max",
+        _ => model_id,
+    }
+}
+
 pub fn validate_agent_mode_base_model_id(
     model_id: &str,
     ctx: &AppContext,

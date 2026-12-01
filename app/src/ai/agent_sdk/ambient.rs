@@ -527,6 +527,7 @@ impl AmbientAgentRunner {
                 match merged_config
                     .model_id
                     .as_deref()
+                    .map(super::common::resolve_runtime_model_id)
                     .map(|model_id| {
                         super::common::validate_agent_mode_base_model_id_for_scope(
                             model_id,

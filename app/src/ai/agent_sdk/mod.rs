@@ -509,6 +509,7 @@ fn build_merged_config_and_task(
         .model_id
         .as_deref()
         .filter(|_| args.harness == Harness::Oz)
+        .map(common::resolve_runtime_model_id)
         .map(|model_id| match local_run_team_scope {
             Some(team_scope) => {
                 common::validate_agent_mode_base_model_id_for_scope(model_id, team_scope, ctx)
@@ -569,6 +570,7 @@ fn build_server_side_task(
         args.model
             .model
             .as_deref()
+            .map(common::resolve_runtime_model_id)
             .map(|model_id| common::validate_agent_mode_base_model_id(model_id, ctx))
             .transpose()?
     } else {
@@ -686,6 +688,7 @@ fn build_execution_task_and_options(
         config
             .model_id
             .as_deref()
+            .map(common::resolve_runtime_model_id)
             .map(|id| common::validate_execution_model_id(id, &team_scope, ctx))
             .transpose()?
     } else {
