@@ -1593,9 +1593,10 @@ const COMPUTER_USE_MCP_ENV_VARS: &[&str] = &[
 ];
 
 /// Variables the computer use MCP server needs from the harness's environment: the Warp CLI that
-/// uploads recordings authenticates with the API key, proves it belongs to the run with the
-/// workload token on platforms that supply one through the environment, only reaches a server
-/// behind IAP as the run it finds in its environment, and honors the server URL overrides.
+/// uploads recordings and screenshots authenticates with the API key, proves it belongs to the
+/// run with the workload token on platforms that supply one through the environment, only reaches
+/// a server behind IAP as the run it finds in its environment, and honors the server URL
+/// overrides.
 const COMPUTER_USE_MCP_FORWARDED_ENV_VARS: &[&str] = &[
     "WARP_API_KEY",
     "WARP_WORKLOAD_TOKEN",
@@ -1711,8 +1712,9 @@ fn attach_computer_use_mcp(servers: &mut ResolvedMCPServers, server: JSONMCPServ
 }
 
 /// Builds the stdio MCP server entry that serves computer use to `harness` from the CLI at
-/// `cli_path`, or `None` when `harness` can't be given the server. Screen recordings are attached
-/// to `run_id` when there is one, and saved locally otherwise.
+/// `cli_path`, or `None` when `harness` can't be given the server. Screen recordings and reported
+/// screenshots are attached to `run_id` when there is one; otherwise recordings are saved locally
+/// and screenshots can't be reported.
 fn computer_use_mcp_server(
     harness: Harness,
     cli_path: String,
@@ -1726,7 +1728,8 @@ fn computer_use_mcp_server(
         .to_vec();
     if !recording_enabled {
         args.push("--no-recording".to_owned());
-    } else if let Some(run_id) = run_id {
+    }
+    if let Some(run_id) = run_id {
         args.extend(["--run-id".to_owned(), run_id]);
     }
     Some(JSONMCPServer {
