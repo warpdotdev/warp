@@ -8,26 +8,24 @@ use warp_core::channel::ChannelState;
 use warpui::r#async::FutureExt as _;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
-use super::super::{RecoveryBudget, ResponseStream, ResponseStreamEvent};
-use crate::ai::agent::api::RequestParams;
+use super::{BlocklistAIController, RecoveryBudget, RequestInput, ResponseStreamId};
 use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
 use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentActionResultType, AIAgentInput, AIIdentifiers,
+    AIAgentActionId, AIAgentActionResult, AIAgentActionResultType, AIAgentInput,
     CancellationReason, WaitForEventsResult,
 };
 use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
+use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::server::server_api::ServerApiProvider;
-use crate::server::team_scope::RequestTeamScope;
-use crate::test_util::terminal::initialize_app_for_terminal_view;
-use crate::workspaces::user_workspaces::TeamlessScopeForTest;
+use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
 const PROGRESS_OK: &[u8] = br#"{"data":{"updateAgentTask":{"__typename":"UpdateAgentTaskOutput","responseContext":{"serverVersion":null}}}}"#;
 const PROGRESS_ERROR: &[u8] = br#"{"errors":[{"message":"execution is no longer active"}]}"#;
 
 struct WaitingRun {
+    controller: ModelHandle<BlocklistAIController>,
     conversation_id: AIConversationId,
     terminal_id: EntityId,
     task_id: AmbientAgentTaskId,
@@ -36,6 +34,8 @@ struct WaitingRun {
 impl WaitingRun {
     async fn new(app: &mut App) -> Self {
         initialize_app_for_terminal_view(app);
+        let terminal = add_window_with_terminal(app, None);
+        let controller = terminal.read(app, |view, _| view.ai_controller().clone());
         ServerApiProvider::handle(app).read(app, |provider, _| {
             provider
                 .get()
@@ -46,7 +46,8 @@ impl WaitingRun {
         conversation.set_run_id(format!("{task_id}"));
         let run = Self {
             conversation_id: conversation.id(),
-            terminal_id: EntityId::new(),
+            terminal_id: controller.read(app, |controller, _| controller.terminal_surface_id),
+            controller,
             task_id,
         };
         BlocklistAIHistoryModel::handle(app).update(app, |history, ctx| {
@@ -78,23 +79,34 @@ impl WaitingRun {
             .expect("task updates must finish");
     }
 
-    fn resume(&self, input: AIAgentInput, app: &mut App) -> ModelHandle<ResponseStream> {
-        let stream = app.add_model(|ctx| {
-            let mut params = RequestParams::new_for_test();
-            params.input = vec![input];
-            ResponseStream::new(
-                params,
-                AIIdentifiers {
-                    client_conversation_id: Some(self.conversation_id),
-                    ..Default::default()
-                },
-                RecoveryBudget::fresh(),
-                RequestTeamScope::from_scope(&TeamlessScopeForTest),
+    fn resume(&self, input: AIAgentInput, app: &mut App) -> ResponseStreamId {
+        self.controller.update(app, |controller, ctx| {
+            let task_id = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&self.conversation_id)
+                .unwrap()
+                .get_root_task_id()
+                .clone();
+            let request = RequestInput::for_task(
+                vec![input],
+                task_id,
+                &controller.active_session,
+                None,
+                self.conversation_id,
+                self.terminal_id,
+                &controller.team_context(ctx),
                 ctx,
-            )
+            );
+            controller
+                .send_request_input(request, None, RecoveryBudget::fresh(), false, ctx)
+                .unwrap()
+                .1
+        })
+    }
+
+    fn cancel(&self, stream_id: &ResponseStreamId, reason: CancellationReason, app: &mut App) {
+        self.controller.update(app, |controller, ctx| {
+            controller.try_cancel_pending_response_stream(stream_id, reason, ctx);
         });
-        self.set_status(ConversationStatus::InProgress, app);
-        stream
     }
 }
 
@@ -152,7 +164,7 @@ fn native_wait_resume_acknowledges_progress_before_each_request() {
         let maa = maa_mock(events.clone(), 2);
         let (progress, acknowledge) = hold_progress(events.clone());
 
-        let _first = run.resume(AIAgentInput::AgentWake, &mut app);
+        let first = run.resume(AIAgentInput::AgentWake, &mut app);
         assert_eq!(next_event(&observed).await, "progress");
         assert!(
             observed
@@ -167,6 +179,13 @@ fn native_wait_resume_acknowledges_progress_before_each_request() {
         progress.assert();
         progress.remove();
 
+        run.cancel(
+            &first,
+            CancellationReason::FollowUpSubmitted {
+                is_for_same_conversation: true,
+            },
+            &mut app,
+        );
         run.set_status(ConversationStatus::WaitingForEvents, &mut app);
         run.drain_updates(&mut app).await;
         let (progress, acknowledge) = hold_progress(events);
@@ -190,28 +209,80 @@ fn native_wait_resume_acknowledges_progress_before_each_request() {
 }
 
 #[test]
+fn native_wait_resume_does_not_dispatch_after_supersession() {
+    App::test((), |mut app| async move {
+        let run = WaitingRun::new(&mut app).await;
+        let (events, observed) = async_channel::unbounded();
+        let maa = maa_mock(events.clone(), 1);
+        let (progress, acknowledge) = hold_progress(events);
+        let first = run.resume(AIAgentInput::AgentWake, &mut app);
+        assert_eq!(next_event(&observed).await, "progress");
+
+        run.cancel(
+            &first,
+            CancellationReason::FollowUpSubmitted {
+                is_for_same_conversation: true,
+            },
+            &mut app,
+        );
+        let _replacement = run.resume(AIAgentInput::AgentWake, &mut app);
+        assert_eq!(next_event(&observed).await, "request");
+        acknowledge.send(PROGRESS_OK).await.unwrap();
+        run.drain_updates(&mut app).await;
+
+        assert!(
+            observed
+                .recv()
+                .with_timeout(Duration::from_millis(100))
+                .await
+                .is_err()
+        );
+        progress.assert();
+        maa.assert();
+    });
+}
+
+#[test]
 fn native_wait_resume_does_not_dispatch_when_progress_fails() {
     App::test((), |mut app| async move {
         let run = WaitingRun::new(&mut app).await;
         let (events, observed) = async_channel::unbounded();
         let maa = maa_mock(events.clone(), 0);
         let (progress, acknowledge) = hold_progress(events);
-        let stream = run.resume(AIAgentInput::AgentWake, &mut app);
+        let _stream = run.resume(AIAgentInput::AgentWake, &mut app);
         let (finished, completion) = async_channel::bounded(1);
         app.update(|ctx| {
-            ctx.subscribe_to_model(&stream, move |_, event, _| {
-                if matches!(event, ResponseStreamEvent::AfterStreamFinished { .. }) {
-                    finished.try_send("finished").unwrap();
-                }
-            });
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                move |_, event, ctx| {
+                    if matches!(event, BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                    conversation_id, ..
+                } if *conversation_id == run.conversation_id)
+                        && matches!(
+                            BlocklistAIHistoryModel::as_ref(ctx)
+                                .conversation(&run.conversation_id)
+                                .unwrap()
+                                .status(),
+                            ConversationStatus::Error
+                        )
+                    {
+                        finished.try_send("finished").unwrap();
+                    }
+                },
+            );
         });
         assert_eq!(next_event(&observed).await, "progress");
 
         acknowledge.send(PROGRESS_ERROR).await.unwrap();
         assert_eq!(next_event(&completion).await, "finished");
 
-        assert!(stream.read(&app, |stream, _| stream.error_event_emitted));
-        assert_eq!(observed.try_recv(), Err(async_channel::TryRecvError::Empty));
+        assert!(
+            observed
+                .recv()
+                .with_timeout(Duration::from_millis(100))
+                .await
+                .is_err()
+        );
         progress.assert();
         maa.assert();
     });
@@ -226,22 +297,15 @@ fn native_wait_resume_does_not_dispatch_after_cancellation() {
         let (progress, acknowledge) = hold_progress(events);
         let stream = run.resume(AIAgentInput::AgentWake, &mut app);
         assert_eq!(next_event(&observed).await, "progress");
-        stream.update(&mut app, |stream, ctx| {
-            stream.cancel(
-                CancellationReason::ManuallyCancelled,
-                run.conversation_id,
-                ctx,
-            );
-        });
+        run.cancel(&stream, CancellationReason::ManuallyCancelled, &mut app);
         run.set_status(ConversationStatus::Cancelled, &mut app);
 
         acknowledge.send(PROGRESS_OK).await.unwrap();
         run.drain_updates(&mut app).await;
 
-        assert_eq!(
-            stream.read(&app, |stream, _| stream.current_request_id),
-            None
-        );
+        assert!(!run.controller.read(&app, |controller, ctx| {
+            controller.has_active_stream_for_conversation(run.conversation_id, ctx)
+        }));
         assert!(
             observed
                 .recv()

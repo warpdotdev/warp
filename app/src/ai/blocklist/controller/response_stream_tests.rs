@@ -14,10 +14,6 @@ use crate::ai::agent_sdk::driver::AUTO_RESUME_TIMEOUT;
 #[cfg(not(target_family = "wasm"))]
 use crate::server::retry_strategies::backoff_after_attempts;
 
-#[cfg(not(target_family = "wasm"))]
-#[path = "wait_resume_tests.rs"]
-mod wait_resume;
-
 // Argument order: has_received_client_actions, is_recoverable, recovery, is_online.
 
 /// A budget with every recovery attempt spent.

@@ -43,6 +43,7 @@ use super::conversation_selection::{ConversationSelectionEvent, ConversationSele
 use super::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
+use super::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use super::orchestration_event_streamer::{
     OrchestrationEventStreamer, OrchestrationEventStreamerEvent,
 };
@@ -3513,7 +3514,10 @@ impl BlocklistAIController {
         let server_conversation_token_for_identifiers =
             conversation_data.server_conversation_token.clone();
 
-        let response_stream = ctx.add_model(|ctx| {
+        let resume = LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, ctx| {
+            model.on_wait_resumed(conversation_id, ctx)
+        });
+        let response_stream = ctx.add_model(|_| {
             // Create AIIdentifiers for the response stream
             let ai_identifiers = AIIdentifiers {
                 server_output_id: None, // Will be populated by the successful response
@@ -3522,13 +3526,7 @@ impl BlocklistAIController {
                 client_exchange_id: None,
                 model_id: Some(request_params.model.clone()),
             };
-            ResponseStream::new(
-                request_params.clone(),
-                ai_identifiers,
-                recovery,
-                team_scope,
-                ctx,
-            )
+            ResponseStream::new(request_params.clone(), ai_identifiers, recovery, team_scope)
         });
         let response_stream_id = response_stream.as_ref(ctx).id().clone();
         let response_stream_clone = response_stream.clone();
@@ -3582,12 +3580,38 @@ impl BlocklistAIController {
         self.in_flight_response_streams.register_new_stream(
             response_stream_id.clone(),
             conversation_data.id,
-            response_stream,
+            response_stream.clone(),
             CancellationReason::FollowUpSubmitted {
                 is_for_same_conversation: true,
             },
             ctx,
         );
+
+        if let Some(acknowledgment) = resume {
+            let stream_id = response_stream_id.clone();
+            ctx.spawn(
+                async move {
+                    acknowledgment
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|result| result)
+                        .map_err(|error| error.context("Failed to resume waiting agent task"))
+                },
+                move |_, result, ctx| {
+                    let is_active = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(&conversation_id)
+                        .is_some_and(|conversation| {
+                            matches!(conversation.status(), ConversationStatus::InProgress)
+                                && conversation.is_processing_response_stream(&stream_id)
+                        });
+                    if is_active {
+                        response_stream.update(ctx, |stream, ctx| stream.start(result, ctx));
+                    }
+                },
+            );
+        } else {
+            response_stream.update(ctx, |stream, ctx| stream.start(Ok(()), ctx));
+        }
 
         // Skip the context reset for a fired queued-prompt row (`is_queued_prompt`): its
         // attachments came from the row, not the live staging, so the live `pending_attachments`
@@ -4853,3 +4877,7 @@ fn running_command_snapshot(terminal_model: &TerminalModel) -> RunningCommand {
 #[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[path = "controller/wait_resume_tests.rs"]
+mod wait_resume_tests;

@@ -14,10 +14,8 @@ use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_output};
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
-use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::network::NetworkStatus;
 use crate::send_telemetry_from_ctx;
 use crate::server::retry_strategies::backoff_after_attempts;
@@ -378,72 +376,15 @@ impl ResponseStream {
         ai_identifiers: AIIdentifiers,
         recovery: RecoveryBudget,
         team_scope: RequestTeamScope,
-        ctx: &mut ModelContext<Self>,
     ) -> Self {
-        let (cancellation_tx, cancellation_rx) = oneshot::channel();
         let start_time = Local::now();
-
         let request_id = Uuid::new_v4();
-        let resume = ai_identifiers
-            .client_conversation_id
-            .and_then(|conversation_id| {
-                LocalAgentTaskSyncModel::handle(ctx)
-                    .update(ctx, |model, ctx| {
-                        model.on_wait_resumed(conversation_id, ctx)
-                    })
-                    .map(|acknowledgment| (conversation_id, acknowledgment))
-            });
-        if let Some((conversation_id, acknowledgment)) = resume {
-            let request_params = params.clone();
-            ctx.spawn(
-                async move {
-                    acknowledgment
-                        .await
-                        .map_err(anyhow::Error::from)
-                        .and_then(|result| result)
-                },
-                move |me, result, ctx| {
-                    if me.current_request_id != Some(request_id) {
-                        return;
-                    }
-                    let is_active = BlocklistAIHistoryModel::as_ref(ctx)
-                        .conversation(&conversation_id)
-                        .is_some_and(|conversation| {
-                            matches!(conversation.status(), ConversationStatus::InProgress)
-                        });
-                    if !is_active {
-                        return;
-                    }
-                    match result {
-                        Ok(()) => Self::spawn_request(
-                            request_id,
-                            request_params.clone(),
-                            team_scope,
-                            cancellation_rx,
-                            ctx,
-                        ),
-                        Err(error) => {
-                            let error = Arc::new(AIApiError::Other(
-                                error.context("Failed to resume waiting agent task"),
-                            ));
-                            me.error_event_emitted = true;
-                            ctx.emit(ResponseStreamEvent::ReceivedEvent(Consumable::new(Err(
-                                error,
-                            ))));
-                            me.on_response_stream_complete(request_id, ctx);
-                        }
-                    }
-                },
-            );
-        } else {
-            Self::spawn_request(request_id, params.clone(), team_scope, cancellation_rx, ctx);
-        }
         Self {
             id: ResponseStreamId(Uuid::new_v4().to_string()),
             params,
             start_time,
             time_to_latest_event: TimeDelta::seconds(0),
-            cancellation_tx: Some(cancellation_tx),
+            cancellation_tx: None,
             recovery,
             retries_sent: 0,
             original_error: None,
@@ -457,6 +398,32 @@ impl ResponseStream {
             team_scope,
             #[cfg(test)]
             suppress_request_spawn: false,
+        }
+    }
+
+    pub(super) fn start(&mut self, preparation: anyhow::Result<()>, ctx: &mut ModelContext<Self>) {
+        let Some(request_id) = self.current_request_id else {
+            return;
+        };
+        match preparation {
+            Ok(()) => {
+                let (cancellation_tx, cancellation_rx) = oneshot::channel();
+                self.cancellation_tx = Some(cancellation_tx);
+                Self::spawn_request(
+                    request_id,
+                    self.params.clone(),
+                    self.team_scope,
+                    cancellation_rx,
+                    ctx,
+                );
+            }
+            Err(error) => {
+                self.error_event_emitted = true;
+                ctx.emit(ResponseStreamEvent::ReceivedEvent(Consumable::new(Err(
+                    Arc::new(AIApiError::Other(error)),
+                ))));
+                self.on_response_stream_complete(request_id, ctx);
+            }
         }
     }
 
@@ -804,11 +771,12 @@ impl ResponseStream {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.current_request_id = None;
-        let Some(cancellation_tx) = self.cancellation_tx.take() else {
+        if self.current_request_id.take().is_none() {
             return;
-        };
-        let _ = cancellation_tx.send(());
+        }
+        if let Some(cancellation_tx) = self.cancellation_tx.take() {
+            let _ = cancellation_tx.send(());
+        }
         ctx.emit(ResponseStreamEvent::AfterStreamFinished {
             cancellation: Some(StreamCancellation {
                 reason,
