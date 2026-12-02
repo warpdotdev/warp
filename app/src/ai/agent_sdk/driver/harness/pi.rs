@@ -110,6 +110,16 @@ fn prepare_pi_credentials(
     resolved_env_vars: &HashMap<OsString, OsString>,
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
 ) -> Result<()> {
+    if let Some(models) = resolved_env_vars.get(OsStr::new("WARP_GATEWAY_MODELS")) {
+        let models: Value = serde_json::from_str(
+            models
+                .to_str()
+                .ok_or_else(|| anyhow!("Invalid gateway models"))?,
+        )?;
+        write_private_pi_json(agent_dir, "models.json", &models)?;
+        write_private_pi_json(agent_dir, "auth.json", &json!({}))?;
+        return Ok(());
+    }
     let mut credentials = HashMap::new();
     for secret in resolved_secrets.values() {
         if !matches!(secret, ManagedSecretValue::LlmProviderApiKey { .. }) {
