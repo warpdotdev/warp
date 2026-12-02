@@ -803,10 +803,6 @@ fn plan_keeps_roots_and_children_with_unclaimed_destinations() {
     );
 }
 
-<<<<<<< HEAD
-#[test]
-fn workspace_members_skip_real_mounts_while_repository_roots_are_kept() {
-=======
 #[derive(Default)]
 struct ToolCalls {
     dry_runs: AtomicUsize,
@@ -826,7 +822,6 @@ struct WorkspaceLayout {
 /// A Cargo workspace with two members, a crate excluded from the workspace, and an npm project,
 /// plus a Go repository with a nested Go module.
 fn workspace_layout() -> WorkspaceLayout {
->>>>>>> 307b7e98b (build_cache: detect sub-project modes without planning mounts)
     let temp = tempfile::tempdir().unwrap();
     let workspace = source(temp.path(), "github.com", "warp", "workspace");
     let tools = source(temp.path(), "github.com", "warp", "tools");
@@ -843,13 +838,6 @@ fn workspace_layout() -> WorkspaceLayout {
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join(marker), "").unwrap();
     }
-<<<<<<< HEAD
-    let workspace_root = workspace.cwd.clone();
-    let tools_root = tools.cwd.clone();
-    let expected_roots = BTreeSet::from([workspace_root.clone(), tools_root.clone()]);
-    let detects = Arc::new(AtomicUsize::new(0));
-    let mount_cwds = Arc::new(Mutex::new(Vec::new()));
-=======
     WorkspaceLayout {
         cache_root: temp.path().join("cache"),
         workspace_root: workspace.cwd.clone(),
@@ -922,7 +910,6 @@ fn run_layout_tools(
 
 fn plan_layout(layout: &WorkspaceLayout, modes_supported: bool) -> (CacheSetupReport, ToolCalls) {
     let calls = ToolCalls::default();
->>>>>>> 307b7e98b (build_cache: detect sub-project modes without planning mounts)
     let report = block_on(setup_cache(
         layout.cache_root.clone(),
         layout.repositories.clone(),
@@ -934,19 +921,6 @@ fn plan_layout(layout: &WorkspaceLayout, modes_supported: bool) -> (CacheSetupRe
     (report, calls)
 }
 
-<<<<<<< HEAD
-    assert_eq!(detects.load(Ordering::SeqCst), 4);
-    let plan = report.plan.unwrap();
-    let global = plan.configurations.last().unwrap();
-    assert_eq!(global.modes, ["go", "rust"]);
-    let mount_cwds = mount_cwds.lock().unwrap();
-    let (last, repositories) = mount_cwds.split_last().unwrap();
-    assert_eq!(last, &global.cwd);
-    assert_eq!(repositories.len(), 2);
-    assert_eq!(
-        repositories.iter().cloned().collect::<BTreeSet<_>>(),
-        expected_roots
-=======
 /// Working directory, cache directory, and modes of a repository configuration.
 type RepositorySummary = (PathBuf, PathBuf, Vec<String>);
 
@@ -976,7 +950,7 @@ fn plan_summary(report: &CacheSetupReport) -> (Vec<RepositorySummary>, Vec<Strin
 }
 
 #[test]
-fn workspace_members_and_global_only_repositories_skip_real_mounts() {
+fn workspace_members_skip_real_mounts_while_distinct_destinations_are_kept() {
     let layout = workspace_layout();
     let (report, calls) = plan_layout(&layout, false);
 
@@ -987,11 +961,13 @@ fn workspace_members_and_global_only_repositories_skip_real_mounts() {
         repositories
             .iter()
             .map(|(cwd, _, _)| cwd.clone())
-            .collect::<Vec<_>>(),
-        [
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
             layout.workspace_root.clone(),
-            layout.workspace_root.join("fuzz")
-        ]
+            layout.workspace_root.join("fuzz"),
+            layout.workspace_root.join("web"),
+        ])
     );
     let global_cwd = report
         .plan
@@ -1001,13 +977,17 @@ fn workspace_members_and_global_only_repositories_skip_real_mounts() {
         .unwrap()
         .cwd
         .clone();
+    let mount_cwds = calls.mount_cwds.lock().unwrap();
+    let (last, repositories) = mount_cwds.split_last().unwrap();
+    assert_eq!(last, &global_cwd);
     assert_eq!(
-        *calls.mount_cwds.lock().unwrap(),
-        [
+        repositories.iter().cloned().collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
             layout.workspace_root.clone(),
             layout.workspace_root.join("fuzz"),
-            global_cwd
-        ]
+            layout.workspace_root.join("web"),
+        ])
     );
 }
 
@@ -1018,28 +998,79 @@ fn mode_queries_reach_the_same_plan_with_fewer_dry_runs() {
     let (report, calls) = plan_layout(&layout, true);
 
     assert_eq!(plan_summary(&report), plan_summary(&dry_run_report));
-    // Both roots plus `fuzz`, the only sub-project that might mount an unclaimed path.
-    assert_eq!(calls.dry_runs.load(Ordering::SeqCst), 3);
+    assert_eq!(calls.dry_runs.load(Ordering::SeqCst), 4);
     assert_eq!(calls.mode_queries.load(Ordering::SeqCst), 5);
     assert_eq!(calls.metadata_queries.load(Ordering::SeqCst), 1);
     let mount_cwds = calls.mount_cwds.lock().unwrap();
     assert_eq!(
-        mount_cwds[..2],
-        [
+        mount_cwds[..mount_cwds.len() - 1]
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
             layout.workspace_root.clone(),
-            layout.workspace_root.join("fuzz")
-        ]
-    );
-    assert_eq!(mount_cwds.len(), 3);
-    assert!(
-        !mount_cwds.contains(&layout.tools_root),
-        "the Go repository only has global paths"
+            layout.workspace_root.join("fuzz"),
+            layout.workspace_root.join("web"),
+        ])
     );
     assert!(
         report.degradations().next().is_none(),
         "mode queries are not degradations"
->>>>>>> 307b7e98b (build_cache: detect sub-project modes without planning mounts)
     );
+}
+
+#[test]
+fn child_cache_survives_when_concurrent_root_planning_fails() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = source(temp.path(), "github.com", "warp", "tools");
+    let root = repo.cwd.clone();
+    let child = root.join("sub");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join("go.mod"), "").unwrap();
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    let sender = Mutex::new(Some(sender));
+    let receiver = Mutex::new(Some(receiver));
+    let mount_cwds = Mutex::new(Vec::new());
+
+    let report = block_on(setup_cache(
+        temp.path().join("cache"),
+        vec![repo],
+        Vec::new(),
+        |command| {
+            let cwd = command.get_current_dir().unwrap().to_path_buf();
+            let mode_query = is_mode_query(&command);
+            let detect = is_detect(&command);
+            let root_wait =
+                (detect && cwd == root).then(|| receiver.lock().unwrap().take().unwrap());
+            let sender = &sender;
+            let mount_cwds = &mount_cwds;
+            async move {
+                if mode_query {
+                    sender.lock().unwrap().take().unwrap().send(()).unwrap();
+                    Ok(modes_response(&["go"]))
+                } else if let Some(wait) = root_wait {
+                    wait.await.unwrap();
+                    Err(CacheSetupError::Timeout)
+                } else if detect {
+                    Ok(response_with_mounts(
+                        &["go"],
+                        &[Path::new("/home/agent/go/pkg/mod")],
+                    ))
+                } else {
+                    mount_cwds.lock().unwrap().push(cwd);
+                    Ok(response(&["go"], &[], &[]))
+                }
+            }
+        },
+    ));
+
+    let plan = report.plan.as_ref().unwrap();
+    assert_eq!(
+        *mount_cwds.lock().unwrap(),
+        [child, plan.configurations.last().unwrap().cwd.clone()]
+    );
+    assert_eq!(report.degradations().count(), 1);
 }
 
 fn requested_modes(command: &Command) -> Vec<String> {
@@ -1238,6 +1269,9 @@ fn external_target_directories_keep_roots_and_distinct_child_mounts() {
         vec![repo],
         Vec::new(),
         |command| {
+            if is_mode_query(&command) {
+                return futures::future::ready(Err(CacheSetupError::SpawnFailed));
+            }
             let cwd = command.get_current_dir().unwrap().to_path_buf();
             let bytes = if !is_detect(&command) {
                 mount_cwds.lock().unwrap().push(cwd);

@@ -76,7 +76,6 @@ struct ErrorResponse {
 
 #[derive(Deserialize)]
 struct ModesResponse {
-    #[serde(default)]
     modes: BTreeMap<String, ModeDetection>,
 }
 

@@ -75,6 +75,7 @@ fn modes_command_has_exact_argv_and_repo_cwd() {
     assert_eq!(command.get_program(), "spacectl");
     assert_eq!(args(&command), ["cache", "modes", "-o", "json"]);
     assert_eq!(command.get_current_dir(), Some(Path::new("/work/repo/sub")));
+    #[cfg(unix)]
     assert_disables_toolchain_downloads(&command);
 }
 
@@ -108,7 +109,7 @@ fn mode_query_reports_only_detected_modes() {
         "repos/key/nested/id".into(),
         Path::new("/work/repo/sub"),
         "id",
-        &|_| futures::future::ready(Ok(b"not-json".to_vec())),
+        &|_| futures::future::ready(Ok(b"{}".to_vec())),
     ));
     assert_eq!(failed.error, Some(CacheSetupError::JsonParseFailed));
 }

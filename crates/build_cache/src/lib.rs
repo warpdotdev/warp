@@ -34,6 +34,7 @@ use futures_lite::future;
 use is_executable::IsExecutable as _;
 use itertools::Itertools;
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 use warp_core::safe_info;
 use warp_errors::{ErrorExt, register_error};
 
@@ -406,6 +407,11 @@ struct CandidateDetection {
     dry_run: bool,
 }
 
+struct RepositoryDetection {
+    cargo_workspace: CargoWorkspace,
+    root_modes: watch::Sender<Option<Vec<String>>>,
+}
+
 /// Calculates cache modes corresponding to global tools like package managers, which are not
 /// detected from an individual repo.
 pub fn global_cache_modes() -> Vec<String> {
@@ -654,7 +660,7 @@ where
     let candidates = stream::unfold(
         (
             candidate_receiver(repositories),
-            None::<Arc<CargoWorkspace>>,
+            None::<Arc<RepositoryDetection>>,
         ),
         move |(mut receiver, cargo_workspace)| {
             let run_command = Arc::clone(&prepare_run_command);
@@ -666,7 +672,10 @@ where
                     Some(workspace) if candidate.key.normalized_relative_path.is_some() => {
                         workspace
                     }
-                    _ => Arc::new(CargoWorkspace::new(candidate.repository_root.clone())),
+                    _ => Arc::new(RepositoryDetection {
+                        cargo_workspace: CargoWorkspace::new(candidate.repository_root.clone()),
+                        root_modes: watch::channel(None).0,
+                    }),
                 };
                 let configuration_root = cache_root.join(&candidate.relative_cache_dir);
                 let preparation_error =
@@ -691,14 +700,25 @@ where
             move |(candidate, configuration_root, preparation_error, cargo_workspace)| {
                 let run_command = Arc::clone(&detect_run_command);
                 async move {
-                    detect_candidate(
+                    let is_root = candidate.key.normalized_relative_path.is_none();
+                    let detection = detect_candidate(
                         candidate,
                         configuration_root,
                         preparation_error,
                         &cargo_workspace,
                         run_command.as_ref(),
                     )
-                    .await
+                    .await;
+                    if is_root {
+                        let modes = detection
+                            .detected
+                            .as_ref()
+                            .filter(|detected| detected.repository_mount_paths.is_some())
+                            .map(|detected| detected.modes.clone())
+                            .unwrap_or_default();
+                        cargo_workspace.root_modes.send_replace(Some(modes));
+                    }
+                    detection
                 }
             },
         )
@@ -914,12 +934,12 @@ where
 
 /// Detects the cache modes for `candidate`. Repository roots always get a full dry run so their
 /// mount destinations are known. Sub-projects first use the cheaper mode-only detection and only
-/// escalate to a dry run if their modes might add an unclaimed destination inside the repository.
+/// escalate to a dry run if their modes might add an unclaimed destination.
 async fn detect_candidate<F, Fut>(
     candidate: CacheCandidate,
     configuration_root: PathBuf,
     preparation_error: Option<CacheSetupError>,
-    cargo_workspace: &CargoWorkspace,
+    repository: &RepositoryDetection,
     run_command: &F,
 ) -> CandidateDetection
 where
@@ -955,16 +975,33 @@ where
             run_command,
         )
         .await;
+        let mut root_modes = repository.root_modes.subscribe();
+        let covered_by_root = if invocation.succeeded() && !invocation.modes.is_empty() {
+            root_modes
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|modes| modes.as_ref().cloned())
+                .is_some_and(|root_modes| {
+                    invocation
+                        .modes
+                        .iter()
+                        .all(|mode| root_modes.contains(mode))
+                })
+        } else {
+            false
+        };
         if invocation.succeeded()
             && (invocation.modes.is_empty()
-                || !needs_dry_run(
-                    &invocation.modes,
-                    &candidate.source.cwd,
-                    &candidate.repository_root,
-                    cargo_workspace,
-                    run_command,
-                )
-                .await)
+                || covered_by_root
+                    && !needs_dry_run(
+                        &invocation.modes,
+                        &candidate.source.cwd,
+                        &candidate.repository_root,
+                        &repository.cargo_workspace,
+                        run_command,
+                    )
+                    .await)
         {
             let detected = (!invocation.modes.is_empty()).then(|| DetectedCacheModes {
                 order: candidate.key.clone(),

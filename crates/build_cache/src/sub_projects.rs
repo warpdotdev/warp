@@ -1,11 +1,7 @@
 //! Decides whether a sub-project cache candidate needs a full `spacectl` dry run.
 //!
-//! Sub-projects only get their own cache configuration if they mount a destination inside the
-//! repository that no earlier configuration claims (see `construct_plan`). Learning those
-//! destinations requires a dry run, which plans every detected mode and runs tool queries such as
-//! `cargo metadata` or `yarn config get`. When the detected modes can only produce destinations
-//! outside the repository, or destinations an ancestor already claims, the configuration would be
-//! pruned anyway and the cheaper `spacectl cache modes` detection is sufficient.
+//! The cheaper `spacectl cache modes` detection is sufficient only when the repository root
+//! already covers the detected modes and project configuration cannot relocate their paths.
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -43,17 +39,17 @@ pub(super) fn mode_locality(mode: &str) -> ModeLocality {
 fn classified_mode_locality(mode: &str) -> Option<ModeLocality> {
     Some(match mode {
         "apt" | "brew" | "composer" | "deno" | "go" | "golangci-lint" | "gradle"
-        | "kotlin-native" | "maven" | "mise" | "nix" | "playwright" | "python" | "tuist"
-        | "xcode" => ModeLocality::Global,
+        | "kotlin-native" | "maven" | "mise" | "nix" | "playwright" | "python" | "tuist" => {
+            ModeLocality::Global
+        }
         "bun" => ModeLocality::ProjectConfigurable(&["bunfig.toml"]),
         "npm" => ModeLocality::ProjectConfigurable(&[".npmrc"]),
         "pnpm" => ModeLocality::ProjectConfigurable(&[".npmrc", "pnpm-workspace.yaml"]),
         "poetry" => ModeLocality::ProjectConfigurable(&["poetry.toml"]),
         "uv" => ModeLocality::ProjectConfigurable(&["uv.toml", "pyproject.toml"]),
-        // Yarn 2 and 3 default to a project-local cache, which they keep under `.yarn`.
-        "yarn" => ModeLocality::ProjectConfigurable(&[".npmrc", ".yarn", ".yarnrc", ".yarnrc.yml"]),
         "rust" => ModeLocality::CargoTarget,
-        "cocoapods" | "ruby" | "swiftpm" => ModeLocality::Repository,
+        // Xcode hashes the project path, and Yarn can default to a project-local cache.
+        "cocoapods" | "ruby" | "swiftpm" | "xcode" | "yarn" => ModeLocality::Repository,
         _ => return None,
     })
 }

@@ -132,7 +132,6 @@ fn modes_that_only_mount_outside_the_repository_are_global() {
         "playwright",
         "python",
         "tuist",
-        "xcode",
     ] {
         assert_eq!(mode_locality(mode), ModeLocality::Global, "{mode}");
     }
@@ -140,11 +139,19 @@ fn modes_that_only_mount_outside_the_repository_are_global() {
 
 #[test]
 fn project_local_and_unknown_modes_require_a_dry_run() {
-    for mode in ["cocoapods", "ruby", "swiftpm", "some-future-mode", ""] {
+    for mode in [
+        "cocoapods",
+        "ruby",
+        "swiftpm",
+        "xcode",
+        "yarn",
+        "some-future-mode",
+        "",
+    ] {
         assert_eq!(mode_locality(mode), ModeLocality::Repository, "{mode}");
     }
     assert_eq!(mode_locality("rust"), ModeLocality::CargoTarget);
-    for mode in ["bun", "npm", "pnpm", "poetry", "uv", "yarn"] {
+    for mode in ["bun", "npm", "pnpm", "poetry", "uv"] {
         assert!(
             matches!(mode_locality(mode), ModeLocality::ProjectConfigurable(_)),
             "{mode}"
@@ -173,7 +180,12 @@ fn unknown_or_project_local_modes_need_a_dry_run() {
     let temp = tempfile::tempdir().unwrap();
     let workspace = CargoWorkspace::new(temp.path().to_owned());
 
-    for detected in [&["apt", "some-future-mode"][..], &["go", "ruby"][..]] {
+    for detected in [
+        &["apt", "some-future-mode"][..],
+        &["go", "ruby"][..],
+        &["xcode"][..],
+        &["yarn"][..],
+    ] {
         assert!(decide(
             detected,
             temp.path(),
@@ -193,13 +205,7 @@ fn project_configuration_between_sub_project_and_root_needs_a_dry_run() {
     let workspace = CargoWorkspace::new(root.clone());
     let no_metadata = || Err(CacheSetupError::SpawnFailed);
 
-    assert!(!decide(
-        &["npm", "yarn"],
-        &child,
-        &root,
-        &workspace,
-        no_metadata()
-    ));
+    assert!(!decide(&["npm"], &child, &root, &workspace, no_metadata()));
 
     fs::write(temp.path().join(".npmrc"), "cache=./npm-cache").unwrap();
     assert!(
@@ -209,9 +215,6 @@ fn project_configuration_between_sub_project_and_root_needs_a_dry_run() {
 
     fs::write(root.join("web/.npmrc"), "cache=./npm-cache").unwrap();
     assert!(decide(&["npm"], &child, &root, &workspace, no_metadata()));
-
-    fs::create_dir_all(child.join(".yarn")).unwrap();
-    assert!(decide(&["yarn"], &child, &root, &workspace, no_metadata()));
 }
 
 #[test]
@@ -314,6 +317,7 @@ fn cargo_metadata_runs_once_per_repository_without_toolchain_downloads() {
             ]
         );
         assert_eq!(command.get_current_dir(), Some(temp.path()));
+        #[cfg(unix)]
         assert!(format!("{command:?}").contains(r#"RUSTUP_AUTO_INSTALL="0""#));
         futures::future::ready(Ok(metadata.clone()))
     };
