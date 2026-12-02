@@ -105,8 +105,8 @@ const ADMIN_PANEL_CTA_TRAILING_COPY: &str = "to manage and create new teams.";
 const LEAVE_TEAM_BUTTON_LABEL: &str = "Leave team";
 const DELETE_TEAM_BUTTON_LABEL: &str = "Delete team";
 const CREATE_TEAM_BUTTON_LABEL: &str = "Create";
-const EMAILS_PLACEHOLDER: &str = "Emails, comma separated";
-const SEND_EMAIL_INVITES_BUTTON_LABEL: &str = "Invite";
+const EMAILS_PLACEHOLDER: &str = "Enter email addresses";
+const SEND_EMAIL_INVITES_BUTTON_LABEL: &str = "Send";
 const BUTTON_WIDTH: f32 = 82.;
 const BUTTON_HEIGHT: f32 = 40.;
 const INVITE_BUTTON_LEFT_PADDING: f32 = 7.;
@@ -120,7 +120,7 @@ const SUBSECTION_HEADER_FONT_SIZE: f32 = 18.;
 const SUBSUBSECTION_HEADER_FONT_SIZE: f32 = 14.;
 const OWNER_STATE_CHIP_ACCENT_OPACITY: u8 = 30;
 
-const INVITE_BY_EMAIL_EXPIRY_INSTRUCTIONS: &str = "Email invitations are valid for 7 days.";
+const INVITE_BY_EMAIL_INSTRUCTIONS: &str = "Send email invitations to join the team. Separate addresses with commas. Invitations are valid for 7 days.";
 const INVALID_EMAILS_INSTRUCTIONS: &str =
     "Some of the provided email addresses are invalid, already invited, or members of the team.";
 
@@ -3157,14 +3157,6 @@ impl TeamsWidget {
             invitation_section.add_child(Container::new(alert).with_padding_bottom(24.).finish());
         }
 
-        invitation_section.add_child(
-            Container::new(
-                self.render_subsection_header("Invite team members".to_owned(), appearance),
-            )
-            .with_padding_bottom(16.)
-            .finish(),
-        );
-
         if team_metadata.billing_metadata.is_on_stripe_paid_plan() {
             let pricing_alert = self.render_team_member_cost_info(
                 team_metadata,
@@ -3215,12 +3207,10 @@ impl TeamsWidget {
     ) -> Box<dyn Element> {
         let mut section = Flex::column();
 
-        // "By email" subsection header
         section.add_child(
             Container::new(
                 self.render_subsubsection_header("Invite by email".to_owned(), appearance),
             )
-            .with_padding_top(CONTENT_SEPARATION_PADDING)
             .with_padding_bottom(8.)
             .finish(),
         );
@@ -3231,9 +3221,9 @@ impl TeamsWidget {
         // the invitation section owns the explanation + recovery CTA.
         section.add_child(
             Container::new(self.render_sub_text(
-                INVITE_BY_EMAIL_EXPIRY_INSTRUCTIONS.into(),
+                INVITE_BY_EMAIL_INSTRUCTIONS.into(),
                 appearance,
-                Some(Coords::uniform(0.).right(48.)),
+                None,
             ))
             .with_padding_bottom(TEXT_FIELD_TOP_PADDING)
             .finish(),
@@ -3275,7 +3265,11 @@ impl TeamsWidget {
             )
         }
 
-        section.finish()
+        Container::new(section.finish())
+            .with_uniform_padding(16.)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
+            .with_border(Border::all(1.).with_border_fill(appearance.theme().outline()))
+            .finish()
     }
 
     fn render_team_members_section(
