@@ -2564,6 +2564,7 @@ impl AIBlock {
                 | AIAgentOutputMessageType::WebFetch(_)
                 | AIAgentOutputMessageType::CommentsAddressed { .. }
                 | AIAgentOutputMessageType::DebugOutput { .. }
+                | AIAgentOutputMessageType::Notice(_)
                 | AIAgentOutputMessageType::ArtifactCreated(_)
                 | AIAgentOutputMessageType::SkillInvoked(_)
                 | AIAgentOutputMessageType::EventsFromAgents { .. } => {}

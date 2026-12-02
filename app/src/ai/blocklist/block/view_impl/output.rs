@@ -42,9 +42,9 @@ use warpui::{
 
 use super::common::{
     ChatGPTSubscriptionActionProps, DebugFooterProps, FailedOutputProps, FindContext,
-    STATUS_FOOTER_VERTICAL_PADDING, STATUS_ICON_SIZE_DELTA, TextSectionsProps, render_debug_footer,
-    render_failed_output, render_informational_footer, render_output_status_text,
-    render_scrollable_collapsible_content, render_text_sections,
+    STATUS_FOOTER_VERTICAL_PADDING, STATUS_ICON_SIZE_DELTA, TextSectionsProps, render_agent_notice,
+    render_debug_footer, render_failed_output, render_informational_footer,
+    render_output_status_text, render_scrollable_collapsible_content, render_text_sections,
 };
 use super::imported_comments::render_imported_comments;
 use super::todos::{render_completed_todo_items, render_todos};
@@ -958,6 +958,13 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 orchestration::render_messages_received_from_agents(
                                     messages, props, app,
                                 ),
+                            );
+                        }
+                        AIAgentOutputMessageType::Notice(notice) => {
+                            output_items.add_child(
+                                render_agent_notice(notice, props.is_ai_input_enabled, app)
+                                    .with_agent_output_item_spacing(app)
+                                    .finish(),
                             );
                         }
                         AIAgentOutputMessageType::DebugOutput { text } => {

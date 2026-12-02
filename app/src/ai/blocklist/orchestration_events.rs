@@ -486,6 +486,7 @@ impl OrchestrationEventService {
                     | AIAgentOutputMessageType::WebFetch(_)
                     | AIAgentOutputMessageType::CommentsAddressed { .. }
                     | AIAgentOutputMessageType::DebugOutput { .. }
+                    | AIAgentOutputMessageType::Notice(_)
                     | AIAgentOutputMessageType::ArtifactCreated(_)
                     | AIAgentOutputMessageType::SkillInvoked(_) => {}
                 }

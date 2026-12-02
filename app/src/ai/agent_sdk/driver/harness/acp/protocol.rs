@@ -34,7 +34,18 @@ pub(super) struct InitializeParams {
 pub(super) struct ClientCapabilities {
     pub fs: FsCapabilities,
     pub terminal: bool,
+    pub session: ClientSessionCapabilities,
 }
+
+#[derive(Serialize)]
+pub(super) struct ClientSessionCapabilities {
+    /// Opts into `notice` session updates. Agents that support them send their advisories as
+    /// notices instead of folding them into the agent's reply.
+    pub notices: NoticeCapabilities,
+}
+
+#[derive(Serialize)]
+pub(super) struct NoticeCapabilities {}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -430,8 +441,24 @@ pub(super) enum SessionUpdate {
         entries: Vec<PlanEntry>,
     },
     UsageUpdate {},
+    Notice {
+        severity: NoticeSeverity,
+        title: String,
+        #[serde(default)]
+        description: Option<String>,
+    },
     #[serde(other)]
     Unsupported,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum NoticeSeverity {
+    Info,
+    Warning,
+    Error,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Fields shared by `tool_call` and `tool_call_update`; everything except the id is optional
