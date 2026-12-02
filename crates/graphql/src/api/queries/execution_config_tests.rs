@@ -58,7 +58,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             supports_deferred_repositories
         );
         assert!(query.contains("supportsAgentHooks: true"));
-        assert!(query.contains("supportsDeferredAgentHooks: true"));
+        assert!(query.contains("supportsDeferredAgentHooks: $supportsDeferredRepositories"));
         assert_eq!(
             query
                 .lines()
