@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_managed_secrets::ManagedSecretValue;
 
-use super::super::harness_env_vars;
+use super::super::{HarnessMcpSettings, ResolvedMCPServers, harness_env_vars};
 use super::{
     PI_CODING_AGENT_DIR_ENV, pi_mcp_config, prepare_pi_environment_config, prepare_pi_settings,
     prepare_pi_system_prompt, publish_skills_for_pi,
@@ -44,6 +45,10 @@ impl Drop for EnvVarGuard {
     }
 }
 
+fn no_servers() -> ResolvedMCPServers {
+    ResolvedMCPServers::default()
+}
+
 #[test]
 #[serial_test::serial]
 fn worker_env_overrides_legacy_credentials_without_their_endpoint() {
@@ -75,7 +80,7 @@ fn worker_env_overrides_legacy_credentials_without_their_endpoint() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None).unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -110,7 +115,7 @@ fn provider_credentials_are_private_literal_values_with_endpoint_overrides() {
         dir.path(),
         None,
         &env,
-        &HashMap::new(),
+        &no_servers(),
         &secrets,
         Some(&model),
     )
@@ -170,7 +175,7 @@ fn default_model_keeps_pi_model_selection_implicit() {
         dir.path(),
         None,
         &env,
-        &HashMap::new(),
+        &no_servers(),
         &HashMap::new(),
         Some(&model),
     )
@@ -198,7 +203,7 @@ fn generic_provider_binding_wins_over_legacy_auth_for_the_same_provider() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None).unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -238,7 +243,7 @@ fn legacy_auth_uses_only_the_resolved_key_and_its_endpoint() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None).unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -273,7 +278,7 @@ fn conflicting_provider_credentials_fail_without_exposing_keys() {
     ]);
 
     let error =
-        prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None)
+        prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None)
             .unwrap_err();
 
     assert_eq!(
@@ -298,7 +303,7 @@ fn identical_provider_credentials_coalesce() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None).unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -316,7 +321,7 @@ fn invalid_provider_credentials_never_write_auth() {
         )]);
 
         let error =
-            prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None)
+            prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None)
                 .unwrap_err();
 
         assert_eq!(error.to_string(), "Invalid LLM provider API key credential");
@@ -445,4 +450,69 @@ fn mcp_adapter_configuration_preserves_stdio_and_remote_fields() {
             "remote": {"url": "https://example.test/mcp", "headers": {"X-Test": "literal"}}
         }})
     );
+}
+
+/// A run's MCP servers: `computer`, a stateful server with harness settings, and `docs`, a
+/// server with none.
+fn servers_with_a_stateful_server() -> ResolvedMCPServers {
+    let configs = serde_json::from_value(json!({
+        "computer": {"command": "oz", "args": ["computer-use-mcp"], "env": {"DISPLAY": ":99"}},
+        "docs": {"url": "https://example.test/mcp", "headers": {}}
+    }))
+    .unwrap();
+    let settings = HarnessMcpSettings {
+        forwarded_env_vars: vec!["WARP_API_KEY".to_owned()],
+        tool_timeout: Some(Duration::from_secs(600)),
+        run_scoped: true,
+        stateful: true,
+    };
+    ResolvedMCPServers {
+        configs,
+        harness_settings: HashMap::from([("computer".to_owned(), settings)]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_stateful_server_gets_adapter_overrides_beside_an_unchanged_mcp_config() {
+    let (env, guard) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+    let dir = guard.unwrap();
+    let mcp = servers_with_a_stateful_server();
+
+    prepare_pi_environment_config(dir.path(), None, &env, &mcp, &HashMap::new(), None).unwrap();
+
+    let config: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("mcp.json")).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({"mcpServers": {
+            "computer": {"command": "oz", "args": ["computer-use-mcp"], "env": {"DISPLAY": ":99"}},
+            "docs": {"url": "https://example.test/mcp", "headers": {}}
+        }})
+    );
+    let overrides: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("mcp-adapter.json")).unwrap()).unwrap();
+    assert_eq!(
+        overrides,
+        json!({"mcpServers": {"computer": {
+            "approveTools": false,
+            "requestTimeoutMs": 600000,
+            "lifecycle": "keep-alive",
+            "idleTimeout": 0,
+            "directTools": true
+        }}})
+    );
+}
+
+#[test]
+fn no_adapter_overrides_are_written_when_no_server_has_harness_settings() {
+    let (env, guard) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+    let dir = guard.unwrap();
+    let mut mcp = servers_with_a_stateful_server();
+    mcp.harness_settings.clear();
+
+    prepare_pi_environment_config(dir.path(), None, &env, &mcp, &HashMap::new(), None).unwrap();
+
+    assert!(dir.path().join("mcp.json").exists());
+    assert!(!dir.path().join("mcp-adapter.json").exists());
 }
