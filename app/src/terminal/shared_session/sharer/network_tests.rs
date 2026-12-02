@@ -662,17 +662,29 @@ fn test_reconnect_cycle_deadline_includes_transport() {
 #[test]
 fn test_end_session_cancels_reconnect_backoff() {
     App::test((), |mut app| async move {
-        let (network, attempts) = start_scripted_reconnect(
-            &mut app,
-            vec![mock_reconnect(stream::empty())],
-            RetryOption::linear(Duration::from_millis(100), 18),
-            Duration::from_secs(1),
-            Duration::from_secs(2),
-        );
-        assert_eventually!(
-            attempts.load(Ordering::SeqCst) == 1,
-            "First attempt should start"
-        );
+        let (network, _) = create_network(&mut app, true);
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let (started_tx, started_rx) = async_channel::bounded(1);
+        network.update(&mut app, |network, ctx| {
+            let attempts = attempts.clone();
+            network.start_reconnect_task(
+                move || {
+                    attempts.fetch_add(1, Ordering::SeqCst);
+                    started_tx.try_send(()).unwrap();
+                    mock_reconnect(stream::empty())
+                },
+                RetryOption::linear(Duration::from_millis(100), 18),
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                ctx,
+            );
+        });
+        started_rx
+            .recv()
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .expect("First attempt should start")
+            .expect("Reconnect task should send its start signal");
         network.update(&mut app, |network, _| {
             network.end_session(SessionEndedReason::EndedBySharer);
         });
