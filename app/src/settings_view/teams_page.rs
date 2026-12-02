@@ -3265,11 +3265,7 @@ impl TeamsWidget {
             )
         }
 
-        Container::new(section.finish())
-            .with_uniform_padding(16.)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-            .with_border(Border::all(1.).with_border_fill(appearance.theme().outline()))
-            .finish()
+        section.finish()
     }
 
     fn render_team_members_section(
