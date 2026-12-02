@@ -5,7 +5,7 @@ fn resolve_gateway(
     protocol: &str,
 ) -> (HashMap<OsString, OsString>, Option<HarnessModelConfig>) {
     let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":protocol,"baseUrl":"https://gateway.example/v1/responses","model":"deployment","credentialRef":KEY}).to_string() }),
+        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":protocol,"baseUrl":"https://gateway.example/v1/responses","model":"deployment","credentialRef":"credential"}).to_string() }),
         (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
     ]);
     let mut model = None;
@@ -67,7 +67,7 @@ fn absent_gateway_preserves_legacy_selection() {
 #[test]
 fn incompatible_gateway_fails_instead_of_using_default_provider() {
     let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example","model":"deployment","credentialRef":KEY}).to_string() }),
+        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example","model":"deployment","credentialRef":"credential"}).to_string() }),
         (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
     ]);
     let mut model = None;
@@ -78,7 +78,7 @@ fn incompatible_gateway_fails_instead_of_using_default_provider() {
 #[test]
 fn claude_messages_route_uses_api_root_and_pins_selected_model() {
     let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example/proxy/v1/messages/","model":"deployment","credentialRef":KEY}).to_string() }),
+        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example/proxy/v1/messages/","model":"deployment","credentialRef":"credential"}).to_string() }),
         (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
     ]);
     let mut model = None;

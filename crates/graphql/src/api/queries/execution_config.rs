@@ -10,6 +10,7 @@ pub struct ExecutionBootstrapVariables {
     pub execution_id: cynic::Id,
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
+    pub supports_gateway_reference: bool,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -29,9 +30,13 @@ impl ExecutionBootstrap {
         variables: ExecutionBootstrapVariables,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
+        let supports_gateway_reference = variables.supports_gateway_reference;
         let supports_deferred_repositories = variables.supports_deferred_repositories;
         let supports_session_agent_messages = variables.supports_session_agent_messages;
         let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        if supports_gateway_reference {
+            builder = builder.with_feature_enabled("gateway_reference");
+        }
         if supports_deferred_repositories {
             builder = builder.with_feature_enabled("deferred_repositories");
         }

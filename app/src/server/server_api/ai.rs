@@ -2118,20 +2118,32 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
-            execution_id: execution_id.to_string().into(),
-            supports_deferred_repositories,
-            supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
-            secrets_input: TaskSecretsInput {
-                task_id: task_id.to_string().into(),
-                workload_token,
-            },
-            task_input: TaskInput {
-                task_id: task_id.to_string().into(),
-            },
-            request_context: get_request_context(),
-        })?;
-        let response = self.send_graphql_request(operation, None).await?;
+        let build_operation = |supports_gateway_reference| {
+            ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
+                execution_id: execution_id.to_string().into(),
+                supports_deferred_repositories,
+                supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+                supports_gateway_reference,
+                secrets_input: TaskSecretsInput {
+                    task_id: task_id.to_string().into(),
+                    workload_token: workload_token.clone(),
+                },
+                task_input: TaskInput {
+                    task_id: task_id.to_string().into(),
+                },
+                request_context: get_request_context(),
+            })
+        };
+        let response = match self
+            .send_graphql_request(build_operation(true)?, None)
+            .await
+        {
+            Err(error) if super::managed_secrets::is_unknown_gateway_reference_error(&error) => {
+                self.send_graphql_request(build_operation(false)?, None)
+                    .await?
+            }
+            response => response?,
+        };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
                 output.task.execution_config,
@@ -2150,7 +2162,9 @@ impl ServerApi {
             .then(|| task_id.to_owned());
         Ok(ExecutionBootstrapData {
             config,
-            secrets: super::managed_secrets::task_secrets_from_result(response.task_secrets),
+            secrets: self
+                .resolve_task_gateway(task_id, &workload_token, response.task_secrets)
+                .await,
             attachments,
         })
     }
