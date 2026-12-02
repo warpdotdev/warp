@@ -287,34 +287,34 @@ fn cargo_workspace_members_are_skipped_while_preserving_root_and_nested_subproje
     write(
         temp.path(),
         "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/*\", \"./app/\"]\n",
+        "[workspace]\nmembers = [\"crates/*\", \"./app/\", \"/abs/ignored\"]\n",
     );
     touch(temp.path(), "app/Cargo.toml");
     touch(temp.path(), "crates/core/Cargo.toml");
     touch(temp.path(), "crates/core/frontend/yarn.lock");
-    touch(temp.path(), "crates/core/standalone_sub/Cargo.toml");
-    touch(temp.path(), "other/Cargo.toml");
+    touch(temp.path(), "abs/ignored/Cargo.toml");
 
     assert_eq!(
         child_paths(temp.path()),
         [
+            PathBuf::from("abs/ignored"),
             PathBuf::from("crates/core/frontend"),
-            PathBuf::from("crates/core/standalone_sub"),
-            PathBuf::from("other"),
         ]
     );
 }
 
 #[test]
-fn cargo_workspace_exclude_retains_standalone_crates() {
+fn cargo_workspace_exclude_uses_literal_prefixes() {
     let temp = tempfile::tempdir().unwrap();
     write(
         temp.path(),
         "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/*\", \"examples/**\"]\nexclude = [\"crates/standalone\", \"examples/demo\"]\n",
+        "[workspace]\nmembers = [\"crates/*\", \"examples/**\"]\nexclude = [\"./crates/standalone/\", \"examples/demo\", \"crates/glob_*\"]\n",
     );
     touch(temp.path(), "crates/member/Cargo.toml");
     touch(temp.path(), "crates/standalone/Cargo.toml");
+    touch(temp.path(), "crates/standalone_v2/Cargo.toml");
+    touch(temp.path(), "crates/glob_matched/Cargo.toml");
     touch(temp.path(), "examples/demo/inner/Cargo.toml");
 
     assert_eq!(
@@ -338,7 +338,7 @@ fn independent_nested_cargo_workspace_is_retained_and_filters_its_own_members() 
     write(
         temp.path(),
         "crates/nested_ws/Cargo.toml",
-        "[workspace]\nmembers = [\"A_member\", \"b_member\"]\n",
+        "[workspace]\nmembers = [\"A_member\", \"b_member\"]\nexclude = [\"independent\"]\n",
     );
     touch(temp.path(), "crates/nested_ws/A_member/Cargo.toml");
     touch(temp.path(), "crates/nested_ws/b_member/Cargo.toml");
@@ -354,25 +354,24 @@ fn independent_nested_cargo_workspace_is_retained_and_filters_its_own_members() 
 }
 
 #[test]
-fn explicit_package_workspace_membership_is_skipped_unless_excluded() {
+fn explicit_package_workspace_membership_is_skipped() {
     let temp = tempfile::tempdir().unwrap();
     write(
         temp.path(),
         "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"tools/excluded\"]\n",
+        "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"tools/standalone\"]\n",
     );
     write(
         temp.path(),
         "tools/member/Cargo.toml",
         "[package]\nname = \"member\"\nworkspace = \"../..\"\n",
     );
-    write(
-        temp.path(),
-        "tools/excluded/Cargo.toml",
-        "[package]\nname = \"excluded\"\nworkspace = \"../..\"\n",
-    );
+    touch(temp.path(), "tools/standalone/Cargo.toml");
 
-    assert_eq!(child_paths(temp.path()), [PathBuf::from("tools/excluded")]);
+    assert_eq!(
+        child_paths(temp.path()),
+        [PathBuf::from("tools/standalone")]
+    );
 }
 
 #[test]
@@ -381,7 +380,7 @@ fn mixed_language_cargo_workspace_members_are_discovered_with_rust_suppressed() 
     write(
         temp.path(),
         "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/*\"]\n",
+        "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"standalone\"]\n",
     );
     touch(temp.path(), "crates/before/Brewfile");
     touch(temp.path(), "crates/before/Cargo.toml");

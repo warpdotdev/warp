@@ -64,7 +64,8 @@ This is intentional and is covered by fixtures.
 Apply these limits and error rules:
 
 - Always include the repository root. It has depth 0 and does not count against the child limit.
-- Accept every candidate whose marker is reached by the bounded walk. Do not apply another
+- Accept every candidate whose marker is reached by the bounded walk, except Cargo workspace member
+  `Cargo.toml` manifests (see Cargo workspace exception below). Do not apply another
   candidate-depth restriction after traversal.
 - Visit at most 10,000 non-ignored, non-symlink directories per repository, including the root.
   Files do not count against this limit.
@@ -95,6 +96,17 @@ paths have the same encoding on Namespace Linux and macOS.
 
 Deduplicate exact normalized roots. A directory with multiple markers is one candidate. Retain both
 a parent project root and a nested project root when each has a marker.
+
+**Cargo workspace exception:** Cargo workspace member crates share their enclosing workspace's
+`target` directory, and `spacectl` invokes `cargo metadata` per detected crate, causing redundant
+target bind mounts, candidate-limit exhaustion, and memory spikes under concurrent detection. During
+discovery (`discovery.rs`), inspect each directory's `Cargo.toml` on directory entry using
+`toml_edit` + `globset` (pure Rust, no `cargo` subprocess) to track enclosing `[workspace]` roots
+(`members` globs and literal-prefix `exclude` paths) and `[package] workspace` pointers. Independent
+nested `[workspace]` roots are retained; for workspace members, suppress only the `Cargo.toml`
+marker without pruning the walk. If a workspace member directory is still discovered via another
+ecosystem's marker (e.g. `yarn.lock`), mark the candidate with `suppress_rust_mode` so `lib.rs`
+strips `"rust"` from its detected modes before planning (omitting it if no modes remain).
 
 ### 2. Align marker rules with spacectl
 
