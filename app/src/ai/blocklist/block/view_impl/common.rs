@@ -3207,6 +3207,9 @@ pub fn render_failed_output(props: FailedOutputProps, app: &AppContext) -> Box<d
         .finish()
 }
 
+/// Opacity of the severity color behind a warning or error notice.
+const NOTICE_TINT_OPACITY: u8 = 18;
+
 /// Renders a notice the agent raised apart from its reply, laid out like a failed output on a
 /// background tinted by the notice's severity.
 pub fn render_agent_notice(
@@ -3216,24 +3219,21 @@ pub fn render_agent_notice(
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let (icon, icon_color, background) = match notice.severity {
-        AgentNoticeSeverity::Warning => (
-            Icon::AlertTriangle,
-            theme.ansi_fg_yellow(),
-            theme.yellow_overlay_1(),
-        ),
-        AgentNoticeSeverity::Error => {
-            let color = error_color(theme);
-            (
-                Icon::AlertTriangle,
-                color,
-                ThemeFill::from(color).with_opacity(10),
-            )
-        }
+    let tinted = |color: ColorU| {
+        (
+            color,
+            ThemeFill::from(color).with_opacity(NOTICE_TINT_OPACITY),
+        )
+    };
+    let (icon, (icon_color, background)) = match notice.severity {
+        AgentNoticeSeverity::Warning => (Icon::AlertTriangle, tinted(theme.ui_yellow_color())),
+        AgentNoticeSeverity::Error => (Icon::AlertTriangle, tinted(error_color(theme))),
         AgentNoticeSeverity::Info => (
             Icon::Info,
-            blended_colors::text_sub(theme, theme.surface_1()),
-            internal_colors::fg_overlay_1(theme),
+            (
+                blended_colors::text_sub(theme, theme.surface_1()),
+                internal_colors::fg_overlay_1(theme),
+            ),
         ),
     };
     let text = match &notice.description {
