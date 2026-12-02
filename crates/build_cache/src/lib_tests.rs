@@ -1002,6 +1002,77 @@ fn hit_miss_aggregation_retains_zero_mount_modes() {
 }
 
 #[test]
+fn mixed_language_cargo_workspace_member_strips_rust_mode_from_plan() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = source(temp.path(), "github.com", "warp", "workspace");
+    fs::write(
+        repo.cwd.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
+
+    let web = repo.cwd.join("crates/web");
+    fs::create_dir_all(&web).unwrap();
+    fs::write(web.join("Cargo.toml"), "").unwrap();
+    fs::write(web.join("yarn.lock"), "").unwrap();
+
+    let rust_only_mixed = repo.cwd.join("crates/only_rust");
+    fs::create_dir_all(&rust_only_mixed).unwrap();
+    fs::write(rust_only_mixed.join("Cargo.toml"), "").unwrap();
+    fs::write(rust_only_mixed.join("requirements.txt"), "").unwrap();
+
+    let pure_member = repo.cwd.join("crates/core");
+    fs::create_dir_all(&pure_member).unwrap();
+    fs::write(pure_member.join("Cargo.toml"), "").unwrap();
+
+    let detected_cwds = Arc::new(Mutex::new(Vec::new()));
+    let report = block_on(setup_cache(
+        temp.path().join("cache"),
+        vec![repo.clone()],
+        Vec::new(),
+        {
+            let web = web.clone();
+            let detected_cwds = Arc::clone(&detected_cwds);
+            move |command| {
+                let cwd = command.get_current_dir().map(Path::to_path_buf);
+                let payload = if is_detect(&command) {
+                    detected_cwds.lock().unwrap().push(cwd.clone().unwrap());
+                    if cwd.as_deref() == Some(web.as_path()) {
+                        response(&["rust", "yarn"], &[], &[])
+                    } else {
+                        response(&["rust"], &[], &[])
+                    }
+                } else {
+                    response(&[], &[], &[])
+                };
+                futures::future::ready(Ok(payload))
+            }
+        },
+    ));
+
+    let detected_cwds = detected_cwds.lock().unwrap();
+    assert!(!detected_cwds.contains(&pure_member));
+    assert!(detected_cwds.contains(&rust_only_mixed));
+
+    let plan = report.plan.as_ref().unwrap();
+    plan.validate().unwrap();
+    let planned_repos = plan
+        .configurations
+        .iter()
+        .filter(|configuration| matches!(configuration.scope, CacheScope::Repository { .. }))
+        .map(|configuration| (configuration.cwd.clone(), configuration.modes.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        planned_repos,
+        [
+            (repo.cwd, vec!["rust".to_owned()]),
+            (web, vec!["yarn".to_owned()]),
+        ]
+    );
+    assert_eq!(plan.configurations.last().unwrap().modes, ["rust", "yarn"]);
+}
+
+#[test]
 fn scratch_directories_are_unique_0700_outside_repo_and_retained() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");

@@ -30,9 +30,13 @@ fn child_paths(root: &Path) -> Vec<PathBuf> {
 }
 
 fn touch(root: &Path, path: &str) {
+    write(root, path, "");
+}
+
+fn write(root: &Path, path: &str, contents: &str) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, "").unwrap();
+    fs::write(path, contents).unwrap();
 }
 
 #[test]
@@ -275,4 +279,174 @@ fn dropping_bounded_receiver_stops_blocking_producer() {
             .unwrap()
             .unwrap();
     });
+}
+
+#[test]
+fn cargo_workspace_members_are_skipped_while_preserving_root_and_nested_subprojects() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\", \"./app/\"]\n",
+    );
+    touch(temp.path(), "app/Cargo.toml");
+    touch(temp.path(), "crates/core/Cargo.toml");
+    touch(temp.path(), "crates/core/frontend/yarn.lock");
+    touch(temp.path(), "crates/core/standalone_sub/Cargo.toml");
+    touch(temp.path(), "other/Cargo.toml");
+
+    assert_eq!(
+        child_paths(temp.path()),
+        [
+            PathBuf::from("crates/core/frontend"),
+            PathBuf::from("crates/core/standalone_sub"),
+            PathBuf::from("other"),
+        ]
+    );
+}
+
+#[test]
+fn cargo_workspace_exclude_retains_standalone_crates() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\", \"examples/**\"]\nexclude = [\"crates/standalone\", \"examples/demo\"]\n",
+    );
+    touch(temp.path(), "crates/member/Cargo.toml");
+    touch(temp.path(), "crates/standalone/Cargo.toml");
+    touch(temp.path(), "examples/demo/inner/Cargo.toml");
+
+    assert_eq!(
+        child_paths(temp.path()),
+        [
+            PathBuf::from("crates/standalone"),
+            PathBuf::from("examples/demo/inner"),
+        ]
+    );
+}
+
+#[test]
+fn independent_nested_cargo_workspace_is_retained_and_filters_its_own_members() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    touch(temp.path(), "crates/root_member/Cargo.toml");
+    write(
+        temp.path(),
+        "crates/nested_ws/Cargo.toml",
+        "[workspace]\nmembers = [\"A_member\", \"b_member\"]\n",
+    );
+    touch(temp.path(), "crates/nested_ws/A_member/Cargo.toml");
+    touch(temp.path(), "crates/nested_ws/b_member/Cargo.toml");
+    touch(temp.path(), "crates/nested_ws/independent/Cargo.toml");
+
+    assert_eq!(
+        child_paths(temp.path()),
+        [
+            PathBuf::from("crates/nested_ws"),
+            PathBuf::from("crates/nested_ws/independent"),
+        ]
+    );
+}
+
+#[test]
+fn explicit_package_workspace_membership_is_skipped_unless_excluded() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"tools/excluded\"]\n",
+    );
+    write(
+        temp.path(),
+        "tools/member/Cargo.toml",
+        "[package]\nname = \"member\"\nworkspace = \"../..\"\n",
+    );
+    write(
+        temp.path(),
+        "tools/excluded/Cargo.toml",
+        "[package]\nname = \"excluded\"\nworkspace = \"../..\"\n",
+    );
+
+    assert_eq!(child_paths(temp.path()), [PathBuf::from("tools/excluded")]);
+}
+
+#[test]
+fn mixed_language_cargo_workspace_members_are_discovered_with_rust_suppressed() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    touch(temp.path(), "crates/before/Brewfile");
+    touch(temp.path(), "crates/before/Cargo.toml");
+    touch(temp.path(), "crates/after/Cargo.toml");
+    touch(temp.path(), "crates/after/yarn.lock");
+    touch(temp.path(), "standalone/Cargo.toml");
+
+    let children = candidates(vec![source(temp.path())])
+        .into_iter()
+        .skip(1)
+        .map(|candidate| {
+            (
+                candidate.key.normalized_relative_path.unwrap(),
+                candidate.suppress_rust_mode,
+            )
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        children,
+        [
+            (PathBuf::from("crates/after"), true),
+            (PathBuf::from("crates/before"), true),
+            (PathBuf::from("standalone"), false),
+        ]
+    );
+}
+
+#[test]
+fn malformed_cargo_manifests_degrade_gracefully() {
+    let broken_root = tempfile::tempdir().unwrap();
+    write(broken_root.path(), "Cargo.toml", "[workspace\nnot valid");
+    touch(broken_root.path(), "crates/a/Cargo.toml");
+    assert_eq!(child_paths(broken_root.path()), [PathBuf::from("crates/a")]);
+
+    let broken_child = tempfile::tempdir().unwrap();
+    write(
+        broken_child.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    write(
+        broken_child.path(),
+        "crates/bad/Cargo.toml",
+        "[package\nnot valid",
+    );
+    touch(broken_child.path(), "crates/good/Cargo.toml");
+    assert_eq!(
+        child_paths(broken_child.path()),
+        [PathBuf::from("crates/bad")]
+    );
+}
+
+#[test]
+fn skipped_cargo_workspace_members_do_not_consume_child_candidate_limit() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    );
+    for index in 0..MAX_CHILD_CANDIDATES + 10 {
+        touch(temp.path(), &format!("crates/m{index:02}/Cargo.toml"));
+    }
+    touch(temp.path(), "zzz_independent/go.mod");
+
+    assert_eq!(child_paths(temp.path()), [PathBuf::from("zzz_independent")]);
 }

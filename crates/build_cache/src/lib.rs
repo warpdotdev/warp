@@ -49,6 +49,7 @@ use spacectl::{MountContext, MountResponse, run_spacectl_mount};
 
 const SPACECTL_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_CAPTURED_OUTPUT_BYTES: usize = 4 * 1024;
+const RUST_CACHE_MODE: &str = "rust";
 
 /// Identifiers for a code repository.
 ///
@@ -821,7 +822,10 @@ where
     )
     .await;
     let detected = invocation.response.as_ref().and_then(|response| {
-        let modes = canonical_modes(response.input.modes.clone());
+        let mut modes = canonical_modes(response.input.modes.clone());
+        if candidate.suppress_rust_mode {
+            modes.retain(|mode| mode != RUST_CACHE_MODE);
+        }
         if modes.is_empty() {
             None
         } else {

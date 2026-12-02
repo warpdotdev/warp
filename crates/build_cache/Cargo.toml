@@ -12,6 +12,7 @@ chrono.workspace = true
 command.workspace = true
 futures.workspace = true
 futures-lite.workspace = true
+globset.workspace = true
 hex.workspace = true
 instant.workspace = true
 is_executable = "1.0.1"
@@ -24,6 +25,7 @@ sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
+toml_edit.workspace = true
 tracing.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
