@@ -120,6 +120,7 @@ mod environment_checkout_protocol;
 pub(crate) mod environment_preparation;
 mod error_classification;
 mod failure_output;
+mod gateway;
 pub(crate) mod git_credentials;
 pub(crate) mod harness;
 mod harness_outcome;
@@ -888,7 +889,7 @@ fn split_run_options(
 ) -> Result<(TerminalLaunchInputs, RunConfiguration), AgentDriverError> {
     let AgentDriverOptions {
         working_dir,
-        secrets,
+        mut secrets,
         environment_variables,
         task_id,
         execution_id,
@@ -907,7 +908,7 @@ fn split_run_options(
         selected_harness,
         harness_transport,
         harness_transport_fallback,
-        third_party_harness_model_config,
+        mut third_party_harness_model_config,
         team_scope,
         bedrock_oidc_credentials,
         snapshot_disabled,
@@ -946,6 +947,20 @@ fn split_run_options(
                 _ => None,
             });
 
+    if secrets.contains_key("WARP_GATEWAY_CONFIG")
+        && selected_harness == Harness::Codex
+        && harness_transport == HarnessTransport::Pty
+    {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow!(
+            "Gateway prototype requires Codex ACP transport"
+        )));
+    }
+    let gateway_env = gateway::resolve(
+        selected_harness,
+        &mut secrets,
+        &mut third_party_harness_model_config,
+    )
+    .map_err(AgentDriverError::ConfigBuildFailed)?;
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -970,6 +985,7 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
+    env_vars.extend(gateway_env);
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {

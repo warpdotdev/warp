@@ -588,9 +588,11 @@ pub(super) fn prepare_codex_environment_config(
         write_codex_agents_override(&codex_dir, prompt)?;
     }
 
-    match resolve_openai_api_key(resolved_env_vars) {
-        Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
-        None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+    if !resolved_env_vars.contains_key(OsStr::new("WARP_GATEWAY_ACTIVE")) {
+        match resolve_openai_api_key(resolved_env_vars) {
+            Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
+            None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+        }
     }
 
     // Resolve the base URL directly from the typed OpenAI secret. This avoids
