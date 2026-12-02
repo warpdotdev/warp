@@ -180,8 +180,13 @@ impl Component for Lightbox {
                 CurrentImageState::Loaded { native_size },
             ) => {
                 if zoom_enabled {
-                    ImageViewport::new(asset_source.clone(), native_size, self.viewport.clone())
-                        .finish()
+                    ImageViewport::new(
+                        appearance,
+                        asset_source.clone(),
+                        native_size,
+                        self.viewport.clone(),
+                    )
+                    .finish()
                 } else {
                     let image = ConstrainedBox::new(
                         Image::new(asset_source.clone(), CacheOption::Original)

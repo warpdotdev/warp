@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use pathfinder_geometry::vector::Vector2F;
+use warp_core::ui::appearance::Appearance;
 use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::elements::new_scrollable::{
     ClippedAxisConfiguration, DualAxisConfig, ScrollableAppearance,
@@ -69,15 +70,28 @@ pub(super) struct ImageViewport {
     source: AssetSource,
     native_size: Vector2F,
     state: ViewportState,
+    nonactive_scrollbar_thumb_background: Fill,
+    active_scrollbar_thumb_background: Fill,
+    scrollbar_track_background: Fill,
     child: Option<Box<dyn Element>>,
 }
 
 impl ImageViewport {
-    pub(super) fn new(source: AssetSource, native_size: Vector2F, state: ViewportState) -> Self {
+    pub(super) fn new(
+        appearance: &Appearance,
+        source: AssetSource,
+        native_size: Vector2F,
+        state: ViewportState,
+    ) -> Self {
+        let theme = appearance.theme();
         Self {
             source,
             native_size,
             state,
+            nonactive_scrollbar_thumb_background: theme.nonactive_ui_detail().into(),
+            active_scrollbar_thumb_background: theme.active_ui_detail().into(),
+            // An opaque track keeps theme-colored thumbs visible over arbitrary image backgrounds.
+            scrollbar_track_background: theme.surface_2().into(),
             child: None,
         }
     }
@@ -137,9 +151,9 @@ impl Element for ImageViewport {
                 },
                 child: image,
             },
-            ColorU::new(128, 128, 128, 255).into(),
-            ColorU::new(160, 160, 160, 255).into(),
-            Fill::None,
+            self.nonactive_scrollbar_thumb_background,
+            self.active_scrollbar_thumb_background,
+            self.scrollbar_track_background,
         )
         .with_horizontal_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Auto, true))
         .with_vertical_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Auto, true));
