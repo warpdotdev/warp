@@ -189,6 +189,9 @@ pub(crate) struct HarnessMcpSettings {
     /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
     /// runs pass it per invocation instead.
     pub(crate) run_scoped: bool,
+    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
+    /// servers on demand hold one connection to it for the whole run instead.
+    pub(crate) stateful: bool,
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.

@@ -266,6 +266,16 @@ fn codex_pty_assignment_applies_run_environment_and_model() {
 }
 
 #[test]
+fn pi_acp_assignment_applies_run_environment_and_model() {
+    assert_third_party_assignment(
+        warp_graphql::ai::AgentHarness::Pi,
+        Harness::Pi,
+        HarnessTransport::Acp,
+        "acp",
+    );
+}
+
+#[test]
 fn third_party_assignment_omits_computer_use_config_without_computer_use_mcp() {
     let _computer_use_mcp = FeatureFlag::ComputerUseMcp.override_enabled(false);
     App::test((), |mut app| async move {
