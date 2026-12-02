@@ -2459,7 +2459,7 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
 }
 
 #[test]
-fn computer_use_mcp_server_attaches_recordings_to_the_run() {
+fn computer_use_mcp_server_gets_the_run_id_whether_or_not_recording_is_enabled() {
     let args_for = |run_id: Option<&str>, recording_enabled| {
         let server = computer_use_mcp_server(
             Harness::Claude,
@@ -2487,7 +2487,9 @@ fn computer_use_mcp_server_attaches_recordings_to_the_run() {
             "computer-use-mcp",
             "--model-family",
             "anthropic",
-            "--no-recording"
+            "--no-recording",
+            "--run-id",
+            "run-1"
         ]
     );
     assert_eq!(
