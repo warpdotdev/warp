@@ -1740,6 +1740,7 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                         request: mismatch,
                     },
                 ],
+                deferred_hooks: Vec::new(),
             };
             let mut eager = fixture.request("eager", None);
             eager.remove_origin = true;

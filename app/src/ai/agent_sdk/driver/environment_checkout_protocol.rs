@@ -58,6 +58,7 @@ pub enum CheckoutFailureKind {
     RemoveOrigin,
     RemoveTarget,
     VerifyHead,
+    HookValidation,
 }
 
 /// What became of a single checkout request.

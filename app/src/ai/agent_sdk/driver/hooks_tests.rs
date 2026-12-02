@@ -120,6 +120,7 @@ fn source(location: ConfiguredHookLocation, strict: bool) -> ConfiguredHookSourc
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 

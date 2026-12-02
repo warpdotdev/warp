@@ -115,7 +115,7 @@ pub(crate) mod environment;
 #[cfg(feature = "local_fs")]
 pub(crate) mod environment_checkout;
 mod environment_checkout_protocol;
-mod environment_preparation;
+pub(crate) mod environment_preparation;
 mod error_classification;
 mod failure_output;
 pub(crate) mod git_credentials;
@@ -1106,7 +1106,8 @@ pub struct AgentDriver {
     /// `build_runner` so harnesses can look up resolved secret values
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
-    _preparation_file: Option<environment_preparation::PreparationFile>,
+    preparation_file: Option<environment_preparation::PreparationFile>,
+    deferred_repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
     setup_vars: Option<setup_vars::SetupVars>,
     harness_config_dir: Option<TempDir>,
 
@@ -1678,7 +1679,8 @@ impl AgentDriver {
             working_dir,
             secrets: Arc::new(HashMap::new()),
             resolved_env_vars: Arc::new(HashMap::new()),
-            _preparation_file: None,
+            preparation_file: None,
+            deferred_repositories: Vec::new(),
             setup_vars: None,
             harness_config_dir: None,
             output_format: OutputFormat::default(),
@@ -1768,7 +1770,12 @@ impl AgentDriver {
         } = config;
         self.working_dir = working_dir;
         self.resolved_env_vars = resolved_env_vars;
-        self._preparation_file = preparation_file;
+        self.preparation_file = preparation_file;
+        self.deferred_repositories = workspace
+            .deferred_repos
+            .iter()
+            .map(|repo| repo.source.clone())
+            .collect();
         self.harness_config_dir = harness_config_dir;
         self.secrets = Arc::new(secrets);
         self.task_id = task_id;

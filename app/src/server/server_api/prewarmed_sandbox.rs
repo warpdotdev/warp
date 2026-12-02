@@ -297,9 +297,18 @@ where
 {
     let mut value = serde_json::Value::deserialize(deserializer)?;
     if let Some(config) = value.as_object_mut() {
-        config
+        let sources = config
             .entry("agentHookSources")
             .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+        if let Some(sources) = sources.as_array_mut() {
+            for source in sources {
+                if let Some(source) = source.as_object_mut() {
+                    source
+                        .entry("allowDeferred")
+                        .or_insert_with(|| serde_json::Value::Bool(false));
+                }
+            }
+        }
     }
     serde_json::from_value(value).map_err(serde::de::Error::custom)
 }
@@ -491,6 +500,7 @@ impl PrewarmedSandboxClient for ServerApi {
                 runner_preparation_contract_version: Some(1),
                 supports_deferred_repositories: Some(supports_deferred_repositories),
                 supports_agent_hooks: Some(true),
+                supports_deferred_agent_hooks: Some(supports_deferred_repositories),
             },
             request_context: get_request_context(),
         });

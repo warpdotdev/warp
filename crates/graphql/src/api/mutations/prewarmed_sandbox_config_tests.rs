@@ -16,6 +16,7 @@ fn serializes_configuration_mutation_without_workload_token_input() {
             runner_preparation_contract_version: Some(1),
             supports_deferred_repositories: Some(true),
             supports_agent_hooks: Some(true),
+            supports_deferred_agent_hooks: Some(true),
         },
         request_context: RequestContext {
             client_context: ClientContext { version: None },
@@ -98,7 +99,8 @@ fn serializes_configuration_mutation_without_workload_token_input() {
             "githubCredentialContractVersion": 1,
             "runnerPreparationContractVersion": 1,
             "supportsDeferredRepositories": true,
-            "supportsAgentHooks": true
+            "supportsAgentHooks": true,
+            "supportsDeferredAgentHooks": true
         })
     );
     assert!(request["variables"]["requestContext"].is_object());
@@ -199,6 +201,7 @@ fn rejects_invalid_workload_token_headers() {
                 runner_preparation_contract_version: Some(1),
                 supports_deferred_repositories: Some(true),
                 supports_agent_hooks: Some(true),
+                supports_deferred_agent_hooks: Some(true),
             },
             request_context: get_request_context(),
         });

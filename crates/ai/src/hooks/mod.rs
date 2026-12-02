@@ -43,5 +43,8 @@ pub use runner::{
     HookInvocation, HookProcessOutcome, HookRunner, PathCapture, ProcessExit, UnavailableRunner,
 };
 #[cfg(feature = "local_fs")]
-pub use sources::load_explicit_sources;
+pub use sources::{
+    DeferredActivationOutcome, activate_deferred_sources, load_explicit_sources, load_manifest,
+    validate_explicit_source,
+};
 pub use sources::{ExplicitHookSource, SourceLoadFailure};
