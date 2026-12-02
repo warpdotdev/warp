@@ -149,15 +149,20 @@ where
             ModeLocality::Global => false,
             ModeLocality::ProjectConfigurable(files) => project_directories(cwd, repository_root)
                 .any(|directory| files.iter().any(|file| directory.join(file).exists())),
-            // A workspace member's target directory is the one the repository root claims, unless
-            // Cargo configuration between the two relocates it.
+            // Child configuration can relocate the target, and an unavailable child toolchain
+            // makes spacectl fall back to a project-local target.
             ModeLocality::CargoTarget => {
                 project_directories(cwd, repository_root)
                     .filter(|directory| *directory != repository_root)
                     .any(|directory| {
-                        ["config", "config.toml"]
-                            .iter()
-                            .any(|file| directory.join(".cargo").join(file).exists())
+                        [
+                            ".cargo/config",
+                            ".cargo/config.toml",
+                            "rust-toolchain",
+                            "rust-toolchain.toml",
+                        ]
+                        .iter()
+                        .any(|file| directory.join(file).exists())
                     })
                     || !cargo_workspace
                         .has_member(&cwd.join("Cargo.toml"), run_command)

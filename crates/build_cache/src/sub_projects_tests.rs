@@ -296,6 +296,26 @@ fn cargo_configuration_below_the_root_needs_a_dry_run() {
 }
 
 #[test]
+fn cargo_toolchain_below_the_root_needs_a_dry_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let member = workspace_with_member(temp.path(), "crates/member");
+    let metadata = cargo_metadata(&[member.join("Cargo.toml")]);
+    fs::write(
+        temp.path().join("crates/rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"unavailable\"\n",
+    )
+    .unwrap();
+
+    assert!(decide(
+        &["rust"],
+        &member,
+        temp.path(),
+        &CargoWorkspace::new(temp.path().to_owned()),
+        Ok(metadata),
+    ));
+}
+
+#[test]
 fn cargo_metadata_runs_once_per_repository_without_toolchain_downloads() {
     let temp = tempfile::tempdir().unwrap();
     let first = workspace_with_member(temp.path(), "crates/first");
