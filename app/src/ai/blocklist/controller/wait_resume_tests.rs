@@ -226,8 +226,15 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
             &mut app,
         );
         let _replacement = run.resume(AIAgentInput::AgentWake, &mut app);
-        assert_eq!(next_event(&observed).await, "request");
+        assert!(
+            observed
+                .recv()
+                .with_timeout(Duration::from_millis(100))
+                .await
+                .is_err()
+        );
         acknowledge.send(PROGRESS_OK).await.unwrap();
+        assert_eq!(next_event(&observed).await, "request");
         run.drain_updates(&mut app).await;
 
         assert!(
@@ -249,7 +256,16 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
         let (events, observed) = async_channel::unbounded();
         let maa = maa_mock(events.clone(), 0);
         let (progress, acknowledge) = hold_progress(events);
-        let _stream = run.resume(AIAgentInput::AgentWake, &mut app);
+        let first = run.resume(AIAgentInput::AgentWake, &mut app);
+        assert_eq!(next_event(&observed).await, "progress");
+        run.cancel(
+            &first,
+            CancellationReason::FollowUpSubmitted {
+                is_for_same_conversation: true,
+            },
+            &mut app,
+        );
+        let _replacement = run.resume(AIAgentInput::AgentWake, &mut app);
         let (finished, completion) = async_channel::bounded(1);
         app.update(|ctx| {
             ctx.subscribe_to_model(
@@ -271,8 +287,6 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
                 },
             );
         });
-        assert_eq!(next_event(&observed).await, "progress");
-
         acknowledge.send(PROGRESS_ERROR).await.unwrap();
         assert_eq!(next_event(&completion).await, "finished");
 

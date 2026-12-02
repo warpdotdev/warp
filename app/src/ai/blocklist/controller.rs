@@ -350,6 +350,8 @@ pub struct BlocklistAIController {
     terminal_model: Arc<FairMutex<TerminalModel>>,
 
     in_flight_response_streams: PendingResponseStreams,
+    /// Replacing a request must not bypass its unacknowledged server progress update.
+    pending_wait_resume_streams: HashMap<AIConversationId, ModelHandle<ResponseStream>>,
 
     /// The ID of the terminal surface this controller is associated with.
     terminal_surface_id: EntityId,
@@ -793,6 +795,7 @@ impl BlocklistAIController {
             active_session,
             terminal_model,
             in_flight_response_streams: PendingResponseStreams::new(),
+            pending_wait_resume_streams: HashMap::new(),
             terminal_surface_id,
             team_context_resolver,
             should_refresh_available_llms_on_stream_finish: false,
@@ -3514,9 +3517,16 @@ impl BlocklistAIController {
         let server_conversation_token_for_identifiers =
             conversation_data.server_conversation_token.clone();
 
-        let resume = LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, ctx| {
-            model.on_wait_resumed(conversation_id, ctx)
-        });
+        let resume = if self
+            .pending_wait_resume_streams
+            .contains_key(&conversation_id)
+        {
+            None
+        } else {
+            LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, ctx| {
+                model.on_wait_resumed(conversation_id, ctx)
+            })
+        };
         let response_stream = ctx.add_model(|_| {
             // Create AIIdentifiers for the response stream
             let ai_identifiers = AIIdentifiers {
@@ -3587,8 +3597,11 @@ impl BlocklistAIController {
             ctx,
         );
 
-        if let Some(acknowledgment) = resume {
-            let stream_id = response_stream_id.clone();
+        if let Some(waiting_stream) = self.pending_wait_resume_streams.get_mut(&conversation_id) {
+            *waiting_stream = response_stream;
+        } else if let Some(acknowledgment) = resume {
+            self.pending_wait_resume_streams
+                .insert(conversation_id, response_stream);
             ctx.spawn(
                 async move {
                     acknowledgment
@@ -3597,12 +3610,18 @@ impl BlocklistAIController {
                         .and_then(|result| result)
                         .map_err(|error| error.context("Failed to resume waiting agent task"))
                 },
-                move |_, result, ctx| {
+                move |me, result, ctx| {
+                    let Some(response_stream) =
+                        me.pending_wait_resume_streams.remove(&conversation_id)
+                    else {
+                        return;
+                    };
+                    let stream_id = response_stream.as_ref(ctx).id();
                     let is_active = BlocklistAIHistoryModel::as_ref(ctx)
                         .conversation(&conversation_id)
                         .is_some_and(|conversation| {
                             matches!(conversation.status(), ConversationStatus::InProgress)
-                                && conversation.is_processing_response_stream(&stream_id)
+                                && conversation.is_processing_response_stream(stream_id)
                         });
                     if is_active {
                         response_stream.update(ctx, |stream, ctx| stream.start(result, ctx));
