@@ -32,7 +32,8 @@ use warp_graphql::queries::managed_secret_config::{
     GetManagedSecretConfig, GetManagedSecretConfigVariables, UserResult,
 };
 use warp_graphql::queries::task_secrets::{
-    ManagedSecretValue, TaskSecrets, TaskSecretsInput, TaskSecretsResult, TaskSecretsVariables,
+    ManagedSecretRawValue, ManagedSecretValue, TaskSecrets, TaskSecretsInput, TaskSecretsResult,
+    TaskSecretsVariables,
 };
 use warp_managed_secrets::client::{
     ManagedSecretConfigs, ManagedSecretsClient, SecretOwner, TaskIdentityToken,
@@ -297,17 +298,30 @@ impl ManagedSecretsClient for ServerApi {
         task_id: String,
         workload_token: String,
     ) -> Result<HashMap<String, ManagedSecretValue>> {
-        let variables = TaskSecretsVariables {
-            input: TaskSecretsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-            },
-            request_context: get_request_context(),
+        let build_operation = |supported| {
+            TaskSecrets::build_with_gateway_reference(
+                TaskSecretsVariables {
+                    input: TaskSecretsInput {
+                        task_id: cynic::Id::new(task_id.clone()),
+                        workload_token: workload_token.clone(),
+                    },
+                    request_context: get_request_context(),
+                },
+                supported,
+            )
         };
-        let operation = TaskSecrets::build(variables);
-        let response = self.send_graphql_request(operation, None).await?;
-
-        task_secrets_from_result(response.task_secrets)
+        let response = match self
+            .send_graphql_request(build_operation(true)?, None)
+            .await
+        {
+            Err(error) if is_unknown_gateway_reference_error(&error) => {
+                self.send_graphql_request(build_operation(false)?, None)
+                    .await?
+            }
+            response => response?,
+        };
+        self.resolve_task_gateway(&task_id, &workload_token, response.task_secrets)
+            .await
     }
 
     async fn issue_task_identity_token(
@@ -374,3 +388,81 @@ pub(super) fn task_secrets_from_result(
 #[cfg(test)]
 #[path = "managed_secrets_tests.rs"]
 mod tests;
+
+pub(super) fn is_unknown_gateway_reference_error(error: &anyhow::Error) -> bool {
+    let message = format!("{error:#}");
+    message.contains("gatewayConfigId")
+        && (message.contains("Cannot query field") || message.contains("Unknown field"))
+}
+
+#[derive(serde::Deserialize)]
+struct GatewayResolution {
+    gateway: serde_json::Value,
+    credential: GatewayResolutionCredential,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GatewayResolutionCredential {
+    #[serde(rename = "type")]
+    kind: String,
+    api_key: String,
+}
+
+impl ServerApi {
+    pub(super) async fn resolve_task_gateway(
+        &self,
+        task_id: &str,
+        workload_token: &str,
+        result: TaskSecretsResult,
+    ) -> Result<HashMap<String, ManagedSecretValue>> {
+        let gateway_id = match &result {
+            TaskSecretsResult::TaskSecretsOutput(output) => {
+                output.gateway_config_id.clone().map(|id| id.into_inner())
+            }
+            TaskSecretsResult::UserFacingError(_) | TaskSecretsResult::Unknown => None,
+        };
+        let mut secrets = task_secrets_from_result(result)?;
+        let Some(gateway_id) = gateway_id else {
+            return Ok(secrets);
+        };
+        uuid::Uuid::parse_str(&gateway_id).context("Invalid gateway UUID")?;
+        let task = task_id.parse()?;
+        let response = self
+            .post_public_api_response_for_task(
+                &task,
+                &format!("agent/runs/{task_id}/gateways/{gateway_id}/resolve"),
+                &serde_json::json!({"workloadToken":workload_token}),
+            )
+            .await?;
+        let resolution: GatewayResolution = response.json().await?;
+        if resolution
+            .gateway
+            .get("configId")
+            .and_then(|id| id.as_str())
+            != Some(gateway_id.as_str())
+            || resolution.credential.kind != "api_key"
+            || resolution.credential.api_key.is_empty()
+        {
+            return Err(anyhow!("Invalid gateway resolution"));
+        }
+        if secrets.contains_key("WARP_GATEWAY_CONFIG")
+            || secrets.contains_key("WARP_GATEWAY_API_KEY")
+        {
+            return Err(anyhow!("Reserved gateway secret name"));
+        }
+        secrets.insert(
+            "WARP_GATEWAY_CONFIG".into(),
+            ManagedSecretValue::ManagedSecretRawValue(ManagedSecretRawValue {
+                value: serde_json::to_string(&resolution.gateway)?,
+            }),
+        );
+        secrets.insert(
+            "WARP_GATEWAY_API_KEY".into(),
+            ManagedSecretValue::ManagedSecretRawValue(ManagedSecretRawValue {
+                value: resolution.credential.api_key,
+            }),
+        );
+        Ok(secrets)
+    }
+}

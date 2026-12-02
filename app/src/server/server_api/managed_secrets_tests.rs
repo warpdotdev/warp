@@ -209,3 +209,42 @@ fn unscoped_identity_token_and_task_secret_requests_omit_team_header() {
         ),
     );
 }
+
+#[test]
+fn gateway_schema_fallback_does_not_hide_authorization_failures() {
+    assert!(super::is_unknown_gateway_reference_error(&anyhow::anyhow!(
+        "Cannot query field \"gatewayConfigId\" on type TaskSecretsOutput"
+    )));
+    assert!(!super::is_unknown_gateway_reference_error(
+        &anyhow::anyhow!("Not authorized to resolve gatewayConfigId")
+    ));
+    assert!(!super::is_unknown_gateway_reference_error(
+        &anyhow::anyhow!("Cannot query field anotherField")
+    ));
+}
+
+#[test]
+fn gateway_uuid_is_resolved_before_harness_configuration() {
+    let api = server_api();
+    let task_id = "3d465513-3896-4a6f-b42a-e0d35911fed7";
+    let gateway_id = "4be9f431-f434-4725-bc25-62eaeff5eb90";
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let request = server.mock("POST", format!("/api/v1/agent/runs/{task_id}/gateways/{gateway_id}/resolve").as_str())
+        .match_body(Matcher::Json(json!({"workloadToken":"workload-proof"})))
+        .with_status(200)
+        .with_body(json!({"gateway":{"version":1,"configId":gateway_id,"modelId":"selected-model","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credentialRef":"credential"},"credential":{"type":"api_key","apiKey":"fake-gateway-key"}}).to_string())
+        .create();
+    let bootstrap = serde_json::from_value(
+        json!({"__typename":"TaskSecretsOutput","gatewayConfigId":gateway_id,"secrets":[]}),
+    )
+    .unwrap();
+    let secrets = block_on(api.resolve_task_gateway(task_id, "workload-proof", bootstrap)).unwrap();
+    match &secrets["WARP_GATEWAY_CONFIG"] {
+        warp_graphql::queries::task_secrets::ManagedSecretValue::ManagedSecretRawValue(value) => {
+            assert!(value.value.contains(gateway_id));
+            assert!(!value.value.contains("fake-gateway-key"));
+        }
+        _ => panic!("Expected gateway metadata"),
+    }
+    request.assert();
+}

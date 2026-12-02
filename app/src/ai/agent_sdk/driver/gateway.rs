@@ -1,12 +1,13 @@
-use std::{collections::HashMap, ffi::OsString};
+use std::collections::HashMap;
+use std::ffi::OsString;
 
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::json;
+use warp_cli::agent::Harness;
 use warp_managed_secrets::ManagedSecretValue;
 
 use crate::ai::ambient_agents::task::HarnessModelConfig;
-use warp_cli::agent::Harness;
 
 const CONFIG: &str = "WARP_GATEWAY_CONFIG";
 const KEY: &str = "WARP_GATEWAY_API_KEY";
@@ -35,7 +36,7 @@ pub(super) fn resolve(
     let gateway: Gateway =
         serde_json::from_str(&value).map_err(|_| anyhow!("Invalid gateway metadata"))?;
     if gateway.version != 1
-        || gateway.credential_ref != KEY
+        || gateway.credential_ref != "credential"
         || gateway.config_id.is_empty()
         || gateway.model.is_empty()
     {
