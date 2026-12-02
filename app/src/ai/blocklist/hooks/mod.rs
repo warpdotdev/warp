@@ -18,8 +18,12 @@ pub(crate) mod tool_result;
 pub(crate) mod turn;
 
 use std::collections::HashMap;
-#[cfg(feature = "local_tty")]
+#[cfg(feature = "local_fs")]
+use std::collections::HashSet;
+#[cfg(any(feature = "local_tty", feature = "local_fs"))]
 use std::ffi::OsString;
+#[cfg(feature = "local_fs")]
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -120,6 +124,45 @@ pub enum HookRuntimeEvent {
         action_id: AIAgentActionId,
         reason: String,
     },
+    /// A `strict: true` deferred hook source failed to load after its repository was checked out.
+    #[cfg(feature = "local_fs")]
+    StrictDeferredHookLoadFailed { reason: String },
+}
+
+/// A deferred repository hook source waiting for its repository to be checked out.
+#[cfg(feature = "local_fs")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingDeferredHookSource {
+    pub manifest_index: usize,
+    pub repo: warp_cli::agent::RepositoryIdentity,
+    pub path: String,
+    pub format: ai::hooks::HookFormat,
+    pub kind: ai::hooks::HookSourceKind,
+    pub policy: ai::hooks::HookSourcePolicy,
+}
+
+#[cfg(feature = "local_fs")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RepoIdentityKey {
+    forge: warp_cli::agent::RepositoryForge,
+    owner: String,
+    repo: String,
+}
+
+#[cfg(feature = "local_fs")]
+impl RepoIdentityKey {
+    fn from_identity(identity: &warp_cli::agent::RepositoryIdentity) -> Self {
+        let (forge, owner, repo) = identity.identity();
+        Self { forge, owner, repo }
+    }
+}
+
+#[cfg(feature = "local_fs")]
+struct DeferredHookState {
+    checkouts_dir: PathBuf,
+    pending: Vec<PendingDeferredHookSource>,
+    activated_repos: HashSet<RepoIdentityKey>,
+    processed_markers: HashSet<OsString>,
 }
 
 /// Process-wide hook state shared by every conversation and surface.
@@ -139,6 +182,9 @@ pub struct HookRuntime {
     /// Present once the command runner is installed.
     #[cfg(feature = "local_tty")]
     login_shell_path: Option<LoginShellPath>,
+    /// Deferred repository hook sources waiting for checkout markers in `checkouts_dir`.
+    #[cfg(feature = "local_fs")]
+    deferred_hooks: Option<DeferredHookState>,
     #[cfg(test)]
     observed_terminal_results: Vec<tool_result::ObservedTerminalResult>,
 }
@@ -164,6 +210,8 @@ impl HookRuntime {
             shell_completions: ShellCompletions::default(),
             #[cfg(feature = "local_tty")]
             login_shell_path: None,
+            #[cfg(feature = "local_fs")]
+            deferred_hooks: None,
             #[cfg(test)]
             observed_terminal_results: Vec::new(),
         }
@@ -273,6 +321,284 @@ impl HookRuntime {
         Self::is_installed(ctx)
             && Self::as_ref(ctx).registry.as_ref(ctx).is_finalized()
             && !Self::as_ref(ctx).registry.as_ref(ctx).snapshot().is_empty()
+    }
+
+    /// Whether any deferred repository hook sources are registered and waiting to activate.
+    #[cfg(feature = "local_fs")]
+    pub fn has_pending_deferred(ctx: &AppContext) -> bool {
+        Self::is_installed(ctx)
+            && Self::as_ref(ctx)
+                .deferred_hooks
+                .as_ref()
+                .is_some_and(|state| !state.pending.is_empty())
+    }
+
+    /// Registers pending deferred hook sources and the private `checkouts/` marker directory to
+    /// watch for checkout completion markers.
+    #[cfg(feature = "local_fs")]
+    pub(crate) fn set_deferred_hooks(
+        &mut self,
+        checkouts_dir: PathBuf,
+        pending: Vec<PendingDeferredHookSource>,
+    ) {
+        self.deferred_hooks = Some(DeferredHookState {
+            checkouts_dir,
+            pending,
+            activated_repos: HashSet::new(),
+            processed_markers: HashSet::new(),
+        });
+    }
+
+    /// Syncs any newly completed deferred repository checkouts and returns the active registry
+    /// snapshot when at least one hook binding is active.
+    pub fn active_snapshot(ctx: &mut AppContext) -> Option<Arc<RegistrySnapshot>> {
+        if !Self::is_installed(ctx) {
+            return None;
+        }
+        #[cfg(feature = "local_fs")]
+        Self::sync_deferred_checkouts(ctx);
+        let runtime = Self::as_ref(ctx);
+        let registry = runtime.registry.as_ref(ctx);
+        if !registry.is_finalized() {
+            return None;
+        }
+        let snapshot = registry.snapshot();
+        (!snapshot.is_empty()).then_some(snapshot)
+    }
+
+    /// Scans the private `checkouts/` directory for new checkout markers and activates any
+    /// matching pending deferred hook sources.
+    #[cfg(feature = "local_fs")]
+    fn sync_deferred_checkouts(ctx: &mut AppContext) {
+        use ai::hooks::{
+            DiagnosticSeverity, ExplicitHookSource, HookDiagnostic, HookDirectory, HookSourceId,
+            HookSourceKind, HookSourceLocation, SourceLoadFailure, activate_deferred_sources,
+        };
+
+        use crate::ai::agent_sdk::driver::environment_preparation::CheckoutMarker;
+
+        let Some(checkouts_dir) = Self::as_ref(ctx)
+            .deferred_hooks
+            .as_ref()
+            .map(|state| state.checkouts_dir.clone())
+        else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(&checkouts_dir) else {
+            return;
+        };
+        let mut new_files = Vec::new();
+        {
+            let runtime = Self::as_ref(ctx);
+            let Some(state) = runtime.deferred_hooks.as_ref() else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str.starts_with('.') || !name_str.ends_with(".json") {
+                    continue;
+                }
+                if !state.processed_markers.contains(&name) {
+                    new_files.push((name, entry.path()));
+                }
+            }
+        }
+        if new_files.is_empty() {
+            return;
+        }
+        new_files.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let messenger = Self::as_ref(ctx).messenger();
+        let mut activations: Vec<(usize, ExplicitHookSource)> = Vec::new();
+        let mut failures: Vec<SourceLoadFailure> = Vec::new();
+        let mut diagnostics_to_emit: Vec<HookDiagnostic> = Vec::new();
+
+        Self::handle(ctx).update(ctx, |runtime, _| {
+            let Some(state) = runtime.deferred_hooks.as_mut() else {
+                return;
+            };
+            for (name, path) in new_files {
+                state.processed_markers.insert(name.clone());
+                let bytes = match std::fs::read(&path) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        diagnostics_to_emit.push(HookDiagnostic {
+                            source: HookSourceId {
+                                kind: HookSourceKind::FactoryWide,
+                                location: HookSourceLocation::Named(
+                                    name.to_string_lossy().into_owned(),
+                                ),
+                            },
+                            severity: DiagnosticSeverity::Warning,
+                            message: format!("could not read deferred checkout marker: {error}"),
+                        });
+                        continue;
+                    }
+                };
+                let marker: CheckoutMarker = match serde_json::from_slice(&bytes) {
+                    Ok(marker) => marker,
+                    Err(error) => {
+                        diagnostics_to_emit.push(HookDiagnostic {
+                            source: HookSourceId {
+                                kind: HookSourceKind::FactoryWide,
+                                location: HookSourceLocation::Named(
+                                    name.to_string_lossy().into_owned(),
+                                ),
+                            },
+                            severity: DiagnosticSeverity::Warning,
+                            message: format!("could not parse deferred checkout marker: {error}"),
+                        });
+                        continue;
+                    }
+                };
+                let repo_key = RepoIdentityKey::from_identity(&marker.repo);
+                let repo_label = format!("{}/{}", marker.repo.repo_owner, marker.repo.repo_name);
+                if state.activated_repos.contains(&repo_key) {
+                    diagnostics_to_emit.push(HookDiagnostic {
+                        source: HookSourceId {
+                            kind: HookSourceKind::FactoryWide,
+                            location: HookSourceLocation::Named(repo_label),
+                        },
+                        severity: DiagnosticSeverity::Warning,
+                        message: "repository was checked out again; its deferred hooks were \
+                                  already activated on its first checkout"
+                            .to_owned(),
+                    });
+                    continue;
+                }
+                let mut matched = Vec::new();
+                let mut remaining = Vec::with_capacity(state.pending.len());
+                for entry in std::mem::take(&mut state.pending) {
+                    if RepoIdentityKey::from_identity(&entry.repo) == repo_key {
+                        matched.push(entry);
+                    } else {
+                        remaining.push(entry);
+                    }
+                }
+                state.pending = remaining;
+                if matched.is_empty() {
+                    diagnostics_to_emit.push(HookDiagnostic {
+                        source: HookSourceId {
+                            kind: HookSourceKind::FactoryWide,
+                            location: HookSourceLocation::Named(repo_label),
+                        },
+                        severity: DiagnosticSeverity::Warning,
+                        message: "deferred checkout marker matched no pending hook source"
+                            .to_owned(),
+                    });
+                    continue;
+                }
+                state.activated_repos.insert(repo_key);
+                for pending in matched {
+                    match crate::ai::agent_sdk::execution_config::hook_repository_path(
+                        &pending.path,
+                    ) {
+                        Ok(relative) => {
+                            let directory = HookDirectory::Repository {
+                                directory: marker.checkout_path.join(relative),
+                                root: marker.checkout_path.clone(),
+                            };
+                            activations.push((
+                                pending.manifest_index,
+                                ExplicitHookSource::from_directory(
+                                    pending.format,
+                                    &directory,
+                                    pending.kind,
+                                    pending.policy,
+                                ),
+                            ));
+                        }
+                        Err(error) => {
+                            failures.push(SourceLoadFailure {
+                                diagnostic: HookDiagnostic {
+                                    source: HookSourceId {
+                                        kind: pending.kind,
+                                        location: HookSourceLocation::Named(format!(
+                                            "{repo_label}:{}",
+                                            pending.path
+                                        )),
+                                    },
+                                    severity: DiagnosticSeverity::Error,
+                                    message: format!(
+                                        "could not locate deferred hook source: {error:#}"
+                                    ),
+                                },
+                                strict: pending.policy.strict,
+                            });
+                        }
+                    }
+                }
+            }
+        });
+
+        for diagnostic in diagnostics_to_emit {
+            messenger.diagnostic(diagnostic);
+        }
+
+        if !activations.is_empty() {
+            let registry = Self::as_ref(ctx).registry.clone();
+            match registry.update(ctx, |registry, _| {
+                activate_deferred_sources(activations, registry)
+            }) {
+                Ok(outcome) => {
+                    for source in outcome.activated_sources {
+                        messenger.diagnostic(HookDiagnostic {
+                            source,
+                            severity: DiagnosticSeverity::Info,
+                            message: "activated deferred hook source after repository checkout"
+                                .to_owned(),
+                        });
+                    }
+                    for diagnostic in outcome.diagnostics {
+                        match diagnostic.severity {
+                            DiagnosticSeverity::Error => {}
+                            DiagnosticSeverity::Warning => messenger.diagnostic(diagnostic),
+                            DiagnosticSeverity::Info => {
+                                log::info!(
+                                    "hook source {}: {}",
+                                    diagnostic.source,
+                                    diagnostic.message
+                                );
+                            }
+                        }
+                    }
+                    failures.extend(outcome.failures);
+                }
+                Err(error) => {
+                    log::error!("failed to activate deferred hook sources: {error}");
+                    messenger.diagnostic(HookDiagnostic {
+                        source: HookSourceId {
+                            kind: HookSourceKind::FactoryWide,
+                            location: HookSourceLocation::Named("deferred hooks".to_owned()),
+                        },
+                        severity: DiagnosticSeverity::Error,
+                        message: format!("failed to activate deferred hook sources: {error}"),
+                    });
+                }
+            }
+        }
+
+        for failure in &failures {
+            messenger.diagnostic(failure.diagnostic.clone());
+        }
+
+        let strict_failures = failures
+            .iter()
+            .filter(|failure| failure.strict)
+            .map(|failure| {
+                format!(
+                    "{}: {}",
+                    failure.diagnostic.source, failure.diagnostic.message
+                )
+            })
+            .collect::<Vec<_>>();
+        if !strict_failures.is_empty() {
+            let reason = strict_failures.join("; ");
+            Self::handle(ctx).update(ctx, |_, ctx| {
+                ctx.emit(HookRuntimeEvent::StrictDeferredHookLoadFailed { reason });
+            });
+        }
     }
 
     pub fn snapshot(&self, ctx: &AppContext) -> Arc<RegistrySnapshot> {

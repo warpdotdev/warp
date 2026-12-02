@@ -58,13 +58,14 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             supports_deferred_repositories
         );
         assert!(query.contains("supportsAgentHooks: true"));
+        assert!(query.contains("supportsDeferredAgentHooks: $supportsDeferredRepositories"));
         assert_eq!(
             query
                 .lines()
                 .any(|line| line.trim() == "sessionAgentMessages"),
             supports_deferred_repositories
         );
-        for field in ["agentHookSources", "onAsk", "strict"] {
+        for field in ["agentHookSources", "onAsk", "strict", "allowDeferred"] {
             assert!(query.contains(field), "missing {field}");
         }
         assert!(!query.contains("@skip"));
@@ -131,7 +132,8 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
             "path": ".cursor",
             "level": "AGENT",
             "strict": true,
-            "onAsk": "FAIL_RUN"
+            "onAsk": "FAIL_RUN",
+            "allowDeferred": true
         },
         {
             "format": "CLAUDE_CODE",
@@ -139,7 +141,8 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
             "path": "/etc/hooks",
             "level": "SOMETHING_NEW",
             "strict": false,
-            "onAsk": "ESCALATE"
+            "onAsk": "ESCALATE",
+            "allowDeferred": false
         }
     ]);
     let config: super::ExecutionConfiguration = serde_json::from_value(json).expect("decodes");
@@ -147,6 +150,7 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
     assert_eq!(sources[0].format, super::AgentHookFormat::Cursor);
     assert_eq!(sources[0].level, super::AgentHookLevel::Agent);
     assert_eq!(sources[0].on_ask, super::AgentHookOnAsk::FailRun);
+    assert!(sources[0].allow_deferred);
     assert_eq!(
         sources[0].repository.as_ref().map(|repo| repo.forge),
         Some(super::CodeForge::GitHub)
@@ -154,5 +158,6 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
     assert_eq!(sources[1].format, super::AgentHookFormat::Unknown);
     assert_eq!(sources[1].level, super::AgentHookLevel::Unknown);
     assert_eq!(sources[1].on_ask, super::AgentHookOnAsk::Unknown);
+    assert!(!sources[1].allow_deferred);
     assert!(sources[1].repository.is_none());
 }

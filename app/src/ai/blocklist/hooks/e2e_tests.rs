@@ -616,6 +616,7 @@ fn worker_entry(dir: &Path, kind: HookSourceKind, strict: bool) -> ConfiguredHoo
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 
@@ -1138,6 +1139,7 @@ fn repository_entry(
         },
         kind,
         policy,
+        allow_deferred: false,
     }
 }
 

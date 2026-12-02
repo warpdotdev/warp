@@ -64,7 +64,7 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
-    #[arguments(executionId: $execution_id, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsSessionAgentMessages: $supports_session_agent_messages)]
+    #[arguments(executionId: $execution_id, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages)]
     pub execution_config: ExecutionConfiguration,
     pub attachments: Vec<TaskAttachment>,
 }
@@ -145,6 +145,7 @@ pub struct AgentHookSource {
     pub level: AgentHookLevel,
     pub strict: bool,
     pub on_ask: AgentHookOnAsk,
+    pub allow_deferred: bool,
 }
 
 #[derive(cynic::QueryFragment, Debug)]

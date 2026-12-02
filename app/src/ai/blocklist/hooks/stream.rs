@@ -264,9 +264,9 @@ fn observe_message(
 pub(crate) fn collect_observations(
     actions: &[api::ClientAction],
     conversation_id: AIConversationId,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
 ) -> Vec<StreamObservation> {
-    if !HookRuntime::is_active(ctx) || !owns_turn_lifecycle(conversation_id, ctx) {
+    if HookRuntime::active_snapshot(ctx).is_none() || !owns_turn_lifecycle(conversation_id, ctx) {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -317,7 +317,7 @@ pub(crate) fn observe(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) {
-    if observations.is_empty() || !HookRuntime::is_active(ctx) {
+    if observations.is_empty() || HookRuntime::active_snapshot(ctx).is_none() {
         return;
     }
     let completed = HookRuntime::handle(ctx).update(ctx, |runtime, _| {
@@ -339,7 +339,7 @@ pub(crate) fn flush_on_stream_end(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) {
-    if !HookRuntime::is_active(ctx) {
+    if HookRuntime::active_snapshot(ctx).is_none() {
         return;
     }
     let completed = HookRuntime::handle(ctx).update(ctx, |runtime, _| {
