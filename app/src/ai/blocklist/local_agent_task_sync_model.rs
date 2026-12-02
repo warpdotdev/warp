@@ -74,6 +74,7 @@ pub enum LocalAgentTaskSyncModelEvent {}
 struct LocalTaskUpdate {
     task_state: Option<AgentTaskState>,
     force_task_state: bool,
+    completion: Option<oneshot::Sender<anyhow::Result<()>>>,
     session_id: Option<SessionId>,
     server_conversation_token: Option<String>,
     status_message: Option<TaskStatusUpdate>,
@@ -131,6 +132,38 @@ impl LocalAgentTaskSyncModel {
             },
             ctx,
         );
+    }
+
+    /// Reports actual native wait resumption, resolving only after the server acknowledges it.
+    pub(crate) fn on_wait_resumed(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) -> Option<oneshot::Receiver<anyhow::Result<()>>> {
+        let (task_id, eligible) = with_local_conversation(conversation_id, ctx, |conversation| {
+            matches!(conversation.status(), ConversationStatus::WaitingForEvents)
+                && conversation.driver().owns_turn_lifecycle()
+                && conversation.is_local_child_execution_ready()
+                && !conversation
+                    .task_sync_mode()
+                    .suppresses_task_lifecycle_updates()
+        })?;
+        if !eligible {
+            return None;
+        }
+
+        let (tx, rx) = oneshot::channel();
+        self.enqueue_update(
+            task_id,
+            LocalTaskUpdate {
+                task_state: Some(AgentTaskState::InProgress),
+                force_task_state: true,
+                completion: Some(tx),
+                ..LocalTaskUpdate::default()
+            },
+            ctx,
+        );
+        Some(rx)
     }
 
     /// Resolves once the task has no pending or in-flight `update_agent_task`
@@ -456,6 +489,7 @@ impl LocalAgentTaskSyncModel {
             server_conversation_token,
             status_message,
             force_task_state: _,
+            completion,
         } = update;
         ctx.spawn(
             async move {
@@ -481,15 +515,17 @@ impl LocalAgentTaskSyncModel {
                 result
             },
             move |me, result, ctx| {
-                if result.is_ok()
-                    && let Some(state) = task_state
-                {
+                let succeeded = result.is_ok();
+                if succeeded && let Some(state) = task_state {
                     me.latest_delivered_task_states.insert(task_id, state);
                     if is_terminal_task_state(state) {
                         me.confirmed_terminal_states.insert(task_id, state);
                     }
                 }
-                if let Some(update) = me.update_queue.record_result(task_id, result.is_ok()) {
+                if let Some(completion) = completion {
+                    let _ = completion.send(result);
+                }
+                if let Some(update) = me.update_queue.record_result(task_id, succeeded) {
                     me.send_update(task_id, update, ctx);
                 } else if me.update_queue.is_idle(&task_id) {
                     me.notify_idle_waiters(&task_id);

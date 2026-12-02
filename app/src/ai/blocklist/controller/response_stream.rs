@@ -14,8 +14,10 @@ use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_output};
-use crate::ai::agent::conversation::AIConversationId;
+use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
+use crate::ai::blocklist::BlocklistAIHistoryModel;
+use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::network::NetworkStatus;
 use crate::send_telemetry_from_ctx;
 use crate::server::retry_strategies::backoff_after_attempts;
@@ -382,7 +384,60 @@ impl ResponseStream {
         let start_time = Local::now();
 
         let request_id = Uuid::new_v4();
-        Self::spawn_request(request_id, params.clone(), team_scope, cancellation_rx, ctx);
+        let resume = ai_identifiers
+            .client_conversation_id
+            .and_then(|conversation_id| {
+                LocalAgentTaskSyncModel::handle(ctx)
+                    .update(ctx, |model, ctx| {
+                        model.on_wait_resumed(conversation_id, ctx)
+                    })
+                    .map(|acknowledgment| (conversation_id, acknowledgment))
+            });
+        if let Some((conversation_id, acknowledgment)) = resume {
+            let request_params = params.clone();
+            ctx.spawn(
+                async move {
+                    acknowledgment
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|result| result)
+                },
+                move |me, result, ctx| {
+                    if me.current_request_id != Some(request_id) {
+                        return;
+                    }
+                    let is_active = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(&conversation_id)
+                        .is_some_and(|conversation| {
+                            matches!(conversation.status(), ConversationStatus::InProgress)
+                        });
+                    if !is_active {
+                        return;
+                    }
+                    match result {
+                        Ok(()) => Self::spawn_request(
+                            request_id,
+                            request_params.clone(),
+                            team_scope,
+                            cancellation_rx,
+                            ctx,
+                        ),
+                        Err(error) => {
+                            let error = Arc::new(AIApiError::Other(
+                                error.context("Failed to resume waiting agent task"),
+                            ));
+                            me.error_event_emitted = true;
+                            ctx.emit(ResponseStreamEvent::ReceivedEvent(Consumable::new(Err(
+                                error,
+                            ))));
+                            me.on_response_stream_complete(request_id, ctx);
+                        }
+                    }
+                },
+            );
+        } else {
+            Self::spawn_request(request_id, params.clone(), team_scope, cancellation_rx, ctx);
+        }
         Self {
             id: ResponseStreamId(Uuid::new_v4().to_string()),
             params,
