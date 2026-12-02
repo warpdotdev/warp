@@ -18,14 +18,11 @@ pub(crate) mod tool_result;
 pub(crate) mod turn;
 
 use std::collections::HashMap;
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+#[cfg(feature = "local_fs")]
 use std::collections::HashSet;
-#[cfg(any(
-    feature = "local_tty",
-    all(not(target_family = "wasm"), feature = "local_fs")
-))]
+#[cfg(any(feature = "local_tty", feature = "local_fs"))]
 use std::ffi::OsString;
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+#[cfg(feature = "local_fs")]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -128,18 +125,12 @@ pub enum HookRuntimeEvent {
         reason: String,
     },
     /// A `strict: true` deferred hook source failed to load after its repository was checked out.
-    #[cfg_attr(
-        target_family = "wasm",
-        expect(
-            dead_code,
-            reason = "the Oz driver that consumes this event is unavailable in WASM builds"
-        )
-    )]
+    #[cfg(feature = "local_fs")]
     StrictDeferredHookLoadFailed { reason: String },
 }
 
 /// A deferred repository hook source waiting for its repository to be checked out.
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+#[cfg(feature = "local_fs")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingDeferredHookSource {
     pub manifest_index: usize,
@@ -150,10 +141,23 @@ pub(crate) struct PendingDeferredHookSource {
     pub policy: ai::hooks::HookSourcePolicy,
 }
 
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
-type RepoIdentityKey = (warp_cli::agent::RepositoryForge, String, String);
+#[cfg(feature = "local_fs")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RepoIdentityKey {
+    forge: warp_cli::agent::RepositoryForge,
+    owner: String,
+    repo: String,
+}
 
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+#[cfg(feature = "local_fs")]
+impl RepoIdentityKey {
+    fn from_identity(identity: &warp_cli::agent::RepositoryIdentity) -> Self {
+        let (forge, owner, repo) = identity.identity();
+        Self { forge, owner, repo }
+    }
+}
+
+#[cfg(feature = "local_fs")]
 struct DeferredHookState {
     checkouts_dir: PathBuf,
     pending: Vec<PendingDeferredHookSource>,
@@ -179,7 +183,7 @@ pub struct HookRuntime {
     #[cfg(feature = "local_tty")]
     login_shell_path: Option<LoginShellPath>,
     /// Deferred repository hook sources waiting for checkout markers in `checkouts_dir`.
-    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    #[cfg(feature = "local_fs")]
     deferred_hooks: Option<DeferredHookState>,
     #[cfg(test)]
     observed_terminal_results: Vec<tool_result::ObservedTerminalResult>,
@@ -206,7 +210,7 @@ impl HookRuntime {
             shell_completions: ShellCompletions::default(),
             #[cfg(feature = "local_tty")]
             login_shell_path: None,
-            #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+            #[cfg(feature = "local_fs")]
             deferred_hooks: None,
             #[cfg(test)]
             observed_terminal_results: Vec::new(),
@@ -320,29 +324,18 @@ impl HookRuntime {
     }
 
     /// Whether any deferred repository hook sources are registered and waiting to activate.
-    #[cfg_attr(
-        target_family = "wasm",
-        expect(dead_code, reason = "deferred hooks are unavailable in WASM builds")
-    )]
+    #[cfg(feature = "local_fs")]
     pub fn has_pending_deferred(ctx: &AppContext) -> bool {
-        #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
-        {
-            Self::is_installed(ctx)
-                && Self::as_ref(ctx)
-                    .deferred_hooks
-                    .as_ref()
-                    .is_some_and(|state| !state.pending.is_empty())
-        }
-        #[cfg(not(all(not(target_family = "wasm"), feature = "local_fs")))]
-        {
-            let _ = ctx;
-            false
-        }
+        Self::is_installed(ctx)
+            && Self::as_ref(ctx)
+                .deferred_hooks
+                .as_ref()
+                .is_some_and(|state| !state.pending.is_empty())
     }
 
     /// Registers pending deferred hook sources and the private `checkouts/` marker directory to
     /// watch for checkout completion markers.
-    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    #[cfg(feature = "local_fs")]
     pub(crate) fn set_deferred_hooks(
         &mut self,
         checkouts_dir: PathBuf,
@@ -362,7 +355,7 @@ impl HookRuntime {
         if !Self::is_installed(ctx) {
             return None;
         }
-        #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+        #[cfg(feature = "local_fs")]
         Self::sync_deferred_checkouts(ctx);
         let runtime = Self::as_ref(ctx);
         let registry = runtime.registry.as_ref(ctx);
@@ -375,7 +368,7 @@ impl HookRuntime {
 
     /// Scans the private `checkouts/` directory for new checkout markers and activates any
     /// matching pending deferred hook sources.
-    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    #[cfg(feature = "local_fs")]
     fn sync_deferred_checkouts(ctx: &mut AppContext) {
         use ai::hooks::{
             DiagnosticSeverity, ExplicitHookSource, HookDiagnostic, HookDirectory, HookSourceId,
@@ -459,7 +452,7 @@ impl HookRuntime {
                         continue;
                     }
                 };
-                let repo_key = marker.repo.identity();
+                let repo_key = RepoIdentityKey::from_identity(&marker.repo);
                 let repo_label = format!("{}/{}", marker.repo.repo_owner, marker.repo.repo_name);
                 if state.activated_repos.contains(&repo_key) {
                     diagnostics_to_emit.push(HookDiagnostic {
@@ -477,7 +470,7 @@ impl HookRuntime {
                 let mut matched = Vec::new();
                 let mut remaining = Vec::with_capacity(state.pending.len());
                 for entry in std::mem::take(&mut state.pending) {
-                    if entry.repo.identity() == repo_key {
+                    if RepoIdentityKey::from_identity(&entry.repo) == repo_key {
                         matched.push(entry);
                     } else {
                         remaining.push(entry);

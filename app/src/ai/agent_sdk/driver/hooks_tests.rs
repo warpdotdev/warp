@@ -128,6 +128,18 @@ fn repo(owner: &str, name: &str) -> SourceRepo {
     SourceRepo::new(CodeForge::GitHub, owner.to_owned(), name.to_owned())
 }
 
+fn resolve_sources(
+    configured: &[ConfiguredHookSource],
+    working_dir: &Path,
+    repositories: &[SourceRepo],
+) -> (Vec<ExplicitHookSource>, Vec<SourceLoadFailure>) {
+    let PartitionedHookSources {
+        manifest, failures, ..
+    } = partition_sources(configured, working_dir, repositories, &[]);
+    let sources = manifest.into_iter().flatten().collect();
+    (sources, failures)
+}
+
 #[test]
 fn a_repository_source_is_found_in_its_clone_by_forge_owner_and_name() {
     let (sources, failures) = resolve_sources(

@@ -736,7 +736,8 @@ fn a_standby_loads_hooks_only_after_it_claims_a_task() {
             "path": hooks_dir.display().to_string(),
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]))
         .unwrap();
         let (mut options, ..) = app.update(|ctx| {

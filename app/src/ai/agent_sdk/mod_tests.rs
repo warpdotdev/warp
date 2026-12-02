@@ -1865,7 +1865,8 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
             "path": ".cursor",
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]));
         config["repositories"] = json!([{
             "forge": "GITHUB", "owner": "acme", "name": "api",

@@ -82,22 +82,6 @@ pub(crate) fn run_surface_for(dispatched_task: bool) -> RunSurface {
     }
 }
 
-/// Finds each selected hook directory on disk. A repository source is looked up among the
-/// repositories the run cloned, each at `working_dir/<name>`; a source whose repository was not
-/// cloned, or whose path is malformed, becomes a failure of that entry under its own `strict`.
-#[cfg_attr(not(test), expect(dead_code))]
-pub(crate) fn resolve_sources(
-    configured: &[ConfiguredHookSource],
-    working_dir: &Path,
-    repositories: &[SourceRepo],
-) -> (Vec<ExplicitHookSource>, Vec<SourceLoadFailure>) {
-    let PartitionedHookSources {
-        manifest, failures, ..
-    } = partition_sources(configured, working_dir, repositories, &[]);
-    let sources = manifest.into_iter().flatten().collect();
-    (sources, failures)
-}
-
 /// Result of partitioning configured hook sources into startup manifest slots and pending
 /// deferred repository sources, preserving each source's original index.
 pub(crate) struct PartitionedHookSources {
@@ -415,6 +399,7 @@ impl AgentDriver {
                 action_id,
                 reason,
             } => me.fail_run_for_hook(*conversation_id, action_id, reason, ctx),
+            #[cfg(feature = "local_fs")]
             HookRuntimeEvent::StrictDeferredHookLoadFailed { reason } => {
                 me.fail_run_for_strict_deferred_hook(reason, ctx)
             }
