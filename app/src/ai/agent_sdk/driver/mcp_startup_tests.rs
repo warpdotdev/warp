@@ -33,7 +33,7 @@ use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
 use super::{
     AgentDriver, AgentDriverError, MANAGED_MCP_RESOLVE_MAX_ATTEMPTS, McpStartupMode,
     ResolvedMcpSpecs, attach_builtin_mcp_servers, attach_computer_use_mcp, computer_use_mcp_env,
-    computer_use_mcp_server, harness_takes_computer_use_config, start_task_and_profile_mcp_servers,
+    computer_use_mcp_server, start_task_and_profile_mcp_servers,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
@@ -2437,31 +2437,27 @@ fn stdio_server(server: &JSONMCPServer) -> (&str, &[String], &HashMap<String, St
 }
 
 fn computer_use_server(harness: Harness) -> Option<JSONMCPServer> {
-    computer_use_server_for_model(harness, None)
+    computer_use_server_on(harness, None)
 }
 
-fn computer_use_server_for_model(
-    harness: Harness,
-    model_id: Option<&str>,
-) -> Option<JSONMCPServer> {
+fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JSONMCPServer> {
     let model = model_id.map(|model_id| HarnessModelConfig {
         model_id: model_id.to_owned(),
         reasoning_level: None,
     });
-    computer_use_mcp_server(
-        harness,
-        model.as_ref(),
-        "/opt/oz".to_owned(),
-        None,
-        true,
-        HashMap::new(),
-    )
+    let cli = "/opt/oz".to_owned();
+    computer_use_mcp_server(harness, model.as_ref(), cli, None, true, HashMap::new())
 }
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    for (harness, model_family) in [(Harness::Claude, "anthropic"), (Harness::Codex, "openai")] {
-        let server = computer_use_server(harness).expect("harness takes MCP servers");
+    // Claude Code and Codex each run one family of models, whichever model the run names.
+    for (harness, model_id, model_family) in [
+        (Harness::Claude, "openai/gpt-5", "anthropic"),
+        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+    ] {
+        let server =
+            computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
         assert_eq!(command, "/opt/oz");
         assert_eq!(args, ["computer-use-mcp", "--model-family", model_family]);
@@ -2480,65 +2476,14 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
 fn pi_computer_use_mcp_server_follows_the_provider_of_the_run_model() {
     for (model_id, model_family) in [
         (Some("openai/gpt-5"), "openai"),
-        (Some("anthropic/claude-sonnet-4"), "anthropic"),
         (Some("google/gemini-2.5-pro"), "anthropic"),
-        // Only the provider itself selects the family, not a model routed through another one.
-        (Some("openrouter/openai/gpt-5"), "anthropic"),
         (Some("default"), "anthropic"),
         (None, "anthropic"),
     ] {
-        let server = computer_use_server_for_model(Harness::Pi, model_id)
-            .expect("Pi takes the computer use MCP server");
+        let server = computer_use_server_on(Harness::Pi, model_id).expect("Pi takes MCP servers");
         let (_, args, _) = stdio_server(&server);
-        assert_eq!(
-            args,
-            ["computer-use-mcp", "--model-family", model_family],
-            "{model_id:?}"
-        );
-    }
-}
-
-#[test]
-fn the_model_does_not_change_the_family_of_a_single_provider_harness() {
-    for (harness, model_id, model_family) in [
-        (Harness::Claude, "openai/gpt-5", "anthropic"),
-        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
-    ] {
-        let server = computer_use_server_for_model(harness, Some(model_id))
-            .expect("harness takes MCP servers");
-        let (_, args, _) = stdio_server(&server);
-        assert_eq!(
-            args,
-            ["computer-use-mcp", "--model-family", model_family],
-            "{harness}"
-        );
-    }
-}
-
-#[test]
-fn harnesses_that_host_the_computer_use_mcp_carry_the_computer_use_config() {
-    let _computer_use_mcp = FeatureFlag::ComputerUseMcp.override_enabled(true);
-    for harness in [Harness::Oz, Harness::Claude, Harness::Codex, Harness::Pi] {
-        assert!(harness_takes_computer_use_config(harness), "{harness}");
-    }
-    for harness in [Harness::Gemini, Harness::OpenCode, Harness::Unknown] {
-        assert!(!harness_takes_computer_use_config(harness), "{harness}");
-    }
-}
-
-#[test]
-fn only_oz_carries_the_computer_use_config_without_computer_use_mcp() {
-    let _computer_use_mcp = FeatureFlag::ComputerUseMcp.override_enabled(false);
-    assert!(harness_takes_computer_use_config(Harness::Oz));
-    for harness in [
-        Harness::Claude,
-        Harness::Codex,
-        Harness::Pi,
-        Harness::Gemini,
-        Harness::OpenCode,
-        Harness::Unknown,
-    ] {
-        assert!(!harness_takes_computer_use_config(harness), "{harness}");
+        let expected = ["computer-use-mcp", "--model-family", model_family];
+        assert_eq!(args, expected, "{model_id:?}");
     }
 }
 

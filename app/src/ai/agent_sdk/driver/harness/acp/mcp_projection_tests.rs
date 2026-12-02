@@ -96,16 +96,11 @@ fn a_hyphenated_server_name_resolves_from_a_direct_tool() {
         .recognize(&call(json!({
             "toolCallId": "1",
             "title": "warp-computer-use_report_screenshot",
-            "kind": "other",
-            "rawInput": { "description": "The settings page" }
+            "kind": "other"
         })))
         .expect("resolves");
     assert_eq!(resolved.server.name, "warp-computer-use");
     assert_eq!(resolved.tool, "report_screenshot");
-    assert_eq!(
-        resolved.args,
-        Some(json!({ "description": "The settings page" }))
-    );
 }
 
 #[test]

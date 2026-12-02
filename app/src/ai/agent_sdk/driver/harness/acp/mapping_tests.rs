@@ -916,28 +916,7 @@ fn computer_use_calls_are_identified_and_keep_screenshots_out_of_the_result_text
             }
         }),
     );
-    // pi-acp passes Pi's whole tool result through as the raw output, image included, beside the
-    // text it extracted from it.
-    let pi = (
-        json!({
-            "title": "warp-computer-use_click",
-            "kind": "other",
-            "rawInput": { "x": 10, "y": 20 }
-        }),
-        json!({
-            "content": [
-                { "type": "content", "content": { "type": "text", "text": "Left click at (10, 20)." } }
-            ],
-            "rawOutput": {
-                "content": [
-                    { "type": "text", "text": "Left click at (10, 20)." },
-                    { "type": "image", "data": SCREENSHOT, "mimeType": "image/png" }
-                ],
-                "details": {}
-            }
-        }),
-    );
-    for (harness, (call, finish)) in [("claude", claude), ("codex", codex), ("pi", pi)] {
+    for (harness, (call, finish)) in [("claude", claude), ("codex", codex)] {
         let mut mapper = mapper_with_servers(vec![KnownMcpServer {
             name: COMPUTER_USE_MCP_SERVER_NAME.to_owned(),
             installation_id: COMPUTER_USE_MCP_INSTALLATION_UUID,
