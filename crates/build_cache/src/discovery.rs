@@ -5,8 +5,8 @@
 //! Cargo workspace members are excluded as standalone Rust roots so workspace crates share their
 //! enclosing workspace cache.
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::{fs, mem};
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use sha2::{Digest, Sha256};
@@ -87,6 +87,8 @@ pub(super) struct CandidateKey {
 pub(super) struct CacheCandidate {
     pub key: CandidateKey,
     pub source: RepositoryCacheSource,
+    /// Checkout root of the repository containing `source.cwd`.
+    pub repository_root: PathBuf,
     pub relative_cache_dir: PathBuf,
     pub stable_child_id: Option<String>,
     /// True when the candidate directory is a Cargo workspace member discovered via another
@@ -276,6 +278,7 @@ fn root_candidate(key: RepoCacheKey, source: RepositoryCacheSource) -> CacheCand
             repo_key: key,
             normalized_relative_path: None,
         },
+        repository_root: source.cwd.clone(),
         source,
         stable_child_id: None,
         suppress_rust_mode: false,
@@ -290,8 +293,9 @@ fn child_candidate(
     suppress_rust_mode: bool,
 ) -> CacheCandidate {
     let stable_child_id = stable_child_id(&normalized_relative_path);
-    source.cwd = cwd;
+    let repository_root = mem::replace(&mut source.cwd, cwd);
     CacheCandidate {
+        repository_root,
         relative_cache_dir: PathBuf::from("repos")
             .join(key.as_str())
             .join("nested")
