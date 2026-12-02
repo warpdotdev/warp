@@ -244,6 +244,7 @@ pub(super) fn agent_hook_sources(
                     strict: source.strict,
                     on_ask,
                 },
+                allow_deferred: source.allow_deferred,
             })
         })
         .collect()

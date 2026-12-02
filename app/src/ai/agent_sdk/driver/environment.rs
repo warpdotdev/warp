@@ -281,6 +281,7 @@ impl WorkspaceConfiguration {
         execution_id: String,
         working_dir: PathBuf,
         supports_deferred_repositories: bool,
+        hooks: &[super::hooks::ConfiguredHookSource],
     ) -> anyhow::Result<()> {
         let records = |repos: &[ResolvedRepository]| -> anyhow::Result<Vec<PreparationRepository>> {
             repos
@@ -306,13 +307,52 @@ impl WorkspaceConfiguration {
                 })
                 .collect()
         };
+        let eager = records(&self.resolved_repos)?;
+        let deferred = records(&self.deferred_repos)?;
+        let eager_identities = eager
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let deferred_identities = deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let mut deferred_hooks = Vec::new();
+        for source in hooks {
+            if !source.allow_deferred {
+                continue;
+            }
+            if let super::hooks::ConfiguredHookLocation::Repository { repo, path } =
+                &source.location
+            {
+                let Some(code_forge) = repository_forge_for_repo(repo) else {
+                    continue;
+                };
+                let identity = RepositoryIdentity {
+                    code_forge,
+                    repo_owner: repo.owner.clone(),
+                    repo_name: repo.repo.clone(),
+                };
+                if !eager_identities.contains(&identity.identity())
+                    && deferred_identities.contains(&identity.identity())
+                {
+                    deferred_hooks.push(super::environment_preparation::DeferredHookSpec {
+                        repo: identity,
+                        path: path.clone(),
+                        format: source.format,
+                        strict: source.policy.strict,
+                    });
+                }
+            }
+        }
         let policy = PreparationPolicy {
             task_id,
             execution_id,
             working_dir: working_dir.clone(),
             supports_deferred_repositories,
-            eager: records(&self.resolved_repos)?,
-            deferred: records(&self.deferred_repos)?,
+            eager,
+            deferred,
+            deferred_hooks,
         };
         policy.validate()?;
         self.preparation_policy = Some(policy);

@@ -2266,6 +2266,7 @@ fn worker_hook_source(dir: &Path) -> hooks::ConfiguredHookSource {
         },
         kind: ai::hooks::HookSourceKind::FactoryAgent,
         policy: ai::hooks::HookSourcePolicy::default(),
+        allow_deferred: false,
     }
 }
 
@@ -4327,6 +4328,7 @@ fn deferred_execution_policy_reaches_every_launch_and_legacy_clears_inheritance(
                             "42".into(),
                             root.path().to_owned(),
                             capability,
+                            &[],
                         )
                         .unwrap();
                 }

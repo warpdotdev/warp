@@ -531,6 +531,7 @@ fn repository_source(repo: &str, path: &str, strict: bool) -> ConfiguredHookSour
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 
@@ -545,6 +546,7 @@ fn worker_source(path: &str, strict: bool) -> ConfiguredHookSource {
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 

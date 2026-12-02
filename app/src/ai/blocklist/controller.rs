@@ -900,7 +900,8 @@ impl BlocklistAIController {
         // first prompt as the server resolved it, when the driver fetched it for them. The copy
         // is only made when a hook could fire, so the inactive path adds nothing beyond the
         // check.
-        let prompt_text = hooks::HookRuntime::is_active(ctx)
+        let prompt_text = hooks::HookRuntime::active_snapshot(ctx)
+            .is_some()
             .then(|| match &input_query.input_query {
                 InputQueryType::UserSubmittedQueryFromInput { .. } => Some(query.clone()),
                 InputQueryType::AIInputType {

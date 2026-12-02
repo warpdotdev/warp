@@ -225,9 +225,9 @@ pub(crate) fn prepare_turn(
         return TurnPreparation::Ready;
     }
     let barrier = session::barrier(conversation_id, model_id.clone(), active_session, ctx);
-    if !HookRuntime::is_active(ctx) {
+    let Some(snapshot) = HookRuntime::active_snapshot(ctx) else {
         return TurnPreparation::Ready;
-    }
+    };
     let runtime = HookRuntime::handle(ctx);
     let starts_chain = prompt
         .as_ref()
@@ -241,7 +241,16 @@ pub(crate) fn prepare_turn(
 
     let dispatch = prompt
         .filter(|_| owns_turn_lifecycle(conversation_id, ctx))
-        .and_then(|prompt| prompt_dispatch(prompt, model_id, conversation_id, active_session, ctx));
+        .and_then(|prompt| {
+            prompt_dispatch(
+                prompt,
+                model_id,
+                conversation_id,
+                active_session,
+                snapshot,
+                ctx,
+            )
+        });
     if barrier.is_none() && dispatch.is_none() {
         return TurnPreparation::Ready;
     }
@@ -271,10 +280,10 @@ fn prompt_dispatch(
     model_id: LLMId,
     conversation_id: AIConversationId,
     active_session: &ModelHandle<ActiveSession>,
+    snapshot: Arc<RegistrySnapshot>,
     ctx: &mut AppContext,
 ) -> Option<PromptDispatch> {
     let runtime = HookRuntime::handle(ctx);
-    let snapshot = runtime.as_ref(ctx).snapshot(ctx);
     if !snapshot.has_bindings_for(HookBoundary::PromptSubmit) {
         return None;
     }

@@ -393,7 +393,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": ".cursor",
                     "level": "AGENT",
                     "strict": true,
-                    "onAsk": "FAIL_RUN"
+                    "onAsk": "FAIL_RUN",
+                    "allowDeferred": false
                 },
                 {
                     "format": "CURSOR",
@@ -401,7 +402,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": "/etc/acme/hooks",
                     "level": "FACTORY",
                     "strict": false,
-                    "onAsk": "DENY"
+                    "onAsk": "DENY",
+                    "allowDeferred": false
                 }
             ])),
         )
@@ -428,6 +430,7 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                         strict: true,
                         on_ask: ai::hooks::HookOnAsk::FailRun,
                     },
+                    allow_deferred: false,
                 },
                 super::driver::hooks::ConfiguredHookSource {
                     format: ai::hooks::HookFormat::Cursor,
@@ -436,6 +439,7 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     },
                     kind: ai::hooks::HookSourceKind::FactoryWide,
                     policy: ai::hooks::HookSourcePolicy::default(),
+                    allow_deferred: false,
                 },
             ]
         );
@@ -458,7 +462,8 @@ fn an_unknown_hook_value_fails_the_execution() {
                 "path": "/etc/acme/hooks",
                 "level": "AGENT",
                 "strict": false,
-                "onAsk": "DENY"
+                "onAsk": "DENY",
+                "allowDeferred": false
             });
             let mut unknown = known.clone();
             unknown[field] = json!(value);
@@ -1860,7 +1865,8 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
             "path": ".cursor",
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]));
         config["repositories"] = json!([{
             "forge": "GITHUB", "owner": "acme", "name": "api",
