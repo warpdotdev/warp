@@ -198,6 +198,102 @@ fn workspace_computer_use_policy_overrides_session_selection() {
     })
 }
 
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn workspace_computer_use_policy_cannot_enable_unprompted_use_the_session_declined() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        let allowed_without_asking = |app: &App| {
+            state.permissions.read(app, |permissions, ctx| {
+                permissions.computer_use_allowed_without_asking(
+                    state.terminal_view_id,
+                    &test_scope(),
+                    ctx,
+                )
+            })
+        };
+        let set_policy = |app: &mut App, policy| {
+            state.user_workspaces.update(app, |workspaces, ctx| {
+                workspaces.update_ai_autonomy_settings(
+                    |settings| settings.computer_use_setting = policy,
+                    ctx,
+                );
+            });
+        };
+        let set_session = |app: &mut App, enabled| {
+            state.profile_model.update(app, |profiles, ctx| {
+                profiles.set_session_computer_use(state.terminal_view_id, enabled, ctx);
+            });
+        };
+        state.user_workspaces.update(&mut app, |workspaces, ctx| {
+            workspaces.setup_test_workspace(ctx);
+        });
+
+        set_session(&mut app, false);
+        set_policy(&mut app, Some(ComputerUsePermission::AlwaysAllow));
+        state.permissions.read(&app, |permissions, ctx| {
+            assert_eq!(
+                permissions.get_computer_use_setting(
+                    Some(state.terminal_view_id),
+                    &test_scope(),
+                    ctx
+                ),
+                ComputerUsePermission::AlwaysAllow
+            );
+        });
+        assert!(!allowed_without_asking(&app));
+
+        set_session(&mut app, true);
+        assert!(allowed_without_asking(&app));
+
+        set_policy(&mut app, Some(ComputerUsePermission::AlwaysAsk));
+        assert!(!allowed_without_asking(&app));
+        set_policy(&mut app, Some(ComputerUsePermission::Never));
+        assert!(!allowed_without_asking(&app));
+
+        set_policy(&mut app, None);
+        assert!(allowed_without_asking(&app));
+        set_session(&mut app, false);
+        assert!(!allowed_without_asking(&app));
+    })
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn unprompted_computer_use_follows_the_profile_without_a_session_selection() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        let allowed_without_asking = |app: &App| {
+            state.permissions.read(app, |permissions, ctx| {
+                permissions.computer_use_allowed_without_asking(
+                    state.terminal_view_id,
+                    &test_scope(),
+                    ctx,
+                )
+            })
+        };
+        let set_profile = |app: &mut App, permission| {
+            state.profile_model.update(app, |profiles, ctx| {
+                let profile_id = profiles.default_profile(ctx).id().clone();
+                profiles.set_computer_use(&profile_id, &permission, ctx);
+            });
+        };
+        state.user_workspaces.update(&mut app, |workspaces, ctx| {
+            workspaces.setup_test_workspace(ctx);
+            workspaces.update_ai_autonomy_settings(
+                |settings| settings.computer_use_setting = Some(ComputerUsePermission::AlwaysAllow),
+                ctx,
+            );
+        });
+
+        set_profile(&mut app, ComputerUsePermission::AlwaysAsk);
+        assert!(!allowed_without_asking(&app));
+
+        set_profile(&mut app, ComputerUsePermission::AlwaysAllow);
+        assert!(allowed_without_asking(&app));
+    })
+}
+
 #[test]
 fn test_can_read_files_empty_paths() {
     App::test((), |mut app| async move {

@@ -1652,8 +1652,10 @@ impl AgentDriver {
 
     /// Returns the computer use MCP server to give `harness`, or `None` when computer use isn't
     /// enabled for this run. This mirrors the gate Oz applies before offering its own computer use
-    /// tools, except that the run must allow computer use without asking: a third-party harness
-    /// can't surface Warp's approval prompt.
+    /// tools, with two exceptions. The run must allow computer use without asking: a third-party
+    /// harness can't surface Warp's approval prompt. And a team policy can't enable computer use
+    /// for a run that didn't select it: the run's selection is how the server says whether it set
+    /// this run up for computer use on a third-party harness.
     fn builtin_computer_use_mcp_for_run(
         &self,
         harness: Harness,
@@ -1671,12 +1673,11 @@ impl AgentDriver {
             .ai_controller()
             .as_ref(ctx)
             .team_context(ctx);
-        let permission = BlocklistAIPermissions::as_ref(ctx).get_computer_use_setting(
-            Some(terminal_view.id()),
+        if !BlocklistAIPermissions::as_ref(ctx).computer_use_allowed_without_asking(
+            terminal_view.id(),
             &scope,
             ctx,
-        );
-        if !permission.is_always_allow() {
+        ) {
             return None;
         }
         if !computer_use::is_supported_on_current_platform() {
