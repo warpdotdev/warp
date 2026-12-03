@@ -624,6 +624,7 @@ default = [
     "cloud_mode_image_context",
     "agent_mode_computer_use",
     "background_computer_use",
+    "computer_use_mcp",
     "oz_platform_skills",
     "oz_identity_federation",
     "sync_ambient_plans",
