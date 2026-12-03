@@ -4,12 +4,11 @@ use crate::api::queries::task_secrets::TaskSecretsInput;
 use crate::request_context::{ClientContext, OsContext, RequestContext};
 
 #[test]
-fn bootstrap_fetches_task_data_and_optional_gateway_reference() {
+fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
         let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
             execution_id: "execution".into(),
             supports_deferred_repositories,
-            supports_gateway_reference: supports_deferred_repositories,
             supports_session_agent_messages: supports_deferred_repositories,
             secrets_input: TaskSecretsInput {
                 task_id: "task".into(),
@@ -33,10 +32,6 @@ fn bootstrap_fetches_task_data_and_optional_gateway_reference() {
         assert_eq!(query.matches("executionConfig(").count(), 1);
         assert!(query.contains("supportsDeferredRepositories: $supportsDeferredRepositories"));
         assert_eq!(query.matches("taskSecrets(").count(), 1);
-        assert_eq!(
-            query.contains("gatewayConfigId"),
-            supports_deferred_repositories
-        );
         assert_eq!(query.matches("task(").count(), 1);
         for field in [
             "mcpServersJson",
@@ -160,17 +155,4 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
     assert_eq!(sources[1].level, super::AgentHookLevel::Unknown);
     assert_eq!(sources[1].on_ask, super::AgentHookOnAsk::Unknown);
     assert!(sources[1].repository.is_none());
-}
-
-#[test]
-fn legacy_task_secret_response_decodes_without_gateway_reference() {
-    use crate::api::queries::task_secrets::TaskSecretsResult;
-    let result: TaskSecretsResult = serde_json::from_value(serde_json::json!({
-        "__typename":"TaskSecretsOutput", "secrets":[]
-    }))
-    .unwrap();
-    match result {
-        TaskSecretsResult::TaskSecretsOutput(output) => assert!(output.gateway_config_id.is_none()),
-        _ => panic!("Expected task-secret response"),
-    }
 }

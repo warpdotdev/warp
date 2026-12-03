@@ -952,6 +952,7 @@ impl AgentDriverRunner {
             setup_events
                 .post_timeline_event(OzRunTimelineEvent::WorkerContainerReady)
                 .await;
+            let gateway_id = args.gateway_id;
             let execution_id = args.execution_id.as_deref().filter(|id| !id.is_empty());
             let execution_data = if FeatureFlag::CloudAgentExecutionConfig.is_enabled()
                 && let (Some(task_id), Some(execution_id)) =
@@ -1038,6 +1039,15 @@ impl AgentDriverRunner {
                     execution_data,
                 )
                 .await?;
+
+            if let Some(gateway_id) = gateway_id {
+                let task_id = driver_options.task_id.context("Gateway requires a task").map_err(AgentDriverError::ConfigBuildFailed)?;
+                let workload = warp_isolation_platform::issue_workload_token(Some(std::time::Duration::from_secs(300))).await.map_err(|error| AgentDriverError::SecretsFetchFailed(error.into()))?;
+                let gateway_api = foreground.spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get()).await?;
+                let gateway_secrets = gateway_api.resolve_gateway(&task_id.to_string(), gateway_id, &workload.token).await.map_err(AgentDriverError::SecretsFetchFailed)?;
+                if gateway_secrets.keys().any(|key| driver_options.secrets.contains_key(key)) { return Err(AgentDriverError::SecretsFetchFailed(anyhow::anyhow!("Reserved gateway secret name"))); }
+                driver_options.secrets.extend(gateway_secrets);
+            }
 
             // Update the effective task ID so errors are reported correctly.
             // This only matters if we created a task ID locally.

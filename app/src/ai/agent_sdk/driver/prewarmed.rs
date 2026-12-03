@@ -17,6 +17,7 @@ use crate::terminal::view::load_ai_conversation::{
 };
 
 struct AssignmentInstallationContext {
+    gateway_id: Option<uuid::Uuid>,
     team_scope: HeadlessTeamScope,
     share_requests: Vec<ShareRequest>,
     bedrock: Option<AwsBedrockInferenceClientConfig>,
@@ -116,6 +117,7 @@ impl AgentDriver {
         spawner: &ModelSpawner<Self>,
         config: ExecutionConfiguration,
         mut runtime_env: HashMap<String, String>,
+        gateway_id: Option<uuid::Uuid>,
         api_key: String,
         expires_at: DateTime<Utc>,
         supports_deferred_repositories: bool,
@@ -144,9 +146,9 @@ impl AgentDriver {
         runtime_env.insert("WARP_API_KEY".into(), api_key);
         let result = Self::install_assignment(
             spawner,
-            task_id,
             config,
             runtime_env,
+            gateway_id,
             expires_at,
             supports_deferred_repositories,
             &ai_client,
@@ -160,13 +162,18 @@ impl AgentDriver {
 
     async fn install_assignment(
         spawner: &ModelSpawner<Self>,
-        task_id: AmbientAgentTaskId,
         mut config: ExecutionConfiguration,
         mut runtime_env: HashMap<String, String>,
+        gateway_id: Option<uuid::Uuid>,
         expires_at: DateTime<Utc>,
         supports_deferred_repositories: bool,
         ai_client: &Arc<dyn AIClient>,
     ) -> Result<Task, AgentDriverError> {
+        let task_id = config
+            .task_id
+            .inner()
+            .parse::<AmbientAgentTaskId>()
+            .map_err(|error| AgentDriverError::ConfigBuildFailed(anyhow!(error)))?;
         #[cfg(not(target_family = "wasm"))]
         {
             runtime_env = spawner
@@ -335,6 +342,7 @@ impl AgentDriver {
             expires_at,
             ai_client,
             AssignmentInstallationContext {
+                gateway_id,
                 team_scope,
                 share_requests,
                 bedrock,
@@ -369,6 +377,7 @@ impl AgentDriver {
         installation: AssignmentInstallationContext,
     ) -> Result<Task, AgentDriverError> {
         let AssignmentInstallationContext {
+            gateway_id,
             team_scope,
             share_requests,
             bedrock,
@@ -461,13 +470,33 @@ impl AgentDriver {
         // the shared resolver layers managed secrets, task variables, and harness variables
         // underneath it exactly as it does for a normal run.
         options.environment_variables = runtime_env;
-        let task_secrets = spawner
+        let mut task_secrets = spawner
             .spawn(move |_, ctx| {
                 ManagedSecretManager::as_ref(ctx).get_task_secrets(task_id.to_string())
             })
             .await?
             .await
             .map_err(AgentDriverError::SecretsFetchFailed)?;
+        if let Some(gateway_id) = gateway_id {
+            let workload = warp_isolation_platform::issue_workload_token(Some(
+                std::time::Duration::from_secs(300),
+            ))
+            .await
+            .map_err(|error| AgentDriverError::SecretsFetchFailed(error.into()))?;
+            let gateway_secrets = server_api
+                .resolve_gateway(&task_id.to_string(), gateway_id, &workload.token)
+                .await
+                .map_err(AgentDriverError::SecretsFetchFailed)?;
+            if gateway_secrets
+                .keys()
+                .any(|key| task_secrets.contains_key(key))
+            {
+                return Err(AgentDriverError::SecretsFetchFailed(anyhow!(
+                    "Reserved gateway secret name"
+                )));
+            }
+            task_secrets.extend(gateway_secrets);
+        }
         let attachments = if FeatureFlag::AmbientAgentsImageUpload.is_enabled() {
             ai_client.get_task_attachments(task_id.to_string()).await
         } else {
