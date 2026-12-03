@@ -268,3 +268,21 @@ fn steering_outcomes_parse_with_a_fallback_for_unknown_ones() {
         "promptRequired"
     );
 }
+
+#[test]
+fn client_capabilities_opt_into_session_notices() {
+    let capabilities = ClientCapabilities {
+        fs: FsCapabilities {
+            read_text_file: true,
+            write_text_file: true,
+        },
+        terminal: false,
+        session: ClientSessionCapabilities {
+            notices: NoticeCapabilities {},
+        },
+    };
+
+    let wire = serde_json::to_value(capabilities).unwrap();
+
+    assert_eq!(wire["session"], json!({ "notices": {} }));
+}

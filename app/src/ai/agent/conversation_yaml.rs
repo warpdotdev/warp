@@ -234,6 +234,7 @@ fn write_task_messages(
             | Message::UpdateTodos(_)
             | Message::UpdateReviewComments(_)
             | Message::DebugOutput(_)
+            | Message::Notice(_)
             | Message::ArtifactEvent(_)
             | Message::MessagesReceivedFromAgents(_)
             | Message::EventsFromAgents(_)

@@ -271,6 +271,56 @@ fn a_different_message_id_or_kind_starts_a_new_message() {
 }
 
 #[test]
+fn a_notice_becomes_its_own_message_between_reply_chunks() {
+    let mut mapper = mapper();
+    mapper.map_update(update(json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": { "type": "text", "text": "Hel" }
+    })));
+    let notice = mapper.map_update(update(json!({
+        "sessionUpdate": "notice",
+        "severity": "warning",
+        "title": "[features].multi_agent is deprecated",
+        "description": "Use [agents].enabled instead."
+    })));
+    let after = mapper.map_update(update(json!({
+        "sessionUpdate": "agent_message_chunk",
+        "content": { "type": "text", "text": "lo" }
+    })));
+
+    let Some(MessageKind::Notice(notice)) =
+        &added_messages(&only_actions(&notice[0])[0])[0].message
+    else {
+        panic!("expected a notice, got {notice:?}");
+    };
+    assert_eq!(notice.severity(), api::message::notice::Severity::Warning);
+    assert_eq!(notice.title, "[features].multi_agent is deprecated");
+    assert_eq!(notice.description, "Use [agents].enabled instead.");
+    assert!(matches!(
+        &added_messages(&only_actions(&after[0])[0])[0].message,
+        Some(MessageKind::AgentOutput(output)) if output.text == "lo"
+    ));
+}
+
+#[test]
+fn notices_with_an_unknown_severity_are_warnings() {
+    let mut mapper = mapper();
+    let events = mapper.map_update(update(json!({
+        "sessionUpdate": "notice",
+        "severity": "_custom/critical",
+        "title": "Optional integration unavailable"
+    })));
+
+    let Some(MessageKind::Notice(notice)) =
+        &added_messages(&only_actions(&events[0])[0])[0].message
+    else {
+        panic!("expected a notice, got {events:?}");
+    };
+    assert_eq!(notice.severity(), api::message::notice::Severity::Warning);
+    assert_eq!(notice.description, "");
+}
+
+#[test]
 fn execute_tool_call_maps_to_shell_command_and_its_result_opens_a_new_segment() {
     let mut mapper = mapper();
     let call = mapper.map_update(update(json!({

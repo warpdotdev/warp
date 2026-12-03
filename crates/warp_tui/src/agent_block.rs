@@ -1060,6 +1060,7 @@ impl TuiAIBlock {
                     | AIAgentOutputMessageType::WebFetch(_)
                     | AIAgentOutputMessageType::CommentsAddressed { .. }
                     | AIAgentOutputMessageType::DebugOutput { .. }
+                    | AIAgentOutputMessageType::Notice(_)
                     | AIAgentOutputMessageType::ArtifactCreated(_)
                     | AIAgentOutputMessageType::SkillInvoked(_)
                     | AIAgentOutputMessageType::MessagesReceivedFromAgents { .. }
@@ -1662,6 +1663,7 @@ impl TuiAIBlock {
                     | AIAgentOutputMessageType::WebFetch(_)
                     | AIAgentOutputMessageType::CommentsAddressed { .. }
                     | AIAgentOutputMessageType::DebugOutput { .. }
+                    | AIAgentOutputMessageType::Notice(_)
                     | AIAgentOutputMessageType::ArtifactCreated(_)
                     | AIAgentOutputMessageType::SkillInvoked(_) => {}
                 }

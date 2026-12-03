@@ -70,10 +70,10 @@ use self::mcp_projection::KnownMcpServers;
 use self::model_config::configure_model_and_thinking_through_acp;
 use self::policy::{PolicyDecision, PolicyRequest};
 use self::protocol::{
-    CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
-    InitializeResponse, McpServer, PROTOCOL_VERSION, PermissionOptionKind, PermissionOutcome,
-    ReadTextFileParams, ReadTextFileResponse, RequestPermissionParams, RequestPermissionResponse,
-    WriteTextFileParams,
+    CancelParams, ClientCapabilities, ClientInfo, ClientSessionCapabilities, FsCapabilities,
+    InitializeParams, InitializeResponse, McpServer, NoticeCapabilities, PROTOCOL_VERSION,
+    PermissionOptionKind, PermissionOutcome, ReadTextFileParams, ReadTextFileResponse,
+    RequestPermissionParams, RequestPermissionResponse, WriteTextFileParams,
 };
 use self::resume::{
     PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
@@ -955,6 +955,9 @@ impl HarnessRunner for AcpHarnessRunner {
                                         write_text_file: true,
                                     },
                                     terminal: false,
+                                    session: ClientSessionCapabilities {
+                                        notices: NoticeCapabilities {},
+                                    },
                                 },
                                 client_info: ClientInfo {
                                     name: "warp".to_owned(),

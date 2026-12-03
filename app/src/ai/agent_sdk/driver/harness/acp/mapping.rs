@@ -17,8 +17,8 @@ use warp_multi_agent_api::message::tool_call::{
 use warp_multi_agent_api::message::tool_call_result::Result as ToolResult;
 use warp_multi_agent_api::message::update_todos::Operation as TodoOperation;
 use warp_multi_agent_api::message::{
-    AgentOutput, AgentReasoning, Message as MessageKind, ToolCall, ToolCallResult, UpdateTodos,
-    UserQuery,
+    AgentOutput, AgentReasoning, Message as MessageKind, Notice, ToolCall, ToolCallResult,
+    UpdateTodos, UserQuery, notice,
 };
 use warp_multi_agent_api::{
     ApplyFileDiffsResult, CallMcpToolResult, ClientAction, CreateTodoList, FileContent,
@@ -29,7 +29,8 @@ use warp_multi_agent_api::{
 
 use super::mcp_projection::{self, KnownMcpServers};
 use super::protocol::{
-    PlanEntry, SessionUpdate, ToolCallContent, ToolCallFields, ToolCallStatus, ToolKind,
+    NoticeSeverity, PlanEntry, SessionUpdate, ToolCallContent, ToolCallFields, ToolCallStatus,
+    ToolKind,
 };
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::serde_json_to_prost;
@@ -436,6 +437,11 @@ impl AcpTurnMapper {
             SessionUpdate::ToolCall { call } => self.tool_call(call),
             SessionUpdate::ToolCallUpdate { call } => self.tool_call_update(call),
             SessionUpdate::Plan { entries } => actions(self.plan(&entries)),
+            SessionUpdate::Notice {
+                severity,
+                title,
+                description,
+            } => actions(vec![self.notice(severity, title, description)]),
             SessionUpdate::UsageUpdate { .. } | SessionUpdate::Unsupported => Vec::new(),
         }
     }
@@ -790,6 +796,25 @@ impl AcpTurnMapper {
                 result: Some(result),
             })),
         )
+    }
+
+    fn notice(
+        &mut self,
+        severity: NoticeSeverity,
+        title: String,
+        description: Option<String>,
+    ) -> ClientAction {
+        self.open_message = None;
+        let severity = match severity {
+            NoticeSeverity::Info => notice::Severity::Info,
+            NoticeSeverity::Warning | NoticeSeverity::Unknown => notice::Severity::Warning,
+            NoticeSeverity::Error => notice::Severity::Error,
+        };
+        self.add_messages(vec![self.new_message(MessageKind::Notice(Notice {
+            severity: severity.into(),
+            title,
+            description: description.unwrap_or_default(),
+        }))])
     }
 
     fn plan(&mut self, entries: &[PlanEntry]) -> Vec<ClientAction> {

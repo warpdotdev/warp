@@ -20,6 +20,7 @@ use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::edit::resolve_asset_source_relative_to_directory;
 use warp_editor::content::mermaid_diagram::mermaid_asset_source;
@@ -52,10 +53,11 @@ use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::icons::red_stop_icon;
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionType, AIAgentInput, AIAgentOutputMessageType, AIAgentTextSection,
-    AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable,
-    AgentOutputTableRendering, ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind,
-    MessageId, ProgrammingLanguage, RenderableAIError, ShellCommandDelay, SummarizationType,
-    UserQueryMode, WebSearchStatus, icons,
+    AgentNotice, AgentNoticeSeverity, AgentOutputImage, AgentOutputImageLayout,
+    AgentOutputMermaidDiagram, AgentOutputTable, AgentOutputTableRendering,
+    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, MessageId,
+    ProgrammingLanguage, RenderableAIError, ShellCommandDelay, SummarizationType, UserQueryMode,
+    WebSearchStatus, icons,
 };
 use crate::ai::blocklist::block::find::FindState;
 use crate::ai::blocklist::block::status_bar::BlocklistAIStatusBarAction;
@@ -3204,6 +3206,80 @@ pub fn render_failed_output(props: FailedOutputProps, app: &AppContext) -> Box<d
         )
         .finish()
 }
+
+/// Opacity of the severity color behind a warning or error notice.
+const NOTICE_TINT_OPACITY: u8 = 18;
+
+/// Renders a notice the agent raised apart from its reply, laid out like a failed output on a
+/// background tinted by the notice's severity.
+pub fn render_agent_notice(
+    notice: &AgentNotice,
+    is_ai_input_enabled: bool,
+    app: &AppContext,
+) -> Box<dyn Element> {
+    let appearance = Appearance::as_ref(app);
+    let theme = appearance.theme();
+    let tinted = |color: ColorU| {
+        (
+            color,
+            ThemeFill::from(color).with_opacity(NOTICE_TINT_OPACITY),
+        )
+    };
+    let (icon, (icon_color, background)) = match notice.severity {
+        AgentNoticeSeverity::Warning => (Icon::AlertTriangle, tinted(theme.ui_yellow_color())),
+        AgentNoticeSeverity::Error => (Icon::AlertTriangle, tinted(error_color(theme))),
+        AgentNoticeSeverity::Info => (
+            Icon::Info,
+            (
+                blended_colors::text_sub(theme, theme.surface_1()),
+                internal_colors::fg_overlay_1(theme),
+            ),
+        ),
+    };
+    let text = match &notice.description {
+        Some(description) => format!("{}\n{description}", notice.title),
+        None => notice.title.clone(),
+    };
+
+    Container::new(
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(
+                Container::new(
+                    ConstrainedBox::new(icon.to_warpui_icon(icon_color.into()).finish())
+                        .with_width(icon_size(app))
+                        .with_height(icon_size(app))
+                        .finish(),
+                )
+                .with_margin_right(12.)
+                .finish(),
+            )
+            .with_child(
+                Shrinkable::new(
+                    1.,
+                    Text::new(
+                        text,
+                        appearance.monospace_font_family(),
+                        appearance.monospace_font_size(),
+                    )
+                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_selection_color(if is_ai_input_enabled {
+                        theme.text_selection_as_context_color().into_solid()
+                    } else {
+                        theme.text_selection_color().into_solid()
+                    })
+                    .finish(),
+                )
+                .finish(),
+            )
+            .finish(),
+    )
+    .with_uniform_padding(12.)
+    .with_background(background)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
+    .finish()
+}
+
 /// Builds an out-of-credits CTA button, styled like the invalid-API-key error's button.
 fn out_of_credits_cta_button(
     label: &str,

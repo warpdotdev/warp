@@ -659,6 +659,10 @@ impl AIAgentOutput {
                     result.push(format!("[DEBUG] {text}"));
                     last_was_action = false;
                 }
+                AIAgentOutputMessageType::Notice(notice) => {
+                    result.push(notice.to_string());
+                    last_was_action = false;
+                }
                 AIAgentOutputMessageType::ArtifactCreated(_) => continue,
                 AIAgentOutputMessageType::SkillInvoked(_) => continue,
                 AIAgentOutputMessageType::MessagesReceivedFromAgents { messages } => {
@@ -1953,6 +1957,37 @@ pub enum AIAgentOutputMessageType {
     EventsFromAgents {
         event_ids: Vec<String>,
     },
+    /// An advisory the agent raised about the session, apart from its reply.
+    Notice(AgentNotice),
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct AgentNotice {
+    pub severity: AgentNoticeSeverity,
+    pub title: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum AgentNoticeSeverity {
+    Info,
+    Warning,
+    Error,
+}
+
+impl Display for AgentNotice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self.severity {
+            AgentNoticeSeverity::Info => "Notice",
+            AgentNoticeSeverity::Warning => "Warning",
+            AgentNoticeSeverity::Error => "Error",
+        };
+        write!(f, "{label}: {}", self.title)?;
+        if let Some(description) = &self.description {
+            write!(f, "\n{description}")?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -2123,6 +2158,7 @@ impl Display for AIAgentOutputMessage {
                 comments: comment_ids,
             } => write!(f, "Addressed {} comments", comment_ids.len())?,
             AIAgentOutputMessageType::DebugOutput { text } => write!(f, "[DEBUG] {text}")?,
+            AIAgentOutputMessageType::Notice(notice) => write!(f, "{notice}")?,
             AIAgentOutputMessageType::ArtifactCreated(data) => match data {
                 ArtifactCreatedData::PullRequest { url, branch } => {
                     write!(f, "Created PR: {url} (branch: {branch})")?
@@ -2209,6 +2245,14 @@ impl AIAgentOutputMessage {
         Self {
             id,
             message: AIAgentOutputMessageType::CommentsAddressed { comments },
+            citations: vec![],
+        }
+    }
+
+    pub fn notice(id: MessageId, notice: AgentNotice) -> Self {
+        Self {
+            id,
+            message: AIAgentOutputMessageType::Notice(notice),
             citations: vec![],
         }
     }

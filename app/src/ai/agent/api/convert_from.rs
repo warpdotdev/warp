@@ -23,9 +23,9 @@ use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::util::parse_markdown_into_text_and_code_sections;
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionType, AIAgentAttachment, AIAgentCitation, AIAgentInput,
-    AIAgentOutputMessage, AIAgentText, AIAgentTodo, ArtifactCreatedData, BaseUserQuery,
-    CloneRepositoryURL, InvokeSkillUserQuery, MessageId, RunAgentsAgentRunConfig,
-    RunAgentsExecutionMode, RunAgentsRequest, SubagentCall, SubagentType,
+    AIAgentOutputMessage, AIAgentText, AIAgentTodo, AgentNotice, AgentNoticeSeverity,
+    ArtifactCreatedData, BaseUserQuery, CloneRepositoryURL, InvokeSkillUserQuery, MessageId,
+    RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest, SubagentCall, SubagentType,
     SuggestedAgentModeWorkflow, SuggestedRule, Suggestions, SummarizationType, TodoOperation,
     UserQueryMode, WebFetchStatus, WebSearchStatus,
 };
@@ -494,6 +494,24 @@ impl ConvertAPIMessageToClientOutputMessage for api::Message {
                 } else {
                     Ok(MaybeAIAgentOutputMessage::NoClientRepresentation)
                 }
+            }
+            api::message::Message::Notice(notice) => {
+                let severity = match notice.severity() {
+                    api::message::notice::Severity::Info => AgentNoticeSeverity::Info,
+                    api::message::notice::Severity::Error => AgentNoticeSeverity::Error,
+                    api::message::notice::Severity::Warning
+                    | api::message::notice::Severity::Unspecified => AgentNoticeSeverity::Warning,
+                };
+                Ok(MaybeAIAgentOutputMessage::Message(
+                    AIAgentOutputMessage::notice(
+                        MessageId::new(self.id),
+                        AgentNotice {
+                            severity,
+                            title: notice.title,
+                            description: Some(notice.description).filter(|d| !d.is_empty()),
+                        },
+                    ),
+                ))
             }
             api::message::Message::ArtifactEvent(artifact_event) => match artifact_event.event {
                 Some(api::message::artifact_event::Event::Created(artifact_created)) => {
