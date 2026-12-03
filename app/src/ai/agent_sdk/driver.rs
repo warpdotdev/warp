@@ -53,6 +53,7 @@ use crate::ai::agent_sdk::driver::harness::{
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
+use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
@@ -223,6 +224,10 @@ const HARNESS_EXIT_FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 /// Bound on the end-of-run wait for `LocalAgentTaskSyncModel` to finish
 /// delivering queued task status updates before the process may exit.
 const TASK_STATUS_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Attempt budget for the `IN_PROGRESS` report sent before a harness that drives the native
+/// conversation starts. Such a harness cannot create its server conversation until the server
+/// has recorded the run as in progress, so a transient failure here is worth a short wait.
+const IN_PROGRESS_REPORT_MAX_ATTEMPTS: usize = 3;
 /// Timeout for individual harness auth preflight commands.
 const PREFLIGHT_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the echo that shows the transport fallback notice may take before setup moves on.
@@ -3322,6 +3327,10 @@ impl AgentDriver {
                     me.subscribe_to_native_conversation_status_events(harness_exit, ctx)
                 })
                 .await?;
+            // The native conversation reports IN_PROGRESS only once its first turn starts. The
+            // harness creates its server conversation before that, which the server rejects
+            // until the run is in progress. A CLI agent session reports it when registered.
+            Self::report_in_progress_before_harness_start(foreground).await;
             return Ok(exit_rx);
         }
 
@@ -3335,6 +3344,25 @@ impl AgentDriver {
         Self::setup_harness_plugins(harness, foreground, events).await?;
 
         Ok(exit_rx)
+    }
+
+    /// Reports `IN_PROGRESS` for the run's task, if it has one, and waits for the outcome. A
+    /// report that fails is reported as an error without failing harness setup.
+    async fn report_in_progress_before_harness_start(foreground: &ModelSpawner<Self>) {
+        let Ok(Some((task_id, ai_client))) = foreground
+            .spawn(|me, ctx| {
+                me.task_id
+                    .map(|task_id| (task_id, ServerApiProvider::as_ref(ctx).get_ai_client()))
+            })
+            .await
+        else {
+            return;
+        };
+        report_if_error!(
+            report_task_in_progress(task_id, &ai_client)
+                .await
+                .context("Failed to report IN_PROGRESS before starting the harness")
+        );
     }
 
     async fn setup_harness_plugins(
@@ -5459,6 +5487,31 @@ pub(super) fn write_run_started(run_id: &str, output_format: OutputFormat) {
         })
         .context("Failed to write run ID")
     );
+}
+
+/// Reports `IN_PROGRESS` for the given task, retrying transient failures.
+async fn report_task_in_progress(
+    task_id: AmbientAgentTaskId,
+    server_api: &Arc<dyn AIClient>,
+) -> anyhow::Result<()> {
+    with_bounded_retry_using(
+        "report agent task IN_PROGRESS",
+        IN_PROGRESS_REPORT_MAX_ATTEMPTS,
+        is_transient_graphql_or_http_error,
+        || {
+            server_api.update_agent_task(
+                task_id,
+                Some(AgentTaskState::InProgress),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        },
+    )
+    .await
 }
 
 /// Report a driver-level error to the server for the given task.
