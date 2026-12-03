@@ -982,6 +982,7 @@ type ConversationUsageMetadata {
 
 """Worker type for agent tasks."""
 input CreateAgentTaskInput {
+  localGithubContractVersion: Int
   """
   Optional JSON-serialized agent config snapshot to store on the task.
   
@@ -1006,6 +1007,9 @@ input CreateAgentTaskInput {
 }
 
 type CreateAgentTaskOutput implements Response {
+  githubCredentialMode: GitHubCredentialMode
+  executionId: ID
+  mcpServers: String
   responseContext: ResponseContext!
 
   """The ID of the created task."""
@@ -2938,6 +2942,7 @@ input PrewarmedSandboxConfigInput {
   runnerPreparationContractVersion: Int
   sandboxId: ID!
   supportsAgentHooks: Boolean
+  supportsDeferredAgentHooks: Boolean
   supportsDeferredRepositories: Boolean
 }
 
@@ -4028,7 +4033,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -4077,6 +4082,7 @@ type TaskGitCredential {
 
 """Input for the taskGitCredentials query."""
 input TaskGitCredentialsInput {
+  localExecutionId: ID
   githubCredentialContractVersion: Int
   """
   Refresh only these providers. Omitted or null refreshes all providers.
@@ -4604,6 +4610,8 @@ input UpdateAgentTaskInput {
 
   """If set, the task is associated with this shared session."""
   sessionId: ID
+  """Client occurrence time for establishing sessionId. Ignored when sessionId is absent or null."""
+  sessionStartedAt: Time
 
   """
   Optional status message about the task (e.g., progress update, error message, completion summary).
@@ -5409,6 +5417,7 @@ type InferenceProviderClientConfigs {
 }
 
 type ExecutionConfiguration {
+  sessionAgentMessages: Boolean!
   taskId: ID!
   executionId: ID!
   conversationId: ID
@@ -5440,6 +5449,11 @@ type ExecutionConfiguration {
   factory's, each in declared order. Duplicates are not merged.
   """
   agentHookSources: [AgentHookSource!]!
+  """
+  The run's Factory experiment values as a JSON object, or null when it has
+  none.
+  """
+  experimentalJson: String
 }
 
 """
@@ -5486,6 +5500,7 @@ type AgentHookSource {
   level: AgentHookLevel!
   strict: Boolean!
   onAsk: AgentHookOnAsk!
+  allowDeferred: Boolean!
 }
 
 enum CodeForge {

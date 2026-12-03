@@ -12,9 +12,9 @@ use tempfile::{Builder, NamedTempFile, TempDir};
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
 
-use super::JSONMCPServer;
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
+use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
 use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::mcp::JSONTransportType;
 
@@ -22,6 +22,12 @@ use crate::ai::mcp::JSONTransportType;
 /// same adapter the sidecar ships.
 const PI_MCP_ADAPTER_PACKAGE: &str = "npm:pi-mcp-adapter@5.2.0";
 pub(super) const PI_CODING_AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
+/// The MCP servers in the agent directory, in the format Pi itself defines.
+const PI_MCP_CONFIG_FILE: &str = "mcp.json";
+/// The adapter's own configuration in the agent directory. The adapter reads it after
+/// [`PI_MCP_CONFIG_FILE`] and merges each server's fields over the entry of the same name, so it
+/// holds the adapter settings that Pi's format has no place for.
+const PI_MCP_ADAPTER_CONFIG_FILE: &str = "mcp-adapter.json";
 
 /// Allocates Pi's private per-run agent directory, returned alongside the env vars so it lives
 /// exactly as long as the run. Whether the adapter package is already present under it is up to
@@ -66,7 +72,7 @@ pub(super) fn prepare_pi_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
     resolved_env_vars: &HashMap<OsString, OsString>,
-    resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+    resolved_mcp_servers: &ResolvedMCPServers,
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
 ) -> Result<PathBuf> {
@@ -88,10 +94,17 @@ pub(super) fn prepare_pi_environment_config(
         prepare_pi_system_prompt(&agent_dir, harness_working_dir, prompt)?;
     }
     write_json_file(
-        &agent_dir.join("mcp.json"),
-        &pi_mcp_config(resolved_mcp_servers),
+        &agent_dir.join(PI_MCP_CONFIG_FILE),
+        &pi_mcp_config(&resolved_mcp_servers.configs),
         "Failed to serialize Pi MCP configuration",
     )?;
+    if let Some(overrides) = pi_mcp_adapter_overrides(resolved_mcp_servers) {
+        write_json_file(
+            &agent_dir.join(PI_MCP_ADAPTER_CONFIG_FILE),
+            &overrides,
+            "Failed to serialize Pi MCP adapter configuration",
+        )?;
+    }
     prepare_pi_credentials(&agent_dir, resolved_env_vars, resolved_secrets)?;
     Ok(agent_dir)
 }
@@ -292,6 +305,39 @@ fn pi_mcp_config(servers: &HashMap<String, JSONMCPServer>) -> Value {
         })
         .collect();
     json!({"mcpServers": servers})
+}
+
+/// The adapter configuration that applies each configured server's harness settings, or `None`
+/// when no server has any.
+fn pi_mcp_adapter_overrides(servers: &ResolvedMCPServers) -> Option<Value> {
+    let overrides: Map<String, Value> = servers
+        .harness_settings
+        .iter()
+        .filter(|(name, _)| servers.configs.contains_key(*name))
+        .map(|(name, settings)| (name.clone(), pi_mcp_adapter_override(settings)))
+        .collect();
+    (!overrides.is_empty()).then(|| json!({"mcpServers": overrides}))
+}
+
+fn pi_mcp_adapter_override(settings: &HarnessMcpSettings) -> Value {
+    let mut entry = Map::new();
+    // A run has no one to answer the adapter's approval prompt: a call that needed approval would
+    // fail instead.
+    entry.insert("approveTools".to_owned(), json!(false));
+    if let Some(timeout) = settings.tool_timeout {
+        let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+        entry.insert("requestTimeoutMs".to_owned(), json!(timeout_ms));
+    }
+    if settings.stateful {
+        // By default the adapter connects on first use and closes a connection idle for ten
+        // minutes, which would end the server process and the state it holds.
+        entry.insert("lifecycle".to_owned(), json!("keep-alive"));
+        entry.insert("idleTimeout".to_owned(), json!(0));
+        // The run's instructions tell the model to rely on the server's tools only when its tool
+        // list has them, and the adapter's default proxy tool keeps them out of that list.
+        entry.insert("directTools".to_owned(), json!(true));
+    }
+    Value::Object(entry)
 }
 
 #[cfg(test)]

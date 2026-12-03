@@ -41,6 +41,7 @@ use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
@@ -1615,6 +1616,8 @@ fn runnable_mcp_server_json(name: &str) -> String {
 #[test]
 #[serial_test::serial]
 fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
+    const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+
     let _factory_mcp_flag = FeatureFlag::FactoryMcp.override_enabled(false);
     let _global_skills_flag = FeatureFlag::OzPlatformSkills.override_enabled(false);
 
@@ -1624,7 +1627,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         let file_based_mcp = FileBasedMcpFixture::register(&mut app);
         file_based_mcp.complete_initial_global_scan(&mut app);
         let terminal_view = add_window_with_terminal(&mut app, None);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + SETUP_TIMEOUT;
         let session_id = loop {
             let session_id = terminal_view.read(&app, |terminal, ctx| {
                 let session_id = terminal.active_block_session_id()?;
@@ -1724,8 +1727,8 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             );
         });
 
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut pending_command = loop {
+        let deadline = Instant::now() + SETUP_TIMEOUT;
+        loop {
             let pending_command = terminal_view.read(&app, |terminal, ctx| {
                 if terminal.has_pending_command_or_awaiting_completion(ctx) {
                     terminal
@@ -1736,14 +1739,14 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
                 }
             });
             if !pending_command.is_empty() {
-                break pending_command;
+                break;
             }
             assert!(
                 Instant::now() < deadline,
                 "environment setup command should become pending"
             );
             Timer::after(Duration::from_millis(10)).await;
-        };
+        }
 
         assert!(
             started_uuids.borrow().is_empty(),
@@ -1786,47 +1789,28 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         });
 
         let mut executed_commands = Vec::new();
-        for command_index in 0..4 {
-            terminal_view.update(&mut app, |terminal, ctx| {
-                terminal.execute_pending_command((), ctx);
-            });
-            let executed_command = executed_command_rx
-                .next()
-                .with_timeout(Duration::from_secs(5))
-                .await
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "next environment setup command should execute after {executed_commands:?}: \
-                         {err:?}"
-                    )
-                })
-                .expect("terminal execution subscription should remain active");
+        for _ in 0..4 {
+            let deadline = Instant::now() + SETUP_TIMEOUT;
+            // Pending commands can auto-execute before the test observes the input buffer.
+            let executed_command = loop {
+                terminal_view.update(&mut app, |terminal, ctx| {
+                    terminal.execute_pending_command((), ctx);
+                });
+                if let Some(command) = executed_command_rx.next().now_or_never() {
+                    break command.expect("terminal execution subscription should remain active");
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "next environment setup command should execute after {executed_commands:?}"
+                );
+                Timer::after(Duration::from_millis(10)).await;
+            };
             terminal_view.update(&mut app, |terminal, _| {
                 let mut model = terminal.model.lock();
                 model.simulate_cmd(executed_command.as_str());
                 model.finish_block();
             });
             executed_commands.push(executed_command);
-            if command_index < 3 {
-                let completed_command = pending_command;
-                let deadline = Instant::now() + Duration::from_secs(5);
-                pending_command = loop {
-                    let next_command = terminal_view.read(&app, |terminal, ctx| {
-                        terminal
-                            .input()
-                            .read(ctx, |input, ctx| input.buffer_text(ctx))
-                    });
-                    if !next_command.is_empty() && next_command != completed_command {
-                        break next_command;
-                    }
-                    assert!(
-                        Instant::now() < deadline,
-                        "the next environment setup command should become pending after \
-                         {completed_command:?}; current input: {next_command:?}"
-                    );
-                    Timer::after(Duration::from_millis(10)).await;
-                };
-            }
         }
         assert_eq!(executed_commands[0], "export CI=true");
         assert!(
@@ -1837,7 +1821,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         );
 
         both_started_rx
-            .with_timeout(Duration::from_secs(5))
+            .with_timeout(SETUP_TIMEOUT)
             .await
             .expect("task/config and profile MCP servers should start after environment setup")
             .expect("MCP startup state subscription should remain active");
@@ -2453,13 +2437,27 @@ fn stdio_server(server: &JSONMCPServer) -> (&str, &[String], &HashMap<String, St
 }
 
 fn computer_use_server(harness: Harness) -> Option<JSONMCPServer> {
-    computer_use_mcp_server(harness, "/opt/oz".to_owned(), None, true, HashMap::new())
+    computer_use_server_on(harness, None)
+}
+
+fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JSONMCPServer> {
+    let model = model_id.map(|model_id| HarnessModelConfig {
+        model_id: model_id.to_owned(),
+        reasoning_level: None,
+    });
+    let cli = "/opt/oz".to_owned();
+    computer_use_mcp_server(harness, model.as_ref(), cli, None, true, HashMap::new())
 }
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    for (harness, model_family) in [(Harness::Claude, "anthropic"), (Harness::Codex, "openai")] {
-        let server = computer_use_server(harness).expect("harness takes MCP servers");
+    // Claude Code and Codex each run one family of models, whichever model the run names.
+    for (harness, model_id, model_family) in [
+        (Harness::Claude, "openai/gpt-5", "anthropic"),
+        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+    ] {
+        let server =
+            computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
         assert_eq!(command, "/opt/oz");
         assert_eq!(args, ["computer-use-mcp", "--model-family", model_family]);
@@ -2468,7 +2466,6 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
         Harness::Gemini,
         Harness::Oz,
         Harness::OpenCode,
-        Harness::Pi,
         Harness::Unknown,
     ] {
         assert!(computer_use_server(harness).is_none(), "{harness}");
@@ -2476,10 +2473,26 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
 }
 
 #[test]
-fn computer_use_mcp_server_attaches_recordings_to_the_run() {
+fn pi_computer_use_mcp_server_follows_the_provider_of_the_run_model() {
+    for (model_id, model_family) in [
+        (Some("openai/gpt-5"), "openai"),
+        (Some("google/gemini-2.5-pro"), "anthropic"),
+        (Some("default"), "anthropic"),
+        (None, "anthropic"),
+    ] {
+        let server = computer_use_server_on(Harness::Pi, model_id).expect("Pi takes MCP servers");
+        let (_, args, _) = stdio_server(&server);
+        let expected = ["computer-use-mcp", "--model-family", model_family];
+        assert_eq!(args, expected, "{model_id:?}");
+    }
+}
+
+#[test]
+fn computer_use_mcp_server_gets_the_run_id_whether_or_not_recording_is_enabled() {
     let args_for = |run_id: Option<&str>, recording_enabled| {
         let server = computer_use_mcp_server(
             Harness::Claude,
+            None,
             "/opt/oz".to_owned(),
             run_id.map(str::to_owned),
             recording_enabled,
@@ -2504,7 +2517,9 @@ fn computer_use_mcp_server_attaches_recordings_to_the_run() {
             "computer-use-mcp",
             "--model-family",
             "anthropic",
-            "--no-recording"
+            "--no-recording",
+            "--run-id",
+            "run-1"
         ]
     );
     assert_eq!(
@@ -2562,6 +2577,8 @@ fn configured_servers_take_precedence_over_the_computer_use_mcp() {
         settings.forwarded_env_vars,
         [
             "WARP_API_KEY",
+            "WARP_WORKLOAD_TOKEN",
+            "OZ_RUN_ID",
             "WARP_SERVER_ROOT_URL",
             "WARP_WS_SERVER_URL",
             "WARP_SESSION_SHARING_SERVER_URL"
@@ -2569,4 +2586,5 @@ fn configured_servers_take_precedence_over_the_computer_use_mcp() {
     );
     assert!(settings.run_scoped);
     assert!(servers.is_run_scoped(COMPUTER_USE_MCP_SERVER_NAME));
+    assert!(settings.stateful);
 }

@@ -308,7 +308,8 @@ fn configuration_uses_default_graphql_timeout_and_authentication() {
                 "githubCredentialContractVersion": 1,
                 "runnerPreparationContractVersion": 1,
                 "supportsDeferredRepositories": true,
-                "supportsAgentHooks": true
+                "supportsAgentHooks": true,
+                "supportsDeferredAgentHooks": true
             })
         );
     }));
@@ -675,7 +676,8 @@ fn all_endpoints_use_cached_credentials_and_expected_payloads() {
             "variables": {
                 "input": {
                     "sandboxId": "11111111-2222-3333-4444-555555555555",
-                    "supportsAgentHooks": true
+                    "supportsAgentHooks": true,
+                    "supportsDeferredAgentHooks": true
                 }
             }
         })))

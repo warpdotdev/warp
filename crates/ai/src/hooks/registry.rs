@@ -14,6 +14,14 @@ use crate::hooks::model::{HookBoundary, HookDiagnostic, HookExecutionHost, HookS
 #[cfg(feature = "local_fs")]
 use crate::hooks::sources::ExplicitHookSource;
 
+/// One loaded slot in the registry's frozen manifest.
+#[cfg(feature = "local_fs")]
+#[derive(Clone, Debug)]
+pub(crate) struct ManifestSource {
+    pub source: ExplicitHookSource,
+    pub deferred: bool,
+}
+
 /// A binding from a configured source that is ready to run.
 #[derive(Clone)]
 pub struct ActiveBinding {
@@ -81,6 +89,8 @@ impl RegistrySnapshot {
 pub struct HookRegistry {
     snapshot: Arc<RegistrySnapshot>,
     finalized: bool,
+    #[cfg(feature = "local_fs")]
+    manifest: Vec<Option<ManifestSource>>,
 }
 
 impl Default for HookRegistry {
@@ -94,6 +104,8 @@ impl HookRegistry {
         Self {
             snapshot: Arc::new(RegistrySnapshot::default()),
             finalized: false,
+            #[cfg(feature = "local_fs")]
+            manifest: Vec::new(),
         }
     }
 
@@ -164,21 +176,19 @@ impl HookRegistry {
 /// so they require no source-location trust decision and apply everywhere on the local host.
 #[cfg(feature = "local_fs")]
 impl HookRegistry {
-    /// Reads `source`'s configuration file, parses it with the adapter for its format, and
-    /// publishes a new snapshot in which this file's bindings replace any loaded from the same
-    /// file before. The bindings run in the source's working directory under its policy. This
-    /// neither merges duplicate selections nor finalizes; production code loads through
-    /// [`crate::hooks::load_explicit_sources`].
-    pub(crate) fn install_explicit_source(
-        &mut self,
+    pub(crate) fn manifest(&self) -> &[Option<ManifestSource>] {
+        &self.manifest
+    }
+
+    pub(crate) fn manifest_mut(&mut self) -> &mut Vec<Option<ManifestSource>> {
+        &mut self.manifest
+    }
+
+    /// Parses `source`'s configuration file into active bindings and diagnostics without mutating
+    /// the registry.
+    pub(crate) fn parse_explicit_source(
         source: &ExplicitHookSource,
-    ) -> Result<(), HookConfigError> {
-        if self.finalized {
-            return Err(HookConfigError::Invalid(
-                "explicit hook sources must be loaded before the resolved set is finalized"
-                    .to_owned(),
-            ));
-        }
+    ) -> Result<(HookSourceId, Vec<ActiveBinding>, Vec<HookDiagnostic>), HookConfigError> {
         let path = &source.config_file;
         let unreadable = |error: std::io::Error| {
             HookConfigError::Unreadable(format!("{}: {error}", path.display()))
@@ -195,66 +205,22 @@ impl HookRegistry {
         };
         let config = adapter.parse(&bytes, &source_id)?;
         let (bindings, diagnostics) = activate(&adapter, &config, source);
-        self.replace_source(&source_id, bindings, diagnostics);
-        Ok(())
+        Ok((source_id, bindings, diagnostics))
     }
 
-    /// Records a source that the resolved configuration named but the loader could not install.
-    pub(crate) fn record_load_failure(
+    /// Publishes a rebuilt snapshot with a bumped revision.
+    pub(crate) fn publish_snapshot(
         &mut self,
-        source: HookSourceId,
-        message: impl Into<String>,
-    ) -> HookDiagnostic {
-        let diagnostic = HookDiagnostic {
-            source: source.clone(),
-            severity: DiagnosticSeverity::Error,
-            message: message.into(),
-        };
-        self.record_diagnostic(diagnostic.clone());
-        diagnostic
-    }
-
-    /// Adds a diagnostic about a source without changing any bindings.
-    pub(crate) fn record_diagnostic(&mut self, diagnostic: HookDiagnostic) {
-        debug_assert!(!self.finalized);
-        let previous = &self.snapshot;
-        let mut diagnostics = previous.diagnostics.clone();
-        diagnostics.push(diagnostic);
-        self.snapshot = Arc::new(RegistrySnapshot {
-            revision: previous.revision + 1,
-            bindings: previous.bindings.clone(),
-            diagnostics,
-        });
-    }
-
-    /// Publishes a snapshot in which `source`'s bindings and diagnostics are the given ones and
-    /// every other source is unchanged.
-    fn replace_source(
-        &mut self,
-        source: &HookSourceId,
         bindings: Vec<ActiveBinding>,
         diagnostics: Vec<HookDiagnostic>,
-    ) {
-        let previous = &self.snapshot;
-        let mut next_bindings = previous
-            .bindings
-            .iter()
-            .filter(|active| active.binding.id.source.location != source.location)
-            .cloned()
-            .collect::<Vec<_>>();
-        next_bindings.extend(bindings);
-        let mut next_diagnostics = previous
-            .diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.source.location != source.location)
-            .cloned()
-            .collect::<Vec<_>>();
-        next_diagnostics.extend(diagnostics);
+    ) -> u64 {
+        let revision = self.snapshot.revision + 1;
         self.snapshot = Arc::new(RegistrySnapshot {
-            revision: previous.revision + 1,
-            bindings: next_bindings,
-            diagnostics: next_diagnostics,
+            revision,
+            bindings,
+            diagnostics,
         });
+        revision
     }
 }
 

@@ -127,7 +127,20 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
     conversation_id: &ServerConversationToken,
     client: Arc<dyn HarnessSupportClient>,
 ) -> Result<E, AgentDriverError> {
-    let bytes = client.fetch_transcript().await.map_err(|err| {
+    let bytes = fetch_transcript_bytes(harness_label, conversation_id, client).await?;
+    serde_json::from_slice(&bytes).map_err(|err| {
+        AgentDriverError::ConversationLoadFailed(format!(
+            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
+        ))
+    })
+}
+
+pub(super) async fn fetch_transcript_bytes(
+    harness_label: &str,
+    conversation_id: &ServerConversationToken,
+    client: Arc<dyn HarnessSupportClient>,
+) -> Result<bytes::Bytes, AgentDriverError> {
+    client.fetch_transcript().await.map_err(|err| {
         // A 404 from the server maps to "no stored transcript" so the CLI can tell
         // the user the prior run never saved state.
         let message = format!("{err:#}").to_lowercase();
@@ -139,11 +152,6 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
         } else {
             AgentDriverError::ConversationLoadFailed(format!("{err:#}"))
         }
-    })?;
-    serde_json::from_slice(&bytes).map_err(|err| {
-        AgentDriverError::ConversationLoadFailed(format!(
-            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
-        ))
     })
 }
 
@@ -181,6 +189,9 @@ pub(crate) struct HarnessMcpSettings {
     /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
     /// runs pass it per invocation instead.
     pub(crate) run_scoped: bool,
+    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
+    /// servers on demand hold one connection to it for the whole run instead.
+    pub(crate) stateful: bool,
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.
