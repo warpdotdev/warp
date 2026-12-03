@@ -49,6 +49,7 @@ use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::model::block::BlockId;
+use crate::terminal::shell::{ShellType, shell_quote_arg};
 
 pub(crate) struct CodexHarness;
 
@@ -217,19 +218,29 @@ fn codex_command(
     config_overrides: &[String],
     session_id: Option<&Uuid>,
     prompt_path: &str,
+    shell_type: ShellType,
 ) -> String {
     let overrides: String = config_overrides
         .iter()
         .map(|config_override| format!("-c {} ", shell_quote(config_override)))
         .collect();
+    let prompt = match shell_type {
+        ShellType::PowerShell => format!(
+            "\"$(Get-Content -LiteralPath {} -Raw -Encoding UTF8)\"",
+            shell_quote_arg(prompt_path, shell_type)
+        ),
+        ShellType::Bash | ShellType::Zsh | ShellType::Fish => {
+            format!("\"$(cat '{prompt_path}')\"")
+        }
+    };
     match session_id {
         Some(session_id) => format!(
             "{cli_name} resume {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {session_id} \
-             \"$(cat '{prompt_path}')\""
+             {prompt}"
         ),
         None => {
             format!(
-                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} \"$(cat '{prompt_path}')\""
+                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {prompt}"
             )
         }
     }
@@ -244,10 +255,10 @@ enum CodexRunnerState {
 }
 
 struct CodexHarnessRunner {
-    command: String,
+    config_overrides: Vec<String>,
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
-    _temp_prompt_file: NamedTempFile,
+    temp_prompt_file: NamedTempFile,
     client: Arc<dyn HarnessSupportClient>,
     terminal_driver: ModelHandle<TerminalDriver>,
     state: Mutex<CodexRunnerState>,
@@ -276,7 +287,6 @@ impl CodexHarnessRunner {
         resume: Option<CodexResumeInfo>,
     ) -> Result<Self, AgentDriverError> {
         let temp_file = write_temp_file("oz_prompt_", prompt, ".txt")?;
-        let prompt_path = temp_file.path().display().to_string();
 
         let (session_id, preexisting_conversation_id, transcript_path) = match resume {
             Some(CodexResumeInfo {
@@ -295,13 +305,6 @@ impl CodexHarnessRunner {
             None => (None, None, None),
         };
 
-        let command = codex_command(
-            cli_command,
-            config_overrides,
-            session_id.as_ref(),
-            &prompt_path,
-        );
-
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
         if let Some(id) = session_id {
             let _ = session_id_cell.set(id);
@@ -312,9 +315,9 @@ impl CodexHarnessRunner {
         }
 
         Ok(Self {
-            command,
+            config_overrides: config_overrides.to_vec(),
             cli_name: cli_command.to_string(),
-            _temp_prompt_file: temp_file,
+            temp_prompt_file: temp_file,
             client,
             terminal_driver,
             state: Mutex::new(CodexRunnerState::Preexec),
@@ -420,11 +423,26 @@ impl HarnessRunner for CodexHarnessRunner {
             }
         };
 
-        let command = self.command.clone();
+        let cli_name = self.cli_name.clone();
+        let config_overrides = self.config_overrides.clone();
+        let session_id = self.session_id.get().copied();
+        let prompt_path = self.temp_prompt_file.path().display().to_string();
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+                terminal_driver.update(ctx, |driver, ctx| {
+                    let shell_type = driver
+                        .active_session_shell_type(ctx)
+                        .unwrap_or(ShellType::Bash);
+                    let command = codex_command(
+                        &cli_name,
+                        &config_overrides,
+                        session_id.as_ref(),
+                        &prompt_path,
+                        shell_type,
+                    );
+                    driver.execute_command(&command, ctx)
+                })
             })
             .await??
             .await?;
