@@ -658,6 +658,86 @@ fn emit_cli_status(
 }
 
 #[test]
+fn native_wait_resumption_bypasses_cached_progress() {
+    App::test((), |mut app| async move {
+        let history =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        let task_id = fixed_task_id();
+        conversation.set_run_id(task_id.to_string());
+        let conversation_id = conversation.id();
+        let terminal_view_id = EntityId::new();
+        history.update(&mut app, |history, ctx| {
+            history.restore_conversations(terminal_view_id, vec![conversation], ctx);
+        });
+        let (model, counter) = install_model_with_call_counter(&mut app);
+        history.update(&mut app, |_, ctx| {
+            ctx.emit(BlocklistAIHistoryEvent::ConversationServerTokenAssigned {
+                conversation_id,
+                terminal_surface_id: terminal_view_id,
+            });
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::WaitingForEvents,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::InProgress,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::TransientError,
+                ctx,
+            );
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::InProgress,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
 fn prompt_submission_bypasses_cached_progress_without_a_cli_session() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
