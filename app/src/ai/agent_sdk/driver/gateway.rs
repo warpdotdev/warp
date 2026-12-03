@@ -20,7 +20,6 @@ struct Gateway {
     protocol: String,
     base_url: String,
     model: String,
-    credential_ref: String,
 }
 
 pub(super) fn resolve(
@@ -35,11 +34,7 @@ pub(super) fn resolve(
     };
     let gateway: Gateway =
         serde_json::from_str(&value).map_err(|_| anyhow!("Invalid gateway metadata"))?;
-    if gateway.version != 1
-        || gateway.credential_ref != "credential"
-        || gateway.config_id.is_empty()
-        || gateway.model.is_empty()
-    {
+    if gateway.version != 1 || gateway.config_id.is_empty() || gateway.model.is_empty() {
         bail!("Unsupported gateway configuration");
     }
     let Some(ManagedSecretValue::RawValue { value: key }) = secrets.remove(KEY) else {

@@ -40,8 +40,6 @@ pub enum TaskSecretsResult {
 
 #[derive(cynic::QueryFragment, Debug)]
 pub struct TaskSecretsOutput {
-    #[cynic(feature = "gateway_reference")]
-    pub gateway_config_id: Option<cynic::Id>,
     pub secrets: Vec<TaskSecretEntry>,
 }
 
@@ -106,18 +104,5 @@ impl std::fmt::Debug for ManagedSecretLlmProviderApiKeyValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ManagedSecretLlmProviderApiKeyValue")
             .finish_non_exhaustive()
-    }
-}
-
-impl TaskSecrets {
-    pub fn build_with_gateway_reference(
-        variables: TaskSecretsVariables,
-        supported: bool,
-    ) -> Result<cynic::Operation<Self, TaskSecretsVariables>, cynic::OperationBuildError> {
-        let mut builder = cynic::OperationBuilder::query().with_variables(variables);
-        if supported {
-            builder = builder.with_feature_enabled("gateway_reference");
-        }
-        builder.build()
     }
 }

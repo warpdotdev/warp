@@ -4161,7 +4161,6 @@ input TaskSecretsInput {
 }
 
 type TaskSecretsOutput implements Response {
-  gatewayConfigId: ID
   responseContext: ResponseContext!
   secrets: [TaskSecretEntry!]!
 }
