@@ -28,6 +28,9 @@ use super::environment_checkout_protocol::{
     CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, parse_resolved_head_sha,
     sanitize_git_author_name, sanitize_git_credential_username,
 };
+use super::environment_preparation::{
+    CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
+};
 use super::failure_output;
 
 const CHECKOUT_WORKERS: usize = 4;
@@ -114,22 +117,25 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
         .map_err(|error| sanitized_error("could not read environment checkout requests", error))?;
     let mut batch = CheckoutBatch::parse(&bytes)
         .map_err(|error| sanitized_error("could not parse environment checkout requests", error))?;
-    if !args.legacy_preparation {
+    let preparation = if !args.legacy_preparation {
         super::environment_preparation::resolve_from_environment(
             &mut batch,
             args.fail_if_target_exists,
             args.remove_origins_only,
         )
-        .map_err(|error| sanitized_error("execution repository preparation rejected", error))?;
-    }
+        .map_err(|error| sanitized_error("execution repository preparation rejected", error))?
+    } else {
+        None
+    };
     let mirror_root = (!args.remove_origins_only)
         .then(optional_mirror_root)
         .flatten();
-    let mut outcomes = checkout_batch(
+    let mut outcomes = checkout_batch_with_preparation(
         &batch,
         mirror_root.as_deref(),
         args.remove_origins_only,
         args.fail_if_target_exists,
+        preparation.as_ref(),
     )
     .await?;
     let failed = outcomes.iter().any(|outcome| outcome.failure.is_some());
@@ -390,17 +396,35 @@ fn mirror_key(request: &CheckoutRequest) -> RepoCacheKey {
 
 /// Runs every request in the batch, returning one outcome per request in order. Requests that
 /// share a mirror run one after another, and at most `CHECKOUT_WORKERS` groups run concurrently.
+#[cfg(test)]
+async fn checkout_batch(
+    batch: &CheckoutBatch,
+    mirror_root: Option<&Path>,
+    remove_origins_only: bool,
+    fail_if_target_exists: bool,
+) -> anyhow::Result<Vec<CheckoutOutcome>> {
+    checkout_batch_with_preparation(
+        batch,
+        mirror_root,
+        remove_origins_only,
+        fail_if_target_exists,
+        None,
+    )
+    .await
+}
+
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     repository_count = batch.repositories.len(),
     cache_enabled = mirror_root.is_some(),
     remove_origins_only,
 ))]
-async fn checkout_batch(
+async fn checkout_batch_with_preparation(
     batch: &CheckoutBatch,
     mirror_root: Option<&Path>,
     remove_origins_only: bool,
     fail_if_target_exists: bool,
+    preparation: Option<&ResolvedPreparation>,
 ) -> anyhow::Result<Vec<CheckoutOutcome>> {
     batch.validate().map_err(|error| anyhow!(error))?;
     let mut groups = HashMap::<_, Vec<_>>::new();
@@ -469,6 +493,52 @@ async fn checkout_batch(
                             .await
                             .map_err(|_| CheckoutFailureKind::RemoveOrigin)?;
                     }
+                    if let Some(prep) = preparation
+                        && let Some(logical_source) = prep
+                            .logical_sources
+                            .get(index)
+                            .and_then(|source| source.as_ref())
+                    {
+                        let target = batch.working_dir.join(&request.checkout_name);
+                        let matching_specs = prep
+                            .policy
+                            .deferred_hooks
+                            .iter()
+                            .filter(|spec| spec.repo.identity() == logical_source.identity())
+                            .collect::<Vec<_>>();
+                        if !matching_specs.is_empty() {
+                            if let Err(error) =
+                                validate_strict_deferred_hooks(&target, &matching_specs)
+                            {
+                                git.record(&error);
+                                rollback_checkout_target(
+                                    &target,
+                                    "could not remove checkout after hook validation failure",
+                                    &mut git,
+                                )
+                                .await?;
+                                return Err(CheckoutFailureKind::HookValidation);
+                            }
+                            let marker = CheckoutMarker {
+                                repo: logical_source.clone(),
+                                checkout_path: target.clone(),
+                            };
+                            if let Err(error) = write_checkout_marker(&prep.checkouts_dir, &marker)
+                            {
+                                git.record_error(
+                                    "could not record deferred hook checkout marker",
+                                    error,
+                                );
+                                rollback_checkout_target(
+                                    &target,
+                                    "could not remove checkout after marker failure",
+                                    &mut git,
+                                )
+                                .await?;
+                                return Err(CheckoutFailureKind::HookValidation);
+                            }
+                        }
+                    }
                     Ok(())
                 }
             }
@@ -515,6 +585,69 @@ async fn checkout_batch(
         }
     }
     Ok(outcomes)
+}
+
+/// Removes a freshly created checkout directory during rollback.
+async fn rollback_checkout_target(
+    target: &Path,
+    context: &str,
+    git: &mut Git,
+) -> Result<(), CheckoutFailureKind> {
+    if let Err(error) = fs::remove_dir_all(target).await
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        git.record_error(context, error);
+        return Err(CheckoutFailureKind::RemoveTarget);
+    }
+    Ok(())
+}
+
+/// Validates every `strict: true` deferred hook configuration in `specs` against the newly
+/// cloned repository at `target`.
+fn validate_strict_deferred_hooks(
+    target: &Path,
+    specs: &[&DeferredHookSpec],
+) -> Result<(), String> {
+    use ai::hooks::{
+        ExplicitHookSource, HookDirectory, HookOnAsk, HookSourceKind, HookSourcePolicy,
+        validate_explicit_source,
+    };
+
+    let mut errors = Vec::new();
+    for spec in specs.iter().filter(|spec| spec.strict) {
+        let relative =
+            match crate::ai::agent_sdk::execution_config::hook_repository_path(&spec.path) {
+                Ok(relative) => relative,
+                Err(error) => {
+                    errors.push(format!("{}: {error:#}", spec.path));
+                    continue;
+                }
+            };
+        let directory = HookDirectory::Repository {
+            directory: target.join(relative),
+            root: target.to_path_buf(),
+        };
+        let source = ExplicitHookSource::from_directory(
+            spec.format,
+            &directory,
+            HookSourceKind::FactoryWide,
+            HookSourcePolicy {
+                strict: true,
+                on_ask: HookOnAsk::Deny,
+            },
+        );
+        if let Err(error) = validate_explicit_source(&source) {
+            errors.push(format!("{}: {error}", spec.path));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "strict deferred hook validation failed: {}",
+            errors.join("; ")
+        ))
+    }
 }
 
 /// Git CLI wrapper that buffers diagnostic messages. Every request reports them in the checkout

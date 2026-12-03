@@ -41,6 +41,7 @@ use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
@@ -2436,13 +2437,27 @@ fn stdio_server(server: &JSONMCPServer) -> (&str, &[String], &HashMap<String, St
 }
 
 fn computer_use_server(harness: Harness) -> Option<JSONMCPServer> {
-    computer_use_mcp_server(harness, "/opt/oz".to_owned(), None, true, HashMap::new())
+    computer_use_server_on(harness, None)
+}
+
+fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JSONMCPServer> {
+    let model = model_id.map(|model_id| HarnessModelConfig {
+        model_id: model_id.to_owned(),
+        reasoning_level: None,
+    });
+    let cli = "/opt/oz".to_owned();
+    computer_use_mcp_server(harness, model.as_ref(), cli, None, true, HashMap::new())
 }
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    for (harness, model_family) in [(Harness::Claude, "anthropic"), (Harness::Codex, "openai")] {
-        let server = computer_use_server(harness).expect("harness takes MCP servers");
+    // Claude Code and Codex each run one family of models, whichever model the run names.
+    for (harness, model_id, model_family) in [
+        (Harness::Claude, "openai/gpt-5", "anthropic"),
+        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+    ] {
+        let server =
+            computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
         assert_eq!(command, "/opt/oz");
         assert_eq!(args, ["computer-use-mcp", "--model-family", model_family]);
@@ -2451,7 +2466,6 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
         Harness::Gemini,
         Harness::Oz,
         Harness::OpenCode,
-        Harness::Pi,
         Harness::Unknown,
     ] {
         assert!(computer_use_server(harness).is_none(), "{harness}");
@@ -2459,10 +2473,26 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
 }
 
 #[test]
-fn computer_use_mcp_server_attaches_recordings_to_the_run() {
+fn pi_computer_use_mcp_server_follows_the_provider_of_the_run_model() {
+    for (model_id, model_family) in [
+        (Some("openai/gpt-5"), "openai"),
+        (Some("google/gemini-2.5-pro"), "anthropic"),
+        (Some("default"), "anthropic"),
+        (None, "anthropic"),
+    ] {
+        let server = computer_use_server_on(Harness::Pi, model_id).expect("Pi takes MCP servers");
+        let (_, args, _) = stdio_server(&server);
+        let expected = ["computer-use-mcp", "--model-family", model_family];
+        assert_eq!(args, expected, "{model_id:?}");
+    }
+}
+
+#[test]
+fn computer_use_mcp_server_gets_the_run_id_whether_or_not_recording_is_enabled() {
     let args_for = |run_id: Option<&str>, recording_enabled| {
         let server = computer_use_mcp_server(
             Harness::Claude,
+            None,
             "/opt/oz".to_owned(),
             run_id.map(str::to_owned),
             recording_enabled,
@@ -2487,7 +2517,9 @@ fn computer_use_mcp_server_attaches_recordings_to_the_run() {
             "computer-use-mcp",
             "--model-family",
             "anthropic",
-            "--no-recording"
+            "--no-recording",
+            "--run-id",
+            "run-1"
         ]
     );
     assert_eq!(
@@ -2554,4 +2586,5 @@ fn configured_servers_take_precedence_over_the_computer_use_mcp() {
     );
     assert!(settings.run_scoped);
     assert!(servers.is_run_scoped(COMPUTER_USE_MCP_SERVER_NAME));
+    assert!(settings.stateful);
 }

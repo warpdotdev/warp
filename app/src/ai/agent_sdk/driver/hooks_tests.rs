@@ -120,11 +120,24 @@ fn source(location: ConfiguredHookLocation, strict: bool) -> ConfiguredHookSourc
             strict,
             ..Default::default()
         },
+        allow_deferred: false,
     }
 }
 
 fn repo(owner: &str, name: &str) -> SourceRepo {
     SourceRepo::new(CodeForge::GitHub, owner.to_owned(), name.to_owned())
+}
+
+fn resolve_sources(
+    configured: &[ConfiguredHookSource],
+    working_dir: &Path,
+    repositories: &[SourceRepo],
+) -> (Vec<ExplicitHookSource>, Vec<SourceLoadFailure>) {
+    let PartitionedHookSources {
+        manifest, failures, ..
+    } = partition_sources(configured, working_dir, repositories, &[]);
+    let sources = manifest.into_iter().flatten().collect();
+    (sources, failures)
 }
 
 #[test]

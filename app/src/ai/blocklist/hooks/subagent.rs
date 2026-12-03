@@ -52,16 +52,13 @@ pub(crate) fn begin(
     action_id: &AIAgentActionId,
     conversation_id: AIConversationId,
     active_session: &ModelHandle<ActiveSession>,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
 ) -> Option<PendingChildren> {
-    if !HookRuntime::is_active(ctx) {
-        return None;
-    }
-    let runtime = HookRuntime::as_ref(ctx);
-    let snapshot = runtime.snapshot(ctx);
+    let snapshot = HookRuntime::active_snapshot(ctx)?;
     if !snapshot.has_bindings_for(HookBoundary::SubagentStart) {
         return None;
     }
+    let runtime = HookRuntime::as_ref(ctx);
     let site = EnvelopeSite::new(conversation_id, active_session);
     let is_headless = runtime.is_headless(ctx);
     let dispatcher = runtime.dispatcher();

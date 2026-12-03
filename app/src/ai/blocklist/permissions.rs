@@ -648,6 +648,33 @@ impl BlocklistAIPermissions {
         self.get_computer_use_setting_for_profile(active_profile.id(), scope, ctx)
     }
 
+    /// Whether the session in `terminal_view_id` may use the computer without an approval prompt:
+    /// it selected computer use itself (or, having made no selection, its profile always allows
+    /// it) and the team's policy doesn't restrict that. Unlike [`Self::get_computer_use_setting`],
+    /// a team policy that always allows computer use doesn't turn it on for a session that didn't
+    /// select it.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn computer_use_allowed_without_asking(
+        &self,
+        terminal_view_id: EntityId,
+        scope: &impl TeamScope,
+        ctx: &AppContext,
+    ) -> bool {
+        let profiles = AIExecutionProfilesModel::as_ref(ctx);
+        let selected = match profiles.session_computer_use(terminal_view_id) {
+            Some(selection) => selection.enabled,
+            None => profiles
+                .active_profile(Some(terminal_view_id), ctx)
+                .data()
+                .computer_use
+                .is_always_allow(),
+        };
+        selected
+            && self
+                .get_computer_use_setting(Some(terminal_view_id), scope, ctx)
+                .is_always_allow()
+    }
+
     pub fn get_ask_user_question_setting_for_profile(
         &self,
         ctx: &AppContext,

@@ -25,6 +25,8 @@ use super::{
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIAgentActionId, AIAgentInput, RenderableAIError, ResolvedRunPrompt};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
+#[cfg(feature = "local_fs")]
+use crate::ai::blocklist::hooks::PendingDeferredHookSource;
 use crate::ai::blocklist::hooks::{HookRuntime, HookRuntimeEvent, RunIdentity, RunSurface};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::cloud_environments::SourceRepo;
@@ -48,6 +50,7 @@ pub(crate) struct ConfiguredHookSource {
     pub location: ConfiguredHookLocation,
     pub kind: HookSourceKind,
     pub policy: HookSourcePolicy,
+    pub allow_deferred: bool,
 }
 
 /// Where a selected hook directory is, as the server described it. The path is checked when the
@@ -79,38 +82,105 @@ pub(crate) fn run_surface_for(dispatched_task: bool) -> RunSurface {
     }
 }
 
-/// Finds each selected hook directory on disk. A repository source is looked up among the
-/// repositories the run cloned, each at `working_dir/<name>`; a source whose repository was not
-/// cloned, or whose path is malformed, becomes a failure of that entry under its own `strict`.
-pub(crate) fn resolve_sources(
+/// Result of partitioning configured hook sources into startup manifest slots and pending
+/// deferred repository sources, preserving each source's original index.
+pub(crate) struct PartitionedHookSources {
+    pub manifest: Vec<Option<ExplicitHookSource>>,
+    #[cfg(feature = "local_fs")]
+    pub pending_deferred: Vec<PendingDeferredHookSource>,
+    pub failures: Vec<SourceLoadFailure>,
+}
+
+/// Partitions `configured` into eager manifest slots (worker paths, already-cloned repositories,
+/// and non-`allowDeferred` repositories) and pending deferred sources (`allowDeferred: true`
+/// repositories present in `deferred_repositories` and not already cloned), preserving original
+/// configured index order.
+pub(crate) fn partition_sources(
     configured: &[ConfiguredHookSource],
     working_dir: &Path,
-    repositories: &[SourceRepo],
-) -> (Vec<ExplicitHookSource>, Vec<SourceLoadFailure>) {
-    let mut sources = Vec::with_capacity(configured.len());
+    cloned_repositories: &[SourceRepo],
+    deferred_repositories: &[SourceRepo],
+) -> PartitionedHookSources {
+    let mut manifest = Vec::with_capacity(configured.len());
+    #[cfg(feature = "local_fs")]
+    let mut pending_deferred = Vec::new();
     let mut failures = Vec::new();
-    for source in configured {
-        match hook_directory(&source.location, working_dir, repositories) {
-            Ok(directory) => sources.push(ExplicitHookSource::from_directory(
+
+    for (index, source) in configured.iter().enumerate() {
+        #[cfg(feature = "local_fs")]
+        if source.allow_deferred
+            && let ConfiguredHookLocation::Repository { repo, path } = &source.location
+            && !cloned_repositories
+                .iter()
+                .any(|candidate| same_repository(candidate, repo))
+            && deferred_repositories
+                .iter()
+                .any(|candidate| same_repository(candidate, repo))
+            && let Some(identity) = repository_identity(repo)
+        {
+            manifest.push(None);
+            pending_deferred.push(PendingDeferredHookSource {
+                manifest_index: index,
+                repo: identity,
+                path: path.clone(),
+                format: source.format,
+                kind: source.kind,
+                policy: source.policy,
+            });
+            continue;
+        }
+        #[cfg(not(feature = "local_fs"))]
+        let _ = (index, deferred_repositories);
+
+        match hook_directory(&source.location, working_dir, cloned_repositories) {
+            Ok(directory) => manifest.push(Some(ExplicitHookSource::from_directory(
                 source.format,
                 &directory,
                 source.kind,
                 source.policy,
-            )),
-            Err(error) => failures.push(SourceLoadFailure {
-                diagnostic: HookDiagnostic {
-                    source: HookSourceId {
-                        kind: source.kind,
-                        location: HookSourceLocation::Named(source.location.describe()),
+            ))),
+            Err(error) => {
+                manifest.push(None);
+                failures.push(SourceLoadFailure {
+                    diagnostic: HookDiagnostic {
+                        source: HookSourceId {
+                            kind: source.kind,
+                            location: HookSourceLocation::Named(source.location.describe()),
+                        },
+                        severity: DiagnosticSeverity::Error,
+                        message: format!("could not find configured hook source: {error:#}"),
                     },
-                    severity: DiagnosticSeverity::Error,
-                    message: format!("could not find configured hook source: {error:#}"),
-                },
-                strict: source.policy.strict,
-            }),
+                    strict: source.policy.strict,
+                });
+            }
         }
     }
-    (sources, failures)
+
+    PartitionedHookSources {
+        manifest,
+        #[cfg(feature = "local_fs")]
+        pending_deferred,
+        failures,
+    }
+}
+
+#[cfg(feature = "local_fs")]
+fn repository_identity(repo: &SourceRepo) -> Option<warp_cli::agent::RepositoryIdentity> {
+    let code_forge = match repo.code_forge? {
+        cloud_object_models::CodeForge::GitHub => warp_cli::agent::RepositoryForge::GitHub,
+        cloud_object_models::CodeForge::GitLab => warp_cli::agent::RepositoryForge::GitLab,
+        cloud_object_models::CodeForge::AzureDevOps => {
+            warp_cli::agent::RepositoryForge::AzureDevOps
+        }
+        cloud_object_models::CodeForge::None | cloud_object_models::CodeForge::Unknown => {
+            return None;
+        }
+    };
+    Some(warp_cli::agent::RepositoryIdentity {
+        code_forge,
+        repo_owner: repo.owner.clone(),
+        repo_name: repo.repo.clone(),
+    })
 }
 
 fn hook_directory(
@@ -235,9 +305,52 @@ impl AgentDriver {
                 Err(AgentDriverError::HooksUnsupportedByThisBuild)
             };
         }
-        let (sources, mut failures) =
-            resolve_sources(&self.hooks.sources, &self.working_dir, repositories);
-        failures.extend(load_into_registry(&sources, ctx)?);
+        let PartitionedHookSources {
+            manifest,
+            #[cfg(feature = "local_fs")]
+            pending_deferred,
+            mut failures,
+        } = partition_sources(
+            &self.hooks.sources,
+            &self.working_dir,
+            repositories,
+            &self.deferred_repositories,
+        );
+        failures.extend(load_manifest_into_registry(manifest, ctx)?);
+
+        #[cfg(feature = "local_fs")]
+        if !pending_deferred.is_empty() {
+            match self.preparation_file.as_ref() {
+                Some(preparation_file) => {
+                    let checkouts_dir = preparation_file.checkouts_dir();
+                    HookRuntime::handle(ctx).update(ctx, |runtime, _| {
+                        runtime.set_deferred_hooks(checkouts_dir, pending_deferred);
+                    });
+                }
+                None => {
+                    for pending in pending_deferred {
+                        failures.push(SourceLoadFailure {
+                            diagnostic: HookDiagnostic {
+                                source: HookSourceId {
+                                    kind: pending.kind,
+                                    location: HookSourceLocation::Named(format!(
+                                        "{}/{}:{}",
+                                        pending.repo.repo_owner,
+                                        pending.repo.repo_name,
+                                        pending.path
+                                    )),
+                                },
+                                severity: DiagnosticSeverity::Error,
+                                message: "deferred hook source requires an execution preparation \
+                                          policy to track repository checkouts"
+                                    .to_owned(),
+                            },
+                            strict: pending.policy.strict,
+                        });
+                    }
+                }
+            }
+        }
 
         let messenger = HookRuntime::as_ref(ctx).messenger();
         for failure in &failures {
@@ -286,6 +399,10 @@ impl AgentDriver {
                 action_id,
                 reason,
             } => me.fail_run_for_hook(*conversation_id, action_id, reason, ctx),
+            #[cfg(feature = "local_fs")]
+            HookRuntimeEvent::StrictDeferredHookLoadFailed { reason } => {
+                me.fail_run_for_strict_deferred_hook(reason, ctx)
+            }
         });
     }
 
@@ -441,6 +558,32 @@ impl AgentDriver {
             controller.fail_conversation_due_to_hook(target, message, ctx);
         });
     }
+
+    /// Fails the run's conversation when a `strict: true` deferred hook source fails to load at
+    /// runtime after its repository was checked out.
+    fn fail_run_for_strict_deferred_hook(&self, reason: &str, ctx: &mut ModelContext<Self>) {
+        let Some(target) = self.run_conversation_id else {
+            log::warn!(
+                "a strict deferred hook source failed to load, but the run has no conversation to \
+                 fail: {reason}"
+            );
+            return;
+        };
+        let message = format!(
+            "The run was ended because a strict deferred hook source could not be loaded after \
+             repository checkout: {reason}"
+        );
+        let controller = self
+            .terminal_driver
+            .as_ref(ctx)
+            .terminal_view()
+            .as_ref(ctx)
+            .ai_controller()
+            .clone();
+        controller.update(ctx, |controller, ctx| {
+            controller.fail_conversation_due_to_hook(target, message, ctx);
+        });
+    }
 }
 
 /// Whether a `prompt.submit` hook is active, so the run's first prompt must be fetched for it.
@@ -482,16 +625,16 @@ fn attachment_files(attachments_dir: &str) -> Vec<PathBuf> {
     files
 }
 
-/// Loads `sources` into the registry, finalizing it, and returns the sources that failed.
+/// Loads `manifest` into the registry, finalizing it, and returns the sources that failed.
 #[cfg(feature = "local_fs")]
-fn load_into_registry(
-    sources: &[ExplicitHookSource],
+fn load_manifest_into_registry(
+    manifest: Vec<Option<ExplicitHookSource>>,
     ctx: &mut AppContext,
 ) -> Result<Vec<SourceLoadFailure>, AgentDriverError> {
-    use ai::hooks::{HookRegistry, load_explicit_sources};
+    use ai::hooks::{HookRegistry, load_manifest};
 
     HookRegistry::handle(ctx)
-        .update(ctx, |registry, _| load_explicit_sources(sources, registry))
+        .update(ctx, |registry, _| load_manifest(manifest, registry))
         .map_err(|error| {
             log::error!("agent hook sources were loaded twice in one run: {error}");
             AgentDriverError::InvalidRuntimeState
@@ -499,12 +642,13 @@ fn load_into_registry(
 }
 
 #[cfg(not(feature = "local_fs"))]
-fn load_into_registry(
-    sources: &[ExplicitHookSource],
+fn load_manifest_into_registry(
+    manifest: Vec<Option<ExplicitHookSource>>,
     _: &mut AppContext,
 ) -> Result<Vec<SourceLoadFailure>, AgentDriverError> {
-    Ok(sources
-        .iter()
+    Ok(manifest
+        .into_iter()
+        .flatten()
         .map(|source| SourceLoadFailure {
             diagnostic: HookDiagnostic {
                 source: HookSourceId {

@@ -76,41 +76,43 @@ pub(crate) fn observe_terminal_result(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) {
-    if !HookRuntime::is_active(ctx) || !executes_tool_calls_locally(conversation_id, ctx) {
-        return;
-    }
-    let site = EnvelopeSite::new(conversation_id, active_session);
-    let envelope = if ran_and_returned(result) && cancellation_reason.is_none() {
-        envelope_for_tool_result(action, result, duration, &site, ctx)
-    } else {
-        envelope_for_tool_failure(action, result, cancellation_reason, duration, &site, ctx)
-    };
-    #[cfg(test)]
-    record_observation(action, &envelope, ctx);
-    HookRuntime::as_ref(ctx).dispatch_detached(envelope, ctx);
+    if HookRuntime::is_active(ctx) && executes_tool_calls_locally(conversation_id, ctx) {
+        let site = EnvelopeSite::new(conversation_id, active_session);
+        let envelope = if ran_and_returned(result) && cancellation_reason.is_none() {
+            envelope_for_tool_result(action, result, duration, &site, ctx)
+        } else {
+            envelope_for_tool_failure(action, result, cancellation_reason, duration, &site, ctx)
+        };
+        #[cfg(test)]
+        record_observation(action, &envelope, ctx);
+        HookRuntime::as_ref(ctx).dispatch_detached(envelope, ctx);
 
-    match shell_progress(result) {
-        ShellProgress::Snapshot { block_id } => {
-            HookRuntime::handle(ctx).update(ctx, |runtime, _| {
-                runtime.shell_completions.pending.insert(
-                    block_id,
-                    PendingShellCompletion {
-                        conversation_id,
-                        action: action.clone(),
-                    },
-                );
-            });
-        }
-        ShellProgress::Finished(finished) => {
-            let pending = HookRuntime::handle(ctx).update(ctx, |runtime, _| {
-                runtime.shell_completions.pending.remove(&finished.block_id)
-            });
-            if let Some(pending) = pending {
-                report_shell_completion(pending, finished, active_session, ctx);
+        match shell_progress(result) {
+            ShellProgress::Snapshot { block_id } => {
+                HookRuntime::handle(ctx).update(ctx, |runtime, _| {
+                    runtime.shell_completions.pending.insert(
+                        block_id,
+                        PendingShellCompletion {
+                            conversation_id,
+                            action: action.clone(),
+                        },
+                    );
+                });
             }
+            ShellProgress::Finished(finished) => {
+                let pending = HookRuntime::handle(ctx).update(ctx, |runtime, _| {
+                    runtime.shell_completions.pending.remove(&finished.block_id)
+                });
+                if let Some(pending) = pending {
+                    report_shell_completion(pending, finished, active_session, ctx);
+                }
+            }
+            ShellProgress::None => {}
         }
-        ShellProgress::None => {}
     }
+    // Sync deferred checkouts after firing tool.result for the checkout command itself so newly
+    // cloned hooks activate immediately upon checkout completion.
+    let _ = HookRuntime::active_snapshot(ctx);
 }
 
 /// Fires the `tool.result` for the real exit of a long-running command, on the command's own

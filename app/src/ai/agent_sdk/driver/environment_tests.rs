@@ -367,6 +367,7 @@ fn deferred_policy_keeps_same_name_identities_for_unused_target_selection() {
             "execution".into(),
             root.path().to_owned(),
             true,
+            &[],
         )
         .unwrap();
     let policy = workspace.preparation_policy.unwrap();
@@ -1984,6 +1985,7 @@ fn deferred_inventory_keeps_source_path_and_all_frozen_preparation() {
             "execution".into(),
             root.path().to_owned(),
             true,
+            &[],
         )
         .unwrap();
     let policy = workspace.preparation_policy.unwrap();

@@ -38,6 +38,7 @@ use super::{AgentDriver, AgentDriverError, git_credentials};
 use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::blocklist::{BlocklistAIPermissions, video_recording_enabled};
 use crate::ai::mcp::file_based_manager::{FileBasedMCPManager, FileBasedMCPManagerEvent};
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, normalize_mcp_json, resolve_json};
@@ -1564,20 +1565,44 @@ impl AgentDriver {
 /// only use it to decide whether to get the computer use MCP server.
 pub(crate) fn harness_takes_computer_use_config(harness: Harness) -> bool {
     harness == Harness::Oz
-        || (FeatureFlag::ComputerUseMcp.is_enabled()
-            && computer_use_model_family(harness).is_some())
+        || (FeatureFlag::ComputerUseMcp.is_enabled() && harness_hosts_computer_use_mcp(harness))
 }
 
-/// The model family whose conventions the computer use MCP server follows for `harness`, or `None`
-/// when `harness` can't be given the server.
-fn computer_use_model_family(harness: Harness) -> Option<&'static str> {
+/// Whether `harness` can be given the computer use MCP server for the length of one run.
+fn harness_hosts_computer_use_mcp(harness: Harness) -> bool {
+    match harness {
+        Harness::Claude | Harness::Codex | Harness::Pi => true,
+        // Gemini only reads MCP servers from settings files that outlive the run, which would
+        // leave it in control of the computer after the run ends.
+        Harness::Gemini => false,
+        Harness::Oz | Harness::OpenCode | Harness::Unknown => false,
+    }
+}
+
+/// The model family whose conventions the computer use MCP server follows for a run of `harness`
+/// on `model`, or `None` when `harness` can't be given the server.
+fn computer_use_model_family(
+    harness: Harness,
+    model: Option<&HarnessModelConfig>,
+) -> Option<&'static str> {
     match harness {
         Harness::Claude => Some("anthropic"),
         Harness::Codex => Some("openai"),
-        // Gemini only reads MCP servers from settings files that outlive the run, which would
-        // leave it in control of the computer after the run ends.
-        Harness::Gemini => None,
-        Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => None,
+        Harness::Pi => Some(pi_computer_use_model_family(model)),
+        Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+    }
+}
+
+/// Pi runs models from any provider, so the family follows the provider in the run's
+/// `provider/model` id. Anthropic is the fallback because its screenshot limits are the smaller
+/// ones: a model of an unrecognized family is never sent a larger image than either family takes.
+fn pi_computer_use_model_family(model: Option<&HarnessModelConfig>) -> &'static str {
+    let provider = model
+        .and_then(|model| model.model_id.split_once('/'))
+        .map(|(provider, _)| provider);
+    match provider {
+        Some("openai") => "openai",
+        Some(_) | None => "anthropic",
     }
 }
 
@@ -1593,9 +1618,10 @@ const COMPUTER_USE_MCP_ENV_VARS: &[&str] = &[
 ];
 
 /// Variables the computer use MCP server needs from the harness's environment: the Warp CLI that
-/// uploads recordings authenticates with the API key, proves it belongs to the run with the
-/// workload token on platforms that supply one through the environment, only reaches a server
-/// behind IAP as the run it finds in its environment, and honors the server URL overrides.
+/// uploads recordings and screenshots authenticates with the API key, proves it belongs to the
+/// run with the workload token on platforms that supply one through the environment, only reaches
+/// a server behind IAP as the run it finds in its environment, and honors the server URL
+/// overrides.
 const COMPUTER_USE_MCP_FORWARDED_ENV_VARS: &[&str] = &[
     "WARP_API_KEY",
     "WARP_WORKLOAD_TOKEN",
@@ -1626,8 +1652,10 @@ impl AgentDriver {
 
     /// Returns the computer use MCP server to give `harness`, or `None` when computer use isn't
     /// enabled for this run. This mirrors the gate Oz applies before offering its own computer use
-    /// tools, except that the run must allow computer use without asking: a third-party harness
-    /// can't surface Warp's approval prompt.
+    /// tools, with two exceptions. The run must allow computer use without asking: a third-party
+    /// harness can't surface Warp's approval prompt. And a team policy can't enable computer use
+    /// for a run that didn't select it: the run's selection is how the server says whether it set
+    /// this run up for computer use on a third-party harness.
     fn builtin_computer_use_mcp_for_run(
         &self,
         harness: Harness,
@@ -1645,12 +1673,11 @@ impl AgentDriver {
             .ai_controller()
             .as_ref(ctx)
             .team_context(ctx);
-        let permission = BlocklistAIPermissions::as_ref(ctx).get_computer_use_setting(
-            Some(terminal_view.id()),
+        if !BlocklistAIPermissions::as_ref(ctx).computer_use_allowed_without_asking(
+            terminal_view.id(),
             &scope,
             ctx,
-        );
-        if !permission.is_always_allow() {
+        ) {
             return None;
         }
         if !computer_use::is_supported_on_current_platform() {
@@ -1669,6 +1696,7 @@ impl AgentDriver {
         let env = computer_use_mcp_env(&self.resolved_env_vars, |name| std::env::var_os(name));
         computer_use_mcp_server(
             harness,
+            self.third_party_harness_model_config.as_ref(),
             cli_path,
             self.task_id.map(|task_id| task_id.to_string()),
             video_recording_enabled(),
@@ -1704,29 +1732,35 @@ fn attach_computer_use_mcp(servers: &mut ResolvedMCPServers, server: JSONMCPServ
                     // The server controls the computer, so it must not stay configured once the
                     // run that was allowed to use it ends.
                     run_scoped: true,
+                    // Held mouse buttons, the screenshot that coordinates and `report_screenshot`
+                    // refer to, and a recording in progress all live in the server process.
+                    stateful: true,
                 },
             );
         }
     }
 }
 
-/// Builds the stdio MCP server entry that serves computer use to `harness` from the CLI at
-/// `cli_path`, or `None` when `harness` can't be given the server. Screen recordings are attached
-/// to `run_id` when there is one, and saved locally otherwise.
+/// Builds the stdio MCP server entry that serves computer use to a run of `harness` on `model`
+/// from the CLI at `cli_path`, or `None` when `harness` can't be given the server. Screen
+/// recordings and reported screenshots are attached to `run_id` when there is one; otherwise
+/// recordings are saved locally and screenshots can't be reported.
 fn computer_use_mcp_server(
     harness: Harness,
+    model: Option<&HarnessModelConfig>,
     cli_path: String,
     run_id: Option<String>,
     recording_enabled: bool,
     env: HashMap<String, String>,
 ) -> Option<JSONMCPServer> {
-    let model_family = computer_use_model_family(harness)?;
+    let model_family = computer_use_model_family(harness, model)?;
     let mut args: Vec<String> = ["computer-use-mcp", "--model-family", model_family]
         .map(str::to_owned)
         .to_vec();
     if !recording_enabled {
         args.push("--no-recording".to_owned());
-    } else if let Some(run_id) = run_id {
+    }
+    if let Some(run_id) = run_id {
         args.extend(["--run-id".to_owned(), run_id]);
     }
     Some(JSONMCPServer {

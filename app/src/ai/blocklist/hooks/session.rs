@@ -89,13 +89,8 @@ pub(crate) fn barrier(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) -> Option<BoxFuture<'static, SessionEnv>> {
-    if !HookRuntime::is_installed(ctx) {
-        return None;
-    }
+    let snapshot = HookRuntime::active_snapshot(ctx)?;
     let runtime = HookRuntime::handle(ctx);
-    if !HookRuntime::is_active(ctx) {
-        return None;
-    }
     match runtime
         .as_ref(ctx)
         .session_starts
@@ -123,7 +118,6 @@ pub(crate) fn barrier(
         mark_done(ctx);
         return None;
     }
-    let snapshot = runtime.as_ref(ctx).snapshot(ctx);
     if !snapshot.has_bindings_for(HookBoundary::SessionStart) {
         mark_done(ctx);
         return None;

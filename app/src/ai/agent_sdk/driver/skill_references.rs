@@ -466,7 +466,8 @@ fn checkouts(
                 | CheckoutFailureKind::Checkout
                 | CheckoutFailureKind::RemoveOrigin
                 | CheckoutFailureKind::RemoveTarget
-                | CheckoutFailureKind::VerifyHead,
+                | CheckoutFailureKind::VerifyHead
+                | CheckoutFailureKind::HookValidation,
             ) => Err(UnresolvedReason::CloneFailed),
         }
     };

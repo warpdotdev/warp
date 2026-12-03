@@ -962,6 +962,7 @@ fn run_worker_command(worker: &warp_cli::WorkerCommand) -> Result<()> {
 fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -> Result<()> {
     use computer_use_mcp::{
         ComputerUseMcpConfig, ImageConstraints, KeyDialect, RecordingDestination,
+        ScreenshotDestination,
     };
     use warp_cli::computer_use_mcp::ComputerUseModelFamily;
 
@@ -978,13 +979,18 @@ fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -
         log_destination: Some(LogDestination::Stderr),
         ..Default::default()
     })?;
+    let run = args
+        .run_id
+        .as_ref()
+        .map(|run_id| {
+            let cli = std::env::current_exe().context("Failed to locate the Warp CLI")?;
+            anyhow::Ok((cli, run_id.clone()))
+        })
+        .transpose()?;
     let recording = if args.no_recording || !video_recording_enabled() {
         None
-    } else if let Some(run_id) = &args.run_id {
-        Some(RecordingDestination::OzRun {
-            cli: std::env::current_exe().context("Failed to locate the Warp CLI")?,
-            run_id: run_id.clone(),
-        })
+    } else if let Some((cli, run_id)) = run.clone() {
+        Some(RecordingDestination::OzRun { cli, run_id })
     } else {
         Some(RecordingDestination::Directory(
             args.recordings_dir
@@ -1005,6 +1011,7 @@ fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -
         settle_delay: std::time::Duration::from_millis(args.settle_ms),
         recording,
         recording_end_card: FeatureFlag::VideoRecordingEndCard.is_enabled(),
+        screenshots: run.map(|(cli, run_id)| ScreenshotDestination { cli, run_id }),
     })
 }
 

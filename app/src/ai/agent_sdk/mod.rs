@@ -106,7 +106,7 @@ mod config_file;
 pub(crate) mod driver;
 mod environment;
 pub(crate) mod environment_snapshot;
-mod execution_config;
+pub(crate) mod execution_config;
 mod federate;
 mod harness_support;
 #[cfg(not(target_family = "wasm"))]
@@ -760,6 +760,7 @@ fn build_execution_task_and_options(
                 execution_id.to_owned(),
                 working_dir.clone(),
                 supports_deferred_repositories,
+                &hooks.sources,
             )?;
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
@@ -2672,7 +2673,23 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
                         artifact_type: "pull_request",
                     }
                 }
+                ReportArtifactCommand::Screenshot(_) => {
+                    CliTelemetryEvent::HarnessSupportReportArtifact {
+                        artifact_type: "screenshot",
+                    }
+                }
+                ReportArtifactCommand::Video(_) => {
+                    CliTelemetryEvent::HarnessSupportReportArtifact {
+                        artifact_type: "video",
+                    }
+                }
             },
+            HarnessSupportCommand::PrMediaMarkdown => {
+                CliTelemetryEvent::HarnessSupportPrMediaMarkdown
+            }
+            HarnessSupportCommand::MediaArtifactLinks(_) => {
+                CliTelemetryEvent::HarnessSupportMediaArtifactLinks
+            }
             HarnessSupportCommand::ReportExternalReference(_) => {
                 CliTelemetryEvent::HarnessSupportReportArtifact {
                     artifact_type: "external_reference",

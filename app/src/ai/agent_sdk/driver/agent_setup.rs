@@ -791,7 +791,7 @@ pub(crate) async fn wait_for_login_shell_path(
 
         let capture = foreground
             .spawn(|_, ctx| {
-                if !HookRuntime::is_active(ctx) {
+                if !HookRuntime::is_active(ctx) && !HookRuntime::has_pending_deferred(ctx) {
                     return None;
                 }
                 HookRuntime::handle(ctx)

@@ -507,6 +507,7 @@ fn write_codex_mcp_servers_applies_harness_settings() {
             forwarded_env_vars: vec!["WARP_API_KEY".to_string()],
             tool_timeout: Some(std::time::Duration::from_secs(600)),
             run_scoped: false,
+            ..Default::default()
         },
     );
     prepare_codex_config_toml(&config_path, &working_dir, &servers, None, None).unwrap();
@@ -552,6 +553,7 @@ fn run_scoped_computer_use_servers() -> ResolvedMCPServers {
             forwarded_env_vars: vec!["WARP_API_KEY".to_string()],
             tool_timeout: Some(std::time::Duration::from_secs(600)),
             run_scoped: true,
+            ..Default::default()
         },
     );
     servers
