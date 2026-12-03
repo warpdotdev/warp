@@ -53,6 +53,7 @@ use crate::ai::agent_sdk::driver::harness::{
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
+use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
@@ -223,6 +224,10 @@ const HARNESS_EXIT_FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 /// Bound on the end-of-run wait for `LocalAgentTaskSyncModel` to finish
 /// delivering queued task status updates before the process may exit.
 const TASK_STATUS_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Attempt budget for the start-of-run `IN_PROGRESS` report. The server rejects later setup
+/// requests, such as creating a third-party harness conversation, until it has recorded the run
+/// as in progress, so a transient failure here is worth a short wait.
+const IN_PROGRESS_REPORT_MAX_ATTEMPTS: usize = 3;
 /// Timeout for individual harness auth preflight commands.
 const PREFLIGHT_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the echo that shows the transport fallback notice may take before setup moves on.
@@ -2102,22 +2107,12 @@ impl AgentDriver {
                 // Mark the task as IN_PROGRESS before starting work. This covers
                 // the gap during environment setup, MCP startup, etc. — before any
                 // conversation exists and LocalAgentTaskSyncModel can fire.
-                if let Some(task_id) = task_id
-                    && let Err(e) = server_api
-                        .update_agent_task(
-                            task_id,
-                            Some(AgentTaskState::InProgress),
-                            None,
-                            None,
-                            None,
-                            None,
-                            None,
-                            None,
-                        )
-                        .await
-                        .context("Failed to update agent task state to InProgress")
-                {
-                    report_error!(e);
+                if let Some(task_id) = task_id {
+                    report_if_error!(
+                        report_task_in_progress(task_id, &server_api)
+                            .await
+                            .context("Failed to update agent task state to InProgress")
+                    );
                 }
                 let (mut finished, cause, interrupt_watch) =
                     match Self::run_until_end(task, &foreground, &background).await {
@@ -5459,6 +5454,31 @@ pub(super) fn write_run_started(run_id: &str, output_format: OutputFormat) {
         })
         .context("Failed to write run ID")
     );
+}
+
+/// Reports `IN_PROGRESS` for the given task, retrying transient failures.
+async fn report_task_in_progress(
+    task_id: AmbientAgentTaskId,
+    server_api: &Arc<dyn AIClient>,
+) -> anyhow::Result<()> {
+    with_bounded_retry_using(
+        "report agent task IN_PROGRESS",
+        IN_PROGRESS_REPORT_MAX_ATTEMPTS,
+        is_transient_graphql_or_http_error,
+        || {
+            server_api.update_agent_task(
+                task_id,
+                Some(AgentTaskState::InProgress),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        },
+    )
+    .await
 }
 
 /// Report a driver-level error to the server for the given task.

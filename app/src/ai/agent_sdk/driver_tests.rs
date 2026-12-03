@@ -139,6 +139,72 @@ fn delayed_shared_session_report_preserves_occurrence_time() {
 }
 
 #[test]
+fn in_progress_report_is_retried_after_a_request_timeout() {
+    App::test((), |mut app| async move {
+        let (timed_out, accepted) = {
+            let mut server = ChannelState::mock_server();
+            let timed_out = server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .with_status(408)
+                .expect(1)
+                .create();
+            let accepted = server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {"input": {
+                        "taskId": HOOK_TASK_ID,
+                        "taskState": "IN_PROGRESS",
+                    }}
+                })))
+                .with_body(
+                    json!({"data": {"updateAgentTask": {
+                        "__typename": "UpdateAgentTaskOutput",
+                        "responseContext": {"serverVersion": null}
+                    }}})
+                    .to_string(),
+                )
+                .expect(1)
+                .create();
+            (timed_out, accepted)
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let ai_client = app.read(|ctx| ServerApiProvider::as_ref(ctx).get_ai_client());
+
+        let result =
+            super::report_task_in_progress(HOOK_TASK_ID.parse().unwrap(), &ai_client).await;
+
+        assert!(result.is_ok(), "{result:?}");
+        timed_out.assert();
+        accepted.assert();
+    });
+}
+
+#[test]
+fn in_progress_report_is_not_retried_after_a_permanent_failure() {
+    App::test((), |mut app| async move {
+        let rejected = {
+            let mut server = ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .with_status(400)
+                .expect(1)
+                .create()
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let ai_client = app.read(|ctx| ServerApiProvider::as_ref(ctx).get_ai_client());
+
+        let result =
+            super::report_task_in_progress(HOOK_TASK_ID.parse().unwrap(), &ai_client).await;
+
+        assert!(
+            result.is_err(),
+            "a rejected report should surface its error"
+        );
+        rejected.assert();
+    });
+}
+
+#[test]
 fn sandbox_deadline_preserves_only_a_settled_latest_turn() {
     if std::env::var_os("WARP_TEST_SANDBOX_DEADLINE").is_none() {
         let output = ProcessCommand::new(std::env::current_exe().unwrap())
