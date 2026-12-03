@@ -97,3 +97,7 @@ impl WebsocketMessage for Message {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod tests;
