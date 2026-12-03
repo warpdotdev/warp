@@ -57,6 +57,7 @@ use crate::ai::agent::{
 use crate::ai::agent_sdk::driver::environment::PrepareEnvironmentError;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
+use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
@@ -135,6 +136,62 @@ fn delayed_shared_session_report_preserves_occurrence_time() {
         });
         assert_eventually!(request.matched(), "session report was not delivered");
         request.assert();
+    });
+}
+
+#[test]
+fn harness_setup_reports_in_progress_for_a_harness_driving_the_native_conversation() {
+    App::test((), |mut app| async move {
+        let in_progress = {
+            let mut server = ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {"input": {
+                        "taskId": HOOK_TASK_ID,
+                        "taskState": "IN_PROGRESS",
+                    }}
+                })))
+                .with_body(
+                    json!({"data": {"updateAgentTask": {
+                        "__typename": "UpdateAgentTaskOutput",
+                        "responseContext": {"serverVersion": null}
+                    }}})
+                    .to_string(),
+                )
+                .expect(1)
+                .create()
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let temp = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal, ctx);
+            let mut driver =
+                AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx);
+            driver.task_id = Some(HOOK_TASK_ID.parse().unwrap());
+            driver
+        });
+        let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
+        let setup_events = app.read(|ctx| {
+            SetupClientEventReporter::noop(
+                ServerApiProvider::as_ref(ctx).get(),
+                ctx.background_executor().clone(),
+            )
+        });
+        let HarnessKind::ThirdParty(harness) =
+            harness_kind(Harness::Codex, HarnessTransport::Acp).unwrap()
+        else {
+            panic!("expected a third-party harness");
+        };
+
+        let _harness_exit_rx =
+            AgentDriver::setup_harness(harness.as_ref(), &foreground, &setup_events)
+                .await
+                .expect("harness setup should succeed");
+
+        in_progress.assert();
     });
 }
 
