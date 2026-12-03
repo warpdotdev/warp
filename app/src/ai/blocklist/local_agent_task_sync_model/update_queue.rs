@@ -209,8 +209,6 @@ impl LocalTaskUpdate {
     fn try_coalesce(&mut self, newer: Self) -> Result<(), Self> {
         if self.force_task_state
             || newer.force_task_state
-            || self.completion.is_some()
-            || newer.completion.is_some()
             || !options_compatible(&self.task_state, &newer.task_state)
             || !options_compatible(&self.session_id, &newer.session_id)
             || !options_compatible(
@@ -228,7 +226,6 @@ impl LocalTaskUpdate {
             server_conversation_token,
             status_message,
             force_task_state: _,
-            completion: _,
         } = newer;
         if task_state.is_some() {
             self.task_state = task_state;

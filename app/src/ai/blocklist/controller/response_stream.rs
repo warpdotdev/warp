@@ -376,15 +376,19 @@ impl ResponseStream {
         ai_identifiers: AIIdentifiers,
         recovery: RecoveryBudget,
         team_scope: RequestTeamScope,
+        ctx: &mut ModelContext<Self>,
     ) -> Self {
+        let (cancellation_tx, cancellation_rx) = oneshot::channel();
         let start_time = Local::now();
+
         let request_id = Uuid::new_v4();
+        Self::spawn_request(request_id, params.clone(), team_scope, cancellation_rx, ctx);
         Self {
             id: ResponseStreamId(Uuid::new_v4().to_string()),
             params,
             start_time,
             time_to_latest_event: TimeDelta::seconds(0),
-            cancellation_tx: None,
+            cancellation_tx: Some(cancellation_tx),
             recovery,
             retries_sent: 0,
             original_error: None,
@@ -398,32 +402,6 @@ impl ResponseStream {
             team_scope,
             #[cfg(test)]
             suppress_request_spawn: false,
-        }
-    }
-
-    pub(super) fn start(&mut self, preparation: anyhow::Result<()>, ctx: &mut ModelContext<Self>) {
-        let Some(request_id) = self.current_request_id else {
-            return;
-        };
-        match preparation {
-            Ok(()) => {
-                let (cancellation_tx, cancellation_rx) = oneshot::channel();
-                self.cancellation_tx = Some(cancellation_tx);
-                Self::spawn_request(
-                    request_id,
-                    self.params.clone(),
-                    self.team_scope,
-                    cancellation_rx,
-                    ctx,
-                );
-            }
-            Err(error) => {
-                self.error_event_emitted = true;
-                ctx.emit(ResponseStreamEvent::ReceivedEvent(Consumable::new(Err(
-                    Arc::new(AIApiError::Other(error)),
-                ))));
-                self.on_response_stream_complete(request_id, ctx);
-            }
         }
     }
 
@@ -771,12 +749,11 @@ impl ResponseStream {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
-        if self.current_request_id.take().is_none() {
+        self.current_request_id = None;
+        let Some(cancellation_tx) = self.cancellation_tx.take() else {
             return;
-        }
-        if let Some(cancellation_tx) = self.cancellation_tx.take() {
-            let _ = cancellation_tx.send(());
-        }
+        };
+        let _ = cancellation_tx.send(());
         ctx.emit(ResponseStreamEvent::AfterStreamFinished {
             cancellation: Some(StreamCancellation {
                 reason,
