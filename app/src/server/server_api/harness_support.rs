@@ -712,6 +712,7 @@ impl HarnessSupportClient for ServerApi {
         conversation_id: &ServerConversationToken,
         conversation_data: &[u8],
     ) -> Result<()> {
+        conversation_id.validate_for_write()?;
         self.post_public_api_unit(
             "harness-support/conversation-data",
             &UploadConversationDataRequest {
@@ -726,6 +727,7 @@ impl HarnessSupportClient for ServerApi {
         &self,
         conversation_id: &ServerConversationToken,
     ) -> Result<UploadTarget> {
+        conversation_id.validate_for_write()?;
         self.post_public_api(
             "harness-support/transcript",
             &GetUploadTargetRequest {
@@ -739,6 +741,7 @@ impl HarnessSupportClient for ServerApi {
         &self,
         conversation_id: &ServerConversationToken,
     ) -> Result<UploadTarget> {
+        conversation_id.validate_for_write()?;
         self.post_public_api(
             "harness-support/block-snapshot",
             &GetUploadTargetRequest {

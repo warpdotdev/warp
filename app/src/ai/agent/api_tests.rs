@@ -7,6 +7,25 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
 
 #[test]
+fn conversation_tokens_validate_only_for_writes() {
+    for id in [
+        "7d444840-9dc0-4f19-b4c7-527dbe83cf5a",
+        "01932b51-d50d-7db0-80ec-845085503088",
+    ] {
+        assert!(
+            ServerConversationToken::new(id.to_owned())
+                .validate_for_write()
+                .is_ok()
+        );
+    }
+    for id in ["", "test-convo"] {
+        let token = ServerConversationToken::new(id.to_owned());
+        assert_eq!(token.as_str(), id);
+        assert!(token.validate_for_write().is_err());
+    }
+}
+
+#[test]
 fn debugging_payload_is_link_on_dogfood_channels() {
     let token = ServerConversationToken::new("conversation-token".to_owned());
     let request_id = ServerOutputId::new("request-id".to_owned());

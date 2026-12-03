@@ -154,7 +154,7 @@ use super::harness_support::{UploadField, UploadFieldValue, UploadTarget};
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::ai::BonusGrant;
 pub use crate::ai::agent::UserQueryMode;
-use crate::ai::agent::api::ServerConversationToken;
+use crate::ai::agent::api::{ServerConversationToken, validate_conversation_id};
 use crate::ai::agent::conversation::{
     AIAgentConversationFormat, AIAgentHarness, AIAgentSerializedBlockFormat,
     ServerAIConversationMetadata,
@@ -2885,6 +2885,7 @@ impl AIClient for ServerApi {
         conversation_id: String,
         request_ids: Vec<String>,
     ) -> anyhow::Result<i32, anyhow::Error> {
+        validate_conversation_id(&conversation_id)?;
         let variables = ProvideNegativeFeedbackResponseForAiConversationVariables {
             input: ProvideNegativeFeedbackResponseForAiConversationInput {
                 conversation_id: conversation_id.into(),
@@ -3020,6 +3021,9 @@ impl AIClient for ServerApi {
         session_debug_until: Option<DateTime<Utc>>,
         debug_agent_active: Option<bool>,
     ) -> anyhow::Result<(), anyhow::Error> {
+        if let Some(id) = &conversation_id {
+            validate_conversation_id(id)?;
+        }
         let variables = UpdateAgentTaskVariables {
             input: UpdateAgentTaskInput {
                 task_id: task_id.to_string().into(),
@@ -3051,6 +3055,9 @@ impl AIClient for ServerApi {
         request: SpawnAgentRequest,
         team_scope: RequestTeamScope,
     ) -> anyhow::Result<SpawnAgentResponse, anyhow::Error> {
+        if let Some(id) = &request.conversation_id {
+            validate_conversation_id(id)?;
+        }
         debug_assert_eq!(request.team, Some(team_scope.team_uid().is_some()));
         let response: SpawnAgentResponse = self
             .post_public_api_for_team("agent/run", &request, team_scope)
@@ -3081,6 +3088,7 @@ impl AIClient for ServerApi {
         conversation_id: String,
         title: Option<String>,
     ) -> anyhow::Result<ForkConversationResponse, anyhow::Error> {
+        validate_conversation_id(&conversation_id)?;
         let request = ForkConversationRequest { title };
         let response: ForkConversationResponse = self
             .post_public_api(&build_fork_conversation_url(&conversation_id), &request)
@@ -3093,6 +3101,7 @@ impl AIClient for ServerApi {
         conversation_id: String,
         title: String,
     ) -> anyhow::Result<RenameConversationResponse, anyhow::Error> {
+        validate_conversation_id(&conversation_id)?;
         let request = RenameConversationRequest { title };
         let response: RenameConversationResponse = self
             .post_public_api(&build_rename_conversation_url(&conversation_id), &request)
@@ -3341,6 +3350,7 @@ impl AIClient for ServerApi {
         &self,
         server_conversation_token: String,
     ) -> anyhow::Result<(), anyhow::Error> {
+        validate_conversation_id(&server_conversation_token)?;
         let variables = DeleteAIConversationVariables {
             input: DeleteConversationInput {
                 conversation_id: server_conversation_token.into(),
@@ -3670,6 +3680,9 @@ impl AIClient for ServerApi {
         &self,
         request: CreateFileArtifactUploadRequest,
     ) -> anyhow::Result<CreateFileArtifactUploadResponse, anyhow::Error> {
+        if let Some(id) = &request.conversation_id {
+            validate_conversation_id(id)?;
+        }
         let variables = CreateFileArtifactUploadTargetVariables {
             input: CreateFileArtifactUploadTargetInput {
                 conversation_id: request.conversation_id.map(cynic::Id::new),

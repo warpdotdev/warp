@@ -19,6 +19,7 @@ reqwest-eventsource.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-futures.workspace = true
+uuid.workspace = true
 warp_core.workspace = true
 warp_multi_agent_api.workspace = true
 warp_server_client.workspace = true
