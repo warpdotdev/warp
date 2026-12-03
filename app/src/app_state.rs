@@ -17,6 +17,7 @@ use crate::root_view::quake_mode_window_id;
 use crate::server::ids::{ServerId, SyncId};
 use crate::settings_view::SettingsSection;
 use crate::settings_view::environments_page::EnvironmentsPage;
+use crate::ssh_hosts::HostAvatar;
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::themes::theme::AnsiColorIdentifier;
@@ -84,6 +85,8 @@ pub struct TabSnapshot {
     pub group_id: Option<TabGroupId>,
     /// True when this tab is pinned to the front of the tab list.
     pub pinned: bool,
+    /// The picture of the saved SSH host the tab was opened for.
+    pub host_avatar: Option<HostAvatar>,
 }
 
 impl TabSnapshot {
@@ -314,6 +317,7 @@ pub enum LeftPanelDisplayedTab {
     GlobalSearch,
     WarpDrive,
     ConversationListView,
+    SshHosts,
 }
 
 impl From<ToolPanelView> for LeftPanelDisplayedTab {
@@ -323,6 +327,7 @@ impl From<ToolPanelView> for LeftPanelDisplayedTab {
             ToolPanelView::GlobalSearch { .. } => LeftPanelDisplayedTab::GlobalSearch,
             ToolPanelView::WarpDrive => LeftPanelDisplayedTab::WarpDrive,
             ToolPanelView::ConversationListView => LeftPanelDisplayedTab::ConversationListView,
+            ToolPanelView::SshHosts => LeftPanelDisplayedTab::SshHosts,
         }
     }
 }

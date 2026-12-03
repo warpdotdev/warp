@@ -74,6 +74,7 @@ mod search_bar;
 mod server;
 mod session_management;
 mod shell_indicator;
+mod ssh_hosts;
 mod suggestions;
 mod system;
 mod tab;
@@ -782,6 +783,9 @@ fn apply_scroll_multiplier(event: &mut Event, app: &AppContext) {
 /// parser and therefore do not require a separate mode flag.
 #[::tracing::instrument(skip_all, fields(tags.cloud_agent = true))]
 pub fn run() -> Result<()> {
+    #[cfg(not(target_family = "wasm"))]
+    ssh_hosts::run_askpass_helper_and_exit_if_requested();
+
     // Perform any necessary platform-specific initialization.
     platform::init();
 
@@ -1604,6 +1608,8 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(WarpManagedPathsWatcher::new);
 
     ctx.add_singleton_model(WarpConfig::new);
+    ctx.add_singleton_model(|_ctx| ssh_hosts::SshHostsModel::new_with_default_paths());
+    ctx.add_singleton_model(|_ctx| ssh_hosts::PasswordGrants::new());
     ctx.add_singleton_model(|_ctx| SettingsManager::default());
 
     let user_defaults_on_startup = settings::init(startup_toml_parse_error, ctx);

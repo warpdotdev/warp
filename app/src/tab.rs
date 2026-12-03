@@ -39,6 +39,7 @@ use crate::launch_configs::launch_config::LaunchConfig;
 use crate::menu::{MenuAction, MenuItem, MenuItemFields};
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::shell_indicator::ShellIndicatorType;
+use crate::ssh_hosts::HostAvatar;
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::terminal::shared_session::manager::Manager;
 use crate::terminal::shared_session::render_util::shared_session_indicator_color;
@@ -370,6 +371,8 @@ pub struct TabData {
     pub in_multi_selection: bool,
     /// True when this tab is pinned to the front of the tab list.
     pub pinned: bool,
+    /// The picture of the saved SSH host this tab was opened for.
+    pub host_avatar: Option<HostAvatar>,
 }
 
 const TAB_COLOR_ICON_PATH: &str = "bundled/svg/ellipse.svg";
@@ -390,6 +393,7 @@ impl TabData {
             group_id: None,
             in_multi_selection: false,
             pinned: false,
+            host_avatar: None,
         }
     }
 
@@ -1041,6 +1045,8 @@ enum Indicator {
     Maximized,
     /// We should show a shell indicator for the tab.
     Shell(ShellIndicatorType),
+    /// The tab was opened for a saved SSH host.
+    SshHost(HostAvatar),
     Agent {
         conversation_status: Option<ConversationStatus>,
     },
@@ -1220,6 +1226,8 @@ impl<'a> TabComponent<'a> {
             Indicator::Synced
         } else if let Some(agent) = Self::agent_indicator(tab, ctx) {
             agent
+        } else if let Some(avatar) = &tab.host_avatar {
+            Indicator::SshHost(avatar.clone())
         } else if let Some(shell_indicator_type) = shell_indicator_type {
             Indicator::Shell(shell_indicator_type)
         } else if has_active_pane_state_indicator {
@@ -1688,6 +1696,9 @@ impl<'a> TabComponent<'a> {
                     .to_warpui_icon(internal_colors::neutral_5(self.appearance.theme()).into())
                     .finish(),
             ),
+            Indicator::SshHost(avatar) => {
+                Some(avatar.render(internal_colors::neutral_5(self.appearance.theme()).into()))
+            }
             Indicator::Agent {
                 conversation_status,
             } => {
