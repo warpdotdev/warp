@@ -2,6 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::preview_proxy::PreviewMonitor;
 use warp_core::features::FeatureFlag;
 use warp_isolation_platform::IsolationPlatformType;
 use warpui::r#async::executor::Background;
@@ -33,12 +34,11 @@ pub(super) struct PreviewRetention {
     pub wait: Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>,
 }
 async fn check_previews(
-    request: impl Future<Output = anyhow::Result<ListRunPreviewsResponse>>,
-    expected_execution_id: Option<i64>,
+    request: impl Future<Output = anyhow::Result<bool>>,
     timeout: Duration,
 ) -> Option<Duration> {
     match request.with_timeout(timeout).await {
-        Ok(Ok(response)) => retention_delay(&response, expected_execution_id),
+        Ok(Ok(active)) => active.then_some(PREVIEW_RECHECK_INTERVAL),
         Ok(Err(error)) => {
             log::warn!("Preview idle retention check failed; allowing idle exit: {error:#}");
             None
@@ -56,6 +56,7 @@ impl PreviewRetention {
         execution_id: Option<&str>,
         client: Arc<dyn AIClient>,
         background: Arc<Background>,
+        monitor: Option<PreviewMonitor>,
     ) -> Option<Self> {
         if !FeatureFlag::PreviewUrlsMcp.is_enabled() {
             return None;
@@ -67,11 +68,18 @@ impl PreviewRetention {
         Some(Self {
             background,
             check: Arc::new(move || {
+                let monitor = monitor.clone();
                 let client = client.clone();
                 Box::pin(async move {
                     check_previews(
-                        client.list_run_previews(&task_id),
-                        expected_execution_id,
+                        async {
+                            match monitor {
+                                Some(monitor) => monitor.has_previews().await,
+                                None => client.list_run_previews(&task_id).await.map(|response| {
+                                    retention_delay(&response, expected_execution_id).is_some()
+                                }),
+                            }
+                        },
                         PREVIEW_CHECK_TIMEOUT,
                     )
                     .await

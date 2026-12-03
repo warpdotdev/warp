@@ -1536,11 +1536,13 @@ impl AgentDriver {
         if preview_retention::is_namespace_sandbox(warp_isolation_platform::detect())
             && let Some(task_id) = self.task_id
         {
+            let monitor = self.preview_proxy.as_ref().map(|manager| manager.monitor());
             sender.preview_retention = PreviewRetention::new(
                 task_id,
                 self.execution_id.as_deref(),
                 ServerApiProvider::as_ref(ctx).get_ai_client(),
                 ctx.background_executor(),
+                monitor,
             );
         }
         sender

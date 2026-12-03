@@ -1,11 +1,14 @@
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use futures::channel::oneshot;
 use futures::executor::block_on;
 use futures::poll;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::super::IdleTimeoutSender;
 use super::*;
@@ -29,6 +32,7 @@ fn preview_retention_rejects_malformed_launch_execution_id() {
                 Some(raw),
                 Arc::new(crate::server::server_api::ai::MockAIClient::new()),
                 Arc::new(Background::new(1, |_| "preview-retention-test".into())),
+                None,
             )
             .is_none()
         );
@@ -45,8 +49,113 @@ fn preview_retention_disabled_without_preview_urls_flag() {
             Some("42"),
             Arc::new(crate::server::server_api::ai::MockAIClient::new()),
             Arc::new(Background::new(1, |_| "preview-retention-test".into())),
+            None,
         )
         .is_none()
+    );
+}
+
+#[test]
+fn preview_retention_monitor_failure_allows_exit() {
+    let (monitor, requests) = ::preview_proxy::PreviewMonitor::channel();
+    drop(requests);
+
+    assert_eq!(
+        block_on(check_previews(
+            monitor.has_previews(),
+            PREVIEW_CHECK_TIMEOUT
+        )),
+        None
+    );
+}
+
+struct MonitorPreviewSource {
+    previews: Vec<::preview_proxy::PreviewRecord>,
+    fail: bool,
+}
+
+impl ::preview_proxy::PortSource for MonitorPreviewSource {
+    fn previews(
+        &self,
+    ) -> impl Future<Output = anyhow::Result<Vec<::preview_proxy::PreviewRecord>>> + Send {
+        let result = if self.fail {
+            Err(anyhow::anyhow!("preview source failed"))
+        } else {
+            Ok(self.previews.clone())
+        };
+        std::future::ready(result)
+    }
+}
+
+fn check_preview_monitor_from_proxy(
+    previews: Vec<::preview_proxy::PreviewRecord>,
+    fail: bool,
+) -> Option<Duration> {
+    let (monitor, requests) = ::preview_proxy::PreviewMonitor::channel();
+    let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let proxy_thread = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let source = Arc::new(MonitorPreviewSource { previews, fail });
+            let mut proxy = ::preview_proxy::Proxy::bind_with_monitor(0, source, requests)
+                .await
+                .unwrap();
+            started_tx.send(()).unwrap();
+            let _ = shutdown_rx.await;
+            proxy.shutdown().await;
+        });
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("proxy runtime should start");
+
+    let _flag = FeatureFlag::PreviewUrlsMcp.override_enabled(true);
+    let task_id = "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
+    let retention = PreviewRetention::new(
+        task_id,
+        Some("42"),
+        Arc::new(crate::server::server_api::ai::MockAIClient::new()),
+        Arc::new(Background::new(1, |_| "preview-retention-test".into())),
+        Some(monitor),
+    )
+    .unwrap();
+    let result = block_on((retention.check)());
+
+    let _ = shutdown_tx.send(());
+    proxy_thread.join().unwrap();
+    result
+}
+
+#[test]
+fn preview_retention_monitor_consumes_live_proxy_snapshots_across_runtimes() {
+    let preview = ::preview_proxy::PreviewRecord {
+        id: Uuid::from_u128(1),
+        port: 3000,
+        origin: "https://preview.example".into(),
+    };
+
+    assert_eq!(
+        check_preview_monitor_from_proxy(vec![preview], false),
+        Some(Duration::from_secs(60))
+    );
+    assert_eq!(check_preview_monitor_from_proxy(Vec::new(), false), None);
+}
+
+#[test]
+fn preview_retention_monitor_source_error_allows_exit() {
+    assert_eq!(check_preview_monitor_from_proxy(Vec::new(), true), None);
+}
+
+#[test]
+fn preview_retention_monitor_timeout_allows_exit() {
+    let (monitor, _requests) = ::preview_proxy::PreviewMonitor::channel();
+    assert_eq!(
+        block_on(check_previews(monitor.has_previews(), Duration::ZERO)),
+        None
     );
 }
 
@@ -61,6 +170,7 @@ fn preview_retention_enabled_with_preview_urls_flag() {
             Some("42"),
             Arc::new(crate::server::server_api::ai::MockAIClient::new()),
             Arc::new(Background::new(1, |_| "preview-retention-test".into())),
+            None,
         )
         .is_some()
     );
@@ -325,15 +435,11 @@ fn preview_retention_completion_and_failure_idle_check_before_commit() {
 fn preview_retention_query_failure_and_timeout_allow_exit() {
     let failed = futures::future::ready(Err(anyhow::anyhow!("404 older server")));
     assert_eq!(
-        block_on(check_previews(failed, None, PREVIEW_CHECK_TIMEOUT)),
+        block_on(check_previews(failed, PREVIEW_CHECK_TIMEOUT)),
         None
     );
     assert_eq!(
-        block_on(check_previews(
-            futures::future::pending(),
-            None,
-            Duration::ZERO
-        )),
+        block_on(check_previews(futures::future::pending(), Duration::ZERO)),
         None
     );
 }

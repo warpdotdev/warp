@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use ::preview_proxy::{PortSource, PreviewRecord, Proxy};
+use ::preview_proxy::{PortSource, PreviewMonitor, PreviewRecord, Proxy};
 use anyhow::Context as _;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -14,6 +14,7 @@ use crate::server::server_api::ai::{AIClient, ListRunPreviewsResponse};
 pub(super) struct Manager {
     cancel: CancellationToken,
     thread: Option<JoinHandle<()>>,
+    monitor: PreviewMonitor,
 }
 
 fn listener_port(value: &str) -> anyhow::Result<u16> {
@@ -50,6 +51,7 @@ impl Manager {
             .enable_all()
             .build()
             .context("Failed to create preview proxy runtime")?;
+        let (monitor, monitor_requests) = PreviewMonitor::channel();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
         let thread = std::thread::Builder::new()
@@ -61,7 +63,9 @@ impl Manager {
                         execution_id,
                         client,
                     });
-                    let mut proxy = match Proxy::bind(port, source).await {
+                    let mut proxy = match Proxy::bind_with_monitor(port, source, monitor_requests)
+                        .await
+                    {
                         Ok(proxy) => proxy,
                         Err(error) => {
                             log::error!(
@@ -78,7 +82,12 @@ impl Manager {
         Ok(Self {
             cancel,
             thread: Some(thread),
+            monitor,
         })
+    }
+
+    pub(super) fn monitor(&self) -> PreviewMonitor {
+        self.monitor.clone()
     }
 }
 
