@@ -214,9 +214,12 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
         let run = WaitingRun::new(&mut app).await;
         let (events, observed) = async_channel::unbounded();
         let maa = maa_mock(events.clone(), 1);
-        let (progress, acknowledge) = hold_progress(events);
-        let first = run.resume(AIAgentInput::AgentWake, &mut app);
+        let (older_progress, acknowledge_older) = hold_progress(events.clone());
+        LocalAgentTaskSyncModel::handle(&app).update(&mut app, |model, ctx| {
+            model.on_prompt_submitted(run.task_id, ctx);
+        });
         assert_eq!(next_event(&observed).await, "progress");
+        let first = run.resume(AIAgentInput::AgentWake, &mut app);
 
         run.cancel(
             &first,
@@ -226,6 +229,18 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
             &mut app,
         );
         let _replacement = run.resume(AIAgentInput::AgentWake, &mut app);
+        assert!(
+            observed
+                .recv()
+                .with_timeout(Duration::from_millis(100))
+                .await
+                .is_err()
+        );
+        let (progress, acknowledge) = hold_progress(events);
+        acknowledge_older.send(PROGRESS_OK).await.unwrap();
+        assert_eq!(next_event(&observed).await, "progress");
+        older_progress.assert();
+        older_progress.remove();
         assert!(
             observed
                 .recv()

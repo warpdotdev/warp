@@ -61,6 +61,8 @@ pub struct LocalAgentTaskSyncModel {
 
 pub enum LocalAgentTaskSyncModelEvent {}
 
+type WaitResumeResult = Result<(), Arc<anyhow::Error>>;
+
 /// Aggregated update to send via `AIClient::update_agent_task`. Field names
 /// match the server input shape so it is unambiguous which value flows to
 /// which server field.
@@ -74,7 +76,7 @@ pub enum LocalAgentTaskSyncModelEvent {}
 struct LocalTaskUpdate {
     task_state: Option<AgentTaskState>,
     force_task_state: bool,
-    completion: Option<oneshot::Sender<anyhow::Result<()>>>,
+    wait_resume_waiters: Vec<oneshot::Sender<WaitResumeResult>>,
     session_id: Option<SessionId>,
     server_conversation_token: Option<String>,
     status_message: Option<TaskStatusUpdate>,
@@ -134,21 +136,30 @@ impl LocalAgentTaskSyncModel {
         );
     }
 
-    /// Reports actual native wait resumption, resolving only after the server acknowledges it.
+    /// Acknowledges native wait resumption, including progress still pending for a replaced request.
     pub(crate) fn on_wait_resumed(
         &mut self,
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
-    ) -> Option<oneshot::Receiver<anyhow::Result<()>>> {
-        let (task_id, eligible) = with_local_conversation(conversation_id, ctx, |conversation| {
-            matches!(conversation.status(), ConversationStatus::WaitingForEvents)
-                && conversation.driver().owns_turn_lifecycle()
-                && conversation.is_local_child_execution_ready()
-                && !conversation
-                    .task_sync_mode()
-                    .suppresses_task_lifecycle_updates()
-        })?;
+    ) -> Option<oneshot::Receiver<WaitResumeResult>> {
+        let (task_id, (eligible, waiting)) =
+            with_local_conversation(conversation_id, ctx, |conversation| {
+                (
+                    conversation.driver().owns_turn_lifecycle()
+                        && conversation.is_local_child_execution_ready()
+                        && !conversation
+                            .task_sync_mode()
+                            .suppresses_task_lifecycle_updates(),
+                    matches!(conversation.status(), ConversationStatus::WaitingForEvents),
+                )
+            })?;
         if !eligible {
+            return None;
+        }
+        if let Some(acknowledgment) = self.update_queue.subscribe_to_wait_resume(task_id) {
+            return Some(acknowledgment);
+        }
+        if !waiting {
             return None;
         }
 
@@ -158,7 +169,7 @@ impl LocalAgentTaskSyncModel {
             LocalTaskUpdate {
                 task_state: Some(AgentTaskState::InProgress),
                 force_task_state: true,
-                completion: Some(tx),
+                wait_resume_waiters: vec![tx],
                 ..LocalTaskUpdate::default()
             },
             ctx,
@@ -489,7 +500,7 @@ impl LocalAgentTaskSyncModel {
             server_conversation_token,
             status_message,
             force_task_state: _,
-            completion,
+            wait_resume_waiters: _,
         } = update;
         ctx.spawn(
             async move {
@@ -522,9 +533,7 @@ impl LocalAgentTaskSyncModel {
                         me.confirmed_terminal_states.insert(task_id, state);
                     }
                 }
-                if let Some(completion) = completion {
-                    let _ = completion.send(result);
-                }
+                me.update_queue.resolve_wait_resume(task_id, result);
                 if let Some(update) = me.update_queue.record_result(task_id, succeeded) {
                     me.send_update(task_id, update, ctx);
                 } else if me.update_queue.is_idle(&task_id) {
