@@ -26,6 +26,290 @@ impl Ports {
         })
     }
 }
+
+#[tokio::test]
+async fn monitor_refreshes_empty_retention_snapshots_and_reuses_fresh_positive_snapshots() {
+    let source = Snapshots::new(vec![]);
+    let (monitor, requests) = PreviewMonitor::channel();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
+
+    assert!(!monitor.has_previews().await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+    assert!(!monitor.has_previews().await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 2);
+
+    let preview = PreviewRecord {
+        id: Uuid::from_u128(1),
+        port: 3000,
+        origin: "https://preview.example.test".into(),
+    };
+    source.replace(vec![preview.clone()]);
+    assert!(monitor.has_previews().await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 3);
+    assert!(monitor.has_previews().await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 3);
+
+    proxy.shutdown().await;
+    assert!(monitor.has_previews().await.is_err());
+}
+
+#[tokio::test]
+async fn retention_reuses_fresh_positive_snapshot_during_unrelated_route_refresh() {
+    let source = Ports::new(vec![12346]);
+    let (monitor, requests) = PreviewMonitor::channel();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
+    assert!(monitor.has_previews().await.unwrap());
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::time::resume();
+    source.pause.store(true, Ordering::SeqCst);
+    let mut unknown = request(proxy.port(), 12345, "Connection: close\r\n").await;
+    timeout(Duration::from_secs(2), source.started.notified())
+        .await
+        .unwrap();
+
+    assert!(
+        timeout(Duration::from_secs(1), monitor.has_previews())
+            .await
+            .expect("fresh positive snapshots must not wait for the unrelated refresh")
+            .unwrap()
+    );
+
+    source.pause.store(false, Ordering::SeqCst);
+    source.resume.notify_one();
+    assert!(headers(&mut unknown).await.starts_with("HTTP/1.1 403"));
+    proxy.shutdown().await;
+}
+
+#[tokio::test]
+async fn retention_refreshes_positive_snapshots_older_than_one_poll_interval() {
+    let source = Snapshots::new(vec![preview(3000)]);
+    let cancel = CancellationToken::new();
+    let routing = Routing {
+        listener_port: 0,
+        source: source.clone(),
+        upstream: upstream::new_client(cancel.clone()),
+        cache: RwLock::new(PreviewCache::default()),
+        refreshing: Mutex::new(()),
+        refresh_changed: Notify::new(),
+    };
+
+    routing.refresh_locked().await.unwrap();
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+    routing.cache.write().await.refreshed_at = Some(Instant::now() - PREVIEW_REFRESH_INTERVAL);
+
+    assert!(routing.refresh_if_needed(true).await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 2);
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn monitor_requests_coalesce_and_fail_when_the_proxy_stops() {
+    let source = Ports::new(vec![12346]);
+    source.pause.store(true, Ordering::SeqCst);
+    let (monitor, requests) = PreviewMonitor::channel();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
+
+    let first_monitor = monitor.clone();
+    let first = tokio::spawn(async move { first_monitor.has_previews().await });
+    timeout(Duration::from_secs(2), source.started.notified())
+        .await
+        .unwrap();
+
+    let mut second = Box::pin(monitor.has_previews());
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(second.as_mut().poll(&mut context).is_pending());
+    source.pause.store(false, Ordering::SeqCst);
+    source.resume.notify_one();
+
+    assert!(first.await.unwrap().unwrap());
+    assert!(second.await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+
+    proxy.shutdown().await;
+    assert!(monitor.has_previews().await.is_err());
+}
+
+#[tokio::test]
+async fn failed_snapshots_preserve_routes_and_replacement_revokes_only_removed_uuid() {
+    let first = preview(3000);
+    let second = preview(3001);
+    let source = Snapshots::new(vec![first.clone(), second.clone()]);
+    let routing = Routing {
+        listener_port: 0,
+        source: source.clone(),
+        upstream: upstream::new_client(CancellationToken::new()),
+        cache: RwLock::new(PreviewCache::default()),
+        refreshing: Mutex::new(()),
+        refresh_changed: Notify::new(),
+    };
+    routing.refresh_locked().await.unwrap();
+    let first_route = routing
+        .authorize_from_cache(&ParsedRoute {
+            id: first.id,
+            port: 3000,
+            origin: None,
+        })
+        .await
+        .unwrap();
+    let second_route = routing
+        .authorize_from_cache(&ParsedRoute {
+            id: second.id,
+            port: 3001,
+            origin: None,
+        })
+        .await
+        .unwrap();
+
+    source.fail.store(true, Ordering::SeqCst);
+    assert!(routing.refresh_locked().await.is_err());
+    assert!(!first_route.tunnel_cancellation.is_cancelled());
+
+    source.fail.store(false, Ordering::SeqCst);
+    source.replace(vec![first.clone(), first.clone()]);
+    assert!(routing.refresh_locked().await.is_err());
+    assert!(!first_route.tunnel_cancellation.is_cancelled());
+
+    let replacement = PreviewRecord {
+        id: Uuid::from_u128(1003),
+        ..first
+    };
+    let replacement_id = replacement.id;
+    source.replace(vec![replacement, second]);
+    routing.refresh_locked().await.unwrap();
+    assert!(first_route.tunnel_cancellation.is_cancelled());
+    assert!(!second_route.tunnel_cancellation.is_cancelled());
+    let replacement_route = routing
+        .authorize_from_cache(&ParsedRoute {
+            id: replacement_id,
+            port: 3000,
+            origin: None,
+        })
+        .await
+        .unwrap();
+    assert!(!replacement_route.tunnel_cancellation.is_cancelled());
+}
+
+#[tokio::test]
+async fn periodic_refresh_closes_removed_uuid_and_keeps_unchanged_socket_open() {
+    let (first_port, first_closed, first_app) = websocket_app().await;
+    let (second_port, second_closed, second_app) = websocket_app().await;
+    let first = PreviewRecord {
+        id: Uuid::from_u128(2001),
+        port: first_port,
+        origin: "https://first.example.test".into(),
+    };
+    let second = PreviewRecord {
+        id: Uuid::from_u128(2002),
+        port: second_port,
+        origin: "https://second.example.test".into(),
+    };
+    let source = Snapshots::new(vec![first.clone(), second.clone()]);
+    let (_monitor, requests) = PreviewMonitor::channel();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
+    let mut first_socket = websocket_request(proxy.port(), &first).await;
+    let mut second_socket = websocket_request(proxy.port(), &second).await;
+    tokio::time::pause();
+    source.replace(vec![
+        PreviewRecord {
+            id: Uuid::from_u128(2003),
+            ..first
+        },
+        second,
+    ]);
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
+
+    let mut byte = [0];
+    assert_eq!(
+        timeout(Duration::from_secs(2), first_socket.read(&mut byte))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    timeout(Duration::from_secs(2), first_closed)
+        .await
+        .unwrap()
+        .unwrap();
+
+    second_socket.write_all(b"still-open").await.unwrap();
+    let mut echoed = [0; 10];
+    second_socket.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"still-open");
+    assert!(source.calls.load(Ordering::SeqCst) >= 2);
+
+    proxy.shutdown().await;
+    assert_eq!(
+        timeout(Duration::from_secs(2), second_socket.read(&mut byte))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+    timeout(Duration::from_secs(2), second_closed)
+        .await
+        .unwrap()
+        .unwrap();
+    first_app.await.unwrap();
+    second_app.await.unwrap();
+}
+
+#[tokio::test]
+async fn periodic_refresh_skips_empty_snapshots() {
+    let source = Snapshots::new(vec![]);
+    let routing = Routing {
+        listener_port: 0,
+        source: source.clone(),
+        upstream: upstream::new_client(CancellationToken::new()),
+        cache: RwLock::new(PreviewCache::default()),
+        refreshing: Mutex::new(()),
+        refresh_changed: Notify::new(),
+    };
+
+    assert!(!routing.refresh_locked().await.unwrap());
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+    assert!(routing.cache.read().await.next_refresh_at().is_none());
+
+    routing.refresh_if_needed(false).await.unwrap();
+
+    assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn stale_preview_snapshot_cancels_all_tunnels() {
+    let id = Uuid::from_u128(1);
+    let cancellation = CancellationToken::new();
+    let now = Instant::now();
+    let mut cache = PreviewCache {
+        previews: HashMap::from([(
+            id,
+            CachedPreview {
+                record: PreviewRecord {
+                    id,
+                    ..preview(3000)
+                },
+                cancellation: cancellation.clone(),
+            },
+        )]),
+        refreshed_at: Some(now - PREVIEW_CACHE_TTL),
+        ..PreviewCache::default()
+    };
+
+    cache.expire(now);
+
+    assert!(cancellation.is_cancelled());
+    assert!(cache.previews.is_empty());
+}
 pub(super) fn preview(port: u16) -> PreviewRecord {
     PreviewRecord {
         id: Uuid::from_u128(u128::from(port) + 1),
@@ -95,6 +379,87 @@ pub(super) async fn request_with_origin(
     stream
 }
 
+async fn websocket_request(proxy_port: u16, preview: &PreviewRecord) -> TcpStream {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy_port))
+        .await
+        .unwrap();
+    stream
+        .write_all(
+            format!(
+                "GET /socket HTTP/1.1\r\nHost: ingress.invalid\r\n\
+                 Connection: Upgrade\r\nUpgrade: websocket\r\n\
+                 Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+                 Sec-WebSocket-Version: 13\r\n\
+                 X-Warp-Preview-ID: {}\r\nX-Warp-Preview-Port: {}\r\n\r\n",
+                preview.id, preview.port
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        headers(&mut stream).await.starts_with("HTTP/1.1 101"),
+        "WebSocket upgrade should succeed"
+    );
+    stream
+}
+
+struct Snapshots {
+    values: std::sync::Mutex<Vec<PreviewRecord>>,
+    calls: AtomicUsize,
+    fail: AtomicBool,
+}
+
+impl Snapshots {
+    fn new(values: Vec<PreviewRecord>) -> Arc<Self> {
+        Arc::new(Self {
+            values: std::sync::Mutex::new(values),
+            calls: AtomicUsize::new(0),
+            fail: AtomicBool::new(false),
+        })
+    }
+
+    fn replace(&self, values: Vec<PreviewRecord>) {
+        *self.values.lock().unwrap() = values;
+    }
+}
+
+impl PortSource for Snapshots {
+    async fn previews(&self) -> Result<Vec<PreviewRecord>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail.load(Ordering::SeqCst) {
+            bail!("preview snapshot unavailable");
+        }
+        Ok(self.values.lock().unwrap().clone())
+    }
+}
+
+async fn websocket_app() -> (u16, tokio::sync::oneshot::Receiver<()>, JoinHandle<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (closed, closed_rx) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        headers(&mut stream).await;
+        stream
+            .write_all(
+                b"HTTP/1.1 101 Switching Protocols\r\n\
+                  Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut buffer = [0; 128];
+        loop {
+            let count = stream.read(&mut buffer).await.unwrap();
+            if count == 0 {
+                break;
+            }
+            stream.write_all(&buffer[..count]).await.unwrap();
+        }
+        let _ = closed.send(());
+    });
+    (port, closed_rx, task)
+}
 async fn request_with_identity(
     proxy_port: u16,
     route_port: u16,
@@ -738,6 +1103,7 @@ async fn concurrent_cache_misses_share_successful_and_failed_refreshes() {
             upstream: upstream::new_client(cancel.clone()),
             cache: RwLock::new(PreviewCache::default()),
             refreshing: Mutex::new(()),
+            refresh_changed: Notify::new(),
         };
         let routing_ref = &routing;
         let mut requests = (0..20)

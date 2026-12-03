@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -19,7 +19,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore};
+use tokio::sync::{Mutex, Notify, OwnedSemaphorePermit, RwLock, Semaphore, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
@@ -33,7 +33,9 @@ const WARP_RESERVED_PORTS: [u16; 6] = [9277, 9278, 9279, 9280, 9281, 9282];
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const PORT_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+// Failed lookups keep the last good routes and tunnels only within this deadline.
 const PREVIEW_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+const PREVIEW_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const MISS_REFRESH_BACKOFF: Duration = Duration::from_secs(1);
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
 const MAX_CONNECTIONS: usize = 256;
@@ -46,15 +48,54 @@ pub struct PreviewRecord {
     pub origin: String,
 }
 
+struct CachedPreview {
+    record: PreviewRecord,
+    cancellation: CancellationToken,
+}
+
 pub trait PortSource: Send + Sync {
     fn previews(&self) -> impl Future<Output = Result<Vec<PreviewRecord>>> + Send;
 }
 
+/// Checks whether a running proxy has active previews.
+#[derive(Clone)]
+pub struct PreviewMonitor {
+    requests: mpsc::UnboundedSender<oneshot::Sender<Result<bool>>>,
+}
+
+/// Receives preview-retention checks.
+pub struct PreviewMonitorReceiver {
+    requests: mpsc::UnboundedReceiver<oneshot::Sender<Result<bool>>>,
+}
+
+impl PreviewMonitor {
+    /// Creates a monitor handle and the receiver to pass to a proxy.
+    pub fn channel() -> (Self, PreviewMonitorReceiver) {
+        let (requests, receiver) = mpsc::unbounded_channel();
+        (
+            Self { requests },
+            PreviewMonitorReceiver { requests: receiver },
+        )
+    }
+
+    /// Checks for active previews, refreshing empty or stale snapshots before allowing exit.
+    pub async fn has_previews(&self) -> Result<bool> {
+        let (response, receiver) = oneshot::channel();
+        self.requests
+            .send(response)
+            .map_err(|_| anyhow::anyhow!("Preview proxy monitor is unavailable"))?;
+        receiver
+            .await
+            .context("Preview proxy monitor stopped before returning a result")?
+    }
+}
+
 #[derive(Default)]
 struct PreviewCache {
-    previews: Vec<PreviewRecord>,
+    previews: HashMap<Uuid, CachedPreview>,
     refreshed_at: Option<Instant>,
     last_attempt_at: Option<Instant>,
+    last_refresh_failed: bool,
     refresh_generation: u64,
 }
 
@@ -69,6 +110,51 @@ impl PreviewCache {
             now.duration_since(last_attempt_at) >= MISS_REFRESH_BACKOFF
         })
     }
+
+    fn next_refresh_at(&self) -> Option<Instant> {
+        self.last_attempt_at
+            .filter(|_| !self.previews.is_empty())
+            .map(|at| at + PREVIEW_REFRESH_INTERVAL)
+    }
+
+    fn retention_snapshot_is_reusable(&self, now: Instant) -> bool {
+        !self.last_refresh_failed
+            && !self.previews.is_empty()
+            && self
+                .refreshed_at
+                .is_some_and(|at| now.duration_since(at) < PREVIEW_REFRESH_INTERVAL)
+    }
+
+    fn replace(&mut self, previews: Vec<PreviewRecord>) {
+        let mut previous = std::mem::take(&mut self.previews);
+        self.previews = previews
+            .into_iter()
+            .map(|record| {
+                let cancellation = previous
+                    .remove(&record.id)
+                    .map_or_else(CancellationToken::new, |entry| entry.cancellation);
+                (
+                    record.id,
+                    CachedPreview {
+                        record,
+                        cancellation,
+                    },
+                )
+            })
+            .collect();
+        for entry in previous.into_values() {
+            entry.cancellation.cancel();
+        }
+    }
+
+    fn expire(&mut self, now: Instant) {
+        if !self.is_fresh(now) {
+            for entry in self.previews.values() {
+                entry.cancellation.cancel();
+            }
+            self.previews.clear();
+        }
+    }
 }
 
 struct ParsedRoute {
@@ -80,6 +166,7 @@ struct ParsedRoute {
 struct AuthorizedRoute {
     port: u16,
     translated_origin: Option<String>,
+    tunnel_cancellation: CancellationToken,
 }
 
 struct Routing<S> {
@@ -88,6 +175,7 @@ struct Routing<S> {
     upstream: UpstreamClient,
     cache: RwLock<PreviewCache>,
     refreshing: Mutex<()>,
+    refresh_changed: Notify,
 }
 
 impl<S: PortSource> Routing<S> {
@@ -106,10 +194,11 @@ impl<S: PortSource> Routing<S> {
         if !cache.is_fresh(now) {
             return None;
         }
-        let preview = cache
-            .previews
-            .iter()
-            .find(|preview| preview.port == route.port && preview.id == route.id)?;
+        let entry = cache.previews.get(&route.id)?;
+        let preview = &entry.record;
+        if preview.port != route.port {
+            return None;
+        }
         let translated_origin = match &route.origin {
             Some(origin) => {
                 if preview.origin != *origin {
@@ -122,6 +211,7 @@ impl<S: PortSource> Routing<S> {
         Some(AuthorizedRoute {
             port: preview.port,
             translated_origin,
+            tunnel_cancellation: entry.cancellation.clone(),
         })
     }
 
@@ -133,35 +223,60 @@ impl<S: PortSource> Routing<S> {
             return;
         }
         drop(cache);
-        self.refresh_locked().await;
+        let _ = self.refresh_locked().await;
     }
 
-    async fn refresh_locked(&self) {
-        let result = timeout(PORT_FETCH_TIMEOUT, self.source.previews()).await;
-        let previews = match result {
-            Ok(Ok(previews)) => match validate_previews(previews, self.listener_port) {
-                Ok(previews) => Some(previews),
-                Err(error) => {
-                    log::warn!("Preview proxy received an invalid preview list: {error:#}");
-                    None
-                }
-            },
-            Ok(Err(error)) => {
-                log::warn!("Preview proxy preview-list fetch failed: {error:#}");
-                None
+    async fn refresh_locked(&self) -> Result<bool> {
+        self.cache.write().await.last_attempt_at = Some(Instant::now());
+        let previews = timeout(PORT_FETCH_TIMEOUT, self.source.previews())
+            .await
+            .context("Preview proxy preview-list fetch timed out")
+            .and_then(|result| result)
+            .and_then(|previews| validate_previews(previews, self.listener_port));
+        let mut cache = self.cache.write().await;
+        cache.refresh_generation = cache.refresh_generation.wrapping_add(1);
+        cache.last_refresh_failed = previews.is_err();
+        let result = match previews {
+            Ok(previews) => {
+                cache.replace(previews);
+                cache.refreshed_at = Some(Instant::now());
+                Ok(!cache.previews.is_empty())
             }
             Err(error) => {
-                log::warn!("Preview proxy preview-list fetch timed out: {error:#}");
-                None
+                log::warn!("Preview proxy preview-list refresh failed: {error:#}");
+                cache.expire(Instant::now());
+                Err(error)
             }
         };
-        let mut cache = self.cache.write().await;
-        cache.last_attempt_at = Some(Instant::now());
-        cache.refresh_generation = cache.refresh_generation.wrapping_add(1);
-        if let Some(previews) = previews {
-            cache.previews = previews;
-            cache.refreshed_at = Some(Instant::now());
+        drop(cache);
+        self.refresh_changed.notify_one();
+        result
+    }
+
+    async fn refresh_if_needed(&self, retention: bool) -> Result<bool> {
+        if retention
+            && self
+                .cache
+                .read()
+                .await
+                .retention_snapshot_is_reusable(Instant::now())
+        {
+            return Ok(true);
         }
+        let _refresh = self.refreshing.lock().await;
+        let now = Instant::now();
+        let mut cache = self.cache.write().await;
+        cache.expire(now);
+        let reusable = if retention {
+            cache.retention_snapshot_is_reusable(now)
+        } else {
+            cache.next_refresh_at().is_none_or(|at| at > now)
+        };
+        if reusable {
+            return Ok(!cache.previews.is_empty());
+        }
+        drop(cache);
+        self.refresh_locked().await
     }
 }
 
@@ -277,17 +392,30 @@ pub struct Proxy {
     port: u16,
     cancel: CancellationToken,
     task: JoinHandle<()>,
+    monitor_task: JoinHandle<()>,
 }
 
 impl Drop for Proxy {
     fn drop(&mut self) {
         self.cancel.cancel();
         self.task.abort();
+        self.monitor_task.abort();
     }
 }
 
 impl Proxy {
     pub async fn bind(port: u16, source: Arc<impl PortSource + 'static>) -> Result<Self> {
+        let (monitor, requests) = PreviewMonitor::channel();
+        drop(monitor);
+        Self::bind_with_monitor(port, source, requests).await
+    }
+
+    /// Binds a proxy that shares refreshes with a [`PreviewMonitor`].
+    pub async fn bind_with_monitor(
+        port: u16,
+        source: Arc<impl PortSource + 'static>,
+        monitor_requests: PreviewMonitorReceiver,
+    ) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
             .await
             .context("Failed to bind preview listener")?;
@@ -299,14 +427,25 @@ impl Proxy {
             upstream: upstream::new_client(cancel.clone()),
             cache: RwLock::new(PreviewCache::default()),
             refreshing: Mutex::new(()),
+            refresh_changed: Notify::new(),
         });
         let task = tokio::spawn(serve(
             listener,
-            routing,
+            routing.clone(),
             cancel.clone(),
             Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         ));
-        Ok(Self { port, cancel, task })
+        let monitor_task = tokio::spawn(run_refresh_monitor(
+            routing,
+            monitor_requests,
+            cancel.clone(),
+        ));
+        Ok(Self {
+            port,
+            cancel,
+            task,
+            monitor_task,
+        })
     }
 
     pub fn port(&self) -> u16 {
@@ -316,9 +455,41 @@ impl Proxy {
     pub async fn shutdown(&mut self) {
         self.cancel.cancel();
         let _ = (&mut self.task).await;
+        let _ = (&mut self.monitor_task).await;
     }
 }
 
+async fn run_refresh_monitor<S: PortSource + 'static>(
+    routing: Arc<Routing<S>>,
+    mut monitor_requests: PreviewMonitorReceiver,
+    cancel: CancellationToken,
+) {
+    loop {
+        let next_refresh = routing.cache.read().await.next_refresh_at();
+        let response = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => break,
+            _ = routing.refresh_changed.notified() => continue,
+            Some(response) = monitor_requests.requests.recv() => Some(response),
+            _ = async {
+                match next_refresh {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => None,
+        };
+        if response.as_ref().is_some_and(oneshot::Sender::is_closed) {
+            continue;
+        }
+        let refresh = routing.refresh_if_needed(response.is_some());
+        let Some(result) = cancel.run_until_cancelled(refresh).await else {
+            break;
+        };
+        if let Some(response) = response {
+            let _ = response.send(result);
+        }
+    }
+}
 async fn serve<S: PortSource + 'static>(
     listener: TcpListener,
     routing: Arc<Routing<S>>,
@@ -404,7 +575,11 @@ async fn forward<S: PortSource + 'static>(
     let Some(authorized) = routing.authorize(&route).await else {
         return Ok(empty(StatusCode::FORBIDDEN));
     };
+    if authorized.tunnel_cancellation.is_cancelled() {
+        return Ok(empty(StatusCode::FORBIDDEN));
+    }
     let app_port = authorized.port;
+    let tunnel_cancellation = authorized.tunnel_cancellation;
     let downstream_upgrade = upgrade.as_ref().map(|_| hyper::upgrade::on(&mut request));
     prepare_headers(
         request.headers_mut(),
@@ -451,6 +626,7 @@ async fn forward<S: PortSource + 'static>(
                 let _permit = permit;
                 tokio::select! {
                     _ = cancel.cancelled() => {}
+                    _ = tunnel_cancellation.cancelled() => {}
                     _ = async {
                         if let (Ok(downstream), Ok(upstream)) = tokio::join!(downstream, upstream) {
                             let _ = tokio::io::copy_bidirectional(
