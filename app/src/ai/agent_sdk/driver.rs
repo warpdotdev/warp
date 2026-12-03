@@ -837,6 +837,7 @@ struct TerminalLaunchInputs {
 struct RunConfiguration {
     working_dir: PathBuf,
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
+    gateway_auth: bool,
     preparation_file: Option<environment_preparation::PreparationFile>,
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
@@ -952,6 +953,8 @@ fn split_run_options(
         &mut third_party_harness_model_config,
     )
     .map_err(AgentDriverError::ConfigBuildFailed)?;
+    let gateway_auth =
+        !gateway_env.is_empty() && matches!(selected_harness, Harness::Claude | Harness::Codex);
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -1044,6 +1047,7 @@ fn split_run_options(
         RunConfiguration {
             working_dir,
             resolved_env_vars: Arc::new(env_vars),
+            gateway_auth,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1122,6 +1126,7 @@ pub struct AgentDriver {
     /// `build_runner` so harnesses can look up resolved secret values
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
+    gateway_auth: bool,
     _preparation_file: Option<environment_preparation::PreparationFile>,
     setup_vars: Option<setup_vars::SetupVars>,
     harness_config_dir: Option<TempDir>,
@@ -1694,6 +1699,7 @@ impl AgentDriver {
             working_dir,
             secrets: Arc::new(HashMap::new()),
             resolved_env_vars: Arc::new(HashMap::new()),
+            gateway_auth: false,
             _preparation_file: None,
             setup_vars: None,
             harness_config_dir: None,
@@ -1750,6 +1756,7 @@ impl AgentDriver {
         let RunConfiguration {
             working_dir,
             resolved_env_vars,
+            gateway_auth,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1784,6 +1791,7 @@ impl AgentDriver {
         } = config;
         self.working_dir = working_dir;
         self.resolved_env_vars = resolved_env_vars;
+        self.gateway_auth = gateway_auth;
         self._preparation_file = preparation_file;
         self.harness_config_dir = harness_config_dir;
         self.secrets = Arc::new(secrets);
@@ -3180,6 +3188,9 @@ impl AgentDriver {
         foreground: &ModelSpawner<Self>,
         events: &SetupClientEventReporter,
     ) -> Result<(), AgentDriverError> {
+        if foreground.spawn(|me, _| me.gateway_auth).await? {
+            return Ok(());
+        }
         let harness_name = harness.cli_agent().command_prefix().to_owned();
 
         if let Some(cmd) = harness.auth_check_command() {
