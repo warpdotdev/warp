@@ -111,10 +111,18 @@ impl PreviewCache {
         })
     }
 
-    fn next_refresh_at(&self, cadence: Duration) -> Option<Instant> {
+    fn next_refresh_at(&self) -> Option<Instant> {
         self.last_attempt_at
             .filter(|_| !self.previews.is_empty())
-            .map(|at| at + cadence)
+            .map(|at| at + PREVIEW_REFRESH_INTERVAL)
+    }
+
+    fn retention_snapshot_is_reusable(&self, now: Instant) -> bool {
+        !self.last_refresh_failed
+            && !self.previews.is_empty()
+            && self
+                .refreshed_at
+                .is_some_and(|at| now.duration_since(at) < PREVIEW_REFRESH_INTERVAL)
     }
 
     fn replace(&mut self, previews: Vec<PreviewRecord>) {
@@ -245,19 +253,24 @@ impl<S: PortSource> Routing<S> {
         result
     }
 
-    async fn refresh_if_needed(&self, retention: bool, cadence: Duration) -> Result<bool> {
+    async fn refresh_if_needed(&self, retention: bool) -> Result<bool> {
+        if retention
+            && self
+                .cache
+                .read()
+                .await
+                .retention_snapshot_is_reusable(Instant::now())
+        {
+            return Ok(true);
+        }
         let _refresh = self.refreshing.lock().await;
         let now = Instant::now();
         let mut cache = self.cache.write().await;
         cache.expire(now);
         let reusable = if retention {
-            !cache.last_refresh_failed
-                && !cache.previews.is_empty()
-                && cache
-                    .refreshed_at
-                    .is_some_and(|at| now.duration_since(at) < cadence)
+            cache.retention_snapshot_is_reusable(now)
         } else {
-            cache.next_refresh_at(cadence).is_none_or(|at| at > now)
+            cache.next_refresh_at().is_none_or(|at| at > now)
         };
         if reusable {
             return Ok(!cache.previews.is_empty());
@@ -403,16 +416,6 @@ impl Proxy {
         source: Arc<impl PortSource + 'static>,
         monitor_requests: PreviewMonitorReceiver,
     ) -> Result<Self> {
-        Self::bind_with_monitor_interval(port, source, monitor_requests, PREVIEW_REFRESH_INTERVAL)
-            .await
-    }
-
-    async fn bind_with_monitor_interval(
-        port: u16,
-        source: Arc<impl PortSource + 'static>,
-        monitor_requests: PreviewMonitorReceiver,
-        refresh_interval: Duration,
-    ) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
             .await
             .context("Failed to bind preview listener")?;
@@ -436,7 +439,6 @@ impl Proxy {
             routing,
             monitor_requests,
             cancel.clone(),
-            refresh_interval,
         ));
         Ok(Self {
             port,
@@ -461,10 +463,9 @@ async fn run_refresh_monitor<S: PortSource + 'static>(
     routing: Arc<Routing<S>>,
     mut monitor_requests: PreviewMonitorReceiver,
     cancel: CancellationToken,
-    refresh_interval: Duration,
 ) {
     loop {
-        let next_refresh = routing.cache.read().await.next_refresh_at(refresh_interval);
+        let next_refresh = routing.cache.read().await.next_refresh_at();
         let response = tokio::select! {
             biased;
             _ = cancel.cancelled() => break,
@@ -480,7 +481,7 @@ async fn run_refresh_monitor<S: PortSource + 'static>(
         if response.as_ref().is_some_and(oneshot::Sender::is_closed) {
             continue;
         }
-        let refresh = routing.refresh_if_needed(response.is_some(), refresh_interval);
+        let refresh = routing.refresh_if_needed(response.is_some());
         let Some(result) = cancel.run_until_cancelled(refresh).await else {
             break;
         };

@@ -56,6 +56,37 @@ async fn monitor_refreshes_empty_retention_snapshots_and_reuses_fresh_positive_s
 }
 
 #[tokio::test]
+async fn retention_reuses_fresh_positive_snapshot_during_unrelated_route_refresh() {
+    let source = Ports::new(vec![12346]);
+    let (monitor, requests) = PreviewMonitor::channel();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
+    assert!(monitor.has_previews().await.unwrap());
+
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::time::resume();
+    source.pause.store(true, Ordering::SeqCst);
+    let mut unknown = request(proxy.port(), 12345, "Connection: close\r\n").await;
+    timeout(Duration::from_secs(2), source.started.notified())
+        .await
+        .unwrap();
+
+    assert!(
+        timeout(Duration::from_secs(1), monitor.has_previews())
+            .await
+            .expect("fresh positive snapshots must not wait for the unrelated refresh")
+            .unwrap()
+    );
+
+    source.pause.store(false, Ordering::SeqCst);
+    source.resume.notify_one();
+    assert!(headers(&mut unknown).await.starts_with("HTTP/1.1 403"));
+    proxy.shutdown().await;
+}
+
+#[tokio::test]
 async fn retention_refreshes_positive_snapshots_older_than_one_poll_interval() {
     let source = Snapshots::new(vec![preview(3000)]);
     let cancel = CancellationToken::new();
@@ -72,12 +103,7 @@ async fn retention_refreshes_positive_snapshots_older_than_one_poll_interval() {
     assert_eq!(source.calls.load(Ordering::SeqCst), 1);
     routing.cache.write().await.refreshed_at = Some(Instant::now() - PREVIEW_REFRESH_INTERVAL);
 
-    assert!(
-        routing
-            .refresh_if_needed(true, PREVIEW_REFRESH_INTERVAL)
-            .await
-            .unwrap()
-    );
+    assert!(routing.refresh_if_needed(true).await.unwrap());
     assert_eq!(source.calls.load(Ordering::SeqCst), 2);
     cancel.cancel();
 }
@@ -173,8 +199,6 @@ async fn failed_snapshots_preserve_routes_and_replacement_revokes_only_removed_u
 
 #[tokio::test]
 async fn periodic_refresh_closes_removed_uuid_and_keeps_unchanged_socket_open() {
-    assert_eq!(PREVIEW_REFRESH_INTERVAL, Duration::from_secs(60));
-
     let (first_port, first_closed, first_app) = websocket_app().await;
     let (second_port, second_closed, second_app) = websocket_app().await;
     let first = PreviewRecord {
@@ -189,12 +213,12 @@ async fn periodic_refresh_closes_removed_uuid_and_keeps_unchanged_socket_open() 
     };
     let source = Snapshots::new(vec![first.clone(), second.clone()]);
     let (_monitor, requests) = PreviewMonitor::channel();
-    let mut proxy =
-        Proxy::bind_with_monitor_interval(0, source.clone(), requests, Duration::from_millis(50))
-            .await
-            .unwrap();
+    let mut proxy = Proxy::bind_with_monitor(0, source.clone(), requests)
+        .await
+        .unwrap();
     let mut first_socket = websocket_request(proxy.port(), &first).await;
     let mut second_socket = websocket_request(proxy.port(), &second).await;
+    tokio::time::pause();
     source.replace(vec![
         PreviewRecord {
             id: Uuid::from_u128(2003),
@@ -202,6 +226,8 @@ async fn periodic_refresh_closes_removed_uuid_and_keeps_unchanged_socket_open() 
         },
         second,
     ]);
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
 
     let mut byte = [0];
     assert_eq!(
@@ -252,19 +278,9 @@ async fn periodic_refresh_skips_empty_snapshots() {
 
     assert!(!routing.refresh_locked().await.unwrap());
     assert_eq!(source.calls.load(Ordering::SeqCst), 1);
-    assert!(
-        routing
-            .cache
-            .read()
-            .await
-            .next_refresh_at(PREVIEW_REFRESH_INTERVAL)
-            .is_none()
-    );
+    assert!(routing.cache.read().await.next_refresh_at().is_none());
 
-    routing
-        .refresh_if_needed(false, PREVIEW_REFRESH_INTERVAL)
-        .await
-        .unwrap();
+    routing.refresh_if_needed(false).await.unwrap();
 
     assert_eq!(source.calls.load(Ordering::SeqCst), 1);
 }
