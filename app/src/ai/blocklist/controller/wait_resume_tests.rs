@@ -214,12 +214,9 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
         let run = WaitingRun::new(&mut app).await;
         let (events, observed) = async_channel::unbounded();
         let maa = maa_mock(events.clone(), 1);
-        let (older_progress, acknowledge_older) = hold_progress(events.clone());
-        LocalAgentTaskSyncModel::handle(&app).update(&mut app, |model, ctx| {
-            model.on_prompt_submitted(run.task_id, ctx);
-        });
-        assert_eq!(next_event(&observed).await, "progress");
+        let (progress, acknowledge) = hold_progress(events.clone());
         let first = run.resume(AIAgentInput::AgentWake, &mut app);
+        assert_eq!(next_event(&observed).await, "progress");
 
         run.cancel(
             &first,
@@ -236,11 +233,21 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
                 .await
                 .is_err()
         );
-        let (progress, acknowledge) = hold_progress(events);
-        acknowledge_older.send(PROGRESS_OK).await.unwrap();
+        let (replacement_progress, acknowledge_replacement) = hold_progress(events);
+        acknowledge.send(PROGRESS_OK).await.unwrap();
         assert_eq!(next_event(&observed).await, "progress");
-        older_progress.assert();
-        older_progress.remove();
+        progress.assert();
+        progress.remove();
+        assert_eq!(
+            BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+                history
+                    .conversation(&run.conversation_id)
+                    .unwrap()
+                    .status()
+                    .clone()
+            }),
+            ConversationStatus::WaitingForEvents
+        );
         assert!(
             observed
                 .recv()
@@ -248,7 +255,7 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
                 .await
                 .is_err()
         );
-        acknowledge.send(PROGRESS_OK).await.unwrap();
+        acknowledge_replacement.send(PROGRESS_OK).await.unwrap();
         assert_eq!(next_event(&observed).await, "request");
         run.drain_updates(&mut app).await;
 
@@ -259,7 +266,7 @@ fn native_wait_resume_does_not_dispatch_after_supersession() {
                 .await
                 .is_err()
         );
-        progress.assert();
+        replacement_progress.assert();
         maa.assert();
     });
 }
@@ -270,7 +277,7 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
         let run = WaitingRun::new(&mut app).await;
         let (events, observed) = async_channel::unbounded();
         let maa = maa_mock(events.clone(), 0);
-        let (progress, acknowledge) = hold_progress(events);
+        let (progress, acknowledge) = hold_progress(events.clone());
         let first = run.resume(AIAgentInput::AgentWake, &mut app);
         assert_eq!(next_event(&observed).await, "progress");
         run.cancel(
@@ -281,6 +288,11 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
             &mut app,
         );
         let _replacement = run.resume(AIAgentInput::AgentWake, &mut app);
+        let (replacement_progress, acknowledge_replacement) = hold_progress(events);
+        acknowledge.send(PROGRESS_OK).await.unwrap();
+        assert_eq!(next_event(&observed).await, "progress");
+        progress.assert();
+        progress.remove();
         let (finished, completion) = async_channel::bounded(1);
         app.update(|ctx| {
             ctx.subscribe_to_model(
@@ -302,7 +314,7 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
                 },
             );
         });
-        acknowledge.send(PROGRESS_ERROR).await.unwrap();
+        acknowledge_replacement.send(PROGRESS_ERROR).await.unwrap();
         assert_eq!(next_event(&completion).await, "finished");
 
         assert!(
@@ -312,7 +324,7 @@ fn native_wait_resume_does_not_dispatch_when_progress_fails() {
                 .await
                 .is_err()
         );
-        progress.assert();
+        replacement_progress.assert();
         maa.assert();
     });
 }

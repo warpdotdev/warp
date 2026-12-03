@@ -3386,6 +3386,7 @@ impl BlocklistAIController {
             parent_agent_id,
             agent_name,
             use_warp_credits_instead_of_chatgpt,
+            is_resume_after_wait,
         ) = {
             let Some(conversation) = history_model
                 .as_ref(ctx)
@@ -3414,6 +3415,7 @@ impl BlocklistAIController {
                 conversation.parent_agent_id().map(str::to_string),
                 conversation.agent_name().map(str::to_string),
                 conversation.use_warp_credits_instead_of_chatgpt(),
+                matches!(conversation.status(), ConversationStatus::WaitingForEvents),
             )
         };
 
@@ -3514,9 +3516,13 @@ impl BlocklistAIController {
         let server_conversation_token_for_identifiers =
             conversation_data.server_conversation_token.clone();
 
-        let resume = LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, ctx| {
-            model.on_wait_resumed(conversation_id, ctx)
-        });
+        let progress_acknowledgment = if is_resume_after_wait {
+            LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, ctx| {
+                model.force_in_progress(conversation_id, ctx)
+            })
+        } else {
+            None
+        };
         let response_stream = ctx.add_model(|_| {
             // Create AIIdentifiers for the response stream
             let ai_identifiers = AIIdentifiers {
@@ -3563,7 +3569,7 @@ impl BlocklistAIController {
                 self.terminal_surface_id,
                 ctx,
             ) {
-                Ok(_) => {
+                Ok(_) if progress_acknowledgment.is_none() => {
                     history_model.update_conversation_status(
                         self.terminal_surface_id,
                         conversation_data.id,
@@ -3571,6 +3577,8 @@ impl BlocklistAIController {
                         ctx,
                     );
                 }
+                // A replacement must still see the wait until its progress report succeeds.
+                Ok(_) => {}
                 Err(e) => {
                     log::warn!("Failed to push new exchange to AI conversation: {e:?}");
                 }
@@ -3587,24 +3595,40 @@ impl BlocklistAIController {
             ctx,
         );
 
-        if let Some(acknowledgment) = resume {
+        if let Some(acknowledgment) = progress_acknowledgment {
             ctx.spawn(
                 async move {
                     acknowledgment
                         .await
                         .map_err(anyhow::Error::from)
-                        .and_then(|result| result.map_err(|error| anyhow::anyhow!("{error:#}")))
+                        .and_then(|result| result)
                         .map_err(|error| error.context("Failed to resume waiting agent task"))
                 },
-                move |_, result, ctx| {
+                move |me, result, ctx| {
                     let stream_id = response_stream.as_ref(ctx).id();
-                    let is_active = BlocklistAIHistoryModel::as_ref(ctx)
-                        .conversation(&conversation_id)
-                        .is_some_and(|conversation| {
-                            matches!(conversation.status(), ConversationStatus::InProgress)
-                                && conversation.is_processing_response_stream(stream_id)
-                        });
+                    let is_active = me
+                        .in_flight_response_streams
+                        .stream_ids_for_conversation(conversation_id, ctx)
+                        .contains(stream_id)
+                        && BlocklistAIHistoryModel::as_ref(ctx)
+                            .conversation(&conversation_id)
+                            .is_some_and(|conversation| {
+                                matches!(
+                                    conversation.status(),
+                                    ConversationStatus::WaitingForEvents
+                                )
+                            });
                     if is_active {
+                        if result.is_ok() {
+                            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                                history.update_conversation_status(
+                                    me.terminal_surface_id,
+                                    conversation_id,
+                                    ConversationStatus::InProgress,
+                                    ctx,
+                                );
+                            });
+                        }
                         response_stream.update(ctx, |stream, ctx| stream.start(result, ctx));
                     }
                 },

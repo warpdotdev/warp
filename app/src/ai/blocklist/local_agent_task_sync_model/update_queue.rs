@@ -1,10 +1,8 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 
-use futures::channel::oneshot;
 use warp_graphql::ai::AgentTaskState;
 
-use super::{LocalTaskUpdate, WaitResumeResult};
+use super::LocalTaskUpdate;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::TaskStatusUpdate;
 
@@ -39,55 +37,18 @@ struct DeliveredTaskState {
 struct InFlightUpdate {
     task_state: Option<AgentTaskState>,
     server_conversation_token: Option<String>,
-    wait_resume_waiters: Vec<oneshot::Sender<WaitResumeResult>>,
 }
 
 impl InFlightUpdate {
-    fn from_update(update: &mut LocalTaskUpdate) -> Self {
+    fn from_update(update: &LocalTaskUpdate) -> Self {
         Self {
             task_state: update.task_state,
             server_conversation_token: update.server_conversation_token.clone(),
-            wait_resume_waiters: std::mem::take(&mut update.wait_resume_waiters),
         }
     }
 }
 
 impl LocalTaskUpdateQueue {
-    pub fn subscribe_to_wait_resume(
-        &mut self,
-        task_id: AmbientAgentTaskId,
-    ) -> Option<oneshot::Receiver<WaitResumeResult>> {
-        let queue = self.task_queues.get_mut(&task_id)?;
-        let waiters = queue
-            .in_flight_update
-            .iter_mut()
-            .map(|update| &mut update.wait_resume_waiters)
-            .chain(
-                queue
-                    .pending_updates
-                    .iter_mut()
-                    .map(|update| &mut update.wait_resume_waiters),
-            )
-            .find(|waiters| !waiters.is_empty())?;
-        let (tx, rx) = oneshot::channel();
-        waiters.push(tx);
-        Some(rx)
-    }
-
-    pub fn resolve_wait_resume(&mut self, task_id: AmbientAgentTaskId, result: anyhow::Result<()>) {
-        let Some(update) = self
-            .task_queues
-            .get_mut(&task_id)
-            .and_then(|queue| queue.in_flight_update.as_mut())
-        else {
-            return;
-        };
-        let result = result.map_err(Arc::new);
-        for waiter in update.wait_resume_waiters.drain(..) {
-            let _ = waiter.send(result.clone());
-        }
-    }
-
     /// Enqueues an update and returns it for immediate delivery when the task is
     /// idle. Otherwise, the update remains queued until the active request
     /// completes.
@@ -161,7 +122,7 @@ impl LocalTaskUpdateQueue {
                 if update.is_empty() {
                     continue;
                 }
-                queue.in_flight_update = Some(InFlightUpdate::from_update(&mut update));
+                queue.in_flight_update = Some(InFlightUpdate::from_update(&update));
                 return Some(update);
             }
 
@@ -248,8 +209,8 @@ impl LocalTaskUpdate {
     fn try_coalesce(&mut self, newer: Self) -> Result<(), Self> {
         if self.force_task_state
             || newer.force_task_state
-            || !self.wait_resume_waiters.is_empty()
-            || !newer.wait_resume_waiters.is_empty()
+            || self.completion.is_some()
+            || newer.completion.is_some()
             || !options_compatible(&self.task_state, &newer.task_state)
             || !options_compatible(&self.session_id, &newer.session_id)
             || !options_compatible(
@@ -267,7 +228,7 @@ impl LocalTaskUpdate {
             server_conversation_token,
             status_message,
             force_task_state: _,
-            wait_resume_waiters: _,
+            completion: _,
         } = newer;
         if task_state.is_some() {
             self.task_state = task_state;
