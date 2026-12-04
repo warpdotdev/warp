@@ -210,6 +210,7 @@ fn unscoped_identity_token_and_task_secret_requests_omit_team_header() {
     );
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[test]
 fn cli_gateway_lookup_returns_typed_configuration() {
     let api = server_api();

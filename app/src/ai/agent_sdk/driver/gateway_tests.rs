@@ -1,3 +1,4 @@
+use anyhow::{Result, bail};
 use warp_cli::agent::{Harness, HarnessTransport};
 
 use super::*;
