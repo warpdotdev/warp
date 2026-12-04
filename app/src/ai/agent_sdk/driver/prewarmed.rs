@@ -146,6 +146,7 @@ impl AgentDriver {
         runtime_env.insert("WARP_API_KEY".into(), api_key);
         let result = Self::install_assignment(
             spawner,
+            task_id,
             config,
             runtime_env,
             gateway_id,
@@ -160,8 +161,10 @@ impl AgentDriver {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn install_assignment(
         spawner: &ModelSpawner<Self>,
+        task_id: AmbientAgentTaskId,
         mut config: ExecutionConfiguration,
         mut runtime_env: HashMap<String, String>,
         gateway_id: Option<uuid::Uuid>,
@@ -169,11 +172,6 @@ impl AgentDriver {
         supports_deferred_repositories: bool,
         ai_client: &Arc<dyn AIClient>,
     ) -> Result<Task, AgentDriverError> {
-        let task_id = config
-            .task_id
-            .inner()
-            .parse::<AmbientAgentTaskId>()
-            .map_err(|error| AgentDriverError::ConfigBuildFailed(anyhow!(error)))?;
         #[cfg(not(target_family = "wasm"))]
         {
             runtime_env = spawner
