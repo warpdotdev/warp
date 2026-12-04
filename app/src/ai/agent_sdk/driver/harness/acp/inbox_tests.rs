@@ -258,9 +258,10 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         let (second_drained_tx, second_drained_rx) = async_channel::bounded(1);
         let fetch_counter = fetch_count.clone();
         let listing = ChannelState::mock_server()
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_header(
+                warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                task_id.to_string().as_str(),
             )
             .match_query(mockito::Matcher::UrlEncoded("limit".into(), "100".into()))
             .with_body_from_request(move |_| {
@@ -329,9 +330,10 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
 
         // First ACK fails with 503; retry succeeds without re-submitting the prompt.
         let ack_retry = ChannelState::mock_server()
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(
+                warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                task_id.to_string().as_str(),
             )
             .match_body(mockito::Matcher::Json(json!({
                 "message_ids": ["msg-1", "msg-2"],
@@ -343,9 +345,10 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         let ack_batches = Arc::new(AtomicUsize::new(0));
         let ack_counter = ack_batches.clone();
         let ack_first = ChannelState::mock_server()
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(
+                warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                task_id.to_string().as_str(),
             )
             .match_body(mockito::Matcher::Json(json!({
                 "message_ids": ["msg-1", "msg-2"],
@@ -359,9 +362,10 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
             .create();
         let ack_counter = ack_batches.clone();
         let ack_second = ChannelState::mock_server()
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(
+                warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                task_id.to_string().as_str(),
             )
             .match_body(mockito::Matcher::Json(json!({
                 "message_ids": [],
@@ -463,9 +467,10 @@ fn empty_pending_inputs_startup_and_wake_submit_no_prompt_or_ack() {
         let (wake_done_tx, wake_done_rx) = async_channel::bounded(1);
         let fetch_counter = fetches.clone();
         let listing = ChannelState::mock_server()
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_header(
+                warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                task_id.to_string().as_str(),
             )
             .match_query(mockito::Matcher::UrlEncoded("limit".into(), "100".into()))
             .with_body_from_request(move |_| {
@@ -477,10 +482,7 @@ fn empty_pending_inputs_startup_and_wake_submit_no_prompt_or_ack() {
             .expect(2)
             .create();
         let ack = ChannelState::mock_server()
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
-            )
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
             .expect(0)
             .create();
 
@@ -519,17 +521,11 @@ fn m1_fallback_uses_message_only_endpoints_when_session_lifecycle_disabled() {
         negotiate_session_capabilities(&server, &task_id, true, false).await;
 
         let pending_inputs = ChannelState::mock_server()
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
-            )
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
             .expect(0)
             .create();
         let batch_ack = ChannelState::mock_server()
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
-            )
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
             .expect(0)
             .create();
 
