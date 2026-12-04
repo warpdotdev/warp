@@ -273,9 +273,8 @@ async fn loopback_oauth_preserves_current_iap_headers_through_code_exchange() {
         authenticated: None,
     };
 
-    let (client, did_require_login) = make_authenticated_client(
-        &format!("{origin}/mcp"),
-        reqwest::Client::new(),
+    let oauth_http_client = iap::IapOAuthHttpClient::new(
+        &Url::parse(&origin).unwrap(),
         &HashMap::from([
             (
                 "proxy-authorization".to_string(),
@@ -288,6 +287,13 @@ async fn loopback_oauth_preserves_current_iap_headers_through_code_exchange() {
             ("x-api-key".to_string(), "mcp-only-key".to_string()),
         ]),
         Some(&refreshable_headers),
+    )
+    .unwrap()
+    .unwrap();
+    let (client, did_require_login) = make_authenticated_client(
+        &format!("{origin}/mcp"),
+        reqwest::Client::new(),
+        Some(Arc::new(oauth_http_client)),
         context,
     )
     .await

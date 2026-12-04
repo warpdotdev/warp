@@ -582,8 +582,8 @@ async fn determine_transport(
             let (client, did_require_login) = crate::oauth::make_authenticated_client(
                 url,
                 http_client,
-                configured_headers,
-                refreshable_headers,
+                crate::oauth::iap_http_client(url, configured_headers, refreshable_headers)
+                    .map_err(rmcp::RmcpError::transport_creation::<ReqwestHttpTransport>)?,
                 auth_context,
             )
             .await
