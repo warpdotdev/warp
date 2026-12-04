@@ -289,7 +289,7 @@ impl AltScreenElement {
         true
     }
 
-    fn right_mouse_down(
+    fn right_mouse_button(
         &self,
         mouse_state: MouseState,
         local_position: Vector2F,
@@ -300,19 +300,19 @@ impl AltScreenElement {
             return false;
         }
 
-        let point = self.coord_to_point(local_position);
         let shift = mouse_state.modifiers().shift;
-
-        if should_intercept_mouse(&self.model.lock(), shift, app) {
-            if should_right_click_paste(shift, app) {
-                ctx.dispatch_typed_action(TerminalAction::Paste);
-            } else {
-                ctx.dispatch_typed_action(TerminalAction::AltScreenContextMenu {
-                    position: local_position,
-                });
-            }
-        } else {
+        let intercept = should_intercept_mouse(&self.model.lock(), shift, app);
+        if !intercept {
+            let point = self.coord_to_point(local_position);
             ctx.dispatch_typed_action(TerminalAction::AltMouseAction(mouse_state.set_point(point)));
+        } else if !matches!(mouse_state.action(), MouseAction::Pressed) {
+            return false;
+        } else if should_right_click_paste(shift, app) {
+            ctx.dispatch_typed_action(TerminalAction::Paste);
+        } else {
+            ctx.dispatch_typed_action(TerminalAction::AltScreenContextMenu {
+                position: local_position,
+            });
         }
         true
     }
@@ -895,7 +895,7 @@ impl Element for AltScreenElement {
                 cmd,
                 shift,
                 ..
-            } if in_bounds => self.right_mouse_down(
+            } if in_bounds => self.right_mouse_button(
                 MouseState::new(
                     MouseButton::Right,
                     MouseAction::Pressed,
@@ -907,6 +907,15 @@ impl Element for AltScreenElement {
                         func: false,
                     },
                 ),
+                to_local(*position),
+                ctx,
+                app,
+            ),
+            Event::RightMouseUp {
+                position,
+                modifiers,
+            } if in_bounds => self.right_mouse_button(
+                MouseState::new(MouseButton::Right, MouseAction::Released, *modifiers),
                 to_local(*position),
                 ctx,
                 app,

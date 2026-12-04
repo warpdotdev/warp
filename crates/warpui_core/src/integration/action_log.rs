@@ -26,6 +26,7 @@ pub fn event_description(event: &Event) -> String {
         Event::LeftMouseUp { .. } => "LeftMouseUp".to_string(),
         Event::LeftMouseDragged { .. } => "LeftMouseDragged".to_string(),
         Event::RightMouseDown { .. } => "RightMouseDown".to_string(),
+        Event::RightMouseUp { .. } => "RightMouseUp".to_string(),
         Event::MiddleMouseDown { .. } => "MiddleMouseDown".to_string(),
         Event::MouseMoved { .. } => "MouseMoved".to_string(),
         Event::ScrollWheel { .. } => "ScrollWheel".to_string(),
