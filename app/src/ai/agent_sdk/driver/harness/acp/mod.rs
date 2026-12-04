@@ -225,6 +225,7 @@ impl AcpHarness {
                     skill_dirs,
                     factory_repository_contract,
                     HarnessSupportSkills::Bundled,
+                    gateway,
                 )?;
                 default_claude_sessions_to_manual_permission_mode()
             }

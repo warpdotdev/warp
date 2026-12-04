@@ -162,7 +162,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
-        _gateway: Option<&ResolvedGateway>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_claude_environment_config(
@@ -172,6 +172,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             skill_dirs,
             factory_repository_contract,
             HarnessSupportSkills::Plugin,
+            gateway,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -735,11 +736,12 @@ pub(crate) fn prepare_claude_environment_config(
     skill_dirs: &[PathBuf],
     factory_repository_contract: bool,
     harness_support_skills: HarnessSupportSkills,
+    gateway: Option<&ResolvedGateway>,
 ) -> Result<()> {
     let claude_json_path = claude_global_config_path()?;
     let claude_dir = claude_config_dir()?;
     let claude_settings_path = claude_dir.join(CLAUDE_SETTINGS_FILE_NAME);
-    let api_key_suffix = resolve_anthropic_api_key_suffix(resolved_env_vars);
+    let api_key_suffix = resolve_anthropic_api_key_suffix(resolved_env_vars, gateway);
     prepare_claude_config(
         &claude_json_path,
         harness_working_dir,
@@ -942,7 +944,11 @@ struct ClaudeSettings {
 /// suffix length that Claude Code truncates keys to.
 fn resolve_anthropic_api_key_suffix(
     resolved_env_vars: &HashMap<OsString, OsString>,
+    gateway: Option<&ResolvedGateway>,
 ) -> Option<String> {
+    if let Some(gateway) = gateway {
+        return suffix_of(gateway.api_key()).map(str::to_owned);
+    }
     // Worker-injected process env wins.
     if let Ok(key) = std::env::var(ANTHROPIC_API_KEY_ENV)
         && !key.is_empty()
