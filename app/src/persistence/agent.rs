@@ -11,6 +11,7 @@ use warp_multi_agent_api as api;
 
 use super::ConversationSummaryBackfill;
 use super::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
+use crate::ai::agent::api::{InvalidConversationId, validate_conversation_id};
 use crate::persistence::model::{AgentConversationRecord, AgentTaskRecord};
 use crate::persistence::schema::{self, agent_conversations, agent_tasks};
 
@@ -32,6 +33,8 @@ struct NewAgentTask {
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum UpsertConversationError {
+    #[error(transparent)]
+    InvalidConversationId(#[from] InvalidConversationId),
     #[error("Failed to serialize conversation data: {0:?}")]
     Serialization(#[from] serde_json::Error),
     #[error("Failed to upsert conversation to sqlite: {0:?}")]
@@ -54,6 +57,17 @@ pub(super) fn upsert_agent_conversation<'a>(
     use schema::agent_conversations::dsl::*;
     use schema::agent_tasks::dsl as tasks_dsl;
 
+    validate_conversation_id(conversation_id_param)?;
+    for conversation_id_value in [
+        &conversation_data_param.server_conversation_token,
+        &conversation_data_param.forked_from_server_conversation_token,
+        &conversation_data_param.parent_conversation_id,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        validate_conversation_id(conversation_id_value)?;
+    }
     let serialized_conversation_data = serde_json::to_string(&conversation_data_param)?;
 
     // `updated_tasks` is always a full snapshot of the conversation's current
@@ -148,7 +162,8 @@ pub(super) fn upsert_agent_conversation<'a>(
 /// and once any tree exceeds the budget every older tree is evicted as well.
 /// Parse failures and orphan parent references are treated as their own
 /// root rather than linked into another tree. Returns a stable
-/// `conversation_id`-sorted vector.
+/// `conversation_id`-sorted vector. Trees containing legacy non-UUID IDs
+/// remain restorable and are never evicted.
 pub(super) fn select_conversations_to_evict(
     rows: &[AgentConversationRecord],
     limit: usize,
@@ -192,20 +207,27 @@ pub(super) fn select_conversations_to_evict(
         trees.entry(root).or_default().push(row);
     }
 
+    let mut kept_count: usize = 0;
     let mut tree_list: Vec<(NaiveDateTime, String, Vec<&AgentConversationRecord>)> = trees
         .into_iter()
-        .map(|(root, members)| {
+        .filter_map(|(root, members)| {
+            if members
+                .iter()
+                .any(|row| validate_conversation_id(&row.conversation_id).is_err())
+            {
+                kept_count += members.len();
+                return None;
+            }
             let effective = members
                 .iter()
                 .map(|r| r.last_modified_at)
                 .max()
                 .expect("tree always has at least one member by construction");
-            (effective, root, members)
+            Some((effective, root, members))
         })
         .collect();
     tree_list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
-    let mut kept_count: usize = 0;
     let mut evicted: Vec<String> = Vec::new();
     let mut tree_iter = tree_list.into_iter();
 
@@ -290,12 +312,14 @@ pub(super) fn read_agent_conversation_metadata(
                 continue;
             };
             let previous_summary = record.summary.replace(summary_json.clone());
-            backfills.push(ConversationSummaryBackfill {
-                conversation_id: record.conversation_id.clone(),
-                summary_json,
-                previous_summary,
-                last_modified_at: record.last_modified_at,
-            });
+            if validate_conversation_id(&record.conversation_id).is_ok() {
+                backfills.push(ConversationSummaryBackfill {
+                    conversation_id: record.conversation_id.clone(),
+                    summary_json,
+                    previous_summary,
+                    last_modified_at: record.last_modified_at,
+                });
+            }
         }
 
         conversations.push(AgentConversation {
@@ -316,6 +340,10 @@ pub(super) fn backfill_conversation_summaries(
 ) -> Result<(), diesel::result::Error> {
     use schema::agent_conversations::dsl::*;
 
+    for backfill in &backfills {
+        validate_conversation_id(&backfill.conversation_id)
+            .map_err(|error| Error::SerializationError(Box::new(error)))?;
+    }
     conn.transaction::<_, Error, _>(|conn| {
         for backfill in backfills {
             // Compare-and-set against the value observed at read time (NULL
@@ -398,6 +426,10 @@ pub(super) fn delete_agent_conversations(
     use schema::agent_conversations::dsl::*;
     use schema::agent_tasks::dsl as tasks_dsl;
 
+    for conversation_id_value in &conversation_ids {
+        validate_conversation_id(conversation_id_value)
+            .map_err(|error| Error::SerializationError(Box::new(error)))?;
+    }
     conn.transaction::<_, Error, _>(|conn| {
         // Delete tasks for these conversations first (due to foreign key constraint)
         diesel::delete(

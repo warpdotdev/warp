@@ -47,6 +47,17 @@ use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 #[derive(Serialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ServerConversationToken(String);
 
+#[derive(Debug, thiserror::Error)]
+#[error("conversation ID must be a valid UUID")]
+pub(crate) struct InvalidConversationId;
+
+pub(crate) fn validate_conversation_id(id: &str) -> Result<(), InvalidConversationId> {
+    if id.len() != 36 || uuid::Uuid::parse_str(id).is_err() {
+        return Err(InvalidConversationId);
+    }
+    Ok(())
+}
+
 impl ServerConversationToken {
     pub fn new(id: String) -> Self {
         Self(id)
@@ -54,6 +65,10 @@ impl ServerConversationToken {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub(crate) fn validate_for_write(&self) -> Result<(), InvalidConversationId> {
+        validate_conversation_id(self.as_str())
     }
 
     pub fn debug_link(&self) -> String {
