@@ -9783,7 +9783,8 @@ impl TerminalView {
         bytes: &[u8],
         ctx: &mut ViewContext<Self>,
     ) -> bool {
-        let should_paste = self.has_active_cli_agent_session(ctx)
+        let should_paste = FeatureFlag::RemoteImagePaste.is_enabled()
+            && self.has_active_cli_agent_session(ctx)
             && self.is_ctrl_v(bytes)
             && matches!(
                 self.active_remote_session_ssh_socket_path(ctx),
@@ -17430,23 +17431,25 @@ impl TerminalView {
             if is_cli_agent_paste && clipboard_content.has_image_data() {
                 // A remote agent would read the remote host's (empty) clipboard, so the image has
                 // to be uploaded and pasted as a path instead.
-                match self.active_remote_session_ssh_socket_path(ctx) {
-                    #[cfg(not(target_family = "wasm"))]
-                    Some(Some(socket_path)) => {
-                        if let Some(image) = clipboard_content
-                            .images
-                            .and_then(|images| images.into_iter().next())
-                        {
-                            self.paste_image_to_remote_cli_agent(socket_path, image, ctx);
+                if FeatureFlag::RemoteImagePaste.is_enabled() {
+                    match self.active_remote_session_ssh_socket_path(ctx) {
+                        #[cfg(not(target_family = "wasm"))]
+                        Some(Some(socket_path)) => {
+                            if let Some(image) = clipboard_content
+                                .images
+                                .and_then(|images| images.into_iter().next())
+                            {
+                                self.paste_image_to_remote_cli_agent(socket_path, image, ctx);
+                            }
+                            return;
                         }
-                        return;
+                        Some(_) => self.show_error_toast(
+                            "Image paste to a remote agent needs an SSH session started from Warp"
+                                .to_owned(),
+                            ctx,
+                        ),
+                        None => {}
                     }
-                    Some(_) => self.show_error_toast(
-                        "Image paste to a remote agent needs an SSH session started from Warp"
-                            .to_owned(),
-                        ctx,
-                    ),
-                    None => {}
                 }
 
                 if !cfg!(windows) {
@@ -17529,7 +17532,7 @@ impl TerminalView {
                 .await
             }
         };
-        // ponytail: uploaded images stay in the remote /tmp until the OS cleans it.
+        // Uploaded images are left in the remote /tmp for the OS to clean up.
         ctx.spawn(
             upload,
             move |me, result: anyhow::Result<()>, ctx| match result {

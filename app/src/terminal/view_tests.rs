@@ -8969,6 +8969,7 @@ fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
         App::test((), move |mut app| async move {
             initialize_app_for_terminal_view(&mut app);
             let _kitty = FeatureFlag::KittyKeyboardProtocol.override_enabled(true);
+            let _remote_image_paste = FeatureFlag::RemoteImagePaste.override_enabled(true);
             app.add_singleton_model(|_| ToastStack);
             let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
