@@ -1127,7 +1127,6 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
     let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
     Ok(GatewayLaunchConfig {
         model: gateway.model.clone(),
-        skip_auth_preflight: true,
         env: HashMap::from([
             (OsString::from(key_env), OsString::from(gateway.api_key())),
             (

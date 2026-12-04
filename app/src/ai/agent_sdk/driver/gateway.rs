@@ -5,7 +5,6 @@ pub(crate) use crate::server::server_api::gateway::*;
 
 pub(crate) struct GatewayLaunchConfig {
     pub model: String,
-    pub skip_auth_preflight: bool,
     pub env: HashMap<OsString, OsString>,
 }
 

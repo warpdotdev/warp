@@ -201,7 +201,7 @@ pub(crate) struct HarnessMcpSettings {
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 pub(crate) trait ThirdPartyHarness: Send + Sync {
-    /// Translates a gateway into this harness's model, environment, and auth-preflight policy.
+    /// Translates a gateway into this harness's model and environment.
     fn gateway_config(
         &self,
         _gateway: &ResolvedGateway,

@@ -1066,7 +1066,6 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
     env.insert("ANTHROPIC_API_KEY".into(), gateway.api_key().into());
     Ok(GatewayLaunchConfig {
         model: gateway.model.clone(),
-        skip_auth_preflight: true,
         env,
     })
 }
