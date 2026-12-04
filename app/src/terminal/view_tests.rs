@@ -4926,6 +4926,72 @@ fn test_alt_screen_copy_on_select() {
     })
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_alt_screen_editing_shortcuts() {
+    use warp_terminal::model::KeyboardModes;
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        app.add_singleton_model(ImportedConfigModel::new);
+        app.update(crate::terminal::init);
+        let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
+        let writes = capture_pty_writes(&mut app, &terminal);
+
+        terminal.update(&mut app, |view, ctx| {
+            {
+                let mut model = view.model.lock();
+                model.simulate_long_running_block("fzf", "");
+                model.set_mode(ansi::Mode::SwapScreen {
+                    save_cursor_and_clear_screen: true,
+                });
+            }
+            view.focus_terminal(ctx);
+        });
+
+        let shortcuts: &[(&str, &[u8])] = &[
+            ("cmd-left", &[C0::SOH]),
+            ("cmd-right", &[C0::ENQ]),
+            ("cmd-backspace", &[C0::NAK]),
+            ("cmd-delete", &[C0::VT]),
+            ("alt-left", b"\x1bb"),
+            ("alt-right", b"\x1bf"),
+            ("alt-backspace", &[C0::ETB]),
+        ];
+        for mode in [
+            KeyboardModes::NO_MODE,
+            KeyboardModes::DISAMBIGUATE_ESC_CODES,
+        ] {
+            terminal.update(&mut app, |view, _| {
+                view.model
+                    .lock()
+                    .alt_screen_mut()
+                    .grid_handler_mut()
+                    .push_keyboard_mode(mode);
+            });
+            for &(key, expected) in shortcuts {
+                let handled = app
+                    .dispatch_keystroke(
+                        window_id,
+                        &[terminal.id()],
+                        &Keystroke::parse(key).unwrap(),
+                        false,
+                    )
+                    .unwrap();
+                let bytes = std::mem::take(&mut *writes.borrow_mut());
+                if mode.is_empty() {
+                    assert!(handled, "{key}");
+                    assert_eq!(bytes, [expected], "{key}");
+                } else {
+                    // The element's Kitty encoder must receive the original keystroke.
+                    assert!(!handled, "{key}");
+                    assert!(bytes.is_empty(), "{key}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn test_alt_screen_select_with_sgr_mouse() {
     App::test((), |mut app| async move {
