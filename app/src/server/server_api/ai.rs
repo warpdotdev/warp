@@ -2330,7 +2330,7 @@ impl ServerApi {
         let response: PendingAgentInputsResponse = self
             .get_public_api_response_for_task(
                 task_id,
-                &format!("agent/runs/{task_id}/pending-inputs?limit={limit}"),
+                &format!("harness-support/pending-inputs?limit={limit}"),
             )
             .await?
             .json()

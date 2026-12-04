@@ -416,10 +416,7 @@ fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors(
     let mixed_request = {
         let mut server = warp_core::channel::ChannelState::mock_server();
         server
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
-            )
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
             .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
             .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
             .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
@@ -549,11 +546,10 @@ fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors(
     let empty_request = {
         let mut server = warp_core::channel::ChannelState::mock_server();
         server
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
-            )
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
             .match_query(Matcher::UrlEncoded("limit".into(), "50".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
             .with_status(200)
             .with_body(r#"{"items":[]}"#)
             .expect(1)
@@ -566,11 +562,10 @@ fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors(
     let error_request = {
         let mut server = warp_core::channel::ChannelState::mock_server();
         server
-            .mock(
-                "GET",
-                format!("/api/v1/agent/runs/{task_id}/pending-inputs").as_str(),
-            )
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
             .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
             .with_status(503)
             .expect(1)
             .create()
