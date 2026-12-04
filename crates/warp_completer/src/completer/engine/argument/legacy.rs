@@ -823,19 +823,22 @@ fn filter_path_suggestions<'a>(
 ) -> Vec<MatchedSuggestion> {
     path_suggestions
         .filter_map(|path_suggestion| {
-            // Note that we need to read out these fields from the Suggestion struct before converting into command signature Suggestion struct
-            // because they only belong to the app. We should write these fields back once we finished filtering
             let suggestion_type = path_suggestion.suggestion_type();
-
-            let file_type = path_suggestion
-                .suggestion
-                .file_type
-                .unwrap_or(EngineFileType::File);
+            let file_type = path_suggestion.suggestion.file_type;
+            // Template filters inspect the unescaped basename, so retain the escaped path.
+            let replacement = path_suggestion.suggestion.replacement.clone();
             filter
-                .filter(path_suggestion.suggestion.into(), file_type.into())
+                .filter(
+                    path_suggestion.suggestion.into(),
+                    file_type.unwrap_or(EngineFileType::File).into(),
+                )
                 .map(|filter_suggestion| {
-                    let mut suggestion: Suggestion = filter_suggestion.into();
-                    suggestion.suggestion_type = suggestion_type;
+                    let suggestion = Suggestion {
+                        suggestion_type,
+                        file_type,
+                        replacement,
+                        ..filter_suggestion.into()
+                    };
                     MatchedSuggestion::new(suggestion, path_suggestion.match_type)
                 })
         })
