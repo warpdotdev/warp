@@ -359,7 +359,6 @@ fn gateway_models(gateway: &ResolvedGateway) -> Result<Value> {
 }
 
 pub(super) fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
-    gateway_models(gateway)?;
     Ok(GatewayLaunchConfig {
         model: format!("warp-gateway/{}", gateway.model),
         skip_auth_preflight: true,
