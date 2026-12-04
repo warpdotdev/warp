@@ -837,7 +837,7 @@ struct TerminalLaunchInputs {
 struct RunConfiguration {
     working_dir: PathBuf,
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
-    gateway_auth: bool,
+    skip_harness_auth_preflight: bool,
     preparation_file: Option<environment_preparation::PreparationFile>,
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
@@ -953,7 +953,7 @@ fn split_run_options(
         &mut third_party_harness_model_config,
     )
     .map_err(AgentDriverError::ConfigBuildFailed)?;
-    let gateway_auth =
+    let skip_harness_auth_preflight =
         !gateway_env.is_empty() && matches!(selected_harness, Harness::Claude | Harness::Codex);
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
@@ -1047,7 +1047,7 @@ fn split_run_options(
         RunConfiguration {
             working_dir,
             resolved_env_vars: Arc::new(env_vars),
-            gateway_auth,
+            skip_harness_auth_preflight,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1126,7 +1126,7 @@ pub struct AgentDriver {
     /// `build_runner` so harnesses can look up resolved secret values
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
-    gateway_auth: bool,
+    skip_harness_auth_preflight: bool,
     preparation_file: Option<environment_preparation::PreparationFile>,
     deferred_repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
     setup_vars: Option<setup_vars::SetupVars>,
@@ -1700,7 +1700,7 @@ impl AgentDriver {
             working_dir,
             secrets: Arc::new(HashMap::new()),
             resolved_env_vars: Arc::new(HashMap::new()),
-            gateway_auth: false,
+            skip_harness_auth_preflight: false,
             preparation_file: None,
             deferred_repositories: Vec::new(),
             setup_vars: None,
@@ -1758,7 +1758,7 @@ impl AgentDriver {
         let RunConfiguration {
             working_dir,
             resolved_env_vars,
-            gateway_auth,
+            skip_harness_auth_preflight,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1793,7 +1793,7 @@ impl AgentDriver {
         } = config;
         self.working_dir = working_dir;
         self.resolved_env_vars = resolved_env_vars;
-        self.gateway_auth = gateway_auth;
+        self.skip_harness_auth_preflight = skip_harness_auth_preflight;
         self.preparation_file = preparation_file;
         self.deferred_repositories = workspace
             .deferred_repos
@@ -3195,7 +3195,10 @@ impl AgentDriver {
         foreground: &ModelSpawner<Self>,
         events: &SetupClientEventReporter,
     ) -> Result<(), AgentDriverError> {
-        if foreground.spawn(|me, _| me.gateway_auth).await? {
+        if foreground
+            .spawn(|me, _| me.skip_harness_auth_preflight)
+            .await?
+        {
             return Ok(());
         }
         let harness_name = harness.cli_agent().command_prefix().to_owned();
