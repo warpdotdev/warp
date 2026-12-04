@@ -1633,7 +1633,7 @@ fn is_normalized_conversation_unsupported(err: &anyhow::Error) -> bool {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn is_http_status(err: &anyhow::Error, status: u16) -> bool {
+pub(super) fn is_http_status(err: &anyhow::Error, status: u16) -> bool {
     err.chain().any(|cause| {
         cause
             .downcast_ref::<HttpStatusError>()

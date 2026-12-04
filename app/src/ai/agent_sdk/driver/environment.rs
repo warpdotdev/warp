@@ -45,6 +45,7 @@ use crate::terminal::shell::ShellType;
 
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
+const CLONE_RETRY_DELAY: Duration = Duration::from_secs(3);
 const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str = "\n… setup command output truncated …\n";
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_mins(30);
 const SETUP_COMMAND_CWD_RESET_TIMEOUT: Duration = Duration::from_secs(30);
@@ -280,6 +281,7 @@ impl WorkspaceConfiguration {
         execution_id: String,
         working_dir: PathBuf,
         supports_deferred_repositories: bool,
+        hooks: &[super::hooks::ConfiguredHookSource],
     ) -> anyhow::Result<()> {
         let records = |repos: &[ResolvedRepository]| -> anyhow::Result<Vec<PreparationRepository>> {
             repos
@@ -305,13 +307,52 @@ impl WorkspaceConfiguration {
                 })
                 .collect()
         };
+        let eager = records(&self.resolved_repos)?;
+        let deferred = records(&self.deferred_repos)?;
+        let eager_identities = eager
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let deferred_identities = deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let mut deferred_hooks = Vec::new();
+        for source in hooks {
+            if !source.allow_deferred {
+                continue;
+            }
+            if let super::hooks::ConfiguredHookLocation::Repository { repo, path } =
+                &source.location
+            {
+                let Some(code_forge) = repository_forge_for_repo(repo) else {
+                    continue;
+                };
+                let identity = RepositoryIdentity {
+                    code_forge,
+                    repo_owner: repo.owner.clone(),
+                    repo_name: repo.repo.clone(),
+                };
+                if !eager_identities.contains(&identity.identity())
+                    && deferred_identities.contains(&identity.identity())
+                {
+                    deferred_hooks.push(super::environment_preparation::DeferredHookSpec {
+                        repo: identity,
+                        path: path.clone(),
+                        format: source.format,
+                        strict: source.policy.strict,
+                    });
+                }
+            }
+        }
         let policy = PreparationPolicy {
             task_id,
             execution_id,
             working_dir: working_dir.clone(),
             supports_deferred_repositories,
-            eager: records(&self.resolved_repos)?,
-            deferred: records(&self.deferred_repos)?,
+            eager,
+            deferred,
+            deferred_hooks,
         };
         policy.validate()?;
         self.preparation_policy = Some(policy);
@@ -677,7 +718,8 @@ async fn prepare_environment_impl(
     } else {
         setup_events
             .record_result(SetupStep::EnvironmentRepoClone, async {
-                clone_checkout_requests(&repository_clone_requests, working_dir, spawner).await
+                clone_checkout_requests(&repository_clone_requests, working_dir, spawner, true)
+                    .await
             })
             .await?
     };
@@ -1089,6 +1131,7 @@ pub(super) async fn clone_repos(
         &repository_clone_requests(repos, &[], false)?,
         working_dir,
         spawner,
+        false,
     )
     .await
     .map(|_| ())
@@ -1109,10 +1152,13 @@ fn build_checkout_helper_command(
             shell_escape_single_quotes(&path.to_string_lossy(), shell_type)
         )
     };
-    let prefix = if shell_type == ShellType::PowerShell {
-        "& "
+    // The release Windows CLI is a GUI-subsystem binary, and PowerShell only waits for one when
+    // its output is consumed by the pipeline. Without the trailing `| Out-Host` the block ends as
+    // soon as the helper is spawned and the driver reads the report file before it is written.
+    let (prefix, suffix) = if shell_type == ShellType::PowerShell {
+        ("& ", " | Out-Host")
     } else {
-        ""
+        ("", "")
     };
     let operation = if remove_origins_only {
         " --remove-origins-only"
@@ -1125,7 +1171,7 @@ fn build_checkout_helper_command(
         ""
     };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1329,6 +1375,139 @@ async fn execute_checkout_helper(
     })
 }
 
+async fn checkout_with_clone_retry<Execute, Execution>(
+    batch: &CheckoutBatch,
+    mut execute: Execute,
+    delay: impl Future<Output = ()>,
+) -> Result<CheckoutHelperResult, PrepareEnvironmentError>
+where
+    Execute: FnMut(CheckoutBatch) -> Execution,
+    Execution: Future<Output = Result<CheckoutHelperResult, PrepareEnvironmentError>>,
+{
+    let mut result = execute(batch.clone()).await?;
+    if result.command_result.exit_code == 0.into() {
+        return Ok(result);
+    }
+    let Some(report) = &mut result.report else {
+        return Ok(result);
+    };
+    let first_report_complete = report.outcomes.len() == batch.repositories.len();
+    let indexes = report
+        .failures()
+        .filter(|failure| failure.failure == Some(CheckoutFailureKind::Clone))
+        .map(|failure| failure.request_index)
+        .collect::<Vec<_>>();
+    if indexes.is_empty() {
+        return Ok(result);
+    }
+    let retry_batch = CheckoutBatch {
+        working_dir: batch.working_dir.clone(),
+        repositories: indexes
+            .iter()
+            .map(|&index| batch.repositories[index].clone())
+            .collect(),
+    };
+    let names = retry_batch
+        .repositories
+        .iter()
+        .map(|request| request.checkout_name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    safe_info!(
+        safe: ("Retrying {} environment clones once: reason=clone_failure", indexes.len()),
+        full: ("Retrying environment clones once: repos={names} reason=clone_failure")
+    );
+    delay.await;
+    let retry = execute(retry_batch).await;
+    let retry_ok = retry
+        .as_ref()
+        .is_ok_and(|retry| retry.command_result.exit_code == 0.into());
+    safe_info!(
+        safe: ("Environment clone retry finished: result_ok={retry_ok}"),
+        full: ("Environment clone retry finished: repos={names} result_ok={retry_ok}")
+    );
+    let retry_report_complete = merge_checkout_retry_report(report, retry?.report, &indexes);
+    annotate_clone_retry_failures(report, batch, &indexes, retry_report_complete);
+    if retry_ok
+        && retry_report_complete
+        && first_report_complete
+        && report.failures().next().is_none()
+    {
+        result.command_result.exit_code = 0.into();
+    }
+    Ok(result)
+}
+
+fn merge_checkout_retry_report(
+    report: &mut CheckoutReport,
+    retry_report: Option<CheckoutReport>,
+    indexes: &[usize],
+) -> bool {
+    let Some(retry_report) = retry_report.filter(|report| report.outcomes.len() == indexes.len())
+    else {
+        return false;
+    };
+    merge_clone_failure_identity(
+        &mut report.identity_diagnostics,
+        retry_report.identity_diagnostics,
+    );
+    report
+        .outcomes
+        .retain(|outcome| !indexes.contains(&outcome.request_index));
+    for mut outcome in retry_report.outcomes {
+        outcome.request_index = indexes[outcome.request_index];
+        report.outcomes.push(outcome);
+    }
+    true
+}
+
+fn merge_clone_failure_identity(
+    current: &mut Option<CloneFailureIdentityDiagnostics>,
+    latest: Option<CloneFailureIdentityDiagnostics>,
+) {
+    let Some(mut latest) = latest else {
+        return;
+    };
+    if let Some(previous) = current.take() {
+        latest.author = latest.author.or(previous.author);
+        for credential in previous.credentials {
+            if let Some(updated) = latest
+                .credentials
+                .iter_mut()
+                .find(|updated| updated.host == credential.host)
+            {
+                if updated.username.is_none() {
+                    updated.username = credential.username;
+                }
+            } else {
+                latest.credentials.push(credential);
+            }
+        }
+    }
+    *current = Some(latest);
+}
+
+fn annotate_clone_retry_failures(
+    report: &mut CheckoutReport,
+    batch: &CheckoutBatch,
+    indexes: &[usize],
+    retry_report_complete: bool,
+) {
+    let reason = if retry_report_complete {
+        "still failed"
+    } else {
+        "failed without a complete checkout report"
+    };
+    for outcome in &mut report.outcomes {
+        if indexes.contains(&outcome.request_index) && outcome.failure.is_some() {
+            outcome.diagnostics = format!(
+                "{}\n{}: clone was retried once and {reason}.",
+                outcome.diagnostics, batch.repositories[outcome.request_index].checkout_name
+            );
+        }
+    }
+}
+
 /// Runs `batch` through the checkout helper, returning its report, or `None` when the helper
 /// produced none. Per-request failures are left in the report. A helper still running at the
 /// deadline is interrupted, so the session is free for the run.
@@ -1373,6 +1552,7 @@ async fn clone_checkout_requests(
     repos: &[RepositoryCloneRequest],
     working_dir: &Path,
     spawner: &ModelSpawner<TerminalDriver>,
+    retry_clone_failures: bool,
 ) -> Result<EnvironmentSnapshot, PrepareEnvironmentError> {
     if repos.is_empty() {
         return Ok(EnvironmentSnapshot::empty());
@@ -1381,7 +1561,45 @@ async fn clone_checkout_requests(
     let CheckoutHelperResult {
         command_result,
         mut report,
-    } = execute_checkout_helper(&batch, false, false, spawner).await?;
+    } = if retry_clone_failures {
+        checkout_with_clone_retry(
+            &batch,
+            |batch| async move { execute_checkout_helper(&batch, false, false, spawner).await },
+            async {
+                Timer::after(CLONE_RETRY_DELAY).await;
+            },
+        )
+        .await?
+    } else {
+        execute_checkout_helper(&batch, false, false, spawner).await?
+    };
+    if command_result.exit_code != 0.into() {
+        let fallback_output = if report
+            .as_ref()
+            .is_some_and(|report| report.failures().next().is_some())
+        {
+            None
+        } else {
+            fetch_clone_failure_output(&command_result.block_id, spawner).await
+        };
+        return Err(checkout_failure_error(
+            repos,
+            report.take(),
+            fallback_output,
+        ));
+    }
+    let resolved_heads = report
+        .as_ref()
+        .map(|report| reported_resolved_heads(report, &batch))
+        .unwrap_or_default();
+    Ok(environment_snapshot(repos, working_dir, &resolved_heads))
+}
+
+fn checkout_failure_error(
+    repos: &[RepositoryCloneRequest],
+    mut report: Option<CheckoutReport>,
+    fallback_output: Option<String>,
+) -> PrepareEnvironmentError {
     let identity_diagnostics = report
         .as_mut()
         .and_then(|report| report.identity_diagnostics.take())
@@ -1390,57 +1608,50 @@ async fn clone_checkout_requests(
         .as_ref()
         .map(|report| report.failures().collect::<Vec<_>>())
         .filter(|failures| !failures.is_empty());
-    if command_result.exit_code != 0.into() {
-        let failed_requests = match &failures {
-            Some(failures) => failures
-                .iter()
-                .map(|failure| &repos[failure.request_index])
-                .collect(),
-            None => repos.iter().collect::<Vec<_>>(),
-        };
-        let repo_name = failed_requests
+    let failed_requests = match &failures {
+        Some(failures) => failures
             .iter()
-            .map(|request| request.remote.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if let Some(failures) = &failures
-            && failures
-                .iter()
-                .all(|failure| failure.failure == Some(CheckoutFailureKind::Checkout))
-        {
-            return Err(PrepareEnvironmentError::CheckoutFailed {
-                repo_name,
-                checkout_ref: failed_requests
-                    .iter()
-                    .filter_map(|request| request.checkout.as_ref())
-                    .map(RepositoryHeadRef::value)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                identity_diagnostics,
-            });
-        }
-        let output = match failures {
-            Some(failures) => Some(failure_output::prepare_failure_output(
-                &failures
-                    .iter()
-                    .map(|failure| failure.diagnostics.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
-            )),
-            None => fetch_clone_failure_output(&command_result.block_id, spawner).await,
-        };
-        return Err(PrepareEnvironmentError::CloneRepo {
+            .map(|failure| &repos[failure.request_index])
+            .collect(),
+        None => repos.iter().collect::<Vec<_>>(),
+    };
+    let repo_name = failed_requests
+        .iter()
+        .map(|request| request.remote.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if let Some(failures) = &failures
+        && failures
+            .iter()
+            .all(|failure| failure.failure == Some(CheckoutFailureKind::Checkout))
+    {
+        return PrepareEnvironmentError::CheckoutFailed {
             repo_name,
-            output,
+            checkout_ref: failed_requests
+                .iter()
+                .filter_map(|request| request.checkout.as_ref())
+                .map(RepositoryHeadRef::value)
+                .collect::<Vec<_>>()
+                .join(", "),
             identity_diagnostics,
-        });
+        };
     }
-    let resolved_heads = report
-        .as_ref()
-        .map(|report| reported_resolved_heads(report, &batch))
-        .unwrap_or_default();
-    Ok(environment_snapshot(repos, working_dir, &resolved_heads))
+    let output = match failures {
+        Some(failures) => Some(failure_output::prepare_failure_output(
+            &failures
+                .iter()
+                .map(|failure| failure.diagnostics.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+        )),
+        None => fallback_output,
+    };
+    PrepareEnvironmentError::CloneRepo {
+        repo_name,
+        output,
+        identity_diagnostics,
+    }
 }
 
 /// Register a cloned source repository with `DetectedRepositories` so that the

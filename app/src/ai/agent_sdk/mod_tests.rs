@@ -66,6 +66,101 @@ use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 
 #[test]
+fn git_identity_bootstrap_covers_empty_credentials_and_skipped_authentication() {
+    for scenario in ["empty", "refresh-disabled", "no-workload-token"] {
+        let home = tempfile::tempdir().unwrap();
+        let mut command = ProcessCommand::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        command.creation_flags(0);
+        let output = command
+            .args([
+                "--exact",
+                "ai::agent_sdk::tests::git_identity_bootstrap_subprocess",
+                "--nocapture",
+            ])
+            .current_dir(home.path())
+            .env("WARP_TEST_GIT_IDENTITY_BOOTSTRAP", scenario)
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+            .env("WARP_GITHUB_CREDENTIAL_MODE", "legacy")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("WARP_ISOLATION_PLATFORM", "docker")
+            .env(
+                "WARP_WORKLOAD_TOKEN",
+                if scenario == "no-workload-token" {
+                    ""
+                } else {
+                    "test-workload-token"
+                },
+            )
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{scenario}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn git_identity_bootstrap_subprocess() {
+    let Ok(scenario) = std::env::var("WARP_TEST_GIT_IDENTITY_BOOTSTRAP") else {
+        return;
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let credentials = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".into(),
+            "TaskGitCredentials".into(),
+        ))
+        .with_status(200)
+        .with_body(
+            json!({"data": {"taskGitCredentials": {
+                "__typename": "TaskGitCredentialsOutput", "credentials": [], "failedHosts": []
+            }}})
+            .to_string(),
+        )
+        .expect(usize::from(scenario == "empty"))
+        .create();
+    App::test((), |mut app| async move {
+        let _refresh =
+            FeatureFlag::GitCredentialRefresh.override_enabled(scenario != "refresh-disabled");
+        app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+        let runner = app.add_singleton_model(|_| AgentDriverRunner);
+        let foreground = runner.update(&mut app, |_, ctx| ctx.spawner());
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _enter = runtime.enter();
+
+        AgentDriverRunner::bootstrap_git_credentials_for_task(
+            &foreground,
+            TASK_ID,
+            false,
+            false,
+            super::GitHubCredentialMode::Legacy,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            super::driver::git_credentials::global_git_identity(),
+            Some(("Warp".into(), "agent@warp.dev".into()))
+        );
+    });
+    credentials.assert();
+}
+
+#[test]
 fn paired_execution_launch_keeps_inventory_separate_from_eager_membership() {
     let sha = "0123456789abcdef0123456789abcdef01234567";
     App::test((), |mut app| async move {
@@ -99,7 +194,6 @@ fn paired_execution_launch_keeps_inventory_separate_from_eager_membership() {
                 }],
                 "setupCommands": ["prepare-workspace"], "sessionSharingAcls": [],
                 "skipInitialTurn": true, "snapshotDisabled": true, "agentHookSources": [],
-                "experimentalJson": null,
             }))
             .unwrap();
             let (options, _, _, _) = app.update(|ctx| {
@@ -226,7 +320,6 @@ fn paired_execution_rejects_a_different_task_or_execution() {
                 "deferredRepositories": [],
                 "setupCommands": [], "sessionSharingAcls": [],
                 "skipInitialTurn": false, "snapshotDisabled": false, "agentHookSources": [],
-                "experimentalJson": null,
             }))
             .unwrap();
             let result = app.update(|ctx| {
@@ -260,7 +353,6 @@ fn execution_config_with_hooks(hooks: serde_json::Value) -> serde_json::Value {
         "computerUseEnabled": false, "repositories": [], "deferredRepositories": [],
         "setupCommands": [], "sessionSharingAcls": [],
         "skipInitialTurn": false, "snapshotDisabled": false, "agentHookSources": hooks,
-        "experimentalJson": null,
     })
 }
 
@@ -301,7 +393,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": ".cursor",
                     "level": "AGENT",
                     "strict": true,
-                    "onAsk": "FAIL_RUN"
+                    "onAsk": "FAIL_RUN",
+                    "allowDeferred": false
                 },
                 {
                     "format": "CURSOR",
@@ -309,7 +402,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": "/etc/acme/hooks",
                     "level": "FACTORY",
                     "strict": false,
-                    "onAsk": "DENY"
+                    "onAsk": "DENY",
+                    "allowDeferred": false
                 }
             ])),
         )
@@ -336,6 +430,7 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                         strict: true,
                         on_ask: ai::hooks::HookOnAsk::FailRun,
                     },
+                    allow_deferred: false,
                 },
                 super::driver::hooks::ConfiguredHookSource {
                     format: ai::hooks::HookFormat::Cursor,
@@ -344,29 +439,9 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     },
                     kind: ai::hooks::HookSourceKind::FactoryWide,
                     policy: ai::hooks::HookSourcePolicy::default(),
+                    allow_deferred: false,
                 },
             ]
-        );
-    });
-}
-
-/// A run's Factory experiment values reach the driver from the execution configuration, so a run
-/// that bootstraps this way opts into the same experiments as one that reads its task.
-#[test]
-fn execution_experiment_values_reach_the_driver() {
-    App::test((), |mut app| async move {
-        let options = options_for(&mut app, execution_config_with_hooks(json!([]))).unwrap();
-        assert_eq!(options.experimental, None);
-
-        let mut config = execution_config_with_hooks(json!([]));
-        config["experimentalJson"] = json!(r#"{"skillsListingDeltas":true}"#);
-        let options = options_for(&mut app, config).unwrap();
-        assert_eq!(
-            options.experimental,
-            Some(serde_json::Map::from_iter([(
-                "skillsListingDeltas".to_owned(),
-                json!(true)
-            )]))
         );
     });
 }
@@ -387,7 +462,8 @@ fn an_unknown_hook_value_fails_the_execution() {
                 "path": "/etc/acme/hooks",
                 "level": "AGENT",
                 "strict": false,
-                "onAsk": "DENY"
+                "onAsk": "DENY",
+                "allowDeferred": false
             });
             let mut unknown = known.clone();
             unknown[field] = json!(value);
@@ -409,6 +485,7 @@ fn an_unknown_hook_value_fails_the_execution() {
 #[test]
 fn paired_execution_keeps_captured_capability_after_runtime_flag_changes() {
     for scenario in ["eager", "deferred", "empty", "non-factory", "missing"] {
+        let home = tempfile::tempdir().unwrap();
         let output = ProcessCommand::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -416,6 +493,9 @@ fn paired_execution_keeps_captured_capability_after_runtime_flag_changes() {
                 "--nocapture",
             ])
             .env("WARP_TEST_DEFERRED_CAPABILITY_BOOTSTRAP", scenario)
+            .env("HOME", home.path())
+            .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+            .env("WARP_GITHUB_CREDENTIAL_MODE", "legacy")
             .env(
                 "WARP_FACTORY_ID",
                 if scenario == "non-factory" {
@@ -470,7 +550,6 @@ fn deferred_capability_bootstrap_subprocess() {
         "factoryBranch": null, "computerUseEnabled": false, "repositories": eager,
         "setupCommands": [], "sessionSharingAcls": [],
         "skipInitialTurn": false, "snapshotDisabled": false, "agentHookSources": [],
-        "experimentalJson": null,
     });
     if supports_deferred_repositories && scenario != "missing" {
         config["deferredRepositories"] = deferred;
@@ -1057,7 +1136,7 @@ fn legacy_execution_launch_skips_bootstrap_and_reports_team_metadata_refresh_fai
             .withf(
                 |task_id,
                  task_state,
-                 session_id,
+                 session_id, _,
                  conversation_id,
                  status_message,
                  session_debug_until,
@@ -1074,7 +1153,7 @@ fn legacy_execution_launch_skips_bootstrap_and_reports_team_metadata_refresh_fai
                         && debug_agent_active.is_none()
                 },
             )
-            .returning(|_, _, _, _, _, _, _| Ok(()));
+            .returning(|_, _, _, _, _, _, _, _| Ok(()));
         let ai_client: Arc<dyn AIClient> = Arc::new(ai_client);
 
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
@@ -1786,7 +1865,8 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
             "path": ".cursor",
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]));
         config["repositories"] = json!([{
             "forge": "GITHUB", "owner": "acme", "name": "api",

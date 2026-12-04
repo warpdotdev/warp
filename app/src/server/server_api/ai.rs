@@ -464,6 +464,17 @@ pub struct AgentMessageHeader {
     pub read_at: Option<String>,
 }
 
+#[cfg(not(target_family = "wasm"))]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct UndeliveredAgentMessage {
+    pub message_id: String,
+    pub sender_run_id: String,
+    pub subject: String,
+    pub body: String,
+    pub sent_at: String,
+    pub delegated_github_coauthor_user_uid: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentRunEvent {
     #[serde(flatten)]
@@ -1694,6 +1705,7 @@ pub trait AIClient: 'static + Send + Sync {
         task_id: AmbientAgentTaskId,
         task_state: Option<AgentTaskState>,
         session_id: Option<session_sharing_protocol::common::SessionId>,
+        session_started_at: Option<DateTime<Utc>>,
         conversation_id: Option<String>,
         status_message: Option<TaskStatusUpdate>,
         session_debug_until: Option<DateTime<Utc>>,
@@ -2109,6 +2121,7 @@ impl ServerApi {
         let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
             execution_id: execution_id.to_string().into(),
             supports_deferred_repositories,
+            supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
             secrets_input: TaskSecretsInput {
                 task_id: task_id.to_string().into(),
                 workload_token,
@@ -2131,6 +2144,10 @@ impl ServerApi {
                 return Err(anyhow!("Unknown execution task response"));
             }
         };
+        *self.session_message_task.lock() = config
+            .session_agent_messages
+            .unwrap_or(false)
+            .then(|| task_id.to_owned());
         Ok(ExecutionBootstrapData {
             config,
             secrets: super::managed_secrets::task_secrets_from_result(response.task_secrets),
@@ -2186,6 +2203,21 @@ impl ServerApi {
             .await?;
         let response = response.json::<Vec<AgentMessageHeader>>().await?;
         Ok(response)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) async fn list_undelivered_agent_messages_for_task(
+        &self,
+        task_id: &AmbientAgentTaskId,
+    ) -> anyhow::Result<Vec<UndeliveredAgentMessage>> {
+        self.get_public_api_response_for_task(
+            task_id,
+            &format!("agent/messages/{task_id}?undelivered=true&include_body=true&limit=100"),
+        )
+        .await?
+        .json()
+        .await
+        .map_err(Into::into)
     }
 
     pub(crate) async fn mark_message_delivered_for_task(
@@ -2802,7 +2834,7 @@ impl AIClient for ServerApi {
                 }
                 Ok(node_results)
             }
-            UpdateMerkleTreeResult::UpdateMerkleTreeError(e) => Err(anyhow!(e.error)),
+            UpdateMerkleTreeResult::UpdateMerkleTreeError(e) => Err(anyhow!(e.message)),
             UpdateMerkleTreeResult::UserFacingError(e) => {
                 Err(anyhow!(get_user_facing_error_message(e)))
             }
@@ -2838,7 +2870,7 @@ impl AIClient for ServerApi {
                 }
                 Ok(results)
             }
-            GenerateCodeEmbeddingsResult::GenerateCodeEmbeddingsError(e) => Err(anyhow!(e.error)),
+            GenerateCodeEmbeddingsResult::GenerateCodeEmbeddingsError(e) => Err(anyhow!(e.message)),
             GenerateCodeEmbeddingsResult::UserFacingError(e) => {
                 Err(anyhow!(get_user_facing_error_message(e)))
             }
@@ -2982,6 +3014,7 @@ impl AIClient for ServerApi {
         task_id: AmbientAgentTaskId,
         task_state: Option<AgentTaskState>,
         session_id: Option<session_sharing_protocol::common::SessionId>,
+        session_started_at: Option<DateTime<Utc>>,
         conversation_id: Option<String>,
         status_message: Option<TaskStatusUpdate>,
         session_debug_until: Option<DateTime<Utc>>,
@@ -2992,6 +3025,7 @@ impl AIClient for ServerApi {
                 task_id: task_id.to_string().into(),
                 task_state,
                 session_id: session_id.map(|id| id.to_string().into()),
+                session_started_at: session_started_at.map(Into::into),
                 conversation_id: conversation_id.map(|id| id.into()),
                 status_message: status_message.map(agent_task_status_message_input),
                 session_debug_until: session_debug_until.map(Into::into),
@@ -4440,7 +4474,7 @@ impl StoreClient for ServerApi {
                 }
                 Ok(node_results)
             }
-            SyncMerkleTreeResult::SyncMerkleTreeError(e) => Err(anyhow!(e.error).into()),
+            SyncMerkleTreeResult::SyncMerkleTreeError(e) => Err(anyhow!(e.message).into()),
             SyncMerkleTreeResult::UserFacingError(e) => {
                 Err(anyhow!(get_user_facing_error_message(e)).into())
             }
@@ -4467,7 +4501,7 @@ impl StoreClient for ServerApi {
                 .into_iter()
                 .map(|fragment| fragment.try_into())
                 .collect::<Result<Vec<_>, _>>()?),
-            RerankFragmentsResult::RerankFragmentsError(e) => Err(anyhow!(e.error).into()),
+            RerankFragmentsResult::RerankFragmentsError(e) => Err(anyhow!(e.message).into()),
             RerankFragmentsResult::UserFacingError(e) => {
                 Err(anyhow!(get_user_facing_error_message(e)).into())
             }
@@ -4502,7 +4536,7 @@ impl StoreClient for ServerApi {
                 Err(anyhow!(get_user_facing_error_message(e)).into())
             }
             GetRelevantFragmentsResult::GetRelevantFragmentsError(e) => {
-                Err(anyhow!(e.error).into())
+                Err(anyhow!(e.message).into())
             }
             GetRelevantFragmentsResult::Unknown => {
                 Err(anyhow!("failed to get relevant fragments").into())

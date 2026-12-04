@@ -1,10 +1,12 @@
+use std::path::Path;
+
 use computer_use::{Action, Key, MouseButton, Vector2I};
 
 use super::*;
-use crate::RecordingDestination;
 use crate::coords::{Point, ScreenGeometry};
 use crate::keys::{KeyDialect, parse_chord};
 use crate::test_util::{FakeActorLog, FakeRecorder, synthetic_screenshot, test_config};
+use crate::{RecordingDestination, ScreenshotDestination};
 
 fn session(log: &FakeActorLog) -> Session {
     Session::new(test_config(), log.factory(), Box::new(FakeRecorder))
@@ -302,7 +304,7 @@ async fn cursor_position_is_reported_in_screenshot_coordinates() {
     assert!(output.image.is_none());
 }
 
-fn recording_session(log: &FakeActorLog, recordings: &std::path::Path) -> Session {
+fn recording_session(log: &FakeActorLog, recordings: &Path) -> Session {
     let config = ComputerUseMcpConfig {
         recording: Some(RecordingDestination::Directory(recordings.to_owned())),
         ..test_config()
@@ -421,4 +423,84 @@ async fn failing_to_stop_a_recording_ends_it() {
     );
     assert!(session.active_recording().is_none());
     assert!(session.finish_recording().await.is_none());
+}
+
+fn report_screenshot() -> SessionCommand {
+    SessionCommand::ReportScreenshot {
+        description: "Settings page".to_owned(),
+    }
+}
+
+fn reporting_session(log: &FakeActorLog, cli: &Path) -> Session {
+    let config = ComputerUseMcpConfig {
+        screenshots: Some(ScreenshotDestination {
+            cli: cli.to_owned(),
+            run_id: "run-1".to_owned(),
+        }),
+        ..test_config()
+    };
+    Session::new(config, log.factory(), Box::new(FakeRecorder))
+}
+
+#[tokio::test]
+async fn reporting_a_screenshot_requires_a_run() {
+    let log = FakeActorLog::default();
+    let mut session = session(&log);
+    session.handle(ToolRequest::Screenshot, true).await.unwrap();
+
+    let error = session.execute(report_screenshot()).await.unwrap_err();
+
+    assert_eq!(error.to_string(), "Reporting screenshots is disabled.");
+}
+
+#[tokio::test]
+async fn reporting_before_any_image_was_returned_finds_no_screenshot() {
+    let log = FakeActorLog::default();
+    let mut session = reporting_session(&log, Path::new("/nonexistent/oz"));
+    // The click captures the screen to learn its geometry, but returns no image to the model.
+    session.handle(click(1, 1), false).await.unwrap();
+
+    let error = session.execute(report_screenshot()).await.unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "No screenshot found: no tool call in this session has returned an image yet. Take a \
+         screenshot, then report it."
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reporting_publishes_the_last_image_returned_even_from_zoom() {
+    use crate::test_util::{REGION_IMAGE, REPORT_SCREENSHOT_CLI_BODY, fake_cli};
+
+    let temp = tempfile::tempdir().unwrap();
+    let cli = fake_cli(temp.path(), REPORT_SCREENSHOT_CLI_BODY);
+    let log = FakeActorLog::default();
+    let mut session = reporting_session(&log, &cli);
+    session.handle(ToolRequest::Screenshot, true).await.unwrap();
+    session
+        .handle(
+            ToolRequest::Zoom {
+                top_left: Point { x: 0, y: 0 },
+                bottom_right: Point { x: 50, y: 50 },
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    // A call that returns no image leaves the zoom as the last image the model saw.
+    session.handle(click(1, 1), false).await.unwrap();
+
+    let reported = session.execute(report_screenshot()).await.unwrap();
+
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&reported.text).unwrap(),
+        serde_json::json!({ "status": "uploaded", "artifact_uid": "artifact-123" })
+    );
+    assert!(reported.image.is_none());
+    assert_eq!(
+        std::fs::read(temp.path().join("reported-image")).unwrap(),
+        REGION_IMAGE
+    );
 }

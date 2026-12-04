@@ -28,8 +28,9 @@ pub use model::{
     HookDiagnostic, HookEffects, HookEnvelope, HookExecutionHost, HookFormat, HookOnAsk,
     HookPayload, HookReason, HookSourceId, HookSourceKind, HookSourceLocation, HookSourcePolicy,
     HookSurface, HookTurnId, HookVerdict, MalformedOutputPolicy, MatcherTarget, MergedEffects,
-    PermissionFacts, PromptProvenance, RunMetadata, TurnStopStatus, UnsupportedEffect,
-    reduce_effects, validate_capabilities,
+    PermissionFacts, PromptAttachment, PromptAttachmentKind, PromptProvenance, RunMetadata,
+    SubagentExecutionMode, SubagentLaunch, TurnStopStatus, UnsupportedEffect, reduce_effects,
+    validate_capabilities,
 };
 pub use notices::{HookMessenger, HookNotice, HookNoticeKind, LogOnlyMessenger};
 pub use permission::{
@@ -42,5 +43,8 @@ pub use runner::{
     HookInvocation, HookProcessOutcome, HookRunner, PathCapture, ProcessExit, UnavailableRunner,
 };
 #[cfg(feature = "local_fs")]
-pub use sources::load_explicit_sources;
+pub use sources::{
+    DeferredActivationOutcome, activate_deferred_sources, load_explicit_sources, load_manifest,
+    validate_explicit_source,
+};
 pub use sources::{ExplicitHookSource, SourceLoadFailure};

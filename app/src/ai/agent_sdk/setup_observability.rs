@@ -364,6 +364,8 @@ pub(crate) enum SetupStep {
     EnvironmentSkillLoading,
     GlobalSkillLoading,
     SkillsDirsLoading,
+    /// Registers skill files a standby already read, under the assigned run's listing mode.
+    SkillRegistration,
     SkillReferenceResolution,
     ConversationResumeLoading,
     /// Reading a third-party harness's launch files into the file cache, in the background
@@ -374,6 +376,8 @@ pub(crate) enum SetupStep {
     /// conversation binding and first-turn setup for ACP harnesses.
     ThirdPartyHarnessStart,
     ThirdPartyHarnessExternalConversation,
+    ClaudeMessageBridge,
+    ClaudeCommandStart,
     /// Sub-steps of [`SetupStep::ThirdPartyHarnessPreparation`] that track plugin
     /// install/update latency and reliability individually.
     ThirdPartyHarnessPreparationNotificationPluginInstall,
@@ -431,12 +435,16 @@ impl SetupStep {
             // Session ACLs name the requester, who is unknown before a claim.
             | Self::SharedSessionEstablishment
             | Self::ConversationResumeLoading
+            // The listing mode comes from the assigned run's configuration.
+            | Self::SkillRegistration
             // Skill references are checked out with the claimed task's credentials.
             | Self::SkillReferenceResolution
             // Third-party harness setup needs the assigned run, so standby defers these steps.
             | Self::ThirdPartyHarnessPreparation
             | Self::ThirdPartyHarnessStart
             | Self::ThirdPartyHarnessExternalConversation
+            | Self::ClaudeMessageBridge
+            | Self::ClaudeCommandStart
             | Self::ThirdPartyHarnessPreparationNotificationPluginInstall
             | Self::ThirdPartyHarnessPreparationNotificationPluginUpdate
             | Self::ThirdPartyHarnessPreparationPlatformPluginInstall
@@ -525,6 +533,9 @@ impl SetupStep {
             Self::SkillsDirsLoading => {
                 span_and_name!("setup_skills_dirs_loading")
             }
+            Self::SkillRegistration => {
+                span_and_name!("setup_skill_registration")
+            }
             Self::SkillReferenceResolution => {
                 span_and_name!("setup_skill_reference_resolution")
             }
@@ -543,6 +554,8 @@ impl SetupStep {
             Self::ThirdPartyHarnessExternalConversation => {
                 span_and_name!("setup_third_party_harness_external_conversation")
             }
+            Self::ClaudeMessageBridge => span_and_name!("setup_claude_message_bridge"),
+            Self::ClaudeCommandStart => span_and_name!("setup_claude_command_start"),
             Self::ThirdPartyHarnessPreparationNotificationPluginInstall => {
                 span_and_name!("setup_third_party_harness_preparation_notification_plugin_install")
             }

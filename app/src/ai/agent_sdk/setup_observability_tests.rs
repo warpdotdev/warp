@@ -41,6 +41,7 @@ const EXPECTED: &[(SetupStep, SetupScope)] = &[
     (SetupStep::TaskDataFetch, SetupScope::Run),
     (SetupStep::SharedSessionEstablishment, SetupScope::Run),
     (SetupStep::ConversationResumeLoading, SetupScope::Run),
+    (SetupStep::SkillRegistration, SetupScope::Run),
     (SetupStep::SkillReferenceResolution, SetupScope::Run),
     (SetupStep::ThirdPartyHarnessPreparation, SetupScope::Run),
     (SetupStep::ThirdPartyHarnessStart, SetupScope::Run),
@@ -48,6 +49,8 @@ const EXPECTED: &[(SetupStep, SetupScope)] = &[
         SetupStep::ThirdPartyHarnessExternalConversation,
         SetupScope::Run,
     ),
+    (SetupStep::ClaudeMessageBridge, SetupScope::Run),
+    (SetupStep::ClaudeCommandStart, SetupScope::Run),
     (
         SetupStep::ThirdPartyHarnessPreparationNotificationPluginInstall,
         SetupScope::Run,

@@ -513,26 +513,40 @@ impl HarnessRunner for ClaudeHarnessRunner {
                 id
             }
         };
-        self.start_parent_bridge(foreground)
-            .await
-            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        log::info!("Claude harness startup: stage=message_bridge event=started");
+        setup_events
+            .record_result(SetupStep::ClaudeMessageBridge, async {
+                self.start_parent_bridge(foreground)
+                    .await
+                    .map_err(AgentDriverError::ConfigBuildFailed)
+            })
+            .await?;
+        log::info!("Claude harness startup: stage=message_bridge event=completed");
 
         let command = self.command.clone();
         let terminal_driver = self.terminal_driver.clone();
-        let command_handle = match foreground
-            .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+        log::info!("Claude harness startup: stage=command_start event=started");
+        let command_handle = setup_events
+            .record_result(SetupStep::ClaudeCommandStart, async {
+                let command_handle = match foreground
+                    .spawn(move |_, ctx| {
+                        terminal_driver
+                            .update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+                    })
+                    .await??
+                    .await
+                {
+                    Ok(command_handle) => command_handle,
+                    Err(err) => {
+                        self.cleanup_parent_bridge(false)
+                            .map_err(AgentDriverError::ConfigBuildFailed)?;
+                        return Err(err);
+                    }
+                };
+                Ok(command_handle)
             })
-            .await??
-            .await
-        {
-            Ok(command_handle) => command_handle,
-            Err(err) => {
-                self.cleanup_parent_bridge(false)
-                    .map_err(AgentDriverError::ConfigBuildFailed)?;
-                return Err(err);
-            }
-        };
+            .await?;
+        log::info!("Claude harness startup: stage=command_start event=completed");
 
         // Only store conversation info once the CLI command has started.
         *self.state.lock() = ClaudeRunnerState::Running {
@@ -830,9 +844,44 @@ fn prepare_claude_settings(claude_settings_path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Makes Manual (`default`) the permission mode Claude sessions start in, unless the settings
+/// already choose one.
+pub(crate) fn default_claude_sessions_to_manual_permission_mode() -> Result<()> {
+    set_manual_permission_mode_if_unset(&claude_config_dir()?.join(CLAUDE_SETTINGS_FILE_NAME))
+}
+
+fn set_manual_permission_mode_if_unset(claude_settings_path: &Path) -> Result<()> {
+    let mut settings: Map<String, Value> = read_json_file_or_default(claude_settings_path)?;
+    let Some(permissions) = settings
+        .entry(CLAUDE_PERMISSIONS_SETTING)
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+    else {
+        log::warn!("Claude settings `permissions` is not an object; leaving its mode unset");
+        return Ok(());
+    };
+    if permissions.contains_key(CLAUDE_DEFAULT_MODE_SETTING) {
+        return Ok(());
+    }
+    // With no mode configured, claude-agent-acp starts a session in Auto, where Claude Code
+    // decides on tool calls itself instead of asking its client for permission.
+    permissions.insert(
+        CLAUDE_DEFAULT_MODE_SETTING.to_owned(),
+        Value::String(CLAUDE_MANUAL_PERMISSION_MODE.to_owned()),
+    );
+    write_json_file(
+        claude_settings_path,
+        &settings,
+        "Failed to serialize Claude settings",
+    )
+}
+
 const ANTHROPIC_API_KEY_ENV: &str = "ANTHROPIC_API_KEY";
 const CLAUDE_JSON_FILE_NAME: &str = ".claude.json";
 const CLAUDE_SETTINGS_FILE_NAME: &str = "settings.json";
+const CLAUDE_PERMISSIONS_SETTING: &str = "permissions";
+const CLAUDE_DEFAULT_MODE_SETTING: &str = "defaultMode";
+const CLAUDE_MANUAL_PERMISSION_MODE: &str = "default";
 const ANTHROPIC_API_KEY_SUFFIX_LEN: usize = 20;
 
 #[derive(Default, Deserialize, Serialize, Debug)]
