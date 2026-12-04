@@ -6,7 +6,7 @@ use warp_core::features::FeatureFlag;
 use warp_multi_agent_api as api;
 
 use super::convert_to::convert_input;
-use super::{ConvertToAPITypeError, RequestParams, ResponseStream};
+use super::{ConvertToAPITypeError, InvalidConversationId, RequestParams, ResponseStream};
 use crate::ai::agent::redaction;
 use crate::ai::blocklist::video_recording_enabled;
 use crate::server::server_api::{AIApiError, ServerApi};
@@ -189,8 +189,8 @@ async fn convert_multi_agent_client_error(
         warp_multi_agent_client::Error::ProtobufDecode(error) => {
             AIApiError::Other(anyhow::Error::from(error))
         }
-        error @ warp_multi_agent_client::Error::InvalidConversationId => {
-            AIApiError::Other(anyhow::Error::from(error))
+        warp_multi_agent_client::Error::InvalidConversationId => {
+            AIApiError::Other(InvalidConversationId.into())
         }
         warp_multi_agent_client::Error::EventSource(error) => {
             AIApiError::from_stream_error("GenerateMultiAgentOutput", *error).await

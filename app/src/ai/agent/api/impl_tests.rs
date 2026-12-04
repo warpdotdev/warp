@@ -3,13 +3,25 @@ use warp_core::features::FeatureFlag;
 use warp_multi_agent_api as api;
 
 use super::{
-    api_keys_with_warp_credit_fallback_setting, get_supported_cli_agent_tools, get_supported_tools,
-    supports_orchestration_v2,
+    api_keys_with_warp_credit_fallback_setting, convert_multi_agent_client_error,
+    get_supported_cli_agent_tools, get_supported_tools, supports_orchestration_v2,
 };
-use crate::ai::agent::api::RequestParams;
+use crate::ai::agent::api::{InvalidConversationId, RequestParams};
 use crate::ai::blocklist::SessionContext;
 use crate::ai::llms::LLMId;
+use crate::server::server_api::AIApiError;
 use crate::terminal::model::session::SessionType;
+
+#[tokio::test]
+async fn invalid_conversation_id_remains_classified_after_conversion() {
+    let error =
+        convert_multi_agent_client_error(warp_multi_agent_client::Error::InvalidConversationId)
+            .await;
+
+    assert!(
+        matches!(error.as_ref(), AIApiError::Other(error) if error.is::<InvalidConversationId>())
+    );
+}
 
 fn request_params_with_ask_user_question_enabled(ask_user_question_enabled: bool) -> RequestParams {
     let model = LLMId::from("test-model");
