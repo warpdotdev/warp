@@ -265,11 +265,11 @@ fn charged_usage_metadata()
                                 input: 1000,
                                 ..Default::default()
                             }),
-                            token_cost: Some(api::TokenCost {
+                            cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
                                 input_cost_in_cents: 45.0,
                                 input_cost_in_credits: 4.5,
                                 ..Default::default()
-                            }),
+                            })),
                             ..Default::default()
                         },
                     )]),

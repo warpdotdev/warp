@@ -387,11 +387,11 @@ fn inference_usage(
             output: output_tokens,
             ..Default::default()
         }),
-        token_cost: Some(api::TokenCost {
+        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
             input_cost_in_cents,
             output_cost_in_cents,
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     }
 }
@@ -418,6 +418,36 @@ fn single_model_usage(
         model_id.to_string(),
         inference_usage(input_tokens, 0, input_cost_in_cents, 0.0),
     )])
+}
+
+#[test]
+fn sum_charged_usage_by_key_excludes_estimated_token_cost() {
+    let mut inference = inference_usage(100, 20, 0.0, 0.0);
+    inference.cost = Some(api::inference_usage::Cost::EstimatedTokenCost(
+        api::TokenCost {
+            input_cost_in_cents: 10.0,
+            input_cost_in_credits: 5.0,
+            ..Default::default()
+        },
+    ));
+    inference.web_search_cost_in_cents = 0.5;
+    inference.web_search_cost_in_credits = 0.25;
+    let messages = [request_metadata_message(api::RequestCharges {
+        usage_by_category: HashMap::from([(
+            PRIMARY_AGENT_CATEGORY.to_string(),
+            charged_usage(
+                HashMap::new(),
+                HashMap::from([("model".to_string(), inference)]),
+                HashMap::new(),
+            ),
+        )]),
+    })];
+
+    let sums = sum_charged_usage_by_key(messages.iter());
+    let usage = &sums[&ModelChargeKey::Standard("model".into())];
+
+    assert_eq!(usage.tokens(), 120);
+    assert_eq!(usage.cost(), CostValue::new(0.25, 0.5));
 }
 
 #[test]
@@ -883,10 +913,10 @@ fn primary_agent_charges(charged: api::ChargedUsage) -> api::RequestCharges {
 
 fn inference_usage_with_credits(input_cost_in_credits: f32) -> api::InferenceUsage {
     api::InferenceUsage {
-        token_cost: Some(api::TokenCost {
+        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
             input_cost_in_credits,
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     }
 }
