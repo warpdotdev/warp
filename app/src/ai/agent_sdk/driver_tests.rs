@@ -4162,13 +4162,21 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
         .expect(1)
         .create();
     App::test((), |mut app| async move {
-        initialize_workspace_test_app(&mut app);
+        initialize_app_for_terminal_view(&mut app);
         let root = TempDir::new().unwrap();
         let mut options = crate::ai::agent_sdk::tests::agent_driver_options();
         options.working_dir = root.path().to_path_buf();
         options.selected_harness = Harness::Codex;
         options.harness_transport = HarnessTransport::Acp;
-        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
+        let terminal = add_window_with_terminal(&mut app, None);
+        let driver = app.update(|ctx| {
+            AgentDriver::create_with_terminal_factory(options, ctx, |_, ctx| {
+                Ok(super::terminal::TerminalDriver::create_from_existing_view(
+                    terminal, ctx,
+                ))
+            })
+            .unwrap()
+        });
         let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
         let HarnessKind::ThirdParty(harness) =
             harness_kind(Harness::Codex, HarnessTransport::Acp).unwrap()
