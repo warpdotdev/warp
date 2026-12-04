@@ -8961,9 +8961,14 @@ fn paste_raw_image_clipboard_in_cli_agent_sends_correct_bytes() {
 #[test]
 #[cfg(not(windows))]
 fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
-    fn run(socket_path: Option<PathBuf>) -> Vec<Vec<u8>> {
+    fn run(
+        socket_path: Option<PathBuf>,
+        action: TerminalAction,
+        kitty_keyboard: bool,
+    ) -> Vec<Vec<u8>> {
         App::test((), move |mut app| async move {
             initialize_app_for_terminal_view(&mut app);
+            let _kitty = FeatureFlag::KittyKeyboardProtocol.override_enabled(true);
             app.add_singleton_model(|_| ToastStack);
             let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
@@ -9016,6 +9021,10 @@ fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
                     let mut model = view.model.lock();
                     model.simulate_long_running_block(CLIAgent::Claude.command_prefix(), "");
                     model.set_mode(ansi::Mode::BracketedPaste);
+                    if kitty_keyboard {
+                        // What Claude Code sends to push the kitty disambiguate flag.
+                        model.process_bytes("\x1b[>1u");
+                    }
                 }
 
                 ctx.clipboard().write(ClipboardContent {
@@ -9027,17 +9036,49 @@ fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
                     ..Default::default()
                 });
 
-                view.handle_action(&TerminalAction::Paste, ctx);
+                view.handle_action(&action, ctx);
             });
 
             pty_writes.borrow().clone()
         })
     }
 
-    // The upload is async, so nothing reaches the PTY synchronously; in particular no Ctrl+V.
-    assert!(run(Some(PathBuf::from("/nonexistent/warp-test.sock"))).is_empty());
-    // Without a ControlMaster to upload over, keep sending Ctrl+V.
-    assert_eq!(run(None), vec![vec![C0::SYN]]);
+    let socket = || Some(PathBuf::from("/nonexistent/warp-test.sock"));
+    // Ctrl+V arrives as KeyDown or ControlSequence depending on the keyboard path.
+    let actions = || {
+        [
+            TerminalAction::Paste,
+            TerminalAction::KeyDown("\u{16}".to_owned()),
+            TerminalAction::ControlSequence(vec![C0::SYN]),
+        ]
+    };
+    for action in actions() {
+        // The upload is async, so nothing reaches the PTY synchronously; in particular no Ctrl+V.
+        assert!(run(socket(), action, false).is_empty());
+    }
+    // Without a ControlMaster to upload over, Ctrl+V reaches the agent either way.
+    for action in actions() {
+        assert_eq!(run(None, action, false), vec![vec![C0::SYN]]);
+    }
+
+    // Under the kitty keyboard protocol, Ctrl+V is encoded as CSI u.
+    let kitty_ctrl_v = b"\x1b[118;5u".to_vec();
+    assert!(
+        run(
+            socket(),
+            TerminalAction::ControlSequence(kitty_ctrl_v.clone()),
+            true
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        run(
+            None,
+            TerminalAction::ControlSequence(kitty_ctrl_v.clone()),
+            true
+        ),
+        vec![kitty_ctrl_v]
+    );
 }
 
 #[test]

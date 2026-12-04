@@ -448,7 +448,7 @@ use crate::terminal::model::blocks::{
     BlockListPoint, Gap, RemovableBlocklistItem,
 };
 use crate::terminal::model::escape_sequences::{
-    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
+    self, C1, EscCodes, KeystrokeWithDetails, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
 };
 use crate::terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
 use crate::terminal::model::index::{Point, Side};
@@ -9776,8 +9776,46 @@ impl TerminalView {
         self.control_sequence_on_terminal(&sequence, ctx);
     }
 
+    /// CLI agents read the clipboard themselves on Ctrl+V, which on a remote host is empty, so
+    /// with an image on the clipboard this pastes it as an upload instead. Returns whether it did.
+    fn paste_remote_cli_agent_image_on_ctrl_v(
+        &mut self,
+        bytes: &[u8],
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        let should_paste = self.has_active_cli_agent_session(ctx)
+            && self.is_ctrl_v(bytes)
+            && matches!(
+                self.active_remote_session_ssh_socket_path(ctx),
+                Some(Some(_))
+            )
+            && ctx.clipboard().read().has_image_data();
+        if should_paste {
+            self.paste(false, ctx);
+        }
+        should_paste
+    }
+
+    /// Whether `bytes` encode Ctrl+V in the terminal's current keyboard mode, which is a CSI u
+    /// sequence rather than `0x16` once an app such as Claude Code enables the kitty protocol.
+    fn is_ctrl_v(&self, bytes: &[u8]) -> bool {
+        bytes == [escape_sequences::C0::SYN]
+            || Keystroke::parse("ctrl-v").ok().is_some_and(|keystroke| {
+                KeystrokeWithDetails {
+                    keystroke: &keystroke,
+                    key_without_modifiers: Some("v"),
+                    chars: Some("\u{16}"),
+                }
+                .to_escape_sequence(self.model.lock().deref())
+                .is_some_and(|sequence| sequence == bytes)
+            })
+    }
+
     fn control_sequence_on_terminal(&mut self, bytes: &[u8], ctx: &mut ViewContext<Self>) {
         if self.is_long_running() {
+            if self.paste_remote_cli_agent_image_on_ctrl_v(bytes, ctx) {
+                return;
+            }
             self.write_user_bytes_to_pty(bytes.to_owned(), ctx);
         } else {
             safe_warn!(
@@ -9846,6 +9884,9 @@ impl TerminalView {
     /// Generally, this should be control characters rather than printable characters.
     fn keydown_on_terminal(&mut self, characters: &str, ctx: &mut ViewContext<Self>) {
         if self.is_long_running() {
+            if self.paste_remote_cli_agent_image_on_ctrl_v(characters.as_bytes(), ctx) {
+                return;
+            }
             self.highlighted_link.invalidate();
             self.report_possible_typeahead(characters);
             self.write_user_bytes_to_pty(characters.as_bytes().to_vec(), ctx);
@@ -17389,12 +17430,7 @@ impl TerminalView {
             if is_cli_agent_paste && clipboard_content.has_image_data() {
                 // A remote agent would read the remote host's (empty) clipboard, so the image has
                 // to be uploaded and pasted as a path instead.
-                let remote_socket_path = self
-                    .active_block_session_id()
-                    .and_then(|session_id| self.sessions.as_ref(ctx).get(session_id))
-                    .filter(|session| !session.is_local())
-                    .map(|session| session.ssh_socket_path().map(Path::to_path_buf));
-                match remote_socket_path {
+                match self.active_remote_session_ssh_socket_path(ctx) {
                     #[cfg(not(target_family = "wasm"))]
                     Some(Some(socket_path)) => {
                         if let Some(image) = clipboard_content
@@ -17514,6 +17550,15 @@ impl TerminalView {
                 }
             },
         );
+    }
+
+    /// `None` for a local session; for a remote one, the ControlMaster socket of Warp's SSH
+    /// wrapper, if the connection has one.
+    fn active_remote_session_ssh_socket_path(&self, ctx: &AppContext) -> Option<Option<PathBuf>> {
+        self.active_block_session_id()
+            .and_then(|session_id| self.sessions.as_ref(ctx).get(session_id))
+            .filter(|session| !session.is_local())
+            .map(|session| session.ssh_socket_path().map(Path::to_path_buf))
     }
 
     fn has_active_cli_agent_session(&self, ctx: &AppContext) -> bool {
