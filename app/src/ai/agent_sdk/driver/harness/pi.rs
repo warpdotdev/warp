@@ -362,7 +362,7 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchC
     gateway_models(gateway)?;
     Ok(GatewayLaunchConfig {
         model: format!("warp-gateway/{}", gateway.model),
-        skip_auth_preflight: false,
+        skip_auth_preflight: true,
         env: HashMap::from([(
             OsString::from("WARP_PI_GATEWAY_API_KEY"),
             OsString::from(gateway.api_key()),

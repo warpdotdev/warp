@@ -762,6 +762,7 @@ fn prepare_claude_environment_config_without_config_dir_uses_home_global_config(
         &[],
         false,
         HarnessSupportSkills::Plugin,
+        None,
     )
     .unwrap();
 
@@ -798,6 +799,7 @@ fn prepare_claude_environment_config_with_config_dir_uses_dir_global_config() {
         &[],
         false,
         HarnessSupportSkills::Plugin,
+        None,
     )
     .unwrap();
 
@@ -823,7 +825,7 @@ fn resolve_suffix_from_resolved_env_vars() {
     unsafe { std::env::remove_var(ANTHROPIC_API_KEY_ENV) };
     let key = "sk-ant-api03-abcdefghij1234567890ABCDEFGHIJ1234567890abcdefghij1234567890QLWn-dUnuwQ-hIhDiAAA";
     let resolved = HashMap::from([(OsString::from("ANTHROPIC_API_KEY"), OsString::from(key))]);
-    let suffix = resolve_anthropic_api_key_suffix(&resolved);
+    let suffix = resolve_anthropic_api_key_suffix(&resolved, None);
     assert_eq!(suffix.as_deref(), Some("QLWn-dUnuwQ-hIhDiAAA"));
 }
 
@@ -833,7 +835,7 @@ fn resolve_suffix_returns_none_for_short_key() {
     // TODO: Audit that the environment access only happens in single-threaded code.
     unsafe { std::env::remove_var(ANTHROPIC_API_KEY_ENV) };
     let resolved = HashMap::from([(OsString::from("ANTHROPIC_API_KEY"), OsString::from("short"))]);
-    assert_eq!(resolve_anthropic_api_key_suffix(&resolved), None);
+    assert_eq!(resolve_anthropic_api_key_suffix(&resolved, None), None);
 }
 
 #[test]
@@ -841,7 +843,10 @@ fn resolve_suffix_returns_none_for_short_key() {
 fn resolve_suffix_returns_none_when_empty() {
     // TODO: Audit that the environment access only happens in single-threaded code.
     unsafe { std::env::remove_var(ANTHROPIC_API_KEY_ENV) };
-    assert_eq!(resolve_anthropic_api_key_suffix(&HashMap::new()), None);
+    assert_eq!(
+        resolve_anthropic_api_key_suffix(&HashMap::new(), None),
+        None
+    );
 }
 
 #[test]
@@ -1021,7 +1026,7 @@ fn suffix_uses_worker_injected_env_when_present() {
             "sk-ant-api03-RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR-resolved-val!",
         ),
     )]);
-    let suffix = resolve_anthropic_api_key_suffix(&resolved);
+    let suffix = resolve_anthropic_api_key_suffix(&resolved, None);
     let expected = &worker_key[worker_key.len() - 20..];
     assert_eq!(suffix.as_deref(), Some(expected));
     // TODO: Audit that the environment access only happens in single-threaded code.
@@ -1128,4 +1133,22 @@ fn leaves_settings_alone_when_permissions_is_not_an_object() {
     set_manual_permission_mode_if_unset(&claude_settings_path).unwrap();
 
     assert_eq!(fs::read_to_string(claude_settings_path).unwrap(), malformed);
+}
+
+#[test]
+fn gateway_key_approval_uses_typed_credential_over_resolved_worker_key() {
+    let gateway: ResolvedGateway = serde_json::from_value(serde_json::json!({
+        "version":1,"configId":uuid::Uuid::new_v4(),"modelId":uuid::Uuid::new_v4(),
+        "protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example","model":"deployment",
+        "credential":{"type":"api_key","apiKey":"gateway-QLWn-dUnuwQ-hIhDiAAA"}
+    }))
+    .unwrap();
+    let resolved = HashMap::from([(
+        OsString::from(ANTHROPIC_API_KEY_ENV),
+        OsString::from("worker-00000000000000000000"),
+    )]);
+    assert_eq!(
+        resolve_anthropic_api_key_suffix(&resolved, Some(&gateway)).as_deref(),
+        Some("QLWn-dUnuwQ-hIhDiAAA")
+    );
 }
