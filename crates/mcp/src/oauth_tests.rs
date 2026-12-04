@@ -3,6 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::{Json, State};
+use axum::http::HeaderMap;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post};
 use rmcp::transport::auth::OAuthTokenResponse;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -21,6 +24,22 @@ fn make_test_token_response(refresh_token: Option<&str>) -> OAuthTokenResponse {
         json["refresh_token"] = serde_json::Value::String(rt.to_string());
     }
     serde_json::from_value(json).expect("OAuthTokenResponse deserialization")
+}
+
+async fn require_iap(
+    State(state): State<FakeOAuthState>,
+    headers: HeaderMap,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    assert_eq!(headers["x-warp-enable-iap"], "1");
+    assert_eq!(
+        headers["proxy-authorization"],
+        state.iap_token.lock().unwrap().as_str()
+    );
+    assert!(!headers.contains_key("authorization"));
+    assert!(!headers.contains_key("x-api-key"));
+    next.run(request).await
 }
 
 async fn send_loopback_callback(redirect_uri: &str, query: &str) -> String {
@@ -107,6 +126,7 @@ async fn loopback_callback_rejects_mismatched_state() {
 struct FakeOAuthState {
     origin: String,
     registered_redirect_uri: Arc<Mutex<Option<String>>>,
+    iap_token: Arc<Mutex<String>>,
 }
 
 async fn protected_resource_metadata(
@@ -164,7 +184,7 @@ async fn exchange_token() -> Json<serde_json::Value> {
 }
 
 #[tokio::test]
-async fn loopback_oauth_completes_dcr_and_code_exchange() {
+async fn loopback_oauth_preserves_current_iap_headers_through_code_exchange() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("fake OAuth server should bind");
@@ -176,9 +196,22 @@ async fn loopback_oauth_completes_dcr_and_code_exchange() {
     );
     let state = FakeOAuthState {
         origin: origin.clone(),
+        iap_token: Arc::new(Mutex::new("Bearer initial-iap-token".to_string())),
         ..Default::default()
     };
     let registered_redirect_uri = state.registered_redirect_uri.clone();
+    let iap_token = state.iap_token.clone();
+    let sourced_token = iap_token.clone();
+    let refreshable_headers = RefreshableHeaders::new(HashMap::new(), None).unwrap();
+    refreshable_headers.set_source(Arc::new(move || {
+        HashMap::from([
+            ("X-Warp-Enable-IAP".to_string(), "1".to_string()),
+            (
+                "Proxy-Authorization".to_string(),
+                sourced_token.lock().unwrap().clone(),
+            ),
+        ])
+    }));
     let app = Router::new()
         .route(
             "/.well-known/oauth-protected-resource/mcp",
@@ -194,6 +227,7 @@ async fn loopback_oauth_completes_dcr_and_code_exchange() {
         )
         .route("/register", post(register_client))
         .route("/token", post(exchange_token))
+        .layer(middleware::from_fn_with_state(state.clone(), require_iap))
         .with_state(state);
     let server = tokio::spawn(async move {
         axum::serve(listener, app)
@@ -218,6 +252,7 @@ async fn loopback_oauth_completes_dcr_and_code_exchange() {
             })
         }),
         requires_authentication: Box::new(move |_, state, auth_url| {
+            *iap_token.lock().unwrap() = "Bearer rotated-iap-token".to_string();
             Box::pin(async move {
                 let auth_url = Url::parse(&auth_url)?;
                 let params: HashMap<_, _> = auth_url.query_pairs().into_owned().collect();
@@ -238,10 +273,25 @@ async fn loopback_oauth_completes_dcr_and_code_exchange() {
         authenticated: None,
     };
 
-    let (client, did_require_login) =
-        make_authenticated_client(&format!("{origin}/mcp"), reqwest::Client::new(), context)
-            .await
-            .expect("DCR loopback OAuth should succeed");
+    let (client, did_require_login) = make_authenticated_client(
+        &format!("{origin}/mcp"),
+        reqwest::Client::new(),
+        &HashMap::from([
+            (
+                "proxy-authorization".to_string(),
+                "Bearer stale-iap-token".to_string(),
+            ),
+            (
+                "Authorization".to_string(),
+                "Bearer mcp-only-token".to_string(),
+            ),
+            ("x-api-key".to_string(), "mcp-only-key".to_string()),
+        ]),
+        Some(&refreshable_headers),
+        context,
+    )
+    .await
+    .expect("DCR loopback OAuth should succeed");
     assert!(did_require_login);
     assert_eq!(
         client

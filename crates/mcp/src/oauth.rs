@@ -14,6 +14,9 @@ use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warpui_extras::secure_storage::AppContextExt as _;
+
+use crate::refreshable_headers::RefreshableHeaders;
+mod iap;
 mod loopback;
 
 pub const TEMPLATABLE_MCP_CREDENTIALS_KEY: &str = "TemplatableMcpCredentials";
@@ -267,6 +270,8 @@ pub enum CallbackResult {
 pub async fn make_authenticated_client(
     resource_url: &str,
     http_client: reqwest::Client,
+    configured_headers: &HashMap<String, String>,
+    refreshable_headers: Option<&RefreshableHeaders>,
     auth_context: AuthContext,
 ) -> Result<(AuthClient<reqwest::Client>, bool), AuthError> {
     let AuthContext {
@@ -294,7 +299,8 @@ pub async fn make_authenticated_client(
     let client_secret = persisted_credentials
         .as_ref()
         .and_then(|c| c.client_secret.clone());
-    let mut auth_manager = AuthorizationManager::new(resource_url).await?;
+    let mut auth_manager =
+        iap::authorization_manager(resource_url, configured_headers, refreshable_headers).await?;
     install_persisting_credential_store(
         &mut auth_manager,
         persisted_credentials,

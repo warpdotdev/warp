@@ -579,10 +579,15 @@ async fn determine_transport(
             // Go through the OAuth flow to get an authenticated client.
             // This will first attempt to use cached credentials before starting interactive OAuth.
             let http_client = build_client_with_headers(headers)?;
-            let (client, did_require_login) =
-                crate::oauth::make_authenticated_client(url, http_client, auth_context)
-                    .await
-                    .map_err(rmcp::RmcpError::transport_creation::<ReqwestHttpTransport>)?;
+            let (client, did_require_login) = crate::oauth::make_authenticated_client(
+                url,
+                http_client,
+                configured_headers,
+                refreshable_headers,
+                auth_context,
+            )
+            .await
+            .map_err(rmcp::RmcpError::transport_creation::<ReqwestHttpTransport>)?;
 
             // Define a helper function to invoke when we've successfully authenticated.
             let emit_authenticated_notification = async move || {

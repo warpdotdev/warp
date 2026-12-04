@@ -8343,6 +8343,7 @@ dependencies = [
  "futures",
  "handlebars",
  "http 1.4.0",
+ "http_client",
  "instant",
  "log",
  "oauth2",
