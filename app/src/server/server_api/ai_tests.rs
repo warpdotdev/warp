@@ -368,10 +368,7 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
         let request = {
             let mut server = warp_core::channel::ChannelState::mock_server();
             server
-                .mock(
-                    "POST",
-                    format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
-                )
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
                 .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
                 .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
                 .match_body(Matcher::Json(json!({
@@ -394,10 +391,9 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
     let failed = {
         let mut server = warp_core::channel::ChannelState::mock_server();
         server
-            .mock(
-                "POST",
-                format!("/api/v1/agent/runs/{task_id}/inputs/delivered").as_str(),
-            )
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
             .with_status(503)
             .expect(1)
             .create()

@@ -4233,9 +4233,10 @@ fn echoed_messages_and_lifecycle_events_are_batch_confirmed_once_when_session_li
         let batch_ack = {
             let mut server = warp_core::channel::ChannelState::mock_server();
             server
-                .mock(
-                    "POST",
-                    format!("/api/v1/agent/runs/{run_id}/inputs/delivered").as_str(),
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
                 )
                 .with_status(200)
                 .with_body_from_request(move |request| {
@@ -4301,9 +4302,10 @@ fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
         let first_attempt = {
             let mut server = warp_core::channel::ChannelState::mock_server();
             server
-                .mock(
-                    "POST",
-                    format!("/api/v1/agent/runs/{run_id}/inputs/delivered").as_str(),
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
                 )
                 .with_status(503)
                 .with_body_from_request(move |_| {
@@ -4317,9 +4319,10 @@ fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
         let second_attempt = {
             let mut server = warp_core::channel::ChannelState::mock_server();
             server
-                .mock(
-                    "POST",
-                    format!("/api/v1/agent/runs/{run_id}/inputs/delivered").as_str(),
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
                 )
                 .with_status(200)
                 .with_body_from_request(move |request| {
@@ -4409,10 +4412,7 @@ fn echoed_lifecycle_events_are_ignored_and_messages_use_legacy_ack_when_session_
         let batch_ack = {
             let mut server = warp_core::channel::ChannelState::mock_server();
             server
-                .mock(
-                    "POST",
-                    format!("/api/v1/agent/runs/{run_id}/inputs/delivered").as_str(),
-                )
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
                 .expect(0)
                 .create()
         };

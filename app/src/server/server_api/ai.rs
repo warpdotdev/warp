@@ -2256,7 +2256,7 @@ impl ServerApi {
         }
         self.post_public_api_response_for_task(
             task_id,
-            &format!("agent/runs/{task_id}/inputs/delivered"),
+            "harness-support/inputs/delivered",
             &MarkAgentInputsDeliveredRequest {
                 message_ids,
                 lifecycle_event_ids,
