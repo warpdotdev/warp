@@ -548,7 +548,6 @@ fn gateway_registers_and_selects_model_without_internal_environment_carriers() {
         .unwrap();
         let config = super::gateway_config(&gateway).unwrap();
         assert_eq!(config.model, "warp-gateway/deployment");
-        assert!(config.skip_auth_preflight);
         assert_eq!(config.env.len(), 1);
         let (env, _dir) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
         let root = tempfile::tempdir().unwrap();

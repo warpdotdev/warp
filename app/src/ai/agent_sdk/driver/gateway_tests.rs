@@ -116,7 +116,6 @@ fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
         config.resolved_env_vars[&OsString::from("ANTHROPIC_API_KEY")],
         "private-test-key"
     );
-    assert!(config.skip_harness_auth_preflight);
 }
 
 #[test]
@@ -143,5 +142,5 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
         config.resolved_env_vars[&OsString::from("ANTHROPIC_API_KEY")],
         "worker-key"
     );
-    assert!(!config.skip_harness_auth_preflight);
+    assert!(config.gateway.is_none());
 }
