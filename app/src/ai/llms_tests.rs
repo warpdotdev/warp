@@ -5,8 +5,8 @@ use std::sync::Arc;
 use warpui::App;
 
 use super::*;
-use crate::ai::aws_credentials::AwsCredentialRefresher;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
+use crate::ai::local_aws_credentials::LocalAwsCredentialsRefresher;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
@@ -921,9 +921,7 @@ fn team_catalog_hydration_preserves_shared_profile_and_resolves_against_active_t
                 ctx,
             )
         });
-        ApiKeyManager::handle(&app).update(&mut app, |manager, ctx| {
-            manager.subscribe_to_settings_changes(ctx);
-        });
+        app.add_singleton_model(LocalAwsCredentialsRefresher::new);
 
         let profiles_model = app.add_singleton_model(|ctx| {
             AIExecutionProfilesModel::new(&LaunchMode::new_for_unit_test(), ctx)
