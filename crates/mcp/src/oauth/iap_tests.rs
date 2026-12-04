@@ -42,7 +42,9 @@ async fn iap_oauth_rejects_discovered_cross_origin_registration() {
         async { StatusCode::BAD_GATEWAY }
     }))
     .await;
-    let origin = ChannelState::server_root_url().into_owned();
+    let origin = tokio::task::spawn_blocking(|| ChannelState::server_root_url().into_owned())
+        .await
+        .unwrap();
     let document = metadata(&origin, &format!("{untrusted}/register"));
     let headers = HashMap::from([
         ("x-warp-enable-iap".to_string(), "1".to_string()),
