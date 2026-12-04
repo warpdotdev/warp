@@ -216,6 +216,11 @@ pub fn tab_configs_dir() -> PathBuf {
     base_dir().join("tab_configs")
 }
 
+/// Returns the path to the file holding the user's saved SSH hosts.
+pub fn ssh_hosts_file_path() -> PathBuf {
+    base_dir().join("ssh_hosts.toml")
+}
+
 /// Returns the path to the directory containing the user's custom model router
 /// configs (`~/.warp/custom_model_routers/`). Each file defines a single router.
 #[cfg_attr(target_family = "wasm", expect(dead_code))]

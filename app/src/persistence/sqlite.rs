@@ -1056,6 +1056,10 @@ fn save_app_state(conn: &mut SqliteConnection, app_state: &AppState) -> Result<(
                         .group_id
                         .and_then(|group_id| tab_group_row_ids.get(&group_id).copied()),
                     pinned: tab.pinned,
+                    host_avatar: tab
+                        .host_avatar
+                        .as_ref()
+                        .and_then(|avatar| serde_json::to_string(avatar).ok()),
                 })
                 .collect();
 
@@ -2610,6 +2614,11 @@ fn read_sqlite_data(
                                 right_panel,
                                 group_id,
                                 pinned: tab.pinned,
+                                // A picture this version can't read leaves the tab without one.
+                                host_avatar: tab
+                                    .host_avatar
+                                    .as_deref()
+                                    .and_then(|json| serde_json::from_str(json).ok()),
                             })
                         })
                         .collect();

@@ -1,4 +1,5 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use warp_core::send_telemetry_from_ctx;
@@ -45,6 +46,7 @@ use crate::server::telemetry::CodePanelsFileOpenEntrypoint;
 use crate::server::telemetry::{FileTreeSource, WarpDriveSource};
 use crate::settings::AISettings;
 use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChangedNotifier};
+use crate::ssh_hosts::{HostAvatar, SshHostsPanel, SshHostsPanelEvent};
 use crate::terminal::resizable_data::{ModalType, ResizableData};
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
 use crate::ui_components::icons;
@@ -65,9 +67,10 @@ use crate::workspace::view::global_search::view::{
 };
 use crate::workspace::view::{
     LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME, LEFT_PANEL_GLOBAL_SEARCH_BINDING_NAME,
-    LEFT_PANEL_PROJECT_EXPLORER_BINDING_NAME, LEFT_PANEL_WARP_DRIVE_BINDING_NAME,
-    OPEN_GLOBAL_SEARCH_BINDING_NAME, TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME,
-    TOGGLE_PROJECT_EXPLORER_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
+    LEFT_PANEL_PROJECT_EXPLORER_BINDING_NAME, LEFT_PANEL_SSH_HOSTS_BINDING_NAME,
+    LEFT_PANEL_WARP_DRIVE_BINDING_NAME, OPEN_GLOBAL_SEARCH_BINDING_NAME,
+    TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME, TOGGLE_PROJECT_EXPLORER_BINDING_NAME,
+    TOGGLE_SSH_HOSTS_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -77,6 +80,7 @@ struct MouseStateHandles {
     conversation_list_view_button: MouseStateHandle,
     global_search_button: MouseStateHandle,
     warp_drive_button: MouseStateHandle,
+    ssh_hosts_button: MouseStateHandle,
     sign_in_button: MouseStateHandle,
 }
 
@@ -86,6 +90,7 @@ pub enum LeftPanelAction {
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
     ConversationListView,
+    SshHosts,
     SignIn,
 }
 
@@ -99,9 +104,9 @@ pub(crate) enum ToolPanelAvailability {
 impl ToolPanelView {
     fn availability(self, app: &AppContext) -> ToolPanelAvailability {
         match self {
-            ToolPanelView::ProjectExplorer | ToolPanelView::GlobalSearch { .. } => {
-                ToolPanelAvailability::Available
-            }
+            ToolPanelView::ProjectExplorer
+            | ToolPanelView::GlobalSearch { .. }
+            | ToolPanelView::SshHosts => ToolPanelAvailability::Available,
             ToolPanelView::WarpDrive => {
                 if WarpDriveSettings::is_warp_drive_available(app) {
                     ToolPanelAvailability::Available
@@ -143,6 +148,14 @@ pub enum LeftPanelEvent {
         terminal_view_id: Option<warpui::EntityId>,
     },
     SignInRequested,
+    /// Open a new tab titled `title` and showing `avatar` that runs `command`, with `env_vars`
+    /// added to its shell's environment.
+    RunCommandInNewTab {
+        command: String,
+        title: String,
+        avatar: HostAvatar,
+        env_vars: HashMap<OsString, OsString>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +164,7 @@ pub enum ToolPanelView {
     GlobalSearch { entry_focus: GlobalSearchEntryFocus },
     WarpDrive,
     ConversationListView,
+    SshHosts,
 }
 
 /// Encapsulates the active view state to enforce that all mutations go through
@@ -181,6 +195,10 @@ mod active_view_state {
         left_panel.active_view.0 = new_view;
         left_panel.update_button_active_states();
         ctx.notify();
+
+        if new_view == ToolPanelView::SshHosts && previous != ToolPanelView::SshHosts {
+            left_panel.on_ssh_hosts_shown(ctx);
+        }
 
         let was_conversation_list_open = previous == ToolPanelView::ConversationListView;
         let is_conversation_list_open = new_view == ToolPanelView::ConversationListView;
@@ -218,6 +236,8 @@ pub struct LeftPanelView {
     close_button_mouse_state: MouseStateHandle,
     warp_drive_view: ViewHandle<DrivePanel>,
     conversation_list_view: ViewHandle<ConversationListView>,
+    /// Created the first time the SSH hosts tab is shown.
+    ssh_hosts_view: Option<ViewHandle<SshHostsPanel>>,
     active_view: active_view_state::ActiveViewState,
     toolbelt_buttons: Vec<ToolbeltButtonConfig>,
     active_pane_group: Option<WeakViewHandle<PaneGroup>>,
@@ -270,11 +290,14 @@ impl LeftPanelView {
             (
                 ToolPanelView::ProjectExplorer
                 | ToolPanelView::GlobalSearch { .. }
-                | ToolPanelView::WarpDrive,
+                | ToolPanelView::WarpDrive
+                | ToolPanelView::SshHosts,
                 ToolPanelAvailability::RequiresAi,
             )
             | (
-                ToolPanelView::ProjectExplorer | ToolPanelView::GlobalSearch { .. },
+                ToolPanelView::ProjectExplorer
+                | ToolPanelView::GlobalSearch { .. }
+                | ToolPanelView::SshHosts,
                 ToolPanelAvailability::RequiresAccount,
             )
             | (_, ToolPanelAvailability::Available) => {
@@ -468,6 +491,7 @@ impl LeftPanelView {
             close_button_mouse_state: Default::default(),
             warp_drive_view,
             conversation_list_view,
+            ssh_hosts_view: None,
             active_view: active_view_state::new(active_view),
             toolbelt_buttons,
             active_pane_group: None,
@@ -476,8 +500,43 @@ impl LeftPanelView {
             panel_position: super::PanelPosition::Left,
         };
         view.update_button_active_states();
+        if active_view == ToolPanelView::SshHosts {
+            view.on_ssh_hosts_shown(ctx);
+        }
 
         view
+    }
+
+    fn get_or_create_ssh_hosts_view(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+    ) -> ViewHandle<SshHostsPanel> {
+        if let Some(view) = &self.ssh_hosts_view {
+            return view.clone();
+        }
+        let view = ctx.add_typed_action_view(SshHostsPanel::new);
+        ctx.subscribe_to_view(&view, |_, _, event, ctx| match event {
+            SshHostsPanelEvent::Connect {
+                command,
+                title,
+                avatar,
+                env_vars,
+            } => {
+                ctx.emit(LeftPanelEvent::RunCommandInNewTab {
+                    command: command.clone(),
+                    title: title.clone(),
+                    avatar: avatar.clone(),
+                    env_vars: env_vars.clone(),
+                });
+            }
+        });
+        self.ssh_hosts_view = Some(view.clone());
+        view
+    }
+
+    fn on_ssh_hosts_shown(&mut self, ctx: &mut ViewContext<Self>) {
+        let view = self.get_or_create_ssh_hosts_view(ctx);
+        view.update(ctx, |view, ctx| view.on_shown(ctx));
     }
 
     pub fn set_agent_management_view_open(&mut self, is_open: bool, ctx: &mut ViewContext<Self>) {
@@ -605,6 +664,22 @@ impl LeftPanelView {
                     active_icon: Some(Icon::Conversation),
                     tooltip_text: "Agent conversations".to_string(),
                     action: LeftPanelAction::ConversationListView,
+                    render_with_active_state: false,
+                    tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
+                    tooltip_keybinding_names,
+                }
+            }
+            ToolPanelView::SshHosts => {
+                let tooltip_keybinding_names = vec![
+                    LEFT_PANEL_SSH_HOSTS_BINDING_NAME,
+                    TOGGLE_SSH_HOSTS_BINDING_NAME,
+                ];
+
+                ToolbeltButtonConfig {
+                    icon: Icon::Terminal,
+                    active_icon: None,
+                    tooltip_text: "SSH hosts".to_string(),
+                    action: LeftPanelAction::SshHosts,
                     render_with_active_state: false,
                     tooltip_keybinding: toolbelt_tooltip_keybinding(&tooltip_keybinding_names, ctx),
                     tooltip_keybinding_names,
@@ -874,6 +949,10 @@ impl LeftPanelView {
                     view.on_left_panel_focused(ctx);
                 });
             }
+            ToolPanelView::SshHosts => {
+                let view = self.get_or_create_ssh_hosts_view(ctx);
+                ctx.focus(&view);
+            }
         }
     }
 
@@ -1040,6 +1119,7 @@ impl LeftPanelView {
                 LeftPanelAction::ConversationListView => {
                     self.active_view.get() == ToolPanelView::ConversationListView
                 }
+                LeftPanelAction::SshHosts => self.active_view.get() == ToolPanelView::SshHosts,
                 LeftPanelAction::SignIn => false,
             };
         }
@@ -1186,6 +1266,9 @@ impl LeftPanelView {
                     send_telemetry_from_ctx!(TelemetryEvent::ConversationListViewOpened, ctx);
                 }
             }
+            LeftPanelAction::SshHosts => {
+                active_view_state::set(self, ToolPanelView::SshHosts, ctx);
+            }
             LeftPanelAction::SignIn => {
                 ctx.emit(LeftPanelEvent::SignInRequested);
             }
@@ -1294,6 +1377,11 @@ impl View for LeftPanelView {
                 }
                 ToolPanelView::WarpDrive => ctx.focus(&self.warp_drive_view),
                 ToolPanelView::ConversationListView => ctx.focus(&self.conversation_list_view),
+                ToolPanelView::SshHosts => {
+                    if let Some(view) = &self.ssh_hosts_view {
+                        ctx.focus(view);
+                    }
+                }
             }
         }
     }
@@ -1308,6 +1396,7 @@ impl View for LeftPanelView {
                 .clone(),
             self.mouse_state_handles.global_search_button.clone(),
             self.mouse_state_handles.warp_drive_button.clone(),
+            self.mouse_state_handles.ssh_hosts_button.clone(),
         ];
 
         // If there is only one button in the toolbelt row,
@@ -1372,6 +1461,12 @@ impl View for LeftPanelView {
                     Shrinkable::new(1.0, ChildView::new(&self.conversation_list_view).finish())
                         .finish()
                 }
+                ToolPanelView::SshHosts => match &self.ssh_hosts_view {
+                    Some(ssh_hosts_view) => {
+                        Shrinkable::new(1.0, ChildView::new(ssh_hosts_view).finish()).finish()
+                    }
+                    None => Shrinkable::new(1.0, Empty::new().finish()).finish(),
+                },
             }
         };
 

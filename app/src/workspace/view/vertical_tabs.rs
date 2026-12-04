@@ -55,6 +55,7 @@ use crate::pane_group::{
     CodePane, NotebookPane, PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane,
 };
 use crate::safe_triangle::SafeTriangle;
+use crate::ssh_hosts::HostAvatar;
 use crate::tab::{
     SelectedTabColor, TAB_INDICATOR_SYNCED_COLOR, TabData, reveals_tab_shortcut_hints,
     tab_activate_binding_name, tab_position_id,
@@ -412,6 +413,7 @@ fn render_pane_row_element(
         is_pinned,
         container_is_hovered,
         shortcut_hint_binding_name: _,
+        host_avatar: _,
     } = props;
     let is_selected = is_active_tab && is_focused;
     let show_pin = FeatureFlag::PinnedTabs.is_enabled() && is_pinned && !container_is_hovered;
@@ -858,6 +860,7 @@ struct PaneProps<'a> {
     /// The pin icon is hidden when a tab is hovered.
     container_is_hovered: bool,
     shortcut_hint_binding_name: Option<&'static str>,
+    host_avatar: Option<HostAvatar>,
 }
 
 struct PaneRowState {
@@ -1472,12 +1475,20 @@ fn render_detail_kind_badge_icon(
                 return icon.to_warpui_icon(color).finish();
             }
 
-            let icon = if terminal_view.is_ambient_agent_session(app) {
-                WarpIcon::CloudFilled
-            } else if terminal_view
+            let is_ambient = terminal_view.is_ambient_agent_session(app);
+            let has_conversation = terminal_view
                 .selected_conversation_display_title(app)
-                .is_some()
+                .is_some();
+            if !is_ambient
+                && !has_conversation
+                && let Some(avatar) = &props.host_avatar
             {
+                return avatar.render(disabled_text);
+            }
+
+            let icon = if is_ambient {
+                WarpIcon::CloudFilled
+            } else if has_conversation {
                 // Local agent conversation: use the Warp agent logo glyph to
                 // match the icon-with-status rendering for the tab row.
                 WarpIcon::Agent
@@ -2241,7 +2252,7 @@ fn render_tab_group_internal(
                     }
                     handles[..branch_line_count].to_vec()
                 };
-                let Some(pane_props) = PaneProps::new(
+                let Some(mut pane_props) = PaneProps::new(
                     pane_group,
                     *pane_id,
                     pane_group_id,
@@ -2271,6 +2282,7 @@ fn render_tab_group_internal(
                 ) else {
                     return Empty::new().finish();
                 };
+                pane_props.host_avatar = tab.host_avatar.clone();
                 rows.add_child(render_summary_tab_item(
                     pane_props,
                     summary
@@ -2331,6 +2343,7 @@ fn render_tab_group_internal(
                 ) else {
                     continue;
                 };
+                pane_props.host_avatar = tab.host_avatar.clone();
                 if stack_panes_flush {
                     pane_props.stack_position = PaneRowStackPosition::Flush {
                         is_first: row_idx == 0,
@@ -3335,6 +3348,7 @@ fn render_passive_terminal_diff_stats_badge(
 fn resolve_icon_with_status_variant(
     typed: &TypedPane<'_>,
     title: &str,
+    host_avatar: Option<&HostAvatar>,
     appearance: &Appearance,
     app: &AppContext,
 ) -> IconWithStatusVariant {
@@ -3350,9 +3364,15 @@ fn resolve_icon_with_status_variant(
         TypedPane::Terminal(terminal_pane) => {
             let terminal_view = terminal_pane.terminal_view(app);
             let terminal_view = terminal_view.as_ref(app);
-            match terminal_view_agent_icon_variant(terminal_view, app) {
-                Some(variant) => variant,
-                _ => {
+            match (
+                terminal_view_agent_icon_variant(terminal_view, app),
+                host_avatar,
+            ) {
+                (Some(variant), _) => variant,
+                (None, Some(avatar)) => IconWithStatusVariant::NeutralElement {
+                    icon_element: avatar.render(main_text),
+                },
+                (None, None) => {
                     // Plain terminal: use foreground color per design spec
                     IconWithStatusVariant::Neutral {
                         icon: WarpIcon::Terminal,
@@ -3533,7 +3553,13 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
     let font_family = appearance.ui_font_family();
 
     let icon = render_pane_icon_with_status(
-        resolve_icon_with_status_variant(&props.typed, &props.title, appearance, app),
+        resolve_icon_with_status_variant(
+            &props.typed,
+            &props.title,
+            props.host_avatar.as_ref(),
+            appearance,
+            app,
+        ),
         theme,
     );
 
@@ -3992,6 +4018,7 @@ impl<'a> PaneProps<'a> {
             is_pinned,
             container_is_hovered,
             shortcut_hint_binding_name,
+            host_avatar: None,
         })
     }
 
@@ -4863,7 +4890,13 @@ fn render_summary_tab_item(
         .map(|icons| render_summary_pane_kind_icons(icons, VERTICAL_TABS_ICON_SIZE, appearance))
         .unwrap_or_else(|| {
             render_pane_icon_with_status(
-                resolve_icon_with_status_variant(&props.typed, &props.title, appearance, app),
+                resolve_icon_with_status_variant(
+                    &props.typed,
+                    &props.title,
+                    props.host_avatar.as_ref(),
+                    appearance,
+                    app,
+                ),
                 theme,
             )
         });
@@ -6899,7 +6932,7 @@ fn detail_pane_props<'a>(
         .entry(pane_id)
         .or_default()
         .clone();
-    PaneProps::new(
+    let mut props = PaneProps::new(
         pane_group,
         pane_id,
         pane_group_id,
@@ -6928,7 +6961,13 @@ fn detail_pane_props<'a>(
         false,
         None,
         app,
-    )
+    )?;
+    props.host_avatar = workspace
+        .tabs
+        .iter()
+        .find(|tab| tab.pane_group.id() == pane_group_id)
+        .and_then(|tab| tab.host_avatar.clone());
+    Some(props)
 }
 
 fn render_terminal_detail_section(
@@ -7383,7 +7422,13 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
     let has_indicator = props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
 
     let icon = render_pane_icon_with_status(
-        resolve_icon_with_status_variant(&props.typed, &props.title, appearance, app),
+        resolve_icon_with_status_variant(
+            &props.typed,
+            &props.title,
+            props.host_avatar.as_ref(),
+            appearance,
+            app,
+        ),
         theme,
     );
 

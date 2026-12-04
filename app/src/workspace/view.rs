@@ -32,6 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::convert::TryFrom;
 #[cfg(target_os = "macos")]
 use std::env;
+use std::ffi::OsString;
 use std::fmt::Write;
 #[cfg(all(target_os = "macos", feature = "crash_reporting"))]
 use std::fs;
@@ -365,6 +366,7 @@ use crate::settings_view::pane_manager::SettingsPaneManager;
 use crate::settings_view::{SettingsSection, SettingsView, SettingsViewEvent, flags};
 #[cfg(all(target_os = "windows", feature = "local_tty"))]
 use crate::shell_indicator::ShellIndicatorType;
+use crate::ssh_hosts::HostAvatar;
 use crate::tab::{
     COMPACT_TAB_WIDTH_THRESHOLD, ColorPickerTarget, MOVE_TO_GROUP_LABEL, NewSessionMenuItem,
     PaneNameMenuTarget, SelectedTabColor, TAB_BAR_BORDER_HEIGHT, TAB_INDICATOR_HEIGHT,
@@ -691,6 +693,7 @@ pub(crate) const TOGGLE_VERTICAL_TABS_PANEL_BINDING_NAME: &str =
 pub(crate) const OPEN_GLOBAL_SEARCH_BINDING_NAME: &str = "workspace:open_global_search";
 pub(crate) const TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME: &str =
     "workspace:toggle_conversation_list_view";
+pub(crate) const TOGGLE_SSH_HOSTS_BINDING_NAME: &str = "workspace:toggle_ssh_hosts";
 pub(crate) const NEW_TAB_BINDING_NAME: &str = "workspace:new_tab";
 pub(crate) const NEW_TERMINAL_TAB_BINDING_NAME: &str = "workspace:new_terminal_tab";
 pub(crate) const NEW_FILE_BINDING_NAME: &str = "workspace:new_file";
@@ -706,6 +709,7 @@ pub(crate) const LEFT_PANEL_GLOBAL_SEARCH_BINDING_NAME: &str = "workspace:left_p
 pub(crate) const LEFT_PANEL_WARP_DRIVE_BINDING_NAME: &str = "workspace:left_panel_warp_drive";
 pub(crate) const LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME: &str =
     "workspace:left_panel_agent_conversations";
+pub(crate) const LEFT_PANEL_SSH_HOSTS_BINDING_NAME: &str = "workspace:left_panel_ssh_hosts";
 
 const KEYBINDINGS_TO_CACHE: [&str; 4] = [
     ASK_AI_ASSISTANT_KEYBINDING_NAME,
@@ -1013,6 +1017,7 @@ fn query_for_rewind_prefill(inputs: &[AIAgentInput]) -> Option<String> {
 pub struct TransferredTab {
     pub pane_group: ViewHandle<PaneGroup>,
     pub color: Option<AnsiColorIdentifier>,
+    pub host_avatar: Option<HostAvatar>,
     pub custom_title: Option<String>,
     pub left_panel_open: bool,
     pub vertical_tabs_panel_open: bool,
@@ -4139,6 +4144,7 @@ impl Workspace {
                         self.tabs[tab_index].default_directory_color =
                             saved_tab.default_directory_color;
                         self.tabs[tab_index].selected_color = saved_tab.selected_color;
+                        self.tabs[tab_index].host_avatar = saved_tab.host_avatar.clone();
                         // Only restore pinned state when the Pinned Tabs
                         // feature is enabled.
                         if FeatureFlag::PinnedTabs.is_enabled() {
@@ -4250,6 +4256,7 @@ impl Workspace {
             #[cfg(feature = "local_fs")]
             NewWorkspaceSource::TransferredTab {
                 tab_color,
+                host_avatar,
                 custom_title,
                 left_panel_open,
                 right_panel_open,
@@ -4264,8 +4271,11 @@ impl Workspace {
                     custom_title,
                     ctx,
                 );
-                if let (Some(color), Some(tab)) = (tab_color, self.tabs.last_mut()) {
-                    tab.selected_color = SelectedTabColor::Color(color);
+                if let Some(tab) = self.tabs.last_mut() {
+                    if let Some(color) = tab_color {
+                        tab.selected_color = SelectedTabColor::Color(color);
+                    }
+                    tab.host_avatar = host_avatar;
                 }
                 if self.left_panel_visibility_across_tabs_enabled(ctx) {
                     self.left_panel_open = left_panel_open;
@@ -4281,6 +4291,7 @@ impl Workspace {
             #[cfg(not(feature = "local_fs"))]
             NewWorkspaceSource::TransferredTab {
                 tab_color,
+                host_avatar,
                 custom_title,
                 left_panel_open,
                 is_tab_drag_preview,
@@ -4293,8 +4304,11 @@ impl Workspace {
                     custom_title,
                     ctx,
                 );
-                if let (Some(color), Some(tab)) = (tab_color, self.tabs.last_mut()) {
-                    tab.selected_color = SelectedTabColor::Color(color);
+                if let Some(tab) = self.tabs.last_mut() {
+                    if let Some(color) = tab_color {
+                        tab.selected_color = SelectedTabColor::Color(color);
+                    }
+                    tab.host_avatar = host_avatar;
                 }
                 if self.left_panel_visibility_across_tabs_enabled(ctx) {
                     self.left_panel_open = left_panel_open;
@@ -4393,6 +4407,7 @@ impl Workspace {
                 },
                 LeftPanelDisplayedTab::WarpDrive => ToolPanelView::WarpDrive,
                 LeftPanelDisplayedTab::ConversationListView => ToolPanelView::ConversationListView,
+                LeftPanelDisplayedTab::SshHosts => ToolPanelView::SshHosts,
             };
             lp.restore_active_view_from_snapshot(active_view, ctx);
             lp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
@@ -6800,7 +6815,53 @@ impl Workspace {
                     modal.start_sign_in(ctx);
                 });
             }
+            LeftPanelEvent::RunCommandInNewTab {
+                command,
+                title,
+                avatar,
+                env_vars,
+            } => {
+                self.add_tab_running_command(
+                    command.clone(),
+                    title.clone(),
+                    avatar.clone(),
+                    env_vars.clone(),
+                    ctx,
+                );
+            }
         }
+    }
+
+    /// Opens a terminal tab in the home directory whose shell has `env_vars` added to its
+    /// environment, and runs `command` once the shell is ready.
+    fn add_tab_running_command(
+        &mut self,
+        command: String,
+        title: String,
+        avatar: HostAvatar,
+        env_vars: HashMap<OsString, OsString>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.add_tab_with_pane_layout(
+            PanesLayout::SingleTerminal(Box::new(NewTerminalOptions {
+                initial_directory: dirs::home_dir(),
+                env_vars,
+                hide_homepage: true,
+                ..Default::default()
+            })),
+            Arc::new(HashMap::new()),
+            Some(title),
+            ctx,
+        );
+        if let Some(tab) = self.tabs.get_mut(self.active_tab_index) {
+            tab.host_avatar = Some(avatar);
+        }
+        if let Some(terminal_view) = self.active_session_view(ctx) {
+            terminal_view.update(ctx, |view, ctx| {
+                view.set_pending_command_queue(vec![command], ctx)
+            });
+        }
+        ctx.notify();
     }
 
     fn handle_right_panel_event(&mut self, event: RightPanelEvent, ctx: &mut ViewContext<Self>) {
@@ -11954,6 +12015,10 @@ impl Workspace {
                     // enabled.
                     pinned: FeatureFlag::PinnedTabs.is_enabled()
                         && self.tabs.get(tab_index).is_some_and(|tab| tab.pinned),
+                    host_avatar: self
+                        .tabs
+                        .get(tab_index)
+                        .and_then(|tab| tab.host_avatar.clone()),
                 }
             })
             .filter(|tab| {
@@ -20821,6 +20886,7 @@ impl Workspace {
                         ToolPanelView::GlobalSearch { .. } => "Global search",
                         ToolPanelView::WarpDrive => "Warp Drive",
                         ToolPanelView::ConversationListView => "Agent conversations",
+                        ToolPanelView::SshHosts => "SSH hosts",
                     }
                 } else {
                     "Tools panel"
@@ -20875,6 +20941,7 @@ impl Workspace {
                 ToolPanelView::GlobalSearch { .. } => "Global search",
                 ToolPanelView::WarpDrive => "Warp Drive",
                 ToolPanelView::ConversationListView => "Agent conversations",
+                ToolPanelView::SshHosts => "SSH hosts",
             }
         } else {
             "Tools panel"
@@ -24089,6 +24156,9 @@ impl Workspace {
         if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
             views.push(ToolPanelView::WarpDrive);
         }
+        if cfg!(feature = "local_tty") {
+            views.push(ToolPanelView::SshHosts);
+        }
         views
     }
 
@@ -26504,6 +26574,13 @@ impl TypedActionView for Workspace {
                     self.open_left_panel_view(&LeftPanelAction::ConversationListView, ctx);
                 }
             }
+            ToggleSshHosts => {
+                if self.left_panel_views.contains(&ToolPanelView::SshHosts) {
+                    let is_showing =
+                        self.left_panel_view.as_ref(ctx).active_view() == ToolPanelView::SshHosts;
+                    self.toggle_left_panel_view(&LeftPanelAction::SshHosts, is_showing, ctx);
+                }
+            }
             ShowRewindConfirmationDialog {
                 ai_block_view_id,
                 exchange_id,
@@ -28308,6 +28385,7 @@ impl Workspace {
         Some(TransferredTab {
             pane_group,
             color,
+            host_avatar: tab.host_avatar.clone(),
             custom_title,
             left_panel_open,
             right_panel_open,
@@ -28364,6 +28442,7 @@ impl Workspace {
         let TransferredTab {
             pane_group,
             color,
+            host_avatar,
             draggable_state,
             ..
         } = transferred_tab;
@@ -28379,6 +28458,7 @@ impl Workspace {
         let index = self.clamp_past_group(index);
         let mut tab_data = TabData::new(pane_group);
         tab_data.selected_color = color.map_or(SelectedTabColor::Unset, SelectedTabColor::Color);
+        tab_data.host_avatar = host_avatar;
         tab_data.draggable_state = draggable_state;
         self.tabs.insert(index, tab_data);
         self.activate_tab_internal(index, ctx);
