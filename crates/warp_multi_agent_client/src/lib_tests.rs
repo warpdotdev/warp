@@ -14,6 +14,7 @@ fn validates_write_conversation_metadata() {
         "",
         "7d444840-9dc0-4f19-b4c7-527dbe83cf5a",
         "01932b51-d50d-7db0-80ec-845085503088",
+        "7D444840-9DC0-4F19-B4C7-527DBE83CF5A",
     ] {
         let request = warp_multi_agent_api::Request {
             metadata: Some(warp_multi_agent_api::request::Metadata {
@@ -40,7 +41,7 @@ fn validates_write_conversation_metadata() {
         };
         assert!(matches!(
             validate_write_conversation_ids(&request),
-            Err(Error::InvalidConversationId(_))
+            Err(Error::InvalidConversationId)
         ));
         request.input = Some(warp_multi_agent_api::request::Input {
             r#type: Some(
@@ -51,6 +52,27 @@ fn validates_write_conversation_metadata() {
             ..Default::default()
         });
         assert!(validate_write_conversation_ids(&request).is_ok());
+    }
+}
+
+#[test]
+fn rejects_nonstandard_uuid_wire_forms() {
+    for id in [
+        "urn:uuid:7d444840-9dc0-4f19-b4c7-527dbe83cf5a",
+        "{7d444840-9dc0-4f19-b4c7-527dbe83cf5a}",
+        "7d4448409dc04f19b4c7527dbe83cf5a",
+    ] {
+        let request = warp_multi_agent_api::Request {
+            metadata: Some(warp_multi_agent_api::request::Metadata {
+                conversation_id: id.to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_write_conversation_ids(&request),
+            Err(Error::InvalidConversationId)
+        ));
     }
 }
 

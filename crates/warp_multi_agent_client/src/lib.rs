@@ -9,7 +9,7 @@ use warp_server_client::base_client::{AmbientHeaderPolicy, BaseClient, TEAM_UID_
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("conversation ID must be a valid UUID")]
-    InvalidConversationId(#[source] uuid::Error),
+    InvalidConversationId,
 
     #[error("Failed to authenticate multi-agent request")]
     Authentication(#[source] anyhow::Error),
@@ -137,8 +137,8 @@ fn validate_write_conversation_ids(request: &warp_multi_agent_api::Request) -> R
             &metadata.forked_from_conversation_id,
             &metadata.parent_agent_id,
         ] {
-            if !id.is_empty() {
-                uuid::Uuid::parse_str(id).map_err(Error::InvalidConversationId)?;
+            if !id.is_empty() && (id.len() != 36 || uuid::Uuid::parse_str(id).is_err()) {
+                return Err(Error::InvalidConversationId);
             }
         }
     }

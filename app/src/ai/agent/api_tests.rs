@@ -11,6 +11,7 @@ fn conversation_tokens_validate_only_for_writes() {
     for id in [
         "7d444840-9dc0-4f19-b4c7-527dbe83cf5a",
         "01932b51-d50d-7db0-80ec-845085503088",
+        "7D444840-9DC0-4F19-B4C7-527DBE83CF5A",
     ] {
         assert!(
             ServerConversationToken::new(id.to_owned())
@@ -18,7 +19,13 @@ fn conversation_tokens_validate_only_for_writes() {
                 .is_ok()
         );
     }
-    for id in ["", "test-convo"] {
+    for id in [
+        "",
+        "test-convo",
+        "urn:uuid:7d444840-9dc0-4f19-b4c7-527dbe83cf5a",
+        "{7d444840-9dc0-4f19-b4c7-527dbe83cf5a}",
+        "7d4448409dc04f19b4c7527dbe83cf5a",
+    ] {
         let token = ServerConversationToken::new(id.to_owned());
         assert_eq!(token.as_str(), id);
         assert!(token.validate_for_write().is_err());

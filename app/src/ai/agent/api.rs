@@ -49,12 +49,13 @@ pub struct ServerConversationToken(String);
 
 #[derive(Debug, thiserror::Error)]
 #[error("conversation ID must be a valid UUID")]
-pub(crate) struct InvalidConversationId(#[source] uuid::Error);
+pub(crate) struct InvalidConversationId;
 
 pub(crate) fn validate_conversation_id(id: &str) -> Result<(), InvalidConversationId> {
-    uuid::Uuid::parse_str(id)
-        .map(|_| ())
-        .map_err(InvalidConversationId)
+    if id.len() != 36 || uuid::Uuid::parse_str(id).is_err() {
+        return Err(InvalidConversationId);
+    }
+    Ok(())
 }
 
 impl ServerConversationToken {
