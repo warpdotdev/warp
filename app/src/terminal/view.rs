@@ -448,7 +448,7 @@ use crate::terminal::model::blocks::{
     BlockListPoint, Gap, RemovableBlocklistItem,
 };
 use crate::terminal::model::escape_sequences::{
-    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
+    self, C1, EscCodes, KeystrokeWithDetails, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
 };
 use crate::terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
 use crate::terminal::model::index::{Point, Side};
@@ -27873,9 +27873,25 @@ impl TypedActionView for TerminalView {
             MaybeHoverSecret { secret_handle } => self.maybe_hover_secret(*secret_handle, ctx),
             MaybeDismissToolTip { from_keybinding } => {
                 if !self.dismiss_tooltips(ctx) && *from_keybinding {
-                    // If we are not dismissing the link tooltip, pass the esc escape sequence
-                    // down to the terminal.
-                    self.keydown_on_terminal("\u{1b}", ctx)
+                    // The Escape binding handles the key before it reaches the terminal encoder.
+                    let keystroke = Keystroke {
+                        key: "escape".to_owned(),
+                        ..Default::default()
+                    };
+                    let sequence = KeystrokeWithDetails {
+                        keystroke: &keystroke,
+                        key_without_modifiers: None,
+                        chars: None,
+                    }
+                    .to_escape_sequence(self.model.lock().deref());
+                    if let Some(sequence) = sequence
+                        && self.is_long_running()
+                    {
+                        self.highlighted_link.invalidate();
+                        self.write_user_bytes_to_pty(sequence, ctx);
+                    } else {
+                        self.keydown_on_terminal("\u{1b}", ctx);
+                    }
                 }
             }
             MaybeClearAltSelect => {

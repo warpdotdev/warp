@@ -7613,6 +7613,42 @@ fn capture_pty_writes(
     pty_writes
 }
 
+#[test]
+fn escape_keybinding_uses_negotiated_keyboard_mode() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        app.add_singleton_model(ImportedConfigModel::new);
+        app.update(crate::terminal::init);
+        let _kitty = FeatureFlag::KittyKeyboardProtocol.override_enabled(true);
+        let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
+        let pty_writes = capture_pty_writes(&mut app, &terminal);
+        let escape = Keystroke::parse("escape").unwrap();
+
+        terminal.update(&mut app, |view, _| {
+            view.model
+                .lock()
+                .simulate_long_running_block("read-key", "\x1b[>5u");
+        });
+        assert!(
+            app.dispatch_keystroke(window_id, &[terminal.id()], &escape, false)
+                .unwrap()
+        );
+        assert_eq!(*pty_writes.borrow(), vec![b"\x1b[27u".to_vec()]);
+
+        terminal.update(&mut app, |view, _| {
+            view.model.lock().process_bytes("\x1b[<u");
+        });
+        assert!(
+            app.dispatch_keystroke(window_id, &[terminal.id()], &escape, false)
+                .unwrap()
+        );
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![b"\x1b[27u".to_vec(), vec![C0::ESC]]
+        );
+    });
+}
+
 /// Starts an in-progress conversation bound to a server token whose agent-requested command is
 /// still running in the active block.
 fn start_conversation_with_running_agent_command(
