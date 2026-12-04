@@ -12,6 +12,7 @@ use tempfile::{Builder, NamedTempFile, TempDir};
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
 
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
 use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
@@ -75,6 +76,7 @@ pub(super) fn prepare_pi_environment_config(
     resolved_mcp_servers: &ResolvedMCPServers,
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
+    gateway: Option<&ResolvedGateway>,
 ) -> Result<PathBuf> {
     if let Some(config) = third_party_harness_model_config
         && config.model_id != "default"
@@ -105,7 +107,12 @@ pub(super) fn prepare_pi_environment_config(
             "Failed to serialize Pi MCP adapter configuration",
         )?;
     }
-    prepare_pi_credentials(&agent_dir, resolved_env_vars, resolved_secrets)?;
+    if let Some(gateway) = gateway {
+        write_private_pi_json(&agent_dir, "models.json", &gateway_models(gateway)?)?;
+        write_private_pi_json(&agent_dir, "auth.json", &json!({}))?;
+    } else {
+        prepare_pi_credentials(&agent_dir, resolved_env_vars, resolved_secrets)?;
+    }
     Ok(agent_dir)
 }
 
@@ -123,16 +130,6 @@ fn prepare_pi_credentials(
     resolved_env_vars: &HashMap<OsString, OsString>,
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
 ) -> Result<()> {
-    if let Some(models) = resolved_env_vars.get(OsStr::new("WARP_GATEWAY_MODELS")) {
-        let models: Value = serde_json::from_str(
-            models
-                .to_str()
-                .ok_or_else(|| anyhow!("Invalid gateway models"))?,
-        )?;
-        write_private_pi_json(agent_dir, "models.json", &models)?;
-        write_private_pi_json(agent_dir, "auth.json", &json!({}))?;
-        return Ok(());
-    }
     let mut credentials = HashMap::new();
     for secret in resolved_secrets.values() {
         if !matches!(secret, ManagedSecretValue::LlmProviderApiKey { .. }) {
@@ -348,6 +345,29 @@ fn pi_mcp_adapter_override(settings: &HarnessMcpSettings) -> Value {
         entry.insert("directTools".to_owned(), json!(true));
     }
     Value::Object(entry)
+}
+
+fn gateway_models(gateway: &ResolvedGateway) -> Result<Value> {
+    let api = match gateway.protocol {
+        GatewayProtocol::AnthropicMessages => "anthropic-messages",
+        GatewayProtocol::OpenAiResponses => "openai-responses",
+        GatewayProtocol::OpenAiChatCompletions => "openai-completions",
+    };
+    Ok(
+        json!({"providers":{"warp-gateway":{"baseUrl":gateway.base_url()?,"api":api,"apiKey":"$WARP_PI_GATEWAY_API_KEY","models":[{"id":gateway.model}]}}}),
+    )
+}
+
+pub(super) fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
+    gateway_models(gateway)?;
+    Ok(GatewayLaunchConfig {
+        model: format!("warp-gateway/{}", gateway.model),
+        skip_auth_preflight: false,
+        env: HashMap::from([(
+            OsString::from("WARP_PI_GATEWAY_API_KEY"),
+            OsString::from(gateway.api_key()),
+        )]),
+    })
 }
 
 #[cfg(test)]

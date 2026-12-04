@@ -36,6 +36,7 @@ use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, ModelSpawner, SingletonEntity,
 };
 
+use self::gateway::ResolvedGateway;
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{
     AIAgentActionResultType, AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
@@ -118,7 +119,7 @@ mod environment_checkout_protocol;
 pub(crate) mod environment_preparation;
 mod error_classification;
 mod failure_output;
-mod gateway;
+pub(crate) mod gateway;
 pub(crate) mod git_credentials;
 pub(crate) mod harness;
 mod harness_output_monitor;
@@ -764,6 +765,7 @@ pub struct AgentDriverOptions {
     pub working_dir: PathBuf,
     /// Secrets to inject into the agent's terminal session.
     pub secrets: HashMap<String, ManagedSecretValue>,
+    pub(crate) gateway: Option<ResolvedGateway>,
     /// Supplies terminal variables that override secrets but precede provider and run variables.
     pub environment_variables: HashMap<String, String>,
     /// ID of the task being executed.
@@ -838,6 +840,7 @@ struct RunConfiguration {
     working_dir: PathBuf,
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
     skip_harness_auth_preflight: bool,
+    gateway: Option<ResolvedGateway>,
     preparation_file: Option<environment_preparation::PreparationFile>,
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
@@ -881,7 +884,8 @@ fn split_run_options(
 ) -> Result<(TerminalLaunchInputs, RunConfiguration), AgentDriverError> {
     let AgentDriverOptions {
         working_dir,
-        mut secrets,
+        secrets,
+        gateway,
         environment_variables,
         task_id,
         execution_id,
@@ -939,22 +943,31 @@ fn split_run_options(
                 _ => None,
             });
 
-    if secrets.contains_key("WARP_GATEWAY_CONFIG")
-        && selected_harness == Harness::Codex
-        && harness_transport == HarnessTransport::Pty
-    {
-        return Err(AgentDriverError::ConfigBuildFailed(anyhow!(
-            "Gateway prototype requires Codex ACP transport"
-        )));
+    let gateway_config = gateway
+        .as_ref()
+        .map(|gateway| {
+            gateway
+                .validate(gateway.config_id)
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+            match harness::harness_kind(selected_harness, harness_transport)? {
+                HarnessKind::ThirdParty(harness) => harness.gateway_config(gateway),
+                _ => Err(AgentDriverError::ConfigBuildFailed(anyhow!(
+                    "Harness does not support gateway configuration"
+                ))),
+            }
+        })
+        .transpose()?;
+    if let Some(config) = &gateway_config {
+        third_party_harness_model_config
+            .get_or_insert_with(|| HarnessModelConfig {
+                model_id: String::new(),
+                reasoning_level: None,
+            })
+            .model_id = config.model.clone();
     }
-    let gateway_env = gateway::resolve(
-        selected_harness,
-        &mut secrets,
-        &mut third_party_harness_model_config,
-    )
-    .map_err(AgentDriverError::ConfigBuildFailed)?;
-    let skip_harness_auth_preflight =
-        !gateway_env.is_empty() && matches!(selected_harness, Harness::Claude | Harness::Codex);
+    let skip_harness_auth_preflight = gateway_config
+        .as_ref()
+        .is_some_and(|config| config.skip_auth_preflight);
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -979,7 +992,9 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
-    env_vars.extend(gateway_env);
+    if let Some(config) = gateway_config {
+        env_vars.extend(config.env);
+    }
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
@@ -1048,6 +1063,7 @@ fn split_run_options(
             working_dir,
             resolved_env_vars: Arc::new(env_vars),
             skip_harness_auth_preflight,
+            gateway,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1127,6 +1143,7 @@ pub struct AgentDriver {
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
     skip_harness_auth_preflight: bool,
+    gateway: Option<ResolvedGateway>,
     preparation_file: Option<environment_preparation::PreparationFile>,
     deferred_repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
     setup_vars: Option<setup_vars::SetupVars>,
@@ -1701,6 +1718,7 @@ impl AgentDriver {
             secrets: Arc::new(HashMap::new()),
             resolved_env_vars: Arc::new(HashMap::new()),
             skip_harness_auth_preflight: false,
+            gateway: None,
             preparation_file: None,
             deferred_repositories: Vec::new(),
             setup_vars: None,
@@ -1759,6 +1777,7 @@ impl AgentDriver {
             working_dir,
             resolved_env_vars,
             skip_harness_auth_preflight,
+            gateway,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1794,6 +1813,7 @@ impl AgentDriver {
         self.working_dir = working_dir;
         self.resolved_env_vars = resolved_env_vars;
         self.skip_harness_auth_preflight = skip_harness_auth_preflight;
+        self.gateway = gateway;
         self.preparation_file = preparation_file;
         self.deferred_repositories = workspace
             .deferred_repos
@@ -3613,11 +3633,12 @@ impl AgentDriver {
             }
         };
 
-        let (secrets, third_party_harness_model_config) = foreground
+        let (secrets, third_party_harness_model_config, gateway) = foreground
             .spawn(|me, _| {
                 (
                     Arc::clone(&me.secrets),
                     me.third_party_harness_model_config.clone(),
+                    me.gateway.clone(),
                 )
             })
             .await
@@ -3674,6 +3695,7 @@ impl AgentDriver {
                 &secrets_for_harness,
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),
+                gateway.as_ref(),
             )?
             .into();
         runner

@@ -470,7 +470,7 @@ impl AgentDriver {
         // the shared resolver layers managed secrets, task variables, and harness variables
         // underneath it exactly as it does for a normal run.
         options.environment_variables = runtime_env;
-        let mut task_secrets = spawner
+        let task_secrets = spawner
             .spawn(move |_, ctx| {
                 ManagedSecretManager::as_ref(ctx).get_task_secrets(task_id.to_string())
             })
@@ -483,19 +483,12 @@ impl AgentDriver {
             ))
             .await
             .map_err(|error| AgentDriverError::SecretsFetchFailed(error.into()))?;
-            let gateway_secrets = server_api
-                .resolve_gateway(&task_id.to_string(), gateway_id, &workload.token)
-                .await
-                .map_err(AgentDriverError::SecretsFetchFailed)?;
-            if gateway_secrets
-                .keys()
-                .any(|key| task_secrets.contains_key(key))
-            {
-                return Err(AgentDriverError::SecretsFetchFailed(anyhow!(
-                    "Reserved gateway secret name"
-                )));
-            }
-            task_secrets.extend(gateway_secrets);
+            options.gateway = Some(
+                server_api
+                    .resolve_gateway(&task_id.to_string(), gateway_id, &workload.token)
+                    .await
+                    .map_err(AgentDriverError::SecretsFetchFailed)?,
+            );
         }
         let attachments = if FeatureFlag::AmbientAgentsImageUpload.is_enabled() {
             ai_client.get_task_attachments(task_id.to_string()).await

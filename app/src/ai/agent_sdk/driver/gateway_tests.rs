@@ -1,99 +1,146 @@
-use super::*;
+use warp_cli::agent::{Harness, HarnessTransport};
 
-fn resolve_gateway(
-    harness: Harness,
-    protocol: &str,
-) -> (HashMap<OsString, OsString>, Option<HarnessModelConfig>) {
-    let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":protocol,"baseUrl":"https://gateway.example/v1/responses","model":"deployment"}).to_string() }),
-        (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
-    ]);
-    let mut model = None;
-    let env = resolve(harness, &mut secrets, &mut model).unwrap();
-    assert!(secrets.is_empty());
-    (env, model)
+use super::*;
+use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
+
+fn gateway(protocol: GatewayProtocol) -> ResolvedGateway {
+    ResolvedGateway {
+        version: 1,
+        config_id: uuid::Uuid::new_v4(),
+        model_id: uuid::Uuid::new_v4(),
+        protocol,
+        base_url: "https://gateway.example/v1/responses".into(),
+        model: "deployment".into(),
+        credential: GatewayCredential::ApiKey {
+            api_key: "private-test-key".into(),
+        },
+    }
+}
+
+fn config(harness: Harness, gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
+    let HarnessKind::ThirdParty(harness) = harness_kind(harness, HarnessTransport::Acp)? else {
+        bail!("unsupported")
+    };
+    Ok(harness.gateway_config(gateway)?)
 }
 
 #[test]
 fn codex_config_references_key_without_serializing_it() {
-    let (env, model) = resolve_gateway(Harness::Codex, "OPENAI_RESPONSES");
-    let config = env
-        .get(&OsString::from("CODEX_CONFIG"))
-        .unwrap()
+    let settings = config(Harness::Codex, &gateway(GatewayProtocol::OpenAiResponses)).unwrap();
+    let value = settings.env[&OsString::from("CODEX_CONFIG")]
         .to_str()
         .unwrap();
-    assert!(!config.contains("private-test-key"));
-    let config: serde_json::Value = serde_json::from_str(config).unwrap();
-    assert_eq!(config["model_providers"]["warp-gateway"]["env_key"], KEY);
+    assert!(!value.contains("private-test-key"));
+    let value: serde_json::Value = serde_json::from_str(value).unwrap();
     assert_eq!(
-        config["model_providers"]["warp-gateway"]["base_url"],
+        value["model_providers"]["warp-gateway"]["env_key"],
+        "WARP_CODEX_GATEWAY_API_KEY"
+    );
+    assert_eq!(
+        value["model_providers"]["warp-gateway"]["base_url"],
         "https://gateway.example/v1"
     );
-    assert_eq!(model.unwrap().model_id, "deployment");
-}
-
-#[test]
-fn pi_registers_metadata_with_env_reference_and_selects_registered_provider() {
-    let (env, model) = resolve_gateway(Harness::Pi, "OPENAI_RESPONSES");
-    let models = env
-        .get(&OsString::from("WARP_GATEWAY_MODELS"))
-        .unwrap()
-        .to_str()
-        .unwrap();
-    assert!(!models.contains("private-test-key"));
-    let models: serde_json::Value = serde_json::from_str(models).unwrap();
+    assert_eq!(settings.model, "deployment");
     assert_eq!(
-        models["providers"]["warp-gateway"]["apiKey"],
-        format!("${KEY}")
+        settings.env[&OsString::from("WARP_CODEX_GATEWAY_API_KEY")],
+        "private-test-key"
     );
-    assert_eq!(model.unwrap().model_id, "warp-gateway/deployment");
-}
-
-#[test]
-fn absent_gateway_preserves_legacy_selection() {
-    let mut secrets = HashMap::new();
-    let mut model = Some(HarnessModelConfig {
-        model_id: "legacy".into(),
-        reasoning_level: None,
-    });
-    assert!(
-        resolve(Harness::Claude, &mut secrets, &mut model)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(model.unwrap().model_id, "legacy");
 }
 
 #[test]
 fn incompatible_gateway_fails_instead_of_using_default_provider() {
-    let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example","model":"deployment"}).to_string() }),
-        (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
-    ]);
-    let mut model = None;
-    assert!(resolve(Harness::Codex, &mut secrets, &mut model).is_err());
-    assert!(model.is_none());
+    let gateway = gateway(GatewayProtocol::AnthropicMessages);
+    assert!(config(Harness::Codex, &gateway).is_err());
+    let HarnessKind::ThirdParty(codex) =
+        harness_kind(Harness::Codex, HarnessTransport::Pty).unwrap()
+    else {
+        panic!("expected Codex")
+    };
+    assert!(codex.gateway_config(&gateway).is_err());
 }
 
 #[test]
 fn claude_messages_route_uses_api_root_and_pins_selected_model() {
-    let mut secrets = HashMap::from([
-        (CONFIG.into(), ManagedSecretValue::RawValue { value: json!({"version":1,"configId":"selected-model","protocol":"ANTHROPIC_MESSAGES","baseUrl":"https://gateway.example/proxy/v1/messages/","model":"deployment"}).to_string() }),
-        (KEY.into(), ManagedSecretValue::RawValue { value:"private-test-key".into() }),
-    ]);
-    let mut model = None;
-    let env = resolve(Harness::Claude, &mut secrets, &mut model).unwrap();
+    let mut gateway = gateway(GatewayProtocol::AnthropicMessages);
+    gateway.base_url = "https://gateway.example/proxy/v1/messages/".into();
+    let settings = config(Harness::Claude, &gateway).unwrap();
     assert_eq!(
-        env[&OsString::from("ANTHROPIC_BASE_URL")],
-        OsString::from("https://gateway.example/proxy")
+        settings.env[&OsString::from("ANTHROPIC_BASE_URL")],
+        "https://gateway.example/proxy"
     );
     assert_eq!(
-        env[&OsString::from("ANTHROPIC_API_KEY")],
-        OsString::from("private-test-key")
+        settings.env[&OsString::from("ANTHROPIC_API_KEY")],
+        "private-test-key"
     );
     assert_eq!(
-        env[&OsString::from("ANTHROPIC_DEFAULT_HAIKU_MODEL")],
-        OsString::from("deployment")
+        settings.env[&OsString::from("ANTHROPIC_DEFAULT_HAIKU_MODEL")],
+        "deployment"
     );
-    assert_eq!(model.unwrap().model_id, "deployment");
+    assert_eq!(settings.env[&OsString::from("CLAUDE_CODE_OAUTH_TOKEN")], "");
+    assert_eq!(settings.model, "deployment");
+}
+
+#[test]
+fn gateway_validation_rejects_wrong_reference_and_unsafe_url() {
+    let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
+    assert!(gateway.validate(uuid::Uuid::new_v4()).is_err());
+    gateway.base_url = "https://user:password@gateway.example/v1".into();
+    assert!(gateway.validate(gateway.config_id).is_err());
+}
+
+#[test]
+fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
+    use warp_managed_secrets::ManagedSecretValue;
+
+    use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
+    let root = tempfile::tempdir().unwrap();
+    let gateway = gateway(GatewayProtocol::AnthropicMessages);
+    let gateway_id = gateway.config_id;
+    let options = AgentDriverOptions {
+        working_dir: root.path().to_path_buf(),
+        selected_harness: Harness::Claude,
+        gateway: Some(gateway),
+        secrets: HashMap::from([(
+            "ORDINARY_SECRET".into(),
+            ManagedSecretValue::raw_value("ordinary"),
+        )]),
+        environment_variables: HashMap::from([("ANTHROPIC_API_KEY".into(), "worker-key".into())]),
+        ..Default::default()
+    };
+    let (_, config) = split_run_options(options).unwrap();
+    assert_eq!(config.gateway.unwrap().config_id, gateway_id);
+    assert_eq!(config.secrets.len(), 1);
+    assert!(config.secrets.contains_key("ORDINARY_SECRET"));
+    assert_eq!(
+        config.resolved_env_vars[&OsString::from("ANTHROPIC_API_KEY")],
+        "private-test-key"
+    );
+    assert!(config.skip_harness_auth_preflight);
+}
+
+#[test]
+fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
+    use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
+    use crate::ai::ambient_agents::task::HarnessModelConfig;
+    let root = tempfile::tempdir().unwrap();
+    let (_, config) = split_run_options(AgentDriverOptions {
+        working_dir: root.path().to_path_buf(),
+        selected_harness: Harness::Claude,
+        third_party_harness_model_config: Some(HarnessModelConfig {
+            model_id: "legacy-model".into(),
+            reasoning_level: None,
+        }),
+        environment_variables: HashMap::from([("ANTHROPIC_API_KEY".into(), "worker-key".into())]),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(
+        config.third_party_harness_model_config.unwrap().model_id,
+        "legacy-model"
+    );
+    assert_eq!(
+        config.resolved_env_vars[&OsString::from("ANTHROPIC_API_KEY")],
+        "worker-key"
+    );
+    assert!(!config.skip_harness_auth_preflight);
 }
