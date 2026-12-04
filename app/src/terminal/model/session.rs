@@ -1061,6 +1061,14 @@ impl Session {
         )
     }
 
+    /// The ControlMaster socket of the SSH wrapper connection, if any.
+    pub fn ssh_socket_path(&self) -> Option<&Path> {
+        match &self.info.is_ssh_wrapper_session {
+            IsSSHWrapperSession::Yes { socket_path, .. } => Some(socket_path),
+            IsSSHWrapperSession::No => None,
+        }
+    }
+
     pub fn is_subshell_or_ssh(&self) -> bool {
         matches!(self.session_type(), SessionType::WarpifiedRemote { .. })
             || self.is_ssh_wrapper_session()

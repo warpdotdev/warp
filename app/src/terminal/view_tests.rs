@@ -78,6 +78,7 @@ use crate::terminal::model::ansi::{self, BootstrappedValue, InitShellValue, Pree
 use crate::terminal::model::block::AgentViewVisibility;
 use crate::terminal::model::blocks::{TotalIndex, insert_block};
 use crate::terminal::model::grid::Dimensions as _;
+use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::AgentToolbarChipSelection;
 use crate::terminal::shared_session::shared_handlers::{
@@ -8955,6 +8956,88 @@ fn paste_raw_image_clipboard_in_cli_agent_sends_correct_bytes() {
     run_for_agent(CLIAgent::Claude);
     run_for_agent(CLIAgent::OpenCode);
     run_for_agent(CLIAgent::Codex);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
+    fn run(socket_path: Option<PathBuf>) -> Vec<Vec<u8>> {
+        App::test((), move |mut app| async move {
+            initialize_app_for_terminal_view(&mut app);
+            app.add_singleton_model(|_| ToastStack);
+            let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+
+            let terminal = add_window_with_terminal(&mut app, None);
+
+            let pty_writes: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
+            let writes = pty_writes.clone();
+            app.update(|ctx| {
+                ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                    if let Event::WriteBytesToPty { bytes } = event {
+                        writes.borrow_mut().push(bytes.to_vec());
+                    }
+                });
+            });
+
+            terminal.update(&mut app, |view, ctx| {
+                let mut session_info = SessionInfo::new_for_test()
+                    .with_id(42)
+                    .with_session_type(BootstrapSessionType::WarpifiedRemote);
+                if let Some(socket_path) = socket_path {
+                    session_info = session_info.with_ssh_socket_path(socket_path);
+                }
+                view.sessions.update(ctx, |sessions, _| {
+                    sessions.register_session_for_test(session_info);
+                });
+                view.active_block_metadata =
+                    Some(BlockMetadata::new(Some(SessionId::from(42)), None));
+
+                CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
+                    sessions.set_session(
+                        view.view_id,
+                        CLIAgentSession {
+                            agent: CLIAgent::Claude,
+                            status: CLIAgentSessionStatus::InProgress,
+                            session_context: CLIAgentSessionContext::default(),
+                            input_state: CLIAgentInputState::Closed,
+                            should_auto_toggle_input: false,
+                            listener: None,
+                            remote_host: None,
+                            plugin_version: None,
+                            draft_text: None,
+                            custom_command_prefix: None,
+                            received_rich_notification: false,
+                        },
+                        ctx,
+                    );
+                });
+
+                {
+                    let mut model = view.model.lock();
+                    model.simulate_long_running_block(CLIAgent::Claude.command_prefix(), "");
+                    model.set_mode(ansi::Mode::BracketedPaste);
+                }
+
+                ctx.clipboard().write(ClipboardContent {
+                    images: Some(vec![warpui::clipboard::ImageData {
+                        data: vec![0x89, 0x50, 0x4E, 0x47],
+                        mime_type: "image/png".to_string(),
+                        filename: None,
+                    }]),
+                    ..Default::default()
+                });
+
+                view.handle_action(&TerminalAction::Paste, ctx);
+            });
+
+            pty_writes.borrow().clone()
+        })
+    }
+
+    // The upload is async, so nothing reaches the PTY synchronously; in particular no Ctrl+V.
+    assert!(run(Some(PathBuf::from("/nonexistent/warp-test.sock"))).is_empty());
+    // Without a ControlMaster to upload over, keep sending Ctrl+V.
+    assert_eq!(run(None), vec![vec![C0::SYN]]);
 }
 
 #[test]

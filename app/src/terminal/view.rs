@@ -645,6 +645,8 @@ const BOOKMARK_INDICATOR_HEIGHT: f32 = 4.;
 
 const BRACKETED_PASTE_PREFIX: &str = "\x1b[200~";
 const BRACKETED_PASTE_SUFFIX: &str = "\x1b[201~";
+#[cfg(not(target_family = "wasm"))]
+const REMOTE_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Duration before we consider a session to have failed bootstrapping.
 const BOOTSTRAP_FAILED_DURATION: Duration = Duration::from_secs(7);
@@ -17385,6 +17387,32 @@ impl TerminalView {
             let clipboard_content = ctx.clipboard().read();
 
             if is_cli_agent_paste && clipboard_content.has_image_data() {
+                // A remote agent would read the remote host's (empty) clipboard, so the image has
+                // to be uploaded and pasted as a path instead.
+                let remote_socket_path = self
+                    .active_block_session_id()
+                    .and_then(|session_id| self.sessions.as_ref(ctx).get(session_id))
+                    .filter(|session| !session.is_local())
+                    .map(|session| session.ssh_socket_path().map(Path::to_path_buf));
+                match remote_socket_path {
+                    #[cfg(not(target_family = "wasm"))]
+                    Some(Some(socket_path)) => {
+                        if let Some(image) = clipboard_content
+                            .images
+                            .and_then(|images| images.into_iter().next())
+                        {
+                            self.paste_image_to_remote_cli_agent(socket_path, image, ctx);
+                        }
+                        return;
+                    }
+                    Some(_) => self.show_error_toast(
+                        "Image paste to a remote agent needs an SSH session started from Warp"
+                            .to_owned(),
+                        ctx,
+                    ),
+                    None => {}
+                }
+
                 if !cfg!(windows) {
                     self.write_user_bytes_to_pty(vec![escape_sequences::C0::SYN], ctx);
                     return;
@@ -17432,6 +17460,60 @@ impl TerminalView {
             }
             self.write_user_bytes_to_pty(copied.into_bytes(), ctx);
         }
+    }
+
+    /// Uploads `image` to the remote host over the session's SSH ControlMaster and pastes its
+    /// remote path, which CLI agents like Claude Code attach as an image.
+    #[cfg(not(target_family = "wasm"))]
+    fn paste_image_to_remote_cli_agent(
+        &mut self,
+        socket_path: PathBuf,
+        image: warpui::clipboard::ImageData,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let extension = image
+            .mime_type
+            .strip_prefix("image/")
+            .filter(|ext| !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("png");
+        let remote_path = format!("/tmp/warp-paste-{}.{extension}", Uuid::new_v4());
+        let upload = {
+            let remote_path = remote_path.clone();
+            async move {
+                // NamedTempFile is created 0600 and scp keeps that mode on the remote file, so
+                // the image isn't readable by other users of the shared /tmp.
+                let mut local_file = tempfile::NamedTempFile::new()?;
+                std::io::Write::write_all(&mut local_file, &image.data)?;
+                remote_server::ssh::scp_upload(
+                    &socket_path,
+                    local_file.path(),
+                    &remote_path,
+                    REMOTE_IMAGE_PASTE_TIMEOUT,
+                )
+                .await
+            }
+        };
+        // ponytail: uploaded images stay in the remote /tmp until the OS cleans it.
+        ctx.spawn(
+            upload,
+            move |me, result: anyhow::Result<()>, ctx| match result {
+                Ok(()) => {
+                    let pasted = if me.model.lock().needs_bracketed_paste() {
+                        format!("{BRACKETED_PASTE_PREFIX}{remote_path}{BRACKETED_PASTE_SUFFIX}")
+                    } else {
+                        remote_path
+                    };
+                    me.write_user_bytes_to_pty(pasted.into_bytes(), ctx);
+                }
+                Err(err) => {
+                    log::warn!("Failed to upload pasted image to remote host: {err:#}");
+                    me.show_error_toast(
+                        "Couldn't upload the image to the remote host".to_owned(),
+                        ctx,
+                    );
+                }
+            },
+        );
     }
 
     fn has_active_cli_agent_session(&self, ctx: &AppContext) -> bool {
