@@ -31,7 +31,12 @@ pub fn is_container_subshell(session_info: &SessionInfo) -> bool {
 /// a temp file and `source` it) for a newly spawned session with the given `shell_type`, and
 /// associated `session_type` and `subshell_initialization_info`.
 ///
-/// This returns `true` for local Fish/Pwsh shells and local subshells spawned via `poetry shell`.
+/// This returns `true` for local Bash/Fish/Pwsh shells and local subshells spawned via `poetry shell`.
+///
+/// We use RC-file based bootstrap for local Bash shells because the Bash bootstrap script is ~104 KB
+/// (~2,100 lines); pasting it through the PTY adds noticeable startup latency on macOS/Linux and
+/// takes 14-21s through ConPTY on Windows Git Bash. Sourcing a temporary file sends ~50 bytes over
+/// the PTY instead.
 ///
 /// We use RC-file based bootstrap for local Fish shells because there is a long-standing bug which
 /// causes an explosion of formatting output when a command is longer than a screen height. (See
@@ -57,9 +62,14 @@ pub fn should_use_rc_file_bootstrap_method(
 ) -> bool {
     use super::ShellLaunchData;
 
-    // Container subshells cannot access host temp files, so the RC-file
+    // Container subshells and Docker sandboxes cannot access host temp files, so the RC-file
     // method is never viable for them.
-    if is_container_subshell(session_info) {
+    if is_container_subshell(session_info)
+        || matches!(
+            session_info.launch_data,
+            Some(ShellLaunchData::DockerSandbox { .. })
+        )
+    {
         return false;
     }
 
@@ -79,7 +89,8 @@ pub fn should_use_rc_file_bootstrap_method(
                 .launch_data
                 .as_ref()
                 .is_some_and(|data| matches!(data, ShellLaunchData::MSYS2 { .. }));
-            shell_type == ShellType::Fish
+            shell_type == ShellType::Bash
+                || shell_type == ShellType::Fish
                 || shell_type == ShellType::PowerShell
                 || is_poetry_subshell
                 || ((is_pipenv_subshell
@@ -170,3 +181,7 @@ fn init_subshell_script_for_unknown_shell(
         .replace("HOOK_NAME", "InitSubshell")
         .replace(SESSION_ID_PLACEHOLDER, &session_id.as_u64().to_string())
 }
+
+#[cfg(all(test, feature = "local_fs"))]
+#[path = "bootstrap_tests.rs"]
+mod tests;
