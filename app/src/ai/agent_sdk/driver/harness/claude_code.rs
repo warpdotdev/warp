@@ -20,6 +20,7 @@ use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::claude_transcript::{
@@ -135,6 +136,13 @@ impl ThirdPartyHarness for ClaudeHarness {
         })))
     }
 
+    fn gateway_config(
+        &self,
+        gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        gateway_config(gateway).map_err(AgentDriverError::ConfigBuildFailed)
+    }
+
     fn build_runner(
         &self,
         prompt: &str,
@@ -154,6 +162,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
+        _gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_claude_environment_config(
@@ -1022,6 +1031,38 @@ pub(crate) fn serialize_claude_mcp_config(
             .collect(),
     };
     serde_json::to_string_pretty(&config).context("Failed to serialize Claude MCP config")
+}
+
+pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<GatewayLaunchConfig> {
+    anyhow::ensure!(
+        matches!(gateway.protocol, GatewayProtocol::AnthropicMessages),
+        "Claude gateway requires the Messages protocol"
+    );
+    let mut env = HashMap::new();
+    for name in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    ] {
+        env.insert(name.into(), gateway.model.clone().into());
+    }
+    for name in [
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ] {
+        env.insert(name.into(), "".into());
+    }
+    env.insert("ANTHROPIC_BASE_URL".into(), gateway.base_url()?.into());
+    env.insert("ANTHROPIC_API_KEY".into(), gateway.api_key().into());
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        skip_auth_preflight: true,
+        env,
+    })
 }
 
 #[cfg(test)]

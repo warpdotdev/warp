@@ -25,6 +25,7 @@ use warp_terminal::model::BlockId;
 use warp_util::path::resolve_executable;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 use super::terminal::{CommandHandle, TerminalDriver};
 use super::{
     AgentDriver, AgentDriverError, HarnessSetupStage,
@@ -200,6 +201,16 @@ pub(crate) struct HarnessMcpSettings {
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 pub(crate) trait ThirdPartyHarness: Send + Sync {
+    /// Translates a gateway into this harness's model, environment, and auth-preflight policy.
+    fn gateway_config(
+        &self,
+        _gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Harness does not support gateway configuration"
+        )))
+    }
+
     /// Returns the [`Harness`] variant this implementation corresponds to.
     fn harness(&self) -> Harness;
 
@@ -336,6 +347,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError>;
 }
 

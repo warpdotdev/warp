@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use cynic::{MutationBuilder, QueryBuilder};
-use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretType};
 use warp_graphql::mutations::create_managed_secret::{
     CreateManagedSecret, CreateManagedSecretInput, CreateManagedSecretResult,
@@ -34,11 +33,12 @@ use warp_graphql::queries::managed_secret_config::{
 use warp_graphql::queries::task_secrets::{
     ManagedSecretValue, TaskSecrets, TaskSecretsInput, TaskSecretsResult, TaskSecretsVariables,
 };
-use warp_managed_secrets::client::{
-    ManagedSecretConfigs, ManagedSecretsClient, SecretOwner, TaskIdentityToken,
-};
+pub use warp_managed_secrets::client::{ManagedSecretConfigs, ManagedSecretsClient};
+use warp_managed_secrets::client::{SecretOwner, TaskIdentityToken};
 
 use super::ServerApi;
+use crate::ai::agent_sdk::driver::gateway::ResolvedGateway;
+use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::team_scope::RequestTeamScope;
 
 pub(crate) type AppManagedSecretManager =
@@ -381,47 +381,16 @@ impl ServerApi {
         task_id: &str,
         gateway_id: uuid::Uuid,
         workload_token: &str,
-    ) -> Result<HashMap<String, warp_managed_secrets::ManagedSecretValue>> {
+    ) -> Result<ResolvedGateway> {
         let response = self
             .post_public_api_response_for_task(
                 &task_id.parse()?,
                 &format!("agent/runs/{task_id}/gateways/{gateway_id}/resolve"),
-                &serde_json::json!({"workloadToken":workload_token}),
+                &serde_json::json!({"workloadToken": workload_token}),
             )
             .await?;
-        let mut config: serde_json::Value = response.json().await?;
-        anyhow::ensure!(
-            config.get("configId").and_then(|v| v.as_str())
-                == Some(gateway_id.to_string().as_str()),
-            "Gateway reference mismatch"
-        );
-        let credential = config
-            .as_object_mut()
-            .context("Invalid gateway configuration")?
-            .remove("credential")
-            .context("Missing gateway credential")?;
-        anyhow::ensure!(
-            credential.get("type").and_then(|v| v.as_str()) == Some("api_key"),
-            "Unsupported gateway credential"
-        );
-        let key = credential
-            .get("apiKey")
-            .and_then(|v| v.as_str())
-            .filter(|key| !key.is_empty())
-            .context("Missing gateway key")?;
-        Ok(HashMap::from([
-            (
-                "WARP_GATEWAY_CONFIG".into(),
-                warp_managed_secrets::ManagedSecretValue::RawValue {
-                    value: serde_json::to_string(&config)?,
-                },
-            ),
-            (
-                "WARP_GATEWAY_API_KEY".into(),
-                warp_managed_secrets::ManagedSecretValue::RawValue {
-                    value: key.to_owned(),
-                },
-            ),
-        ]))
+        let gateway: ResolvedGateway = response.json().await?;
+        gateway.validate(gateway_id)?;
+        Ok(gateway)
     }
 }

@@ -9,15 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
-use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
-use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, anyhow};
 use chrono::{DateTime, Utc};
-use cloud_object_models::{CloudAmbientAgentEnvironment, HarnessModelConfig};
-use cloud_objects::ids::{ServerId, SyncId};
-use computer_use::RecordingFinalizeReason as FinalizeReason;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::{self, Either, FusedFuture};
@@ -30,27 +24,24 @@ use uuid::Uuid;
 use warp_cli::agent::{Harness, HarnessTransport, OutputFormat};
 use warp_cli::mcp::MCPSpec;
 use warp_cli::share::ShareRequest;
-use warp_core::{safe_debug, safe_error, safe_info, safe_warn, send_telemetry_from_app_ctx};
+use warp_core::features::FeatureFlag;
+use warp_core::{safe_debug, safe_error, safe_info, safe_warn};
 use warp_errors::{ErrorExt, ReportErrorLogMode, register_error, report_error, report_if_error};
-use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::credentials::Credentials;
-use warp_terminal::model::BlockId;
-use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, ModelSpawner, SingletonEntity,
-    ViewUpdateError,
 };
 
-use crate::ai::agent::conversation::ConversationStatus;
+use self::gateway::ResolvedGateway;
+use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, BaseUserQuery,
-    CancellationReason, FinishedAIAgentOutput, RenderableAIError, TransientNetworkErrorKind,
+    AIAgentActionResultType, AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
+    BaseUserQuery, CancellationReason, FinishedAIAgentOutput, RenderableAIError,
+    RequestFileEditsResult, TransientNetworkErrorKind,
 };
 use crate::ai::agent_sdk::driver::harness::exit_escalation::{
     ExitEscalation, ExitEscalationAction, ExitEscalationEvent, driver_result_after_harness_run,
@@ -63,12 +54,12 @@ use crate::ai::agent_sdk::driver::harness::{
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
-use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
+use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::ambient_agents::{
-    AmbientConversationStatus, conversation_output_status_from_conversation,
+    AmbientAgentTaskId, AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::aws_credentials::BedrockOidcCredentialsConfig;
 use crate::ai::bedrock_credentials;
@@ -83,13 +74,18 @@ use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
 use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
 use crate::ai::blocklist::{
     BlocklistAIControllerEvent, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
-    ConversationStatusUpdate, QueuedQueryEvent, QueuedQueryModel,
+    ConversationStatusUpdate, FinalizeReason, QueuedQueryEvent, QueuedQueryModel,
     finalize_recording_for_conversation,
 };
+use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::LLMPreferences;
+use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::auth::AuthStateProvider;
+use crate::auth::credentials::Credentials;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
+use crate::send_telemetry_from_app_ctx;
+use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskGitCredentialsError, TaskStatusUpdate};
 use crate::server::server_api::harness_support::{
@@ -97,12 +93,15 @@ use crate::server::server_api::harness_support::{
 };
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::team_scope::RequestTeamScope;
+use crate::terminal::ShellLaunchData;
 use crate::terminal::cli_agent_sessions::plugin_manager::{
     CliAgentPluginManager, PluginInstallError, plugin_manager_for_with_shell,
 };
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionStatus, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
+use crate::terminal::model::BlockId;
+use crate::terminal::shell::ShellType;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
@@ -120,10 +119,9 @@ mod environment_checkout_protocol;
 pub(crate) mod environment_preparation;
 mod error_classification;
 mod failure_output;
-mod gateway;
+pub(crate) mod gateway;
 pub(crate) mod git_credentials;
 pub(crate) mod harness;
-mod harness_outcome;
 mod harness_output_monitor;
 pub(crate) mod hooks;
 pub(crate) mod managed_mcp_refresh;
@@ -136,8 +134,6 @@ mod restored_children;
 mod setup_vars;
 mod skill_references;
 mod snapshot;
-#[cfg(not(target_family = "wasm"))]
-pub(crate) mod standby_renewal;
 pub(crate) mod terminal;
 mod termination;
 
@@ -229,10 +225,6 @@ const HARNESS_EXIT_FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 /// Bound on the end-of-run wait for `LocalAgentTaskSyncModel` to finish
 /// delivering queued task status updates before the process may exit.
 const TASK_STATUS_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
-/// Attempt budget for the `IN_PROGRESS` report sent before a harness that drives the native
-/// conversation starts. Such a harness cannot create its server conversation until the server
-/// has recorded the run as in progress, so a transient failure here is worth a short wait.
-const IN_PROGRESS_REPORT_MAX_ATTEMPTS: usize = 3;
 /// Timeout for individual harness auth preflight commands.
 const PREFLIGHT_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the echo that shows the transport fallback notice may take before setup moves on.
@@ -773,6 +765,7 @@ pub struct AgentDriverOptions {
     pub working_dir: PathBuf,
     /// Secrets to inject into the agent's terminal session.
     pub secrets: HashMap<String, ManagedSecretValue>,
+    pub(crate) gateway: Option<ResolvedGateway>,
     /// Supplies terminal variables that override secrets but precede provider and run variables.
     pub environment_variables: HashMap<String, String>,
     /// ID of the task being executed.
@@ -846,6 +839,8 @@ struct TerminalLaunchInputs {
 struct RunConfiguration {
     working_dir: PathBuf,
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
+    skip_harness_auth_preflight: bool,
+    gateway: Option<ResolvedGateway>,
     preparation_file: Option<environment_preparation::PreparationFile>,
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
@@ -889,7 +884,8 @@ fn split_run_options(
 ) -> Result<(TerminalLaunchInputs, RunConfiguration), AgentDriverError> {
     let AgentDriverOptions {
         working_dir,
-        mut secrets,
+        secrets,
+        gateway,
         environment_variables,
         task_id,
         execution_id,
@@ -947,20 +943,31 @@ fn split_run_options(
                 _ => None,
             });
 
-    if secrets.contains_key("WARP_GATEWAY_CONFIG")
-        && selected_harness == Harness::Codex
-        && harness_transport == HarnessTransport::Pty
-    {
-        return Err(AgentDriverError::ConfigBuildFailed(anyhow!(
-            "Gateway prototype requires Codex ACP transport"
-        )));
+    let gateway_config = gateway
+        .as_ref()
+        .map(|gateway| {
+            gateway
+                .validate(gateway.config_id)
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+            match harness::harness_kind(selected_harness, harness_transport)? {
+                HarnessKind::ThirdParty(harness) => harness.gateway_config(gateway),
+                _ => Err(AgentDriverError::ConfigBuildFailed(anyhow!(
+                    "Harness does not support gateway configuration"
+                ))),
+            }
+        })
+        .transpose()?;
+    if let Some(config) = &gateway_config {
+        third_party_harness_model_config
+            .get_or_insert_with(|| HarnessModelConfig {
+                model_id: String::new(),
+                reasoning_level: None,
+            })
+            .model_id = config.model.clone();
     }
-    let gateway_env = gateway::resolve(
-        selected_harness,
-        &mut secrets,
-        &mut third_party_harness_model_config,
-    )
-    .map_err(AgentDriverError::ConfigBuildFailed)?;
+    let skip_harness_auth_preflight = gateway_config
+        .as_ref()
+        .is_some_and(|config| config.skip_auth_preflight);
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -985,7 +992,9 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
-    env_vars.extend(gateway_env);
+    if let Some(config) = gateway_config {
+        env_vars.extend(config.env);
+    }
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
@@ -1053,6 +1062,8 @@ fn split_run_options(
         RunConfiguration {
             working_dir,
             resolved_env_vars: Arc::new(env_vars),
+            skip_harness_auth_preflight,
+            gateway,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1097,7 +1108,7 @@ pub(crate) struct StandbyWorkspace {
     /// What was prepared. An assignment is accepted only when its own workspace matches this.
     pub configuration: environment::WorkspaceConfiguration,
     /// Repositories to scan for skills, carried over from the preparation.
-    pub repositories: Vec<cloud_object_models::SourceRepo>,
+    pub repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
     /// Skill files read from those repositories and the global selection, registered once the
     /// assigned run knows its listing mode.
     pub skills: agent_setup::PreparedSkills,
@@ -1131,8 +1142,10 @@ pub struct AgentDriver {
     /// `build_runner` so harnesses can look up resolved secret values
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
+    skip_harness_auth_preflight: bool,
+    gateway: Option<ResolvedGateway>,
     preparation_file: Option<environment_preparation::PreparationFile>,
-    deferred_repositories: Vec<cloud_object_models::SourceRepo>,
+    deferred_repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
     setup_vars: Option<setup_vars::SetupVars>,
     harness_config_dir: Option<TempDir>,
 
@@ -1236,8 +1249,6 @@ pub struct AgentDriver {
     /// The replaceable credentials of the managed MCP servers started for the run, until the
     /// run takes them to keep them valid.
     managed_mcp_refresh: Option<managed_mcp_refresh::ManagedMcpRefresh>,
-    #[cfg(not(target_family = "wasm"))]
-    standby_renewal: Option<standby_renewal::Registration>,
 }
 
 #[derive(Clone)]
@@ -1470,8 +1481,6 @@ pub enum AgentDriverError {
         exit_code: i32,
         output: Option<String>,
     },
-    #[error("Harness '{harness}' conversation could not be saved. Follow-ups may be unavailable.")]
-    HarnessConversationSaveFailed { harness: String, detail: String },
     #[error("Harness '{harness}' setup failed: {reason}")]
     HarnessSetupFailed {
         harness: String,
@@ -1708,6 +1717,8 @@ impl AgentDriver {
             working_dir,
             secrets: Arc::new(HashMap::new()),
             resolved_env_vars: Arc::new(HashMap::new()),
+            skip_harness_auth_preflight: false,
+            gateway: None,
             preparation_file: None,
             deferred_repositories: Vec::new(),
             setup_vars: None,
@@ -1752,8 +1763,6 @@ impl AgentDriver {
             harness_transport_fallback: None,
             sandbox_deadline: sandbox_deadline(),
             managed_mcp_refresh: None,
-            #[cfg(not(target_family = "wasm"))]
-            standby_renewal: None,
         }
     }
 
@@ -1767,6 +1776,8 @@ impl AgentDriver {
         let RunConfiguration {
             working_dir,
             resolved_env_vars,
+            skip_harness_auth_preflight,
+            gateway,
             preparation_file,
             harness_config_dir,
             secrets,
@@ -1801,6 +1812,8 @@ impl AgentDriver {
         } = config;
         self.working_dir = working_dir;
         self.resolved_env_vars = resolved_env_vars;
+        self.skip_harness_auth_preflight = skip_harness_auth_preflight;
+        self.gateway = gateway;
         self.preparation_file = preparation_file;
         self.deferred_repositories = workspace
             .deferred_repos
@@ -1937,14 +1950,11 @@ impl AgentDriver {
             });
         }
         let terminal = self.terminal_driver.as_ref(ctx).terminal_view().clone();
-        match terminal.try_update(ctx, |terminal, ctx| {
+        terminal.update(ctx, |terminal, ctx| {
             terminal.ai_controller().update(ctx, |controller, ctx| {
                 controller.unbind_native_prompt_conversation(ctx);
             });
-        }) {
-            Ok(()) | Err(ViewUpdateError::WindowClosed) => {}
-            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
-        }
+        });
         let Some(conversation_id) = self.run_conversation_id else {
             return;
         };
@@ -3205,6 +3215,12 @@ impl AgentDriver {
         foreground: &ModelSpawner<Self>,
         events: &SetupClientEventReporter,
     ) -> Result<(), AgentDriverError> {
+        if foreground
+            .spawn(|me, _| me.skip_harness_auth_preflight)
+            .await?
+        {
+            return Ok(());
+        }
         let harness_name = harness.cli_agent().command_prefix().to_owned();
 
         if let Some(cmd) = harness.auth_check_command() {
@@ -3356,10 +3372,6 @@ impl AgentDriver {
                     me.subscribe_to_native_conversation_status_events(harness_exit, ctx)
                 })
                 .await?;
-            // The native conversation reports IN_PROGRESS only once its first turn starts. The
-            // harness creates its server conversation before that, which the server rejects
-            // until the run is in progress. A CLI agent session reports it when registered.
-            Self::report_in_progress_before_harness_start(foreground).await;
             return Ok(exit_rx);
         }
 
@@ -3373,25 +3385,6 @@ impl AgentDriver {
         Self::setup_harness_plugins(harness, foreground, events).await?;
 
         Ok(exit_rx)
-    }
-
-    /// Reports `IN_PROGRESS` for the run's task, if it has one, and waits for the outcome. A
-    /// report that fails is reported as an error without failing harness setup.
-    async fn report_in_progress_before_harness_start(foreground: &ModelSpawner<Self>) {
-        let Ok(Some((task_id, ai_client))) = foreground
-            .spawn(|me, ctx| {
-                me.task_id
-                    .map(|task_id| (task_id, ServerApiProvider::as_ref(ctx).get_ai_client()))
-            })
-            .await
-        else {
-            return;
-        };
-        report_if_error!(
-            report_task_in_progress(task_id, &ai_client)
-                .await
-                .context("Failed to report IN_PROGRESS before starting the harness")
-        );
     }
 
     async fn setup_harness_plugins(
@@ -3640,11 +3633,12 @@ impl AgentDriver {
             }
         };
 
-        let (secrets, third_party_harness_model_config) = foreground
+        let (secrets, third_party_harness_model_config, gateway) = foreground
             .spawn(|me, _| {
                 (
                     Arc::clone(&me.secrets),
                     me.third_party_harness_model_config.clone(),
+                    me.gateway.clone(),
                 )
             })
             .await
@@ -3701,6 +3695,7 @@ impl AgentDriver {
                 &secrets_for_harness,
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),
+                gateway.as_ref(),
             )?
             .into();
         runner
@@ -3878,12 +3873,14 @@ impl AgentDriver {
         };
         // Final save after the command finishes.
         log::debug!("Triggering final save of harness conversation data");
-        let final_save_result = runner.finalize_saves(foreground).await.map_err(|error| {
-            let error = harness_outcome::final_save_error(&harness_name, error);
-            log::warn!("Harness final conversation save failed: {error:?}");
-            error
-        });
-        let cleanup_disposition = if final_save_result.is_ok()
+        let final_save_succeeded = match runner.finalize_saves(foreground).await {
+            Ok(()) => true,
+            Err(_) => {
+                log::warn!("Harness final conversation save failed");
+                false
+            }
+        };
+        let cleanup_disposition = if final_save_succeeded
             && detected_runtime_failure.is_none()
             && matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
         {
@@ -3899,13 +3896,27 @@ impl AgentDriver {
             report_error!(err);
         }
 
-        harness_outcome::finish_harness_run(
-            harness_name,
-            command_result,
-            failure_output,
-            detected_runtime_failure,
-            final_save_result,
-        )
+        // A runtime failure detected mid-run takes precedence over the
+        // harness's own exit code: surface the actionable detail rather
+        // than a generic "exit code N".
+        if let Some(error) = detected_runtime_failure {
+            return Err(AgentDriverError::HarnessRuntimeFailureDetected {
+                harness: harness_name,
+                pattern: error.pattern,
+                excerpt: error.excerpt,
+            });
+        }
+
+        let exit_code = command_result?;
+        log::debug!("Agent harness exited with status {exit_code}");
+        if exit_code.was_successful() {
+            Ok(())
+        } else {
+            Err(AgentDriverError::HarnessCommandFailed {
+                exit_code: exit_code.value(),
+                output: failure_output,
+            })
+        }
     }
 
     async fn fetch_harness_failure_output(
@@ -4062,9 +4073,8 @@ impl AgentDriver {
             return;
         };
         Self::force_kill_harness(foreground).await;
-        if let Err(error) = runner.finalize_saves(foreground).await {
-            let error = harness_outcome::final_save_error(runner.harness_name(), error);
-            log::warn!("Harness final save after interruption failed: {error:?}");
+        if runner.finalize_saves(foreground).await.is_err() {
+            log::warn!("Harness final save after interruption failed");
         }
     }
 
@@ -5167,22 +5177,6 @@ impl AgentDriver {
             }
         }
 
-        #[cfg(not(target_family = "wasm"))]
-        if result.is_ok() {
-            let registration = spawner.spawn(|me, _| me.standby_renewal.clone()).await?;
-            if let Some(registration) = registration {
-                for provider in &providers {
-                    if let Some(renewal) =
-                        provider.standby_renewal(terminal_spawner.clone(), registration.clone())
-                    {
-                        registration
-                            .register(renewal)
-                            .map_err(AgentDriverError::ConfigBuildFailed)?;
-                    }
-                }
-            }
-        }
-
         // Restore the cloud providers.
         spawner
             .spawn(move |me, _| {
@@ -5517,31 +5511,6 @@ pub(super) fn write_run_started(run_id: &str, output_format: OutputFormat) {
         })
         .context("Failed to write run ID")
     );
-}
-
-/// Reports `IN_PROGRESS` for the given task, retrying transient failures.
-async fn report_task_in_progress(
-    task_id: AmbientAgentTaskId,
-    server_api: &Arc<dyn AIClient>,
-) -> anyhow::Result<()> {
-    with_bounded_retry_using(
-        "report agent task IN_PROGRESS",
-        IN_PROGRESS_REPORT_MAX_ATTEMPTS,
-        is_transient_graphql_or_http_error,
-        || {
-            server_api.update_agent_task(
-                task_id,
-                Some(AgentTaskState::InProgress),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            )
-        },
-    )
-    .await
 }
 
 /// Report a driver-level error to the server for the given task.

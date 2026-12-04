@@ -743,6 +743,7 @@ fn build_execution_task_and_options(
         idle_on_complete,
         idle_on_fail,
         secrets: Default::default(),
+        gateway: None,
         environment_variables: HashMap::new(),
         resume: None,
         cloud_providers: Vec::new(),
@@ -1042,9 +1043,7 @@ impl AgentDriverRunner {
                 let task_id = driver_options.task_id.context("Gateway requires a task").map_err(AgentDriverError::ConfigBuildFailed)?;
                 let workload = warp_isolation_platform::issue_workload_token(Some(std::time::Duration::from_secs(300))).await.map_err(|error| AgentDriverError::SecretsFetchFailed(error.into()))?;
                 let gateway_api = foreground.spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get()).await?;
-                let gateway_secrets = gateway_api.resolve_gateway(&task_id.to_string(), gateway_id, &workload.token).await.map_err(AgentDriverError::SecretsFetchFailed)?;
-                if gateway_secrets.keys().any(|key| driver_options.secrets.contains_key(key)) { return Err(AgentDriverError::SecretsFetchFailed(anyhow::anyhow!("Reserved gateway secret name"))); }
-                driver_options.secrets.extend(gateway_secrets);
+                driver_options.gateway = Some(gateway_api.resolve_gateway(&task_id.to_string(), gateway_id, &workload.token).await.map_err(AgentDriverError::SecretsFetchFailed)?);
             }
 
             // Update the effective task ID so errors are reported correctly.
@@ -1662,6 +1661,7 @@ impl AgentDriverRunner {
                     idle_on_complete: args.idle_on_complete.map(|d| d.into()),
                     idle_on_fail: args.effective_idle_on_fail().map(|d| d.into()),
                     secrets: Default::default(),
+                    gateway: None,
                     environment_variables: HashMap::new(),
                     resume: None,
                     cloud_providers: Vec::new(),
