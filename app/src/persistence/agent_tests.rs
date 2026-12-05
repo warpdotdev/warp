@@ -131,7 +131,7 @@ fn request_metadata_round_trips_through_conversation_and_persistence() {
                                 input_cache_read: 30,
                                 input_cache_write: 40,
                             }),
-                            token_cost: Some(api::TokenCost {
+                            cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
                                 input_cost_in_cents: 1.0,
                                 output_cost_in_cents: 2.0,
                                 input_cache_read_cost_in_cents: 3.0,
@@ -140,7 +140,7 @@ fn request_metadata_round_trips_through_conversation_and_persistence() {
                                 output_cost_in_credits: 2.5,
                                 input_cache_read_cost_in_credits: 3.5,
                                 input_cache_write_cost_in_credits: 4.5,
-                            }),
+                            })),
                             web_search_count: 2,
                             web_search_cost_in_cents: 5.0,
                             web_search_cost_in_credits: 5.5,

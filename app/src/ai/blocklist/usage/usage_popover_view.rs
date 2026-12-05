@@ -1218,7 +1218,7 @@ impl ModelChargedUsage {
                 .input_cache_write_tokens
                 .saturating_add(u32::try_from(token_count.input_cache_write).unwrap_or(u32::MAX));
         }
-        if let Some(token_cost) = usage.token_cost.as_ref() {
+        if let Some(api::inference_usage::Cost::TokenCost(token_cost)) = usage.cost.as_ref() {
             self.input_cost_in_cents += token_cost.input_cost_in_cents;
             self.output_cost_in_cents += token_cost.output_cost_in_cents;
             self.input_cache_read_cost_in_cents += token_cost.input_cache_read_cost_in_cents;

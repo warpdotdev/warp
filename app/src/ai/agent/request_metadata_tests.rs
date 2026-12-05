@@ -46,7 +46,7 @@ fn record_message(request_id: &str, with_charges: bool) -> api::Message {
                             input_cache_read: 50,
                             input_cache_write: 0,
                         }),
-                        token_cost: Some(api::TokenCost {
+                        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
                             input_cost_in_cents: 0.30,
                             output_cost_in_cents: 0.30,
                             input_cache_read_cost_in_cents: 0.01,
@@ -55,7 +55,7 @@ fn record_message(request_id: &str, with_charges: bool) -> api::Message {
                             output_cost_in_credits: 0.20,
                             input_cache_read_cost_in_credits: 0.02,
                             input_cache_write_cost_in_credits: 0.0,
-                        }),
+                        })),
                         web_search_count: 1,
                         web_search_cost_in_cents: 0.5,
                         web_search_cost_in_credits: 0.5,
@@ -134,6 +134,37 @@ fn decodes_a_completed_record() {
     assert_eq!(record.lines_added, Some(40));
     assert_eq!(record.lines_removed, Some(8));
     assert_eq!(record.context_window_usage, Some(0.42));
+}
+
+#[test]
+fn estimated_token_cost_is_not_a_request_charge() {
+    let mut message = record_message("estimated", true);
+    let Some(api::message::Message::RequestMetadata(metadata)) = message.message.as_mut() else {
+        panic!("request metadata");
+    };
+    let usage = metadata
+        .charges
+        .as_mut()
+        .unwrap()
+        .usage_by_category
+        .get_mut("primary_agent")
+        .unwrap()
+        .direct_api_inference_usage
+        .get_mut("Claude Sonnet 4.6")
+        .unwrap();
+    usage.cost = Some(api::inference_usage::Cost::EstimatedTokenCost(
+        api::TokenCost {
+            input_cost_in_cents: 10.0,
+            input_cost_in_credits: 5.0,
+            ..Default::default()
+        },
+    ));
+
+    let record = RequestMetadataRecord::from_message(&message).unwrap();
+
+    assert_eq!(record.total_tokens(), 1250);
+    assert_eq!(record.inference_cost_in_cents(), 0.5);
+    assert_eq!(record.inference_cost_in_credits(), 0.5);
 }
 
 #[test]

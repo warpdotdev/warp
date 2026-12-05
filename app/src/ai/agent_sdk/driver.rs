@@ -54,6 +54,7 @@ use crate::ai::agent_sdk::driver::harness::{
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
+use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
@@ -122,6 +123,7 @@ mod failure_output;
 pub(crate) mod gateway;
 pub(crate) mod git_credentials;
 pub(crate) mod harness;
+mod harness_outcome;
 mod harness_output_monitor;
 pub(crate) mod hooks;
 pub(crate) mod managed_mcp_refresh;
@@ -225,6 +227,10 @@ const HARNESS_EXIT_FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 /// Bound on the end-of-run wait for `LocalAgentTaskSyncModel` to finish
 /// delivering queued task status updates before the process may exit.
 const TASK_STATUS_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Attempt budget for the `IN_PROGRESS` report sent before a harness that drives the native
+/// conversation starts. Such a harness cannot create its server conversation until the server
+/// has recorded the run as in progress, so a transient failure here is worth a short wait.
+const IN_PROGRESS_REPORT_MAX_ATTEMPTS: usize = 3;
 /// Timeout for individual harness auth preflight commands.
 const PREFLIGHT_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the echo that shows the transport fallback notice may take before setup moves on.
@@ -1475,6 +1481,8 @@ pub enum AgentDriverError {
         exit_code: i32,
         output: Option<String>,
     },
+    #[error("Harness '{harness}' conversation could not be saved. Follow-ups may be unavailable.")]
+    HarnessConversationSaveFailed { harness: String, detail: String },
     #[error("Harness '{harness}' setup failed: {reason}")]
     HarnessSetupFailed {
         harness: String,
@@ -3360,6 +3368,10 @@ impl AgentDriver {
                     me.subscribe_to_native_conversation_status_events(harness_exit, ctx)
                 })
                 .await?;
+            // The native conversation reports IN_PROGRESS only once its first turn starts. The
+            // harness creates its server conversation before that, which the server rejects
+            // until the run is in progress. A CLI agent session reports it when registered.
+            Self::report_in_progress_before_harness_start(foreground).await;
             return Ok(exit_rx);
         }
 
@@ -3373,6 +3385,25 @@ impl AgentDriver {
         Self::setup_harness_plugins(harness, foreground, events).await?;
 
         Ok(exit_rx)
+    }
+
+    /// Reports `IN_PROGRESS` for the run's task, if it has one, and waits for the outcome. A
+    /// report that fails is reported as an error without failing harness setup.
+    async fn report_in_progress_before_harness_start(foreground: &ModelSpawner<Self>) {
+        let Ok(Some((task_id, ai_client))) = foreground
+            .spawn(|me, ctx| {
+                me.task_id
+                    .map(|task_id| (task_id, ServerApiProvider::as_ref(ctx).get_ai_client()))
+            })
+            .await
+        else {
+            return;
+        };
+        report_if_error!(
+            report_task_in_progress(task_id, &ai_client)
+                .await
+                .context("Failed to report IN_PROGRESS before starting the harness")
+        );
     }
 
     async fn setup_harness_plugins(
@@ -3861,14 +3892,12 @@ impl AgentDriver {
         };
         // Final save after the command finishes.
         log::debug!("Triggering final save of harness conversation data");
-        let final_save_succeeded = match runner.finalize_saves(foreground).await {
-            Ok(()) => true,
-            Err(_) => {
-                log::warn!("Harness final conversation save failed");
-                false
-            }
-        };
-        let cleanup_disposition = if final_save_succeeded
+        let final_save_result = runner.finalize_saves(foreground).await.map_err(|error| {
+            let error = harness_outcome::final_save_error(&harness_name, error);
+            log::warn!("Harness final conversation save failed: {error:?}");
+            error
+        });
+        let cleanup_disposition = if final_save_result.is_ok()
             && detected_runtime_failure.is_none()
             && matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
         {
@@ -3884,27 +3913,13 @@ impl AgentDriver {
             report_error!(err);
         }
 
-        // A runtime failure detected mid-run takes precedence over the
-        // harness's own exit code: surface the actionable detail rather
-        // than a generic "exit code N".
-        if let Some(error) = detected_runtime_failure {
-            return Err(AgentDriverError::HarnessRuntimeFailureDetected {
-                harness: harness_name,
-                pattern: error.pattern,
-                excerpt: error.excerpt,
-            });
-        }
-
-        let exit_code = command_result?;
-        log::debug!("Agent harness exited with status {exit_code}");
-        if exit_code.was_successful() {
-            Ok(())
-        } else {
-            Err(AgentDriverError::HarnessCommandFailed {
-                exit_code: exit_code.value(),
-                output: failure_output,
-            })
-        }
+        harness_outcome::finish_harness_run(
+            harness_name,
+            command_result,
+            failure_output,
+            detected_runtime_failure,
+            final_save_result,
+        )
     }
 
     async fn fetch_harness_failure_output(
@@ -4061,8 +4076,9 @@ impl AgentDriver {
             return;
         };
         Self::force_kill_harness(foreground).await;
-        if runner.finalize_saves(foreground).await.is_err() {
-            log::warn!("Harness final save after interruption failed");
+        if let Err(error) = runner.finalize_saves(foreground).await {
+            let error = harness_outcome::final_save_error(runner.harness_name(), error);
+            log::warn!("Harness final save after interruption failed: {error:?}");
         }
     }
 
@@ -5499,6 +5515,31 @@ pub(super) fn write_run_started(run_id: &str, output_format: OutputFormat) {
         })
         .context("Failed to write run ID")
     );
+}
+
+/// Reports `IN_PROGRESS` for the given task, retrying transient failures.
+async fn report_task_in_progress(
+    task_id: AmbientAgentTaskId,
+    server_api: &Arc<dyn AIClient>,
+) -> anyhow::Result<()> {
+    with_bounded_retry_using(
+        "report agent task IN_PROGRESS",
+        IN_PROGRESS_REPORT_MAX_ATTEMPTS,
+        is_transient_graphql_or_http_error,
+        || {
+            server_api.update_agent_task(
+                task_id,
+                Some(AgentTaskState::InProgress),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+        },
+    )
+    .await
 }
 
 /// Report a driver-level error to the server for the given task.
