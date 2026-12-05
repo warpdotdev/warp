@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use futures::FutureExt as _;
-use tempfile::{Builder, NamedTempFile};
+use tempfile::{Builder, TempPath};
 use vec1::Vec1;
 use warp_core::safe_info;
 use warpui::{ModelSpawner, SingletonEntity};
@@ -32,7 +32,7 @@ pub(crate) struct AwsCloudProvider {
     role_arn: String,
     session_name: String,
     /// File containing the OIDC token that the AWS CLI will use to assume the role.
-    token_file: Arc<NamedTempFile>,
+    token_path: Arc<TempPath>,
     expires_at: Option<DateTime<Utc>>,
 }
 
@@ -78,19 +78,20 @@ impl AwsCloudProvider {
 
     pub fn new(config: &AwsProviderConfig, run_id: Option<&str>) -> Result<Self> {
         // The `tempfile` crate defaults to creating temporary files with user-only permissions.
-        let token_file = Builder::new()
+        let token_path = Builder::new()
             .prefix(&format!("oz_aws_oidc_{}_", run_id.unwrap_or("standby")))
             .suffix(".token")
             .tempfile()
             .context("Failed to create temporary AWS OIDC token file")
-            .map_err(|error| CloudProviderSetupError::new(Self::PROVIDER_NAME, error))?;
+            .map_err(|error| CloudProviderSetupError::new(Self::PROVIDER_NAME, error))?
+            .into_temp_path();
 
         Ok(Self {
             role_arn: config.role_arn.clone(),
             session_name: run_id
                 .map(aws_role_session_name)
                 .unwrap_or_else(|| "Oz_Standby".into()),
-            token_file: Arc::new(token_file),
+            token_path: Arc::new(token_path),
             expires_at: None,
         })
     }
@@ -104,7 +105,7 @@ impl CloudProvider for AwsCloudProvider {
         registration: super::super::standby_renewal::Registration,
     ) -> Option<futures::future::BoxFuture<'static, anyhow::Result<()>>> {
         let expires_at = self.expires_at?;
-        let token_file = self.token_file.clone();
+        let token_path = self.token_path.clone();
         Some(
             async move {
                 super::super::standby_renewal::renew(
@@ -114,7 +115,7 @@ impl CloudProvider for AwsCloudProvider {
                     &super::super::standby_renewal::Clock::default(),
                     move || issue_identity_token(spawner.clone()).boxed(),
                     |token| Ok(token.expires_at),
-                    move |token| replace_token_file(token_file.path(), &token.token),
+                    move |token| replace_token_file(&token_path, &token.token),
                     super::super::git_credentials::restricted::is_transient_request_error,
                 )
                 .await
@@ -136,7 +137,7 @@ impl CloudProvider for AwsCloudProvider {
         );
         vars.insert(
             OsString::from("AWS_WEB_IDENTITY_TOKEN_FILE"),
-            self.token_file.path().as_os_str().to_owned(),
+            self.token_path.as_os_str().to_owned(),
         );
         Ok(vars)
     }
@@ -146,7 +147,7 @@ impl CloudProvider for AwsCloudProvider {
         spawner: ModelSpawner<TerminalDriver>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let token_file_path = self.token_file.path();
+            let token_file_path = &self.token_path;
             safe_info!(
                 safe: ("Setting up AWS cloud provider credentials"),
                 full: ("Setting up AWS cloud provider: role_arn={}, session={}", self.role_arn, self.session_name)
@@ -169,8 +170,8 @@ impl CloudProvider for AwsCloudProvider {
 
     fn cleanup(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
         Box::pin(async move {
-            let Self { token_file, .. } = *self;
-            Arc::try_unwrap(token_file)
+            let Self { token_path, .. } = *self;
+            Arc::try_unwrap(token_path)
                 .map_err(|_| {
                     CloudProviderSetupError::new(
                         Self::PROVIDER_NAME,

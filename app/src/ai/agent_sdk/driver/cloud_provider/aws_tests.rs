@@ -9,7 +9,7 @@ fn token_replacement_keeps_a_stable_private_path_and_cleanup_removes_it() {
         None,
     )
     .unwrap();
-    let path = provider.token_file.path().to_owned();
+    let path = provider.token_path.to_path_buf();
     replace_token_file(&path, "first").unwrap();
     replace_token_file(&path, "second").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
