@@ -58,11 +58,12 @@ use crate::terminal::input::DEBOUNCE_INPUT_DECORATION_PERIOD;
 use crate::terminal::input::decorations::{
     ParsedTokenData, ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
-use crate::themes::theme::{AnsiColorIdentifier, AnsiColors};
+use warp_core::ui::theme::{AnsiColorIdentifier, AnsiColors};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use crate::view_components::Dropdown;
 use crate::view_components::dropdown::DropdownAction;
 use crate::workflows::WorkflowType;

@@ -8,8 +8,8 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, EventContext, View, ViewHandle};
 
 use super::buttons::{highlight, icon_button};
-use super::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 #[derive(Clone, Copy)]
 pub enum MenuDirection {

@@ -28,7 +28,7 @@ use super::model::{NotebooksEditorModel, RichTextEditorModelEvent};
 use super::view::EditorViewAction;
 use crate::menu::MenuVariant;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::{CompactDropdown, CompactDropdownEvent, CompactDropdownItem};
 use warp_core::ui::appearance::Appearance;
 

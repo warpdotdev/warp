@@ -13,8 +13,6 @@ use warpui::ui_components::components::UiComponent as _;
 use warpui::{Entity, SingletonEntity as _, TypedActionView, View, ViewContext};
 
 use crate::terminal::model::terminal_model::ExitReason;
-use crate::ui_components;
-
 const FILE_ISSUE_TEXT: &str = "File issue";
 const MORE_INFO_TEXT: &str = "More info";
 
@@ -143,9 +141,9 @@ impl TerminationType {
         const ICON_SIZE: f32 = 16.;
 
         let icon_type = match self {
-            TerminationType::Normal => ui_components::icons::Icon::Info,
+            TerminationType::Normal => warp_core::ui::icons::Icon::Info,
             TerminationType::Premature { .. } | TerminationType::PtySpawnFailure { .. } => {
-                ui_components::icons::Icon::Warning
+                warp_core::ui::icons::Icon::Warning
             }
         };
 

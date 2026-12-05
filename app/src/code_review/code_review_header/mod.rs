@@ -20,7 +20,7 @@ use crate::code_review::code_review_view::{
 };
 use crate::code_review::diff_state::DiffStateModel;
 use crate::menu::Menu;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 use warp_core::ui::appearance::Appearance;
 

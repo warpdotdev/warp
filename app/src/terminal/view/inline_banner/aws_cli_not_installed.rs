@@ -83,7 +83,7 @@ pub fn render_aws_cli_not_installed_banner(
             buttons,
             close_button: Some(close_button),
             header_icon: Some(InlineBannerIcon {
-                asset_path: crate::ui_components::icons::Icon::AlertTriangle.into(),
+                asset_path: warp_core::ui::icons::Icon::AlertTriangle.into(),
                 aspect_ratio: 1.0,
                 color_override: None,
             }),

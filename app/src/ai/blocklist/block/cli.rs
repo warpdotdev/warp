@@ -83,8 +83,7 @@ use crate::terminal::input::SET_INPUT_MODE_TERMINAL_ACTION_NAME;
 use crate::terminal::model::block::BlockId;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::{ShellLaunchData, TerminalModel};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::link_detection::{DetectedLinksState, detect_links};
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
@@ -1098,7 +1097,7 @@ impl View for CLISubagentView {
                     AIAgentOutputMessageType::Text(AIAgentText { sections })
                         if !are_all_text_sections_empty(sections) =>
                     {
-                        let text_color = blended_colors::text_main(theme, theme.surface_1());
+                        let text_color = internal_colors::text_main(theme, theme.surface_1());
                         output_items.add_child(render_text_sections(
                             TextSectionsProps {
                                 model: self.model.as_ref(),
@@ -1648,7 +1647,7 @@ fn render_action(action: AIAgentActionType, app: &AppContext) -> Option<Box<dyn 
             appearance.monospace_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_main(theme, theme.surface_1()))
+        .with_color(internal_colors::text_main(theme, theme.surface_1()))
         .finish(),
     )
     .finish();
@@ -1691,7 +1690,7 @@ fn render_web_search(query: Option<String>, app: &AppContext) -> Box<dyn Element
             appearance.monospace_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_main(theme, theme.surface_1()))
+        .with_color(internal_colors::text_main(theme, theme.surface_1()))
         .finish(),
     )
     .finish();
@@ -1732,7 +1731,7 @@ fn render_dismissable_container(
                 ui_builder
                     .close_button(16., dismiss_mouse_state.clone())
                     .with_style(UiComponentStyles {
-                        font_color: Some(blended_colors::text_main(theme, theme.surface_1())),
+                        font_color: Some(internal_colors::text_main(theme, theme.surface_1())),
                         background: Some(internal_colors::accent_bg(theme).into()),
                         border_radius: Some(CornerRadius::with_all(Radius::Percentage(50.))),
                         border_width: Some(1.),
@@ -1904,7 +1903,7 @@ fn render_permissions_speedbump(
         font_color,
         props.ai_settings_link.clone(),
     )
-    .with_hyperlink_font_color(blended_colors::accent_fg_strong(theme).into())
+    .with_hyperlink_font_color(internal_colors::accent_fg_strong(theme).into())
     .register_default_click_handlers(|_, ctx, _| {
         ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPage(
             SettingsSection::WarpAgent,
@@ -1945,7 +1944,7 @@ fn render_transfer_control_reason(reason: &str, app: &AppContext) -> Box<dyn Ele
         appearance.ai_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(
+    .with_color(internal_colors::text_main(
         appearance.theme(),
         appearance.theme().surface_1(),
     ))
@@ -2113,7 +2112,7 @@ fn render_search_action_input(
         appearance.monospace_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(theme, theme.surface_1()))
+    .with_color(internal_colors::text_main(theme, theme.surface_1()))
     .finish();
 
     Some(

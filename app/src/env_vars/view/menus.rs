@@ -13,7 +13,7 @@ use crate::external_secrets::SecretManager;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::PaneEvent;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::{
     CustomAction, keybinding_name_to_display_string, trigger_to_keystroke,
 };

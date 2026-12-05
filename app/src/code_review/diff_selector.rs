@@ -20,8 +20,8 @@ use warpui::{
 
 use crate::code_review::diff_menu::{CodeReviewDiffMenu, CodeReviewDiffMenuEvent};
 use crate::code_review::diff_state::DiffMode;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// A single selectable target in the diff selector menu.
 #[derive(Debug, Clone)]

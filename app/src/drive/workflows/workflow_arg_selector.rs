@@ -31,7 +31,7 @@ use crate::editor::{
 };
 use crate::server::ids::SyncId;
 use crate::ui_components::buttons::{highlight, icon_button};
-use crate::ui_components::icons::{self, Icon};
+use warp_core::ui::icons::{self, Icon};
 use crate::workflows::workflow::ArgumentType;
 
 const ARGUMENT_DEFAULT_VALUE_PLACEHOLDER_TEXT: &str = "Default value (optional)";

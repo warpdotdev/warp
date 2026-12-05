@@ -29,8 +29,8 @@ use crate::editor::{
     TextOptions,
 };
 use crate::menu::{MenuItem, MenuItemFields};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::dropdown::{
     DROPDOWN_PADDING, Dropdown, DropdownAction, DropdownEvent, DropdownStyle,
 };
@@ -387,7 +387,7 @@ impl HostPicker {
 
     fn render_cancel_button(&self, appearance: &Appearance) -> Box<dyn Element> {
         let theme = appearance.theme();
-        let icon_fill = Fill::Solid(blended_colors::text_disabled(theme, theme.surface_1()));
+        let icon_fill = Fill::Solid(internal_colors::text_disabled(theme, theme.surface_1()));
         let mouse_state = self.clear_mouse_state.clone();
         Hoverable::new(mouse_state, move |_| {
             ConstrainedBox::new(

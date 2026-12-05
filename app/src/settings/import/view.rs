@@ -26,7 +26,7 @@ use crate::terminal::alt_screen_reporting::AltScreenReporting;
 use crate::terminal::keys_settings::KeysSettings;
 use crate::terminal::session_settings::SessionSettings;
 use crate::themes::theme::{CustomTheme, SelectedSystemThemes, ThemeKind};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::user_config::{self, WarpConfig};
 use crate::window_settings::WindowSettings;
 use crate::{GlobalResourceHandlesProvider, TelemetryEvent};
@@ -305,7 +305,7 @@ impl SettingsImportView {
     ) -> Box<dyn warpui::Element> {
         let theme = appearance.theme();
         let font_family = appearance.monospace_font_family();
-        let font_color = blended_colors::text_sub(theme, theme.background());
+        let font_color = internal_colors::text_sub(theme, theme.background());
         let description = Container::new(
             Text::new_inline(setting.setting_type.get_name(), font_family, FONT_SIZE)
                 .with_color(font_color)

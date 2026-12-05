@@ -37,7 +37,7 @@ use crate::server::telemetry::{
     AgentModeSetupCodebaseContextActionType, AgentModeSetupCreateEnvironmentActionType,
     AgentModeSetupProjectScopedRulesActionType,
 };
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use warp_core::send_telemetry_from_ctx;

@@ -11,7 +11,7 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, View, ViewContext, Vi
 use crate::ai::custom_model_routers::{CustomModelRouter, CustomModelRouting};
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::settings::AISettings;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 #[cfg(feature = "local_fs")]
 use crate::view_components::action_button::{ButtonSize, DangerSecondaryTheme, SecondaryTheme};

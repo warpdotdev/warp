@@ -17,7 +17,7 @@ use warpui::{
 };
 
 use crate::ai::llms::CHATGPT_USAGE_URL;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use warp_core::ui::appearance::Appearance;
 

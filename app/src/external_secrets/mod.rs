@@ -15,7 +15,7 @@ use serde_json::Value;
 #[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
 use crate::terminal::local_shell::execute_command;
 use crate::terminal::shell::ShellType;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 lazy_static! {
     // Used as a delimeter to separate metadata (such as names and references)

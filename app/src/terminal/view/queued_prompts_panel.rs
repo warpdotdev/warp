@@ -46,7 +46,7 @@ use crate::editor::{
 use crate::server::telemetry::TelemetryEvent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionsModel, CLIAgentSessionsModelEvent};
 use crate::terminal::input::suggestions_mode_model::InputSuggestionsModeModel;
-use crate::ui_components::icons::Icon as TerminalIcon;
+use warp_core::ui::icons::Icon as TerminalIcon;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use warp_core::send_telemetry_from_ctx;

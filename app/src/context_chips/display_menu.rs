@@ -39,7 +39,7 @@ use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };
 use crate::server::ids::{ClientId, HashableId, ServerId, SyncId};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::copyable_text_field::{
     COPY_FEEDBACK_DURATION, CopyButtonPlacement, CopyableTextFieldConfig,
     render_copyable_text_field,

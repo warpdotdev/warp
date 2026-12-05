@@ -23,10 +23,10 @@ use crate::notebooks::telemetry::EmbeddedObjectInfo;
 use crate::search::notebook_embedding::searcher::EmbeddingSearchItemAction;
 use crate::search::notebook_embedding::view::{EmbeddingSearchEvent, EmbeddingSearchMenu};
 use crate::server::ids::SyncId;
-use crate::themes::theme::Fill;
+use warp_core::ui::theme::Fill;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// The saved position ID for the block insertion button.
 const BLOCK_INSERT_BUTTON_ID: &str = "notebook_block_insertion_button";

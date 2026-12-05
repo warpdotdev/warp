@@ -8,7 +8,7 @@ use warpui::{AppContext, Entity, ModelContext};
 
 use super::display_menu::GenericMenuItem;
 use crate::completer::SessionContext;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 /// DirectoryFetcher model that caches directory state and provides an explicit refetch API
 pub struct DirectoryFetcher {

@@ -31,9 +31,9 @@ use warpui::{
 };
 
 use crate::safe_triangle::SafeTriangle;
-use crate::themes::theme::Fill;
+use warp_core::ui::theme::Fill;
 use crate::ui_components::buttons::icon_button_with_color;
-use crate::ui_components::icons;
+use warp_core::ui::icons;
 use crate::util::time_format::format_approx_duration_from_now_sentence_case;
 use warp_core::ui::appearance::Appearance;
 

@@ -17,7 +17,7 @@ use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::server::ids::ServerId;
 use crate::settings_view::{AdminActions, SettingsSection};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};

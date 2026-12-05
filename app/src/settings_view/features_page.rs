@@ -5041,7 +5041,7 @@ impl SettingsWidget for MouseScrollMultiplierWidget {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let border_color = match view.valid_mouse_scroll_multiplier {
-            false => Some(themes::theme::Fill::error().into()),
+            false => Some(warp_core::ui::theme::Fill::error().into()),
             true => None,
         };
         let input_field = appearance
@@ -5071,7 +5071,7 @@ impl SettingsWidget for MouseScrollMultiplierWidget {
                         .ui_builder()
                         .wrappable_text("Allowed Values: 1-20", true)
                         .with_style(UiComponentStyles {
-                            font_color: Some(themes::theme::Fill::error().into_solid()),
+                            font_color: Some(warp_core::ui::theme::Fill::error().into_solid()),
                             ..Default::default()
                         })
                         .build()
@@ -5172,7 +5172,7 @@ impl SettingsWidget for BlockLimitWidget {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let border_color: Option<Fill> = match view.valid_max_block_size {
-            false => Some(themes::theme::Fill::error().into()),
+            false => Some(warp_core::ui::theme::Fill::error().into()),
             true => Default::default(),
         };
         let input_field = appearance

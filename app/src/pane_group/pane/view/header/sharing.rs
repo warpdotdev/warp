@@ -17,7 +17,7 @@ use crate::drive::sharing::{ContentEditability, ShareableObject};
 use crate::pane_group::BackingView;
 use crate::server::telemetry::SharingDialogSource;
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 const UNSHARABLE_CONVERSATION_TOOLTIP: &str = "This conversation cannot be shared because it is not \
     stored in the cloud.\nTo sync to cloud and share, enable the setting under Settings > Privacy, \

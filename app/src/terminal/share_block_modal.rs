@@ -52,8 +52,8 @@ use crate::terminal::ligature_settings::{LigatureSettings, should_use_ligature_r
 use crate::terminal::model::ObfuscateSecrets;
 use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
-use crate::themes::theme::WarpTheme;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::view_components::ToastFlavor;
 use crate::workspace::WorkspaceAction;

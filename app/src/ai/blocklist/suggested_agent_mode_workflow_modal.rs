@@ -21,7 +21,7 @@ use crate::ai::agent::SuggestedAgentModeWorkflow;
 use crate::modal::{Modal, ModalEvent};
 use crate::pane_group::PaneEvent;
 use crate::server::ids::SyncId;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::workflows::workflow_view::{WorkflowView, WorkflowViewEvent};
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -109,7 +109,7 @@ impl SuggestedAgentModeWorkflowModal {
         });
 
         let appearance = Appearance::as_ref(ctx);
-        let background = blended_colors::neutral_2(appearance.theme());
+        let background = internal_colors::neutral_2(appearance.theme());
 
         let modal = ctx.add_typed_action_view(|ctx| {
             let mut modal = Modal::new(

@@ -84,13 +84,12 @@ use crate::settings::SharedObjectLimitBannerSettings;
 use crate::settings::app_installation_detection::{
     UserAppInstallDetectionSettings, UserAppInstallStatus,
 };
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::{highlight, icon_button};
-use crate::ui_components::icons::{ICON_DIMENSIONS, Icon};
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use crate::ui_components::menu_button::{MenuDirection, icon_button_with_context_menu};
 #[cfg(target_family = "wasm")]
 use crate::uri::web_intent_parser::open_url_on_desktop;
-use crate::util::color::coloru_with_opacity;
+use warp_core::ui::color::coloru_with_opacity;
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workflows::{CloudWorkflow, WorkflowViewMode};
 use crate::workspace::active_terminal_in_window;
@@ -1594,13 +1593,13 @@ impl DriveIndex {
                 .is_some_and(|item| item == &WarpDriveItemId::Space(space_clone))
             {
                 (
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background()),
                     appearance.theme().active_ui_text_color().into(),
                 )
             } else {
                 (
                     appearance.theme().active_ui_text_color().into(),
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background()),
                 )
             };
 
@@ -1742,7 +1741,7 @@ impl DriveIndex {
                     && self.ordered_items.get(self.focused_index.unwrap())
                         == Some(&WarpDriveItemId::Space(space))
                 {
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background())
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background())
                 } else {
                     appearance.theme().active_ui_text_color().into()
                 };
@@ -2966,7 +2965,7 @@ impl DriveIndex {
                     && self.ordered_items.get(self.focused_index.unwrap())
                         == Some(&WarpDriveItemId::Space(space))
                 {
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background())
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background())
                         .into()
                 } else {
                     appearance.theme().foreground()
@@ -3224,7 +3223,7 @@ impl DriveIndex {
         if self.focused_index.is_some()
             && self.ordered_items.get(self.focused_index.unwrap()) == Some(&item)
         {
-            blended_colors::text_main(appearance.theme(), appearance.theme().background())
+            internal_colors::text_main(appearance.theme(), appearance.theme().background())
         } else {
             appearance.theme().active_ui_text_color().into()
         }
@@ -4002,7 +4001,7 @@ impl DriveIndex {
         let theme = appearance.theme();
         let background_color = theme.surface_2();
         let border_color = theme.outline().into();
-        let sub_text_color = blended_colors::text_sub(theme, background_color);
+        let sub_text_color = internal_colors::text_sub(theme, background_color);
 
         let close_icon_button = Hoverable::new(
             self.mouse_state_handles
@@ -5222,8 +5221,8 @@ impl View for DriveIndex {
                     self.clipped_scroll_state.clone(),
                     content.finish(),
                     SCROLLBAR_WIDTH,
-                    blended_colors::text_disabled(theme, theme.background()).into(),
-                    blended_colors::text_main(theme, theme.background()).into(),
+                    internal_colors::text_disabled(theme, theme.background()).into(),
+                    internal_colors::text_main(theme, theme.background()).into(),
                     theme.surface_1().into(),
                 )
                 .with_overlayed_scrollbar()

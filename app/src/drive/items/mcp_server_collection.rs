@@ -6,8 +6,8 @@ use crate::cloud_object::CloudObjectMetadata;
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
 use crate::server::ids::ClientId;
-use crate::themes::theme::Fill;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 
 #[derive(Clone)]
 pub struct WarpDriveMCPServerCollection {

@@ -48,7 +48,7 @@ use crate::server::ids::{ServerId, SyncId};
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::ui_components::menu_button::{
     MenuDirection, highlight_icon_button_with_context_menu, icon_button_with_context_menu,
 };

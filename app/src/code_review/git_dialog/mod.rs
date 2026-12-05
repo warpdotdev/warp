@@ -36,7 +36,7 @@ use crate::code_review::telemetry_event::{
 };
 use crate::settings::AISettings;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::git::{Commit, FileChangeEntry};
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, SecondaryTheme};

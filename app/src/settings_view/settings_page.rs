@@ -51,9 +51,8 @@ use super::warp_agent_page::WarpAgentPageView;
 use super::warp_drive_page::WarpDriveSettingsPageView;
 use super::warpify_page::WarpifyPageView;
 use crate::settings::CloudPreferencesSettings;
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::icons::Icon;
 use crate::view_components::{
     Dropdown, DropdownItemAction, FilterableDropdown, SubmittableTextInput,
 };
@@ -921,7 +920,7 @@ pub fn build_toggle_element(
             .ui_builder()
             .paragraph(description_text)
             .with_style(UiComponentStyles {
-                font_color: Some(blended_colors::text_sub(
+                font_color: Some(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().surface_1(),
                 )),

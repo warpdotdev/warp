@@ -94,8 +94,8 @@ use crate::server::telemetry::{
 use crate::settings::AISettings;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
@@ -1207,9 +1207,9 @@ impl CodeDiffView {
             self.button_mouse_states.scroll_icon_button.clone(),
             move |mouse_state| {
                 let background = if mouse_state.is_clicked() {
-                    blended_colors::fg_overlay_3(appearance.theme())
+                    internal_colors::fg_overlay_3(appearance.theme())
                 } else if mouse_state.is_mouse_over_element() {
-                    blended_colors::fg_overlay_2(appearance.theme())
+                    internal_colors::fg_overlay_2(appearance.theme())
                 } else {
                     background
                 };
@@ -1855,7 +1855,7 @@ impl CodeDiffView {
                                     appearance.ui_font_family(),
                                     FILE_TAB_FONT_SIZE,
                                 )
-                                .with_color(blended_colors::text_sub(theme, background))
+                                .with_color(internal_colors::text_sub(theme, background))
                                 .with_selectable(false)
                                 .finish(),
                             )
@@ -1928,7 +1928,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(true, true, false, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish()
         } else {
@@ -1964,7 +1964,7 @@ impl CodeDiffView {
                     .with_border(
                         Border::new(1.)
                             .with_sides(false, true, true, true)
-                            .with_border_fill(blended_colors::neutral_4(theme)),
+                            .with_border_fill(internal_colors::neutral_4(theme)),
                     )
                     .finish(),
                 DisplayMode::FullPane => {
@@ -1996,7 +1996,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(false, true, true, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish();
 
@@ -2398,7 +2398,7 @@ impl CodeDiffView {
                 .ai_settings_link_highlight_index
                 .clone(),
         )
-        .with_hyperlink_font_color(blended_colors::accent_fg_strong(theme).into())
+        .with_hyperlink_font_color(internal_colors::accent_fg_strong(theme).into())
         .register_default_click_handlers(|_, ctx, _| {
             ctx.dispatch_typed_action(CodeDiffViewAction::OpenSettings);
         })
@@ -2423,7 +2423,7 @@ impl CodeDiffView {
         .with_border(
             Border::new(1.)
                 .with_sides(false, true, true, true)
-                .with_border_fill(blended_colors::neutral_4(theme)),
+                .with_border_fill(internal_colors::neutral_4(theme)),
         );
 
         if self.is_inline_banner_expanded() {

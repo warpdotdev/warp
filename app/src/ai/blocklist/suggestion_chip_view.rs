@@ -19,8 +19,8 @@ use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
 use crate::server::ids::{ClientId, SyncId};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, SecondaryTheme};
 
 const MAX_CHIP_WIDTH: f32 = 316.;
@@ -55,7 +55,7 @@ struct SuggestionButtonTheme;
 impl ActionButtonTheme for SuggestionButtonTheme {
     fn background(&self, hovered: bool, appearance: &Appearance) -> Option<Fill> {
         if hovered {
-            Some(blended_colors::fg_overlay_2(appearance.theme()))
+            Some(internal_colors::fg_overlay_2(appearance.theme()))
         } else {
             None
         }
@@ -74,7 +74,7 @@ impl ActionButtonTheme for SuggestionButtonTheme {
     }
 
     fn border(&self, appearance: &Appearance) -> Option<ColorU> {
-        Some(blended_colors::neutral_4(appearance.theme()))
+        Some(internal_colors::neutral_4(appearance.theme()))
     }
 }
 
@@ -84,7 +84,7 @@ pub struct SuggestionDismissButtonTheme;
 impl ActionButtonTheme for SuggestionDismissButtonTheme {
     fn background(&self, hovered: bool, appearance: &Appearance) -> Option<Fill> {
         if hovered {
-            Some(blended_colors::fg_overlay_2(appearance.theme()))
+            Some(internal_colors::fg_overlay_2(appearance.theme()))
         } else {
             None
         }

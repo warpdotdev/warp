@@ -12,7 +12,7 @@ use crate::search::command_palette::styles::SEARCH_ITEM_TEXT_PADDING;
 use crate::search::item::{IconLocation, SearchItem};
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workflows::CloudWorkflow;
 use warp_core::ui::appearance::Appearance;
 

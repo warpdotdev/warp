@@ -22,7 +22,7 @@ use crate::env_vars::active_env_var_collection_data::SavingStatus;
 use crate::external_secrets::{ExternalSecretManager, SecretManager};
 use crate::search::external_secrets::searcher::ExternalSecretSearchItemAction;
 use crate::search::external_secrets::view::ExternalSecretsMenuEvent;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 #[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
 use crate::{
     terminal::local_shell::LocalShellState,

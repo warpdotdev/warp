@@ -23,8 +23,8 @@ use crate::ai::predict::prompt_suggestions::{
 };
 use crate::server::telemetry::ToggleCodeSuggestionsSettingSource;
 use crate::settings::AISettings;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
@@ -336,7 +336,7 @@ impl SuggestedUnitTestsView {
             font_color,
             self.ai_settings_link_highlight_index.clone(),
         )
-        .with_hyperlink_font_color(blended_colors::accent_fg_strong(theme).into())
+        .with_hyperlink_font_color(internal_colors::accent_fg_strong(theme).into())
         .register_default_click_handlers(|_, ctx, _| {
             ctx.dispatch_typed_action(SuggestedUnitTestsAction::OpenSettings);
         })

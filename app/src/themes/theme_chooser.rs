@@ -21,7 +21,6 @@ use warpui::{
     UpdateModel, View, ViewContext, ViewHandle,
 };
 
-use super::theme;
 use crate::appearance::AppearanceManager;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
@@ -34,10 +33,11 @@ use crate::resource_center::{
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::{ThemeSettings, respect_system_theme};
 use crate::themes::theme::{
-    RespectSystemTheme, SelectedSystemThemes, ThemeKind, WarpTheme, WarpThemeConfig,
+    RespectSystemTheme, SelectedSystemThemes, ThemeKind, WarpThemeConfig, render_preview,
 };
+use warp_core::ui::theme::WarpTheme;
 use crate::ui_components::buttons::{close_button, icon_button};
-use crate::ui_components::icons;
+use warp_core::ui::icons;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 use crate::user_config::{WarpConfig, WarpConfigUpdateEvent, load_theme_configs, themes_dir};
 use crate::util::traffic_lights::{TrafficLightData, TrafficLightSide, traffic_light_data};
@@ -889,7 +889,7 @@ impl ThemeChooserItem {
     }
 
     fn render_thumbnail(&self, font_family: FamilyId) -> Box<dyn Element> {
-        theme::render_preview(&self.warp_theme, font_family, None)
+        render_preview(&self.warp_theme, font_family, None)
     }
 
     pub fn render(

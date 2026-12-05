@@ -9,7 +9,7 @@ use warpui::{AppContext, Element, Entity, TypedActionView, View, ViewContext, Vi
 
 use super::{AgentFooterButtonTheme, USE_AGENT_KEYSTROKE};
 use crate::terminal::view::{PADDING_LEFT, TerminalModel};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, TooltipAlignment,
 };

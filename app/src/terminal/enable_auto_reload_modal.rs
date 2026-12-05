@@ -22,7 +22,7 @@ use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
 use crate::server::telemetry::{AutoReloadModalAction, TelemetryEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::create_discount_badge;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::{Dropdown, DropdownAction, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warp_core::send_telemetry_from_ctx;
@@ -243,7 +243,7 @@ impl EnableAutoReloadModalBody {
             appearance.ui_font_size(),
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(theme, theme.surface_1()),
+            internal_colors::text_sub(theme, theme.surface_1()),
             HighlightedHyperlink::default(),
         )
         .with_hyperlink_font_color(theme.accent().into_solid())

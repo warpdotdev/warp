@@ -125,9 +125,8 @@ use crate::terminal::ShellLaunchData;
 use crate::terminal::input::slash_commands::fork_button_action;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::shared_session::SharedSessionStatus;
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::link_detection::{DetectedLinksState, add_link_detection_mouse_interactions};
 use crate::util::time_format::format_elapsed_seconds;
 use crate::util::truncation::truncate_from_end;
@@ -339,7 +338,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             if !are_all_text_sections_empty(sections) =>
                         {
                             let theme = appearance.theme();
-                            let text_color = blended_colors::text_main(theme, theme.surface_1());
+                            let text_color = internal_colors::text_main(theme, theme.surface_1());
 
                             let text_sections = render_text_sections(
                                 TextSectionsProps {
@@ -1082,7 +1081,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 None => {}
                             };
 
-                            let body_color = blended_colors::text_main(
+                            let body_color = internal_colors::text_main(
                                 appearance.theme(),
                                 appearance.theme().background(),
                             );
@@ -1394,7 +1393,7 @@ fn renderable_action(
             && !props.model.is_first_action_in_output(id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            requested_action = requested_action.with_font_color(blended_colors::text_disabled(
+            requested_action = requested_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -1452,7 +1451,7 @@ fn render_search_codebase(
                                 RadioButtonLayout::Row,
                             )
                             .with_style(UiComponentStyles {
-                                font_color: Some(blended_colors::text_sub(
+                                font_color: Some(internal_colors::text_sub(
                                     theme,
                                     theme.surface_1(),
                                 )),
@@ -2071,7 +2070,7 @@ fn render_read_files(
             && !props.model.is_first_action_in_output(id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -2412,7 +2411,7 @@ fn render_requested_edits_output_message(
                 let mut container = Container::new(ChildView::new(&requested_edit.view).finish())
                     .with_border(Border::all(1.).with_border_fill(theme.surface_2()))
                     .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
-                    .with_background_color(blended_colors::fg_overlay_2(theme).into());
+                    .with_background_color(internal_colors::fg_overlay_2(theme).into());
                 if *is_expanded {
                     container =
                         container.with_padding_bottom(INLINE_ACTION_HEADER_VERTICAL_PADDING);
@@ -2433,7 +2432,7 @@ fn render_unit_test_suggestion(
     Container::new(ChildView::new(suggested_prompt).finish())
         .with_border(Border::all(1.).with_border_fill(theme.surface_2()))
         .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
-        .with_background_color(blended_colors::fg_overlay_2(theme).into())
+        .with_background_color(internal_colors::fg_overlay_2(theme).into())
         .with_vertical_padding(CONTENT_ITEM_VERTICAL_MARGIN)
         .finish()
 }
@@ -2508,7 +2507,7 @@ fn render_suggest_new_conversation(
                 app,
             )
             .with_agent_output_item_spacing(app)
-            .with_background_color(blended_colors::neutral_2(theme))
+            .with_background_color(internal_colors::neutral_2(theme))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
             .finish(),
         );
@@ -2523,7 +2522,7 @@ fn render_suggest_new_conversation(
             header_element
                 .with_agent_output_item_spacing(app)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-                .with_background_color(blended_colors::neutral_2(theme))
+                .with_background_color(internal_colors::neutral_2(theme))
                 .finish(),
         );
     }
@@ -2545,7 +2544,7 @@ fn render_suggest_new_conversation(
         content.add_child(keyboard_navigable_buttons_container.finish());
     }
 
-    let border_color = blended_colors::neutral_4(theme);
+    let border_color = internal_colors::neutral_4(theme);
 
     Some(
         content
@@ -2653,7 +2652,7 @@ fn create_formatted_text_for_grep(
                 || (props.model.status(app).is_streaming()
                     && !props.model.is_first_action_in_output(id, app))
             {
-                blended_colors::text_disabled(theme, theme.surface_2())
+                internal_colors::text_disabled(theme, theme.surface_2())
             } else {
                 theme.terminal_colors().normal.green.into()
             },
@@ -2757,7 +2756,7 @@ fn create_formatted_text_for_file_glob(
                 || (props.model.status(app).is_streaming()
                     && !props.model.is_first_action_in_output(id, app))
             {
-                blended_colors::text_disabled(theme, theme.surface_2())
+                internal_colors::text_disabled(theme, theme.surface_2())
             } else {
                 theme.terminal_colors().normal.green.into()
             },
@@ -2801,7 +2800,7 @@ fn render_file_retrieval_tool(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            config = config.with_font_color(blended_colors::text_disabled(
+            config = config.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -2848,7 +2847,7 @@ fn render_comment_addressed_header(comment: &ReviewComment, app: &AppContext) ->
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 2.,
     )
-    .with_color(blended_colors::text_sub(
+    .with_color(internal_colors::text_sub(
         appearance.theme(),
         appearance.theme().background(),
     ))
@@ -2862,7 +2861,7 @@ fn render_comment_addressed_header(comment: &ReviewComment, app: &AppContext) ->
                 appearance.ui_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(
+            .with_color(internal_colors::text_main(
                 appearance.theme(),
                 appearance.theme().background(),
             ))
@@ -2918,7 +2917,7 @@ fn render_read_mcp_resource(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -3004,7 +3003,7 @@ fn render_upload_artifact(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -3120,7 +3119,7 @@ fn recording_card(
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(theme, theme.background()))
+    .with_color(internal_colors::text_main(theme, theme.background()))
     .finish();
     let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Start);
     body.add_child(primary);
@@ -3131,7 +3130,7 @@ fn recording_card(
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
-            .with_color(blended_colors::text_disabled(theme, theme.surface_2()))
+            .with_color(internal_colors::text_disabled(theme, theme.surface_2()))
             .finish(),
         );
     }
@@ -3314,7 +3313,7 @@ fn render_request_computer_use(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -3509,7 +3508,7 @@ fn footer_icon_button_styles(app: &AppContext) -> (UiComponentStyles, UiComponen
         ..Default::default()
     };
     let style_override_with_background = UiComponentStyles {
-        background: Some(blended_colors::neutral_4(appearance.theme()).into()),
+        background: Some(internal_colors::neutral_4(appearance.theme()).into()),
         ..style_override
     };
     (style_override, style_override_with_background)
@@ -3900,7 +3899,7 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
                 let background = if mouse_state.is_clicked() {
                     appearance.theme().background()
                 } else {
-                    blended_colors::neutral_4(appearance.theme()).into()
+                    internal_colors::neutral_4(appearance.theme()).into()
                 };
 
                 content = content
@@ -4123,7 +4122,7 @@ fn render_collapsible_text_block_section(
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let text_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let text_color = internal_colors::text_disabled(theme, theme.surface_2());
     let is_streaming = props.model.status(app).is_streaming();
 
     let mut container = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -4220,7 +4219,7 @@ fn render_collapsible_debug_output(
     let state = props.collapsible_block_states.get(&output_message.id)?;
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let text_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let text_color = internal_colors::text_disabled(theme, theme.surface_2());
     let icon_size = icon_size(app);
 
     let is_expanded = matches!(

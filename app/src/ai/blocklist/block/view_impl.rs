@@ -80,8 +80,8 @@ use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::view::ambient_agent::is_cloud_agent_pre_first_exchange;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::util::link_detection::DetectedLinkType;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::dropdown::DropdownItemAction;
@@ -709,7 +709,7 @@ pub fn render_citation(
     let chip = Container::new(row.finish())
         .with_uniform_padding(padding)
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
-        .with_background(blended_colors::neutral_3(theme))
+        .with_background(internal_colors::neutral_3(theme))
         .finish();
     let citation_clone = citation.clone();
     Some(
@@ -748,7 +748,7 @@ where
                         appearance.ui_font_family(),
                         appearance.monospace_font_size() - 1.,
                     )
-                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                     .with_selectable(false)
                     .finish(),
                 )
@@ -828,7 +828,7 @@ pub fn render_autonomy_checkbox_setting_speedbump_footer(
                     appearance.ui_font_family(),
                     appearance.monospace_font_size() - 1.,
                 )
-                .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                 .with_selectable(false)
                 .finish(),
             )

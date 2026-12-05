@@ -74,8 +74,8 @@ use crate::settings::{
     CodebaseContextEnabled, UsageDisplayUnit,
 };
 use crate::terminal::session_settings::{SessionSettings, SessionSettingsChangedEvent};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 use crate::view_components::dropdown::DropdownAction;
@@ -1997,7 +1997,7 @@ impl UsageWidget {
                         if used >= limit {
                             Some(appearance.theme().ui_error_color())
                         } else {
-                            Some(blended_colors::text_sub(
+                            Some(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2048,7 +2048,7 @@ impl UsageWidget {
             appearance.ui_font_family(),
             appearance.ui_font_size(),
         )
-        .with_color(blended_colors::text_sub(
+        .with_color(internal_colors::text_sub(
             appearance.theme(),
             appearance.theme().surface_1(),
         ));
@@ -2064,7 +2064,7 @@ impl UsageWidget {
                                     .ui_builder()
                                     .paragraph(header)
                                     .with_style(UiComponentStyles {
-                                        font_color: Some(blended_colors::text_main(
+                                        font_color: Some(internal_colors::text_main(
                                             appearance.theme(),
                                             appearance.theme().surface_1(),
                                         )),
@@ -2143,7 +2143,7 @@ impl SettingsWidget for UsageWidget {
                         .ui_builder()
                         .paragraph(format!("Resets {formatted_next_refresh_time}"))
                         .with_style(UiComponentStyles {
-                            font_color: Some(blended_colors::text_sub(
+                            font_color: Some(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             )),

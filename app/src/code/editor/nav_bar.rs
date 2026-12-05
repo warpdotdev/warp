@@ -19,7 +19,7 @@ use warpui::{
 
 use super::model::{CodeEditorModel, CodeEditorModelEvent};
 use crate::editor::InteractionState;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::view_components::find::FIND_BAR_PADDING;
 

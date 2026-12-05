@@ -526,15 +526,15 @@ use crate::terminal::{
     shell::ShellType,
     terminal_size_element::TerminalSizeElement,
 };
-use crate::themes::theme::WarpTheme;
+use warp_core::ui::theme::WarpTheme;
 use crate::throttle::throttle;
-use crate::ui_components::icons::{self};
+use warp_core::ui::icons::{self};
 use crate::util::bindings::{
     CustomAction, custom_tag_to_keystroke, keybinding_name_to_display_string,
     keybinding_name_to_keystroke, set_custom_keybinding,
 };
 use crate::util::clipboard::clipboard_content_with_escaped_paths;
-use crate::util::color::darken;
+use warp_core::ui::color::darken;
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::{EditorSettings, settings::EditorLayout};
 #[cfg(feature = "local_fs")]

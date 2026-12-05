@@ -11,7 +11,7 @@ use super::settings_page::{
     MatchData, PageType, SettingsPageEvent, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget,
 };
-use crate::themes::theme::ColorScheme;
+use warp_core::ui::theme::ColorScheme;
 use crate::workspace::WorkspaceAction;
 use warp_core::channel::ChannelState;
 use warp_core::ui::appearance::Appearance;

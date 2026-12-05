@@ -14,7 +14,7 @@ use warpui::{
 };
 
 use crate::modal::Modal;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 
 pub const MODAL_WIDTH: f32 = 400.;
 pub const MODAL_PADDING: f32 = 24.;
@@ -156,7 +156,7 @@ impl InactivityModalBody {
 
         Container::new(
             Text::new_inline(text, appearance.ui_font_family(), TEXT_FONT_SIZE)
-                .with_color(blended_colors::text_main(
+                .with_color(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 ))
@@ -236,7 +236,7 @@ impl View for InactivityModalBody {
                 appearance.ui_font_family(),
                 HEADER_FONT_SIZE,
             )
-            .with_color(blended_colors::text_main(
+            .with_color(internal_colors::text_main(
                 appearance.theme(),
                 appearance.theme().background(),
             ))

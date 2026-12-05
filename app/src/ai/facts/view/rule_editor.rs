@@ -25,7 +25,7 @@ use crate::editor::{
 use crate::network::NetworkStatus;
 use crate::server::ids::SyncId;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme, PrimaryTheme};
 
 const RULE_NAME_PLACEHOLDER_TEXT: &str = "e.g. Rust rules";

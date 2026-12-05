@@ -48,7 +48,8 @@ use crate::terminal::{TerminalManager, TerminalView};
 use crate::ui_components::agent_icon::terminal_view_agent_icon_variant;
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::icon_with_status::render_icon_with_status;
-use crate::ui_components::{blended_colors, icons};
+use warp_core::ui::icons;
+use warp_core::ui::theme::color::internal_colors;
 use crate::util::bindings::keybinding_name_to_display_string;
 use crate::workspace::tab_settings::TabSettings;
 #[cfg(target_arch = "wasm32")]
@@ -778,7 +779,7 @@ impl TerminalView {
             icons::Icon::StopFilled,
             false, /* active */
             self.ambient_agent_cancel_mouse_state.clone(),
-            blended_colors::text_sub(theme, theme.background()).into(),
+            internal_colors::text_sub(theme, theme.background()).into(),
         )
         .with_tooltip(move || ui_builder.tool_tip("Cancel".to_string()).build().finish())
         .build()
@@ -802,9 +803,9 @@ impl TerminalView {
 
         // Use main text color when panel is open (hover-like appearance), sub color when closed
         let icon_color = if is_open {
-            blended_colors::text_main(theme, theme.background()).into()
+            internal_colors::text_main(theme, theme.background()).into()
         } else {
-            blended_colors::text_sub(theme, theme.background()).into()
+            internal_colors::text_sub(theme, theme.background()).into()
         };
 
         let button = icon_button_with_color(
@@ -867,9 +868,9 @@ impl TerminalView {
 
         // Use main text color when panel is open (hover-like appearance), sub color when closed
         let icon_color = if is_open {
-            blended_colors::text_main(theme, theme.background()).into()
+            internal_colors::text_main(theme, theme.background()).into()
         } else {
-            blended_colors::text_sub(theme, theme.background()).into()
+            internal_colors::text_sub(theme, theme.background()).into()
         };
 
         icon_button_with_color(
@@ -922,7 +923,7 @@ impl TerminalView {
             let shell_indicator_icon = shell_indicator_type
                 .to_icon()
                 .to_warpui_icon(
-                    blended_colors::text_sub(appearance.theme(), appearance.theme().background())
+                    internal_colors::text_sub(appearance.theme(), appearance.theme().background())
                         .into(),
                 )
                 .finish();

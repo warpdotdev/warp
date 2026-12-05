@@ -20,8 +20,8 @@ use crate::ai::agent::{
     ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, RenderableAIError,
 };
 use crate::settings::{AISettings, UsageDisplayUnit};
-use crate::themes::theme::{AnsiColorIdentifier, Fill, WarpTheme};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill, WarpTheme};
+use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
 

@@ -438,7 +438,8 @@ use crate::terminal::view::{
 };
 use crate::terminal::warpify::settings::WarpifySettings;
 use crate::terminal::{self, BlockListSettings, SizeInfo, TerminalModel, TerminalView};
-use crate::themes::theme::{AnsiColorIdentifier, RespectSystemTheme, ThemeKind};
+use crate::themes::theme::{RespectSystemTheme, ThemeKind};
+use warp_core::ui::theme::{AnsiColorIdentifier};
 use crate::themes::theme_chooser::{ThemeChooser, ThemeChooserEvent, ThemeChooserMode};
 use crate::themes::theme_creator_modal::{ThemeCreatorModal, ThemeCreatorModalEvent};
 use crate::themes::theme_deletion_modal::{ThemeDeletionModal, ThemeDeletionModalEvent};
@@ -447,7 +448,7 @@ use crate::ui_components::avatar::{Avatar, AvatarContent, StatusElementTypes};
 use crate::ui_components::buttons::{combo_inner_button, icon_button_with_color};
 use crate::ui_components::red_notification_dot::RedNotificationDot;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
-use crate::ui_components::{blended_colors, icons};
+use warp_core::ui::icons;
 use crate::undo_close::UndoCloseStack;
 #[cfg(target_family = "wasm")]
 use crate::uri::browser_url_handler::{parse_current_url, update_browser_url};
@@ -20091,7 +20092,7 @@ impl Workspace {
         let theme = appearance.theme();
         let background_color = theme.surface_2();
         let border_color = theme.surface_3();
-        let sub_text_color = blended_colors::text_sub(theme, background_color);
+        let sub_text_color = internal_colors::text_sub(theme, background_color);
 
         let header = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -21189,7 +21190,7 @@ impl Workspace {
             tab_bar = tab_bar
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .with_main_axis_size(MainAxisSize::Max);
-            let bg_color = blended_colors::neutral_1(appearance.theme());
+            let bg_color = internal_colors::neutral_1(appearance.theme());
 
             // Left: Warp logo - clickable to link to warp.dev
             let warp_logo = Hoverable::new(self.mouse_states.warp_logo.clone(), |_state| {
@@ -21259,7 +21260,7 @@ impl Workspace {
                 .with_background_color(bg_color)
                 .with_border(
                     Border::bottom(1.0)
-                        .with_border_fill(blended_colors::neutral_2(appearance.theme())),
+                        .with_border_fill(internal_colors::neutral_2(appearance.theme())),
                 )
                 .with_padding_left(24.)
                 .with_padding_right(24.)

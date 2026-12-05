@@ -215,7 +215,7 @@ impl View for StartupShellView {
             let border_color: Option<Fill> = if self.is_custom_path_valid {
                 None
             } else {
-                Some(crate::themes::theme::Fill::error().into())
+                Some(warp_core::ui::theme::Fill::error().into())
             };
 
             row.add_child(

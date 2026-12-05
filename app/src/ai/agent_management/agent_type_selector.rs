@@ -18,8 +18,8 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 // Modal dimensions based on Figma design.
 const MODAL_WIDTH: f32 = 440.;

@@ -49,8 +49,8 @@ use crate::persistence::{database_file_path_for_current_scope, establish_ro_conn
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::model::block::BlockId;
 use crate::terminal::view::blocklist_filter;
-use crate::ui_components::icons::Icon;
 use persistence::model::{AgentConversation, AgentConversationData};
+use warp_core::ui::icons::Icon;
 
 mod conversation_loader;
 pub use conversation_loader::{

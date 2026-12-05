@@ -9,8 +9,9 @@ use warpui::{Element, EventContext};
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::search::{FilterChipRenderer as CommonFilterChipRenderer, QueryFilter};
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 
 /// Trait to render filter chips for the command palette.
 pub trait FilterChipRenderer: crate::search::FilterChipRenderer {
@@ -149,7 +150,8 @@ impl FilterChipRenderer for QueryFilter {
 mod styles {
     use warpui::elements::{Border, MouseState};
 
-    use crate::themes::theme::{Blend, Fill, WarpTheme};
+    use warp_core::ui::theme::{Fill, WarpTheme};
+use warp_core::ui::color::blend::Blend;
 
     /// Size of the border when the query filter is hovered.
     const HOVERED_BORDER_SIZE: f32 = 2.;

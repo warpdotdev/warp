@@ -10,9 +10,9 @@ use warpui::elements::{
 };
 use warpui::platform::Cursor;
 
-use crate::themes::theme::Fill as ThemeFill;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill as ThemeFill;
+use warp_core::ui::icons::Icon;
 
 pub struct WarningBoxButtonConfig {
     pub label: String,

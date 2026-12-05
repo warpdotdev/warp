@@ -32,8 +32,8 @@ use crate::server::telemetry::InteractionSource;
 use crate::settings::InputSettings;
 use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
 use crate::terminal::view::{ContextMenuAction, InputType, PromptSuggestion, TerminalAction};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon as WarpUIIcon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon as WarpUIIcon;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -156,9 +156,9 @@ fn render_button(
         background_color.a = opacity_u8;
         let background_fill = Fill::Solid(background_color);
 
-        let mut text_color = blended_colors::text_main(theme, theme.surface_1());
+        let mut text_color = internal_colors::text_main(theme, theme.surface_1());
         if is_button_disabled {
-            text_color = blended_colors::text_disabled(theme, theme.surface_1());
+            text_color = internal_colors::text_disabled(theme, theme.surface_1());
         }
 
         let icon_size = appearance.monospace_font_size();
@@ -168,7 +168,7 @@ fn render_button(
         ) + 14.;
         // Need this to have reasonable keyboard shortcut heights.
         // let keyboard_shortcut_icon_height = button_height - 6.;
-        let mut icon_color = blended_colors::text_main(theme, theme.surface_1());
+        let mut icon_color = internal_colors::text_main(theme, theme.surface_1());
         icon_color.a = opacity_u8;
 
         let text = {

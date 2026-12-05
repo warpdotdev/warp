@@ -23,7 +23,7 @@ use crate::terminal::buy_credits_banner::BuyCreditsBanner;
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use warp_core::ui::appearance::Appearance;
 
@@ -50,7 +50,7 @@ pub(super) fn render_vim_status(vim_state: &VimState, appearance: &Appearance) -
     let icon = match vim_state.mode {
         VimMode::Normal => Icon::VimNormalMode.to_warpui_icon(ansi_colors.green.into()),
         VimMode::Insert => {
-            use crate::themes::theme::Blend;
+            use warp_core::ui::color::blend::Blend;
             Icon::VimInsertMode.to_warpui_icon(
                 theme
                     .background()

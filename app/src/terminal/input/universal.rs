@@ -18,9 +18,9 @@ use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::input::{InputAction, InputDropTargetData};
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::view::TerminalAction;
-use crate::themes::theme::color::internal_colors;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_core::ui::theme::color::internal_colors;
 
 impl Input {
     /// Renders the universal input. This is used when `FeatureFlag::AgentView` is disabled and the

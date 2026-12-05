@@ -34,7 +34,7 @@ use crate::terminal::warpify::settings::{
     EnableSshWarpification, SshExtensionInstallMode, SshExtensionInstallModeSetting,
     WarpifySettings, WarpifySettingsChangedEvent,
 };
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
 use crate::view_components::{SubmittableTextInput, SubmittableTextInputEvent};
 use warp_core::send_telemetry_from_ctx;
@@ -505,7 +505,7 @@ impl TitleWidget {
             CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             self.learn_more_highlight_index.clone(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())

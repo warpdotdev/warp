@@ -12,7 +12,7 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, View, ViewContext};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::drive::CloudObjectTypeAndId;
 use crate::terminal::view::telemetry::SharingDialogSource;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspace::WorkspaceAction;
 
 /// A rich onboarding block that prompts the user to share a newly-created personal Warp Drive

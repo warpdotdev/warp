@@ -16,8 +16,8 @@ use warpui::{
 };
 
 use crate::modal::MODAL_CORNER_RADIUS;
-use crate::util::color::lighten;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::lighten;
 
 const MODAL_PADDING: f32 = 32.;
 

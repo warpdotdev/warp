@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use warp_graphql::queries::get_runners::{RunnerArch, RunnerConfig, RunnerMacOsVersion, RunnerOs};
 
 use super::{RunPlatform, RunnerPlatform, resolve_run_platform};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 fn linux_runner() -> RunnerPlatform {
     RunnerPlatform {

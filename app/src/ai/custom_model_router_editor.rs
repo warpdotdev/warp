@@ -34,8 +34,8 @@ use crate::editor::{EditorView, SingleLineEditorOptions, TextOptions};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 #[cfg(feature = "local_fs")]
 use crate::user_config::WarpConfig;
 use crate::view_components::FilterableDropdown;
@@ -703,7 +703,7 @@ impl CustomRouterEditorView {
                         11.,
                         appearance.ui_font_family(),
                         appearance.ui_font_family(),
-                        blended_colors::text_sub(
+                        internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ),
@@ -774,7 +774,7 @@ impl CustomRouterEditorView {
                                 11.,
                                 appearance.ui_font_family(),
                                 appearance.ui_font_family(),
-                                blended_colors::text_sub(
+                                internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().surface_1(),
                                 ),

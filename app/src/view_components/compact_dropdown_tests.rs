@@ -4,7 +4,7 @@ use warpui::{App, View};
 
 use super::{CompactDropdown, CompactDropdownItem};
 use crate::menu::MenuVariant;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 #[derive(Debug, Clone, PartialEq)]
 struct TestAction;

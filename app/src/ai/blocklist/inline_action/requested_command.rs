@@ -64,7 +64,7 @@ use crate::settings::InputModeSettings;
 use crate::terminal::TerminalModel;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::model::block::Block;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::json_tree::{
     CopyJsonFn, JsonTreeColors, JsonTreeState, PathSegment, TREE_FONT_SIZE, ToggleFn,
     ToggleStringFn, render_json_tree,
@@ -793,7 +793,7 @@ impl RequestedCommandView {
                         appearance.ui_font_family(),
                         appearance.ui_font_size(),
                     )
-                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                     .finish(),
                 )
                 .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
@@ -853,7 +853,7 @@ impl RequestedCommandView {
                             appearance.ui_font_family(),
                             appearance.monospace_font_size() - 1.,
                         )
-                        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                         .with_selectable(false)
                         .finish(),
                     )
@@ -924,7 +924,7 @@ impl RequestedCommandView {
                         ConstrainedBox::new(
                             Icon::Info
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(theme, theme.surface_1()).into(),
+                                    internal_colors::text_sub(theme, theme.surface_1()).into(),
                                 )
                                 .finish(),
                         )
@@ -941,7 +941,7 @@ impl RequestedCommandView {
                         appearance.ui_font_family(),
                         font_size,
                     )
-                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                     .with_selectable(false)
                     .finish(),
                 )
@@ -1229,7 +1229,7 @@ impl RequestedCommandView {
                     .block_model
                     .is_first_action_in_output(&self.action_id, app)
                 {
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1238,7 +1238,7 @@ impl RequestedCommandView {
             Some(AIActionStatus::Queued) => {
                 title = self.get_header_title_text(app).into();
                 font_override = Some(appearance.monospace_font_family());
-                font_color_override = Some(blended_colors::text_disabled(
+                font_color_override = Some(internal_colors::text_disabled(
                     appearance.theme(),
                     appearance.theme().surface_2(),
                 ));
@@ -1296,7 +1296,7 @@ impl RequestedCommandView {
                         .block_model
                         .is_first_action_in_output(&self.action_id, app)
                     {
-                        font_color_override = Some(blended_colors::text_disabled(
+                        font_color_override = Some(internal_colors::text_disabled(
                             appearance.theme(),
                             appearance.theme().surface_2(),
                         ));
@@ -1318,7 +1318,7 @@ impl RequestedCommandView {
                     if self.action_type.is_requested_command() {
                         font_override = Some(appearance.monospace_font_family());
                     }
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1331,7 +1331,7 @@ impl RequestedCommandView {
                 // and then restored with an empty title as a result.
                 if title.is_empty() {
                     title = LOADING_MESSAGE.into();
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1925,7 +1925,7 @@ impl View for RequestedCommandView {
                     appearance.monospace_font_family(),
                     appearance.monospace_font_size(),
                 )
-                .with_color(blended_colors::text_main(theme, theme.background()))
+                .with_color(internal_colors::text_main(theme, theme.background()))
                 .with_selectable(true)
                 .finish();
                 let mcp_selected_text = self.mcp_content_selected_text.clone();

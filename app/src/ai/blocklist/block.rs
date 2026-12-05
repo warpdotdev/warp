@@ -197,7 +197,7 @@ use crate::terminal::view::{
     CodeDiffAction, RichContentLink, RichContentLinkTooltipInfo, TerminalAction,
 };
 use crate::terminal::{ShellLaunchData, TerminalModel, TerminalView};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::link_detection::*;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file};

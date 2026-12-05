@@ -18,7 +18,7 @@ use crate::notebooks::active_notebook_data::Mode;
 use crate::notebooks::styles;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::{accent_icon_button, icon_button};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspaces::user_profiles::UserProfiles;
 use warp_core::ui::appearance::Appearance;
 

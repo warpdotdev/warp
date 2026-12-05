@@ -4,7 +4,7 @@ use warpui::{AppContext, SingletonEntity};
 
 use crate::auth::AuthStateProvider;
 use crate::settings::AISettings;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspace::tab_settings::TabSettings;
 use warp_features::FeatureFlag;
 

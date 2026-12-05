@@ -17,7 +17,8 @@ use warpui::{
 
 use super::WELCOME_TIP_FEATURE_LENGTH;
 use crate::resource_center::{Tip, TipAction, TipsCompleted};
-use crate::themes::theme::{Blend, Fill};
+use warp_core::ui::theme::{Fill};
+use warp_core::ui::color::blend::Blend;
 use crate::util::bindings::trigger_to_keystroke;
 use warp_core::ui::appearance::Appearance;
 

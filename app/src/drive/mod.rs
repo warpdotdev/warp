@@ -26,7 +26,7 @@ use warpui::AppContext;
 use crate::cloud_object::model::view::{CloudViewModel, UpdateTimestamp};
 use crate::cloud_object::{CloudObject, ObjectType};
 use crate::server::ids::ServerId;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workflows::CloudWorkflow;
 
 type SortByComparator<'a> = dyn FnMut(&&dyn CloudObject, &&dyn CloudObject) -> Ordering + 'a;

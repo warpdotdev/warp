@@ -65,7 +65,7 @@ use crate::ui_components::icon_with_status::{
     BadgeInnerShape, IconWithStatusVariant, StatusBadgeStyle,
     render_icon_with_status_with_badge_style,
 };
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspace::WorkspaceAction;
 use warp_features::FeatureFlag;
 

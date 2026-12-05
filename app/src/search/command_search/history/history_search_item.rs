@@ -15,7 +15,7 @@ use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::terminal::HistoryEntry;
 use crate::terminal::rich_history::render_rich_history;
-use crate::ui_components::icons::Icon as UiIcon;
+use warp_core::ui::icons::Icon as UiIcon;
 use crate::util::time_format::format_approx_duration_from_now;
 use warp_core::ui::appearance::Appearance;
 

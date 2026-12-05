@@ -10,8 +10,9 @@ use super::{
     SectionAction, SectionView,
 };
 use crate::resource_center::{ContentItem, ContentSectionData};
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 
 #[derive(Default)]
 struct ContentMouseStateHandles {

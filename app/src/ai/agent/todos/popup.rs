@@ -19,7 +19,7 @@ use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIHistoryEvent,
     BlocklistAIHistoryModel,
 };
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 
 pub struct AgentTodosPopupView {
     terminal_view_id: EntityId,
@@ -108,8 +108,8 @@ impl AgentTodosPopupView {
     fn styles(&self, appearance: &Appearance) -> Styles {
         let theme = appearance.theme();
         let background = theme.surface_1();
-        let main_text_color = blended_colors::text_main(theme, background);
-        let sub_text_color = blended_colors::text_sub(theme, background);
+        let main_text_color = internal_colors::text_main(theme, background);
+        let sub_text_color = internal_colors::text_sub(theme, background);
         let detail_font_size = appearance.ui_font_size();
         let ui_font_family = appearance.ui_font_family();
 

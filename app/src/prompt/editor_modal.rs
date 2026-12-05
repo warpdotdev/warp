@@ -33,7 +33,7 @@ use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::session_settings::SessionSettings;
 use crate::view_components::{Dropdown, DropdownItem};
 use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::AppearanceEvent;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 
 const MODAL_WIDTH: f32 = 700.;
 const BORDER_WIDTH: f32 = 1.;

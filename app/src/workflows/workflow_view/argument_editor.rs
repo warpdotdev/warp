@@ -30,7 +30,7 @@ use crate::editor::{
 };
 use crate::pane_group::PaneEvent;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workflows::workflow::Workflow;
 use crate::workspace::WorkspaceAction;
 

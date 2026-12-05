@@ -433,13 +433,13 @@ impl AgentToast {
     ) -> Box<dyn Element> {
         use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
 
-        use crate::ui_components::blended_colors;
+        use warp_core::ui::theme::color::internal_colors;
 
         let theme = appearance.theme();
 
         let keybinding_style = UiComponentStyles {
             font_family_id: Some(appearance.monospace_font_family()),
-            font_color: Some(blended_colors::text_main(theme, theme.surface_2())),
+            font_color: Some(internal_colors::text_main(theme, theme.surface_2())),
             font_size: Some(appearance.ui_font_size()),
             background: Some(theme.surface_2().into()),
             border_radius: Some(CornerRadius::with_all(Radius::Pixels(3.0))),

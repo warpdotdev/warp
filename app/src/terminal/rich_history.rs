@@ -9,7 +9,7 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use super::HistoryEntry;
 use crate::input_suggestions::AIQueryHistoryEntryDetails;
-use crate::ui_components::icons::Icon as UiIcon;
+use warp_core::ui::icons::Icon as UiIcon;
 use crate::util::time_format::{format_approx_duration_from_now, human_readable_precise_duration};
 use warp_core::ui::appearance::Appearance;
 

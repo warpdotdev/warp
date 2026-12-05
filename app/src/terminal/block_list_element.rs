@@ -86,10 +86,10 @@ use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::warpify::SubshellSource;
 use crate::terminal::{SizeInfo, grid_renderer, should_right_click_paste};
-use crate::themes::theme::{Fill, WarpTheme};
-use crate::ui_components::{self, icons as UIIcon};
-use crate::util::color::Opacity;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::Opacity;
+use warp_core::ui::icons as UIIcon;
+use warp_core::ui::theme::{Fill, WarpTheme};
 use warp_features::FeatureFlag;
 
 /// The number of pixels at the bottom of padding where selection scrolling is performed.
@@ -1202,7 +1202,7 @@ impl BlockListElement {
         if WarpDriveSettings::is_warp_drive_enabled(app) {
             let icon = Container::new(
                 ConstrainedBox::new(
-                    ui_components::icons::Icon::Save
+                    UIIcon::Icon::Save
                         .to_warpui_icon(icon_color.into())
                         .finish(),
                 )
@@ -2121,7 +2121,7 @@ impl BlockListElement {
         match selection_cursor_render_location {
             SelectionCursorRenderLocation::Start => {
                 let mut cursor_color = color;
-                cursor_color.a = crate::util::color::OPAQUE;
+                cursor_color.a = warp_core::ui::color::OPAQUE;
                 grid_renderer::render_selection_cursor(
                     &start,
                     &self.size_info,
@@ -2134,7 +2134,7 @@ impl BlockListElement {
             }
             SelectionCursorRenderLocation::End => {
                 let mut cursor_color = color;
-                cursor_color.a = crate::util::color::OPAQUE;
+                cursor_color.a = warp_core::ui::color::OPAQUE;
                 grid_renderer::render_selection_cursor(
                     &end,
                     &self.size_info,

@@ -12,8 +12,8 @@ use warpui::{
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, InteractionState, TextOptions,
 };
-use crate::themes::theme::Fill;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 
 const ENTER_BUTTON_SIZE: f32 = 22.;
 

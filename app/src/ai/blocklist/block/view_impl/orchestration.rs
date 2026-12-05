@@ -42,9 +42,9 @@ use crate::ai::blocklist::orchestration_topology::{
     OrchestrationParticipantKind, orchestrator_agent_id_for_conversation,
     resolve_orchestration_participant,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 
 const ORCHESTRATION_COLLAPSED_MAX_HEIGHT: f32 = 200.;
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,7 +197,7 @@ fn render_transcript_row(
     let theme = appearance.theme();
     let font_family = appearance.ui_font_family();
     let font_size = appearance.monospace_font_size();
-    let metadata_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let metadata_color = internal_colors::text_disabled(theme, theme.surface_2());
     let body_color: ColorU = theme.main_text_color(theme.background()).into();
     let collapsible_state = if data.body.is_empty() {
         None
@@ -495,7 +495,7 @@ pub(super) fn render_send_message(
                     app,
                 )
                 .with_agent_output_item_spacing(app)
-                .with_background_color(blended_colors::neutral_2(theme))
+                .with_background_color(internal_colors::neutral_2(theme))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
                 .finish();
             }
@@ -512,7 +512,7 @@ pub(super) fn render_send_message(
                     app,
                 )
                 .with_agent_output_item_spacing(app)
-                .with_background_color(blended_colors::neutral_2(theme))
+                .with_background_color(internal_colors::neutral_2(theme))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
                 .finish();
             }
@@ -520,7 +520,7 @@ pub(super) fn render_send_message(
     }
 
     // Non-finished (streaming/queued) state.
-    let dimmed_text_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let dimmed_text_color = internal_colors::text_disabled(theme, theme.surface_2());
     let should_dim_text = (props.model.status(app).is_streaming()
         && !props.model.is_first_action_in_output(action_id, app))
         || status.as_ref().is_some_and(|s| s.is_queued());
@@ -557,7 +557,7 @@ pub(super) fn render_send_message(
         let message_color = if should_dim_text {
             dimmed_text_color
         } else {
-            blended_colors::text_disabled(theme, theme.surface_2())
+            internal_colors::text_disabled(theme, theme.surface_2())
         };
         let message_element = render_collapsible_text_body(message, message_color, true, app);
         if let Some(body) = render_collapsible_body(
@@ -573,7 +573,7 @@ pub(super) fn render_send_message(
     column
         .finish()
         .with_agent_output_item_spacing(app)
-        .with_background_color(blended_colors::neutral_2(theme))
+        .with_background_color(internal_colors::neutral_2(theme))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
         .finish()
 }
@@ -687,7 +687,7 @@ fn render_formatted_text_element(
         appearance.monospace_font_size(),
         appearance.ui_font_family(),
         appearance.ui_font_family(),
-        blended_colors::text_main(theme, theme.background()),
+        internal_colors::text_main(theme, theme.background()),
         Default::default(),
     )
     .set_selectable(true)

@@ -59,7 +59,7 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::input::{HandoffComposeState, InputAction, SET_INPUT_MODE_AGENT_ACTION_NAME};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::TerminalAction;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::util::bindings::keybinding_name_to_keystroke;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::WorkspaceAction;
@@ -1010,7 +1010,7 @@ impl MessageProvider<AgentMessageArgs<'_>> for ExitCloudHandoffModeMessageProduc
                         .sub_text_color(appearance.theme().background())
                         .into_solid(),
                 ),
-                Some(blended_colors::neutral_1(appearance.theme())),
+                Some(internal_colors::neutral_1(appearance.theme())),
             )
         };
 

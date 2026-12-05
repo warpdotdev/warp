@@ -57,9 +57,9 @@ use crate::pricing::addon_pack::{PackAmount, addon_credits_description};
 use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::ui_components::tab_selector::{self, SettingsTab};
 use crate::view_components::ToastFlavor;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
@@ -1062,7 +1062,7 @@ impl BillingAndUsagePageV2View {
             ),
         };
         let credits_label = Text::new_inline(credits_text, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let left_side = Flex::row()
@@ -1723,7 +1723,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         12.,
                     )
-                    .with_color(blended_colors::text_disabled(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_disabled(theme, theme.surface_1()))
                     .finish(),
                 )
                 .with_margin_right(8.)
@@ -1736,7 +1736,7 @@ impl BillingAndUsagePageV2View {
                 appearance.ui_font_family(),
                 12.,
             )
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish(),
         );
 
@@ -2013,7 +2013,7 @@ impl BillingAndUsagePageV2View {
             .with_child(
                 Container::new(
                     Text::new_inline("Last 30 days", appearance.ui_font_family(), 14.)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ))
@@ -2104,7 +2104,7 @@ impl BillingAndUsagePageV2View {
                         ConstrainedBox::new(
                             Icon::Conversation
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(
+                                    internal_colors::text_sub(
                                         appearance.theme(),
                                         appearance.theme().surface_1(),
                                     )
@@ -2122,7 +2122,7 @@ impl BillingAndUsagePageV2View {
                 .with_child(
                     Container::new(
                         Text::new("No usage history", appearance.ui_font_family(), 14.)
-                            .with_color(blended_colors::text_sub(
+                            .with_color(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2137,7 +2137,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         14.,
                     )
-                    .with_color(blended_colors::text_disabled(
+                    .with_color(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ))
@@ -2489,7 +2489,7 @@ pub(super) fn render_balance_card(
     border_color: ColorU,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let sub_color = blended_colors::text_sub(theme, theme.background());
+    let sub_color = internal_colors::text_sub(theme, theme.background());
 
     let credit_count = Text::new_inline(remaining.format(), appearance.ui_font_family(), 24.)
         .with_color(theme.active_ui_text_color().into())

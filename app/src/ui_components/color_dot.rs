@@ -10,8 +10,8 @@ use warpui::elements::{
 };
 use warpui::platform::Cursor;
 
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const COLOR_DOT_SIZE: f32 = 16.;
 

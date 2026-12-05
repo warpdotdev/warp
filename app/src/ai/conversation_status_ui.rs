@@ -7,7 +7,7 @@ use warpui::elements::{ConstrainedBox, Container, CornerRadius, Radius};
 
 use crate::ai::agent::conversation::{ConversationStatus, StatusColorStyle};
 use crate::ai::agent_conversations_model::AgentRunDisplayStatus;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 /// Padding around the status icon
 pub const STATUS_ELEMENT_PADDING: f32 = 2.;

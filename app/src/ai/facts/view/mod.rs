@@ -24,7 +24,7 @@ use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::server::ids::SyncId;
 use crate::server::sync_queue::SyncQueue;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 pub mod rule;
 pub mod rule_editor;

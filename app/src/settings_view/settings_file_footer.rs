@@ -21,8 +21,8 @@ use warpui::platform::Cursor;
 
 use crate::WorkspaceAction;
 use crate::settings::SettingsFileError;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Horizontal + vertical padding applied to the footer inside the sidebar.
 const FOOTER_PADDING: f32 = 12.;

@@ -148,7 +148,8 @@ use warpui::{AppContext, DisplayIdx, SingletonEntity};
 
 use crate::root_view::QuakeModePinPosition;
 use crate::terminal::{BlockListSettings, BlockPadding};
-use crate::themes::theme::{ThemeKind, WarpTheme};
+use crate::themes::theme::{ThemeKind};
+use warp_core::ui::theme::{WarpTheme};
 use crate::user_config::WarpConfig;
 
 // The following are user preferences keys.

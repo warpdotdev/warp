@@ -11,8 +11,8 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use crate::settings::PrivacySettings;
-use crate::ui_components::blended_colors;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 
 /// A link to be shown in a tooltip
 pub struct TooltipLink<OnClick> {
@@ -205,7 +205,7 @@ where
                     .with_style(UiComponentStyles {
                         font_size: Some(12.),
                         margin: Some(Coords::default().top(4.)),
-                        font_color: Some(blended_colors::text_disabled(
+                        font_color: Some(internal_colors::text_disabled(
                             appearance.theme(),
                             background_color,
                         )),

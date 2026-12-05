@@ -14,7 +14,7 @@ use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
     aggregate_segments, cost_type_color, format_cost_cents, format_credits, format_usage_cost,
     render_breakdown_tooltip, render_section_subheader,
 };
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::workspaces::workspace::{
     AiCreditsUsageBucket, AiCreditsUsageSource, BillingCycleUsageEntry, ChargeUnit,
     UsageVisibility, UsageVisibilityGranularity,
@@ -208,8 +208,8 @@ fn build_team_total_card(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let card_bg = theme.background().into_solid();
-    let main = blended_colors::text_main(theme, card_bg);
-    let sub = blended_colors::text_sub(theme, card_bg);
+    let main = internal_colors::text_main(theme, card_bg);
+    let sub = internal_colors::text_sub(theme, card_bg);
 
     let title_text = Text::new_inline(summary.title.to_string(), appearance.ui_font_family(), 13.)
         .with_color(sub)

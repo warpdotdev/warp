@@ -59,8 +59,7 @@ pub use crate::terminal::CLIAgent;
 use crate::terminal::TerminalModel;
 use crate::terminal::cli_agent_sessions::CLIAgentRichInputCloseReason;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, KeystrokeSource, TooltipAlignment,
 };
@@ -1540,8 +1539,8 @@ impl AgentFooterButtonTheme {
         } else {
             pick_best_foreground_color(
                 bg,
-                blended_colors::neutral_2(appearance.theme()),
-                blended_colors::neutral_6(appearance.theme()),
+                internal_colors::neutral_2(appearance.theme()),
+                internal_colors::neutral_6(appearance.theme()),
                 contrast,
             )
         }

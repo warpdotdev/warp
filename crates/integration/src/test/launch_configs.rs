@@ -531,7 +531,7 @@ pub fn test_launch_config_restores_tab_groups() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 
@@ -639,7 +639,7 @@ pub fn test_launch_config_restores_tab_groups_into_active_window() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 
@@ -763,7 +763,7 @@ pub fn test_launch_config_restores_pinned_tab_group_into_pinned_prefix() -> Buil
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
     FeatureFlag::PinnedTabs.set_enabled(true);
@@ -894,7 +894,7 @@ pub fn test_launch_config_restore_keeps_existing_group_contiguous() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 

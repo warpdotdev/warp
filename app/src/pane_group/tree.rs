@@ -17,7 +17,7 @@ use warpui::{AppContext, EntityId, ViewContext};
 use super::{ActivationReason, PaneGroup, PaneId};
 use crate::app_state;
 use crate::pane_group::{DraggedBorder, PaneGroupAction, get_minimum_pane_size};
-use crate::themes::theme::WarpTheme;
+use warp_core::ui::theme::WarpTheme;
 
 #[cfg(test)]
 #[path = "tree_tests.rs"]

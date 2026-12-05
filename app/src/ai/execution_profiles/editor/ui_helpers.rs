@@ -19,7 +19,7 @@ use crate::ai::execution_profiles::{
 };
 use crate::editor::EditorView;
 use crate::settings::AISettings;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::{
     Dropdown, DropdownItemAction, FilterableDropdown, SubmittableTextInput, WarningBoxConfig,
     render_warning_box,

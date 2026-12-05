@@ -23,9 +23,10 @@ use crate::search::mixer::{
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::server::server_api::ai::AIClient;
-use crate::themes::theme::Blend;
-use crate::ui_components::icons::Icon as UIIcon;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon as UIIcon;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use crate::workflows::{AIWorkflowOrigin, WorkflowSource, WorkflowType};
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;

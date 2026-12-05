@@ -19,10 +19,10 @@ use crate::changelog_model::{
     ChangelogHeader, ChangelogModel, ChangelogState, Event as ChangelogEvent,
 };
 use crate::server::telemetry::TelemetryEvent;
-use crate::themes::theme::Fill;
-use crate::ui_components::icons;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::icons;
 
 #[derive(Default)]
 struct ChangelogMouseStateHandles {

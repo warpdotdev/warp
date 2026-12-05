@@ -15,8 +15,8 @@ use crate::search::notebooks::fuzzy_match::{
     FuzzyMatchNotebookResult, render_notebook_matched_content_with_highlight,
 };
 use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Search item result for a cloud notebook.
 #[derive(Debug)]

@@ -42,7 +42,7 @@ use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::AIClient;
 use crate::server::telemetry::{TelemetryEvent, WarpAIActionType};
 use crate::terminal::resizable_data::{DEFAULT_WARP_AI_WIDTH, ModalType, ResizableData};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::buttons::icon_button;
 use crate::util::bindings::{CustomAction, cmd_or_ctrl_shift};
 use crate::workspace::{ActiveSession, TAB_BAR_HEIGHT};
@@ -753,7 +753,7 @@ impl AIAssistantPanelView {
             Container::new(
                 icon_button(
                     appearance,
-                    crate::ui_components::icons::Icon::X,
+                    warp_core::ui::icons::Icon::X,
                     false,
                     self.mouse_state_handles.close_panel_state.clone(),
                 )
@@ -773,7 +773,7 @@ impl AIAssistantPanelView {
         let ui_builder = appearance.ui_builder().clone();
         icon_button(
             appearance,
-            crate::ui_components::icons::Icon::Copy,
+            warp_core::ui::icons::Icon::Copy,
             false,
             self.mouse_state_handles.copy_transcript_button.clone(),
         )
@@ -892,7 +892,7 @@ impl AIAssistantPanelView {
         let theme = appearance.theme();
 
         // TODO: fill should be Copy. it's cheap (a few ColorU's at most).
-        let sub_text_color = blended_colors::text_sub(theme, theme.surface_2());
+        let sub_text_color = internal_colors::text_sub(theme, theme.surface_2());
         let thick_overlay_color = theme.surface_3();
 
         let mut column = Flex::column()

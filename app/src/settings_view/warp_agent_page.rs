@@ -103,8 +103,7 @@ use crate::settings::{
     ShowConversationHistory, ShowHintText, ThinkingDisplayMode, VOICE_INPUT_LANGUAGES,
     VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, DangerSecondaryTheme, SecondaryTheme,
@@ -5490,7 +5489,7 @@ impl ApiKeysWidget {
             CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             self.description_learn_more_index.clone(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())
@@ -6111,7 +6110,7 @@ impl SettingsWidget for ApiKeysWidget {
                 appearance.ui_font_size(),
                 appearance.ui_font_family(),
                 appearance.ui_font_family(),
-                blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+                internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
                 self.upgrade_highlight_index.clone(),
             )
             .with_hyperlink_font_color(appearance.theme().accent().into_solid())

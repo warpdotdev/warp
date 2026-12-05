@@ -28,7 +28,7 @@ use crate::editor::{
 use crate::server::ids::SyncId;
 use crate::server::telemetry::TelemetrySpace;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workflows::aliases::{WorkflowAlias, WorkflowAliases};
 use warp_core::send_telemetry_from_ctx;
 

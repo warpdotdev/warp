@@ -9,7 +9,7 @@ use crate::terminal::color;
 use crate::terminal::model::ObfuscateSecrets;
 use crate::terminal::model::ansi::{Color, NamedColor, color_index};
 use crate::terminal::model::cell::{Cell, Flags};
-use crate::util::color::OPAQUE;
+use warp_core::ui::color::OPAQUE;
 
 #[derive(PartialEq)]
 pub(super) struct Secret {

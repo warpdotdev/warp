@@ -33,7 +33,7 @@ use warp::integration_testing::workspace::{
 use warp::search::command_palette::mixer::CommandPaletteItemAction;
 use warp::settings::PaneSettings;
 use warp::terminal::shell::ShellType;
-use warp::themes::theme::AnsiColorIdentifier;
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warp::workspace::tab_settings::{TabSettings, VerticalTabsDisplayGranularity};
 use warp::workspace::{NEW_TAB_BUTTON_POSITION_ID, WorkspaceAction};
 use warp_features::FeatureFlag;

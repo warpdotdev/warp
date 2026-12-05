@@ -16,8 +16,8 @@ use crate::ai::blocklist::{
 };
 use crate::terminal::TerminalModel;
 use crate::terminal::model::session::Sessions;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 
 const AGENT_PROMPT_TO_INTERACT_MESSAGE: &str = "Prompt agent to interact with";
 const AGENT_WAITING_ON_INSTRUCTIONS_MESSAGE: &str = "Agent is waiting on instructions";
@@ -120,7 +120,7 @@ impl View for InlineAgentViewHeader {
         if is_agent_tagged_in {
             let header_background = appearance.theme().surface_2();
             let icon = Icon::Agent.to_warpui_icon(
-                blended_colors::text_main(appearance.theme(), header_background).into(),
+                internal_colors::text_main(appearance.theme(), header_background).into(),
             );
             let message = if let Some(command) = top_level_command.as_deref() {
                 format!("{AGENT_PROMPT_TO_INTERACT_MESSAGE} `{command}`")

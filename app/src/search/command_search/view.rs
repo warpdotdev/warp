@@ -1097,8 +1097,8 @@ pub mod styles {
     use pathfinder_color::ColorU;
     use warpui::elements::{Border, DropShadow, ScrollbarWidth};
 
-    use crate::themes::theme::Fill;
     use warp_core::ui::appearance::Appearance;
+    use warp_core::ui::theme::Fill;
 
     pub const CORNER_RADIUS: f32 = 8.;
     pub const VIEW_WIDTH: f32 = 700.;

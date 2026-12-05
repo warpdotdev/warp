@@ -25,8 +25,8 @@ use crate::editor::{
     TextOptions,
 };
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuVariant};
-use crate::ui_components::icons;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 
 const EMPTY_DROPDOWN_HEIGHT: f32 = 50.0;
 

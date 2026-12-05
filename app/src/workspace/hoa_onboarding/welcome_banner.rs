@@ -10,7 +10,7 @@ use warpui::elements::{
 use warpui::fonts::{Properties, Weight};
 use warpui::{Element, ViewHandle};
 
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 use warp_core::ui::appearance::Appearance;
 

@@ -13,7 +13,7 @@ use warpui::{
 };
 
 use crate::settings_view::{SettingsSection, custom_model_routers_widget_id};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, NakedTheme, PrimaryTheme,
 };

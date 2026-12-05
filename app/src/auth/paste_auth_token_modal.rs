@@ -32,7 +32,7 @@ use crate::editor::{
     EditorView, InteractionState, SingleLineEditorOptions, TextColors, TextOptions,
 };
 use crate::server::server_api::auth::UserAuthenticationError;
-use crate::themes::theme::Fill as ThemeFill;
+use warp_core::ui::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
 use warp_core::ui::appearance::Appearance;
 

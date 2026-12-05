@@ -10,7 +10,7 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::numbered_button::render_recommended_badge;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 const MARGIN_BETWEEN_BUTTONS: f32 = 4.;
 const HAS_OPTIONS: &str = "HasOptions";

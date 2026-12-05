@@ -37,8 +37,8 @@ use crate::settings::FontSettings;
 use crate::terminal::input::decorations::{
     ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
-use crate::themes::theme::AnsiColorIdentifier;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::workflows::{CloudWorkflow, WorkflowId};
 use warp_core::ui::appearance::Appearance;

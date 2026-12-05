@@ -20,8 +20,8 @@ use crate::settings_view::update_environment_form::{
 };
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const DIALOG_WIDTH: f32 = 600.;
 

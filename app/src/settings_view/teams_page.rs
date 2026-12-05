@@ -66,10 +66,9 @@ use crate::pricing::PricingInfoModel;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
-use crate::themes::theme::Blend;
-use crate::themes::{self};
+use warp_core::ui::color::blend::Blend;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::{
     ClickableTextInput, ClickableTextInputAction, ClickableTextInputEvent, ToastFlavor,
 };
@@ -162,7 +161,7 @@ lazy_static! {
     static ref DELINQUENCY_BADGE_TEXT_COLOR: ColorU = ColorU::new(0, 0, 0, 190);
 }
 
-fn owner_state_chip_text_color(theme: &themes::theme::WarpTheme) -> ColorU {
+fn owner_state_chip_text_color(theme: &warp_core::ui::theme::WarpTheme) -> ColorU {
     let chip_background = theme
         .background()
         .blend(&theme.accent().with_opacity(OWNER_STATE_CHIP_ACCENT_OPACITY));
@@ -173,7 +172,7 @@ fn dim_color(color: ColorU) -> ColorU {
     ColorU::new(color.r, color.g, color.b, color.a / 2)
 }
 
-fn item_row_text_color(appearance: &Appearance, is_disabled: bool) -> themes::theme::Fill {
+fn item_row_text_color(appearance: &Appearance, is_disabled: bool) -> warp_core::ui::theme::Fill {
     if is_disabled {
         appearance.theme().disabled_ui_text_color()
     } else {
@@ -2785,11 +2784,11 @@ impl TeamsWidget {
                 .with_centered_text_label(cta_label.to_owned())
                 .with_hovered_styles(UiComponentStyles {
                     background: Some(
-                        themes::theme::Fill::from(error_color)
+                        warp_core::ui::theme::Fill::from(error_color)
                             .with_opacity(20)
                             .into(),
                     ),
-                    border_color: Some(themes::theme::Fill::from(error_color).into()),
+                    border_color: Some(warp_core::ui::theme::Fill::from(error_color).into()),
                     ..Default::default()
                 })
                 .build()
@@ -2801,8 +2800,8 @@ impl TeamsWidget {
         }
 
         let error_color = theme.ui_error_color();
-        let background_fill = themes::theme::Fill::from(error_color).with_opacity(10);
-        let border_fill = themes::theme::Fill::from(error_color);
+        let background_fill = warp_core::ui::theme::Fill::from(error_color).with_opacity(10);
+        let border_fill = warp_core::ui::theme::Fill::from(error_color);
         Container::new(content_row.finish())
             .with_vertical_padding(12.)
             .with_horizontal_padding(horizontal_padding)
@@ -3173,7 +3172,7 @@ impl TeamsWidget {
                     Container::new(self.render_delinquency_badge(
                         appearance,
                         "PAST DUE".into(),
-                        themes::theme::Fill::from(*PAST_DUE_BADGE_COLOR).into(),
+                        warp_core::ui::theme::Fill::from(*PAST_DUE_BADGE_COLOR).into(),
                     ))
                     .with_margin_left(8.)
                     .finish(),
@@ -3184,7 +3183,7 @@ impl TeamsWidget {
                     Container::new(self.render_delinquency_badge(
                         appearance,
                         "UNPAID".into(),
-                        themes::theme::Fill::from(*UNPAID_BADGE_COLOR).into(),
+                        warp_core::ui::theme::Fill::from(*UNPAID_BADGE_COLOR).into(),
                     ))
                     .with_margin_left(8.)
                     .finish(),
@@ -4362,7 +4361,7 @@ impl TeamsWidget {
                                 appearance,
                                 "EXPIRED".into(),
                                 appearance.theme().ui_error_color(),
-                                themes::theme::Fill::from(appearance.theme().ui_error_color())
+                                warp_core::ui::theme::Fill::from(appearance.theme().ui_error_color())
                                     .with_opacity(30)
                                     .into(),
                                 appearance.ui_font_size() - 1.,
@@ -4377,7 +4376,7 @@ impl TeamsWidget {
                                 appearance,
                                 "PENDING".into(),
                                 *EMAIL_INVITE_PENDING_COLOR,
-                                themes::theme::Fill::from(*EMAIL_INVITE_PENDING_COLOR)
+                                warp_core::ui::theme::Fill::from(*EMAIL_INVITE_PENDING_COLOR)
                                     .with_opacity(30)
                                     .into(),
                                 appearance.ui_font_size() - 1.,
@@ -5666,12 +5665,12 @@ pub fn test_valid_domains() {
 #[cfg(test)]
 #[test]
 pub fn test_owner_state_chip_text_contrasts_with_accent_overlay() {
-    let theme_config = themes::theme::WarpThemeConfig::new();
+    let theme_config = crate::themes::theme::WarpThemeConfig::new();
 
     for theme_kind in [
-        themes::theme::ThemeKind::CyberWave,
-        themes::theme::ThemeKind::WillowDream,
-        themes::theme::ThemeKind::SolarFlare,
+        crate::themes::theme::ThemeKind::CyberWave,
+        crate::themes::theme::ThemeKind::WillowDream,
+        crate::themes::theme::ThemeKind::SolarFlare,
     ] {
         let theme = theme_config.theme(&theme_kind);
         let chip_background = theme
@@ -5680,10 +5679,10 @@ pub fn test_owner_state_chip_text_contrasts_with_accent_overlay() {
         let text_color = owner_state_chip_text_color(&theme);
 
         assert!(
-            crate::util::color::high_enough_contrast(
+            warp_core::ui::color::contrast::high_enough_contrast(
                 text_color,
                 chip_background.into_solid(),
-                crate::util::color::MinimumAllowedContrast::Text,
+                warp_core::ui::color::contrast::MinimumAllowedContrast::Text,
             ),
             "{theme_kind} owner chip text should contrast with its accent overlay"
         );

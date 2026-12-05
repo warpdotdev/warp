@@ -26,7 +26,7 @@ use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_PADDING, INSTALLATION_MODAL_TITLE_VERTICAL_SPACING,
 };
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
@@ -245,7 +245,7 @@ impl InstallationModalBody {
                 font_weight: Some(Weight::Bold),
                 background: Some(appearance.theme().background().into()),
                 font_size: Some(20.),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -388,7 +388,7 @@ impl InstallationModalBody {
                                     .with_style(UiComponentStyles {
                                         padding: Some(INSTALLATION_MODAL_BUTTON_PADDING),
                                         background: Some(
-                                            blended_colors::neutral_2(appearance.theme()).into(),
+                                            internal_colors::neutral_2(appearance.theme()).into(),
                                         ),
                                         ..Default::default()
                                     })

@@ -124,11 +124,11 @@ use crate::terminal::cli_agent::{
 };
 use crate::terminal::input::MenuPositioning;
 use crate::terminal::view::{CliAgentRouting, InitProjectModel, TerminalAction, TerminalView};
-use crate::themes::theme::WarpTheme;
-use crate::ui_components::blended_colors::{neutral_2, neutral_3};
+use warp_core::ui::theme::WarpTheme;
+use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::ui_components::render_file_search_row::{FileSearchRowOptions, render_file_search_row};
 use crate::util::bindings::{
     CustomAction, custom_tag_to_keystroke, keybinding_name_to_display_string,

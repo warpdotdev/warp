@@ -30,7 +30,6 @@ use crate::ai::blocklist::view_util::{
 };
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
-use crate::ui_components::blended_colors;
 use persistence::model::{
     ContextWindowSegment, ContextWindowSegmentType, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage,
     PRIMARY_AGENT_CATEGORY, token_usage_category_display_name,
@@ -317,7 +316,7 @@ impl ConversationUsageView {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
         let font_size = appearance.ui_font_size() + 2.;
-        let text_color = blended_colors::text_main(theme, theme.surface_2());
+        let text_color = internal_colors::text_main(theme, theme.surface_2());
         let context_window_breakdown_enabled = FeatureFlag::ContextWindowUsageBreakdown
             .is_enabled()
             && !context_window_segment_display_rows(
@@ -780,8 +779,8 @@ impl ConversationUsageView {
         let theme = appearance.theme();
         let background = theme.surface_2();
         let font_size = appearance.ui_font_size() + 2.;
-        let label_color = blended_colors::text_disabled(theme, background);
-        let value_color = blended_colors::text_sub(theme, background);
+        let label_color = internal_colors::text_disabled(theme, background);
+        let value_color = internal_colors::text_sub(theme, background);
         let rows = context_window_segment_display_rows(
             self.usage_info.context_window_usage,
             &self.usage_info.context_window_segments,
@@ -862,7 +861,7 @@ impl ConversationUsageView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_disabled(theme, bg))
+        .with_color(internal_colors::text_disabled(theme, bg))
         .soft_wrap(false)
         .with_clip(ClipConfig::ellipsis())
         .finish();
@@ -881,7 +880,7 @@ impl ConversationUsageView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_sub(theme, bg))
+        .with_color(internal_colors::text_sub(theme, bg))
         .finish();
         (label, value)
     }
@@ -1009,7 +1008,7 @@ fn render_section_header(header_label: String, appearance: &Appearance) -> Box<d
             appearance.overline_font_family(),
             appearance.overline_font_size(),
         )
-        .with_color(blended_colors::text_disabled(theme, background))
+        .with_color(internal_colors::text_disabled(theme, background))
         .finish(),
     )
     .with_margin_bottom(4.)
@@ -1028,7 +1027,7 @@ fn render_label_text(text: &str, appearance: &Appearance) -> Box<dyn Element> {
     let font_size = appearance.ui_font_size() + 2.;
 
     Text::new(text.to_string(), appearance.ui_font_family(), font_size)
-        .with_color(blended_colors::text_sub(theme, theme.surface_2()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_2()))
         .finish()
 }
 
@@ -1036,7 +1035,7 @@ fn render_label_text(text: &str, appearance: &Appearance) -> Box<dyn Element> {
 fn render_value_text(text: String, appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
     let font_size = appearance.ui_font_size() + 2.;
-    let text_color = blended_colors::text_main(theme, theme.surface_2());
+    let text_color = internal_colors::text_main(theme, theme.surface_2());
 
     Text::new(text, appearance.ui_font_family(), font_size)
         .with_color(text_color)

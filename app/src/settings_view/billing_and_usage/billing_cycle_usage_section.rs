@@ -32,7 +32,7 @@ use crate::settings_view::billing_and_usage_page_v2::{
     BONUS_CREDITS_DOT_COLOR, PAYG_CREDITS_DOT_COLOR,
 };
 use crate::settings_view::settings_page::render_cta_banner;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workspaces::team::Team;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;

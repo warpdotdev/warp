@@ -71,7 +71,7 @@ use crate::terminal::cli_agent::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::terminal::view::CliAgentRouting;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::buttons::icon_button;
 use crate::util::path::{display_name_with_host, display_path_with_host};
 use crate::view_components::{DismissibleToast, MarkdownToggleEvent, MarkdownToggleView};
@@ -1531,7 +1531,7 @@ impl CodeView {
     ) -> Box<dyn Element> {
         icon_button(
             appearance,
-            crate::ui_components::icons::Icon::X,
+            warp_core::ui::icons::Icon::X,
             false,
             close_handle,
         )
@@ -1614,9 +1614,9 @@ impl CodeView {
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         let text_color = if is_active {
-            blended_colors::text_main(theme, theme.surface_1())
+            internal_colors::text_main(theme, theme.surface_1())
         } else {
-            blended_colors::text_sub(theme, theme.surface_1())
+            internal_colors::text_sub(theme, theme.surface_1())
         };
 
         let mut row = Flex::row()

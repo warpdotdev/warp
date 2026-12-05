@@ -26,7 +26,7 @@ use crate::ai::blocklist::{BlocklistAIHistoryModel, format_credits};
 use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::util::time_format::human_readable_precise_duration;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspace::WorkspaceAction;
@@ -348,7 +348,7 @@ impl ConversationEndedTombstoneView {
                 appearance.overline_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(theme, theme.background()))
+            .with_color(internal_colors::text_main(theme, theme.background()))
             .with_style(Properties::default().weight(Weight::Bold))
             .finish();
         }
@@ -389,7 +389,7 @@ impl ConversationEndedTombstoneView {
                         appearance.overline_font_family(),
                         appearance.monospace_font_size(),
                     )
-                    .with_color(blended_colors::text_main(theme, theme.background()))
+                    .with_color(internal_colors::text_main(theme, theme.background()))
                     .with_style(Properties::default().weight(Weight::Bold))
                     .soft_wrap(true)
                     .finish(),
@@ -408,7 +408,7 @@ impl ConversationEndedTombstoneView {
                 appearance.overline_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(theme, theme.background()))
+            .with_color(internal_colors::text_main(theme, theme.background()))
             .soft_wrap(true)
             .finish(),
         )
@@ -450,7 +450,7 @@ impl ConversationEndedTombstoneView {
             appearance.overline_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_sub(theme, theme.background()))
+        .with_color(internal_colors::text_sub(theme, theme.background()))
         .soft_wrap(true)
         .finish()
     }

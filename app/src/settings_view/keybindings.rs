@@ -272,7 +272,7 @@ impl KeybindingRow {
                 if has_conflicting_binding {
                     keyshortcut = keyshortcut.with_style(UiComponentStyles {
                         border_width: Some(2.),
-                        border_color: Some(themes::theme::Fill::warn().into()),
+                        border_color: Some(warp_core::ui::theme::Fill::warn().into()),
                         ..Default::default()
                     });
                 }
@@ -379,8 +379,8 @@ impl KeybindingRow {
         &self,
         appearance: &Appearance,
         state: &MouseState,
-    ) -> themes::theme::Fill {
-        let main_text_color: themes::theme::Fill = appearance
+    ) -> warp_core::ui::theme::Fill {
+        let main_text_color: warp_core::ui::theme::Fill = appearance
             .theme()
             .main_text_color(appearance.theme().surface_2());
 
@@ -898,7 +898,7 @@ fn render_columns(
 fn render_button(
     text: &'static str,
     appearance: &Appearance,
-    line_color: themes::theme::Fill,
+    line_color: warp_core::ui::theme::Fill,
 ) -> Box<dyn Element> {
     Container::new(
         Text::new_inline(text, appearance.ui_font_family(), appearance.ui_font_size())

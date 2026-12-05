@@ -18,7 +18,7 @@ use crate::terminal::model::blockgrid::{BlockGrid, CursorDisplayPoint};
 use crate::terminal::model::grid::grid_handler::Link;
 use crate::terminal::model::index::Point;
 use crate::terminal::{SizeInfo, color};
-use crate::themes::theme::WarpTheme;
+use warp_core::ui::theme::WarpTheme;
 
 pub struct GridRenderParams {
     pub warp_theme: WarpTheme,

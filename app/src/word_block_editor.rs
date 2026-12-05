@@ -15,8 +15,8 @@ use crate::editor::{
     EditorView, Event, InteractionState, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
-use crate::themes::theme::Fill;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 
 pub struct WordBlockEditorView {
     editor_view: ViewHandle<EditorView>,

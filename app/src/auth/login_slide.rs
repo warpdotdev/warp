@@ -39,7 +39,7 @@ use crate::editor::{EditorView, SingleLineEditorOptions, TextColors, TextOptions
 use crate::send_telemetry_sync_from_ctx;
 use crate::server::telemetry::{LoginEventSource, TelemetryEvent};
 use crate::settings::PrivacySettings;
-use crate::themes::theme::Fill as ThemeFill;
+use warp_core::ui::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;

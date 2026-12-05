@@ -21,8 +21,7 @@ use super::common::{FindContext, render_query_text, render_user_avatar};
 use crate::ai::blocklist::AttachmentType;
 use crate::ai::blocklist::block::view_impl::common::UserQueryProps;
 use crate::ai::blocklist::block::{AIBlockAction, DetectedLinksState, SecretRedactionState};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::time_format::format_message_timestamp;
 use warp_core::ui::appearance::Appearance;
 
@@ -192,7 +191,7 @@ fn render_attachments(
                 }),
                 font_family_id: Some(appearance.ui_font_family()),
                 font_size: Some(appearance.monospace_font_size()),
-                font_color: Some(blended_colors::text_sub(
+                font_color: Some(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -203,7 +202,7 @@ fn render_attachments(
             },
         )
         .with_icon(icon.to_warpui_icon(
-            blended_colors::text_sub(appearance.theme(), appearance.theme().background()).into(),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().background()).into(),
         ))
         .build()
         .finish();

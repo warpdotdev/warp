@@ -14,8 +14,8 @@ use crate::search::command_palette::styles::SEARCH_ITEM_TEXT_PADDING;
 use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionResult;
 use crate::search::item::{IconLocation, SearchItem};
 use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 pub const ENV_VAR_NAME_SEPARATOR: &str = ", ";
 

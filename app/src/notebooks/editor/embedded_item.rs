@@ -32,7 +32,7 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::server::ids::{HashableId, ToServerId};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::workflows::workflow::Workflow;
 use crate::workflows::{CloudWorkflow, WorkflowId};
 

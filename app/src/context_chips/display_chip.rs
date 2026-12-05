@@ -51,8 +51,7 @@ use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::keybinding_name_to_display_string;
 use crate::util::truncation::truncate_from_beginning;
 use crate::view_components::action_button::{ActionButtonTheme, NakedTheme};
@@ -1325,7 +1324,7 @@ impl DisplayChip {
             height: Some(prompt_height),
             width: Some(prompt_height),
             font_size: Some(appearance.monospace_font_size() - 4.),
-            font_color: Some(blended_colors::text_main(theme, theme.surface_2())),
+            font_color: Some(internal_colors::text_main(theme, theme.surface_2())),
             background: Some(theme.surface_2().into()),
             foreground: Some(theme.foreground().into()),
             padding: Some(Coords::default()),
@@ -1357,7 +1356,7 @@ impl DisplayChip {
                 appearance.monospace_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_disabled(theme, theme.background()))
+            .with_color(internal_colors::text_disabled(theme, theme.background()))
             .finish(),
         );
         row.finish()
@@ -1831,7 +1830,7 @@ impl DisplayChip {
                 // Use disabled text color when in active ambient agent
                 if is_in_active_ambient_agent {
                     theme
-                        .disabled_text_color(blended_colors::neutral_1(theme).into())
+                        .disabled_text_color(internal_colors::neutral_1(theme).into())
                         .into_solid()
                 } else {
                     // In agent view but the chip is non-interactive for reasons other than an active

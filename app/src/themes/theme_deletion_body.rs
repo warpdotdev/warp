@@ -15,8 +15,9 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::{ThemeSettings, active_theme_kind};
-use crate::themes::theme::{ThemeKind, WarpTheme};
 use crate::user_config;
+use crate::themes::theme::{ThemeKind};
+use warp_core::ui::theme::{WarpTheme};
 use crate::user_config::util::from_yaml;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;

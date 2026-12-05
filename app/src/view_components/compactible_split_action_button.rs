@@ -3,7 +3,7 @@ use std::sync::Arc;
 use warpui::elements::{ChildView, Flex, ParentElement, SavePosition};
 use warpui::{Action, Element, TypedActionView, View, ViewContext, ViewHandle};
 
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, AdjoinedSide, ButtonSize, KeystrokeSource, NakedTheme, PrimaryRightBiasedTheme,
     PrimaryTheme,

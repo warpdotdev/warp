@@ -47,7 +47,7 @@ use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
@@ -826,7 +826,7 @@ impl View for OrchestrationConfigBlockView {
             appearance.ui_font_family(),
             16.,
         )
-        .with_color(blended_colors::text_main(theme, theme.background()))
+        .with_color(internal_colors::text_main(theme, theme.background()))
         .with_style(Properties::default().weight(Weight::Bold))
         .finish();
 
@@ -855,7 +855,7 @@ impl View for OrchestrationConfigBlockView {
             appearance.ui_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_main(theme, theme.background()))
+        .with_color(internal_colors::text_main(theme, theme.background()))
         .finish();
         column.add_child(Container::new(description).with_margin_top(8.).finish());
 
@@ -877,7 +877,7 @@ impl View for OrchestrationConfigBlockView {
             } else {
                 warp_core::ui::Icon::ChevronRight
             };
-            let disabled_text_color = blended_colors::text_disabled(theme, theme.background());
+            let disabled_text_color = internal_colors::text_disabled(theme, theme.background());
             let details_text = Text::new(
                 "View details".to_string(),
                 appearance.ui_font_family(),
@@ -947,7 +947,7 @@ impl View for OrchestrationConfigBlockView {
                     appearance.ui_font_family(),
                     appearance.monospace_font_size() - 1.,
                 )
-                .with_color(blended_colors::text_disabled(theme, theme.background()))
+                .with_color(internal_colors::text_disabled(theme, theme.background()))
                 .finish();
                 column.add_child(Container::new(helper).with_margin_top(4.).finish());
 

@@ -75,10 +75,11 @@ use crate::terminal::{
     BlockListSettings, ShowBlockDividers, ShowJumpToBottomOfBlockButton, SizeInfo,
 };
 use crate::themes;
-use crate::themes::theme::{self, RespectSystemTheme, SelectedSystemThemes, ThemeKind, WarpTheme};
+use crate::themes::theme::{RespectSystemTheme, SelectedSystemThemes, ThemeKind, render_preview};
+use warp_core::ui::theme::{WarpTheme};
 use crate::themes::theme_chooser::ThemeChooserMode;
 use crate::ui_components::color_dot::{TAB_COLOR_OPTIONS, render_color_dot};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::user_config::WarpConfig;
 use crate::util::bindings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
@@ -2897,7 +2898,7 @@ impl ThemeSelectWidget {
                                 .build()
                                 .finish(),
                         )
-                        .with_child(theme::render_preview(
+                        .with_child(render_preview(
                             &theme,
                             appearance.monospace_font_family(),
                             Some(0.6),
@@ -3169,9 +3170,9 @@ impl SettingsWidget for CustomWindowSizeWidget {
     ) -> Box<dyn Element> {
         let window_settings = WindowSettings::as_ref(app);
         let column_border_color: Option<Fill> =
-            (!view.valid_new_window_columns).then(|| themes::theme::Fill::error().into());
+            (!view.valid_new_window_columns).then(|| warp_core::ui::theme::Fill::error().into());
         let row_border_color: Option<Fill> =
-            (!view.valid_new_window_rows).then(|| themes::theme::Fill::error().into());
+            (!view.valid_new_window_rows).then(|| warp_core::ui::theme::Fill::error().into());
         let mut column = Flex::column().with_child(render_body_item::<AppearancePageAction>(
             "Open new windows with custom size".into(),
             None,
@@ -5478,7 +5479,7 @@ impl SettingsWidget for AltScreenPaddingWidget {
             let buffer_text = view.alt_screen_padding_editor.as_ref(app).buffer_text(app);
             let border_color = match buffer_text.parse::<f32>() {
                 Ok(p) if p >= 0. => None,
-                _ => Some(themes::theme::Fill::error().into()),
+                _ => Some(warp_core::ui::theme::Fill::error().into()),
             };
 
             let editor_style = UiComponentStyles {

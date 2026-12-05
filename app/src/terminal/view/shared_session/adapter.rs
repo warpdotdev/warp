@@ -21,7 +21,7 @@ use crate::terminal::shared_session::render_util::{
     ParticipantAvatarParams, participant_avatar_for_selected_block,
 };
 use crate::terminal::view::{TerminalAction, TerminalView, throttle};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 /// The kind of shared session this is.
 pub enum Kind {

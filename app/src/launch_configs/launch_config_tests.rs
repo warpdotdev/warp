@@ -8,7 +8,7 @@ use crate::app_state::{
 };
 use crate::drive::OpenWarpDriveObjectSettings;
 use crate::tab::SelectedTabColor;
-use crate::themes::theme::AnsiColorIdentifier;
+use warp_core::ui::theme::AnsiColorIdentifier;
 use crate::workspace::tab_group::TabGroupId;
 
 fn single_tab_snapshot(root: PaneNodeSnapshot) -> AppState {

@@ -5,8 +5,8 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::cloud_object::{CloudObjectMetadata, Space};
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
-use crate::themes::theme::Fill;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 
 #[derive(Clone)]
 pub struct WarpDriveSpace {

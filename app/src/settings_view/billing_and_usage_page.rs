@@ -59,9 +59,9 @@ use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::settings_view::settings_page::TOGGLE_BUTTON_RIGHT_PADDING;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::ui_components::menu_button::{MenuDirection, icon_button_with_context_menu};
 use crate::ui_components::tab_selector::{self, SettingsTab};
 use crate::view_components::ToastFlavor;
@@ -1322,7 +1322,7 @@ impl BillingAndUsagePageView {
             ),
         };
         let credits_label = Text::new_inline(credits_text, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let left_side = Flex::row()
@@ -1484,7 +1484,7 @@ impl BillingAndUsagePageView {
             .ui_builder()
             .paragraph(description_text)
             .with_style(UiComponentStyles {
-                font_color: Some(blended_colors::text_sub(
+                font_color: Some(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().surface_1(),
                 )),
@@ -1592,7 +1592,7 @@ impl BillingAndUsagePageView {
         .finish();
 
         let value = Text::new_inline(spend_limit_text, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))
@@ -2087,7 +2087,7 @@ impl BillingAndUsagePageView {
                                 appearance.ui_font_family(),
                                 12.,
                             )
-                            .with_color(blended_colors::text_disabled(
+                            .with_color(internal_colors::text_disabled(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2103,7 +2103,7 @@ impl BillingAndUsagePageView {
                         appearance.ui_font_family(),
                         12.,
                     )
-                    .with_color(blended_colors::text_sub(
+                    .with_color(internal_colors::text_sub(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ))
@@ -2460,7 +2460,7 @@ impl BillingAndUsagePageView {
 
         let request_count_component = Container::new(
             Text::new_inline(request_count_label, appearance.ui_font_family(), 12.)
-                .with_color(blended_colors::text_disabled(
+                .with_color(internal_colors::text_disabled(
                     appearance.theme(),
                     appearance.theme().surface_1(),
                 ))
@@ -2470,7 +2470,7 @@ impl BillingAndUsagePageView {
         .finish();
 
         let cost_component = Text::new_inline(cost_label, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))
@@ -2483,7 +2483,7 @@ impl BillingAndUsagePageView {
             left_side_component.add_child(
                 Container::new(
                     Text::new_inline(billing_date_text, appearance.ui_font_family(), 12.)
-                        .with_color(blended_colors::text_disabled(
+                        .with_color(internal_colors::text_disabled(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ))
@@ -2571,7 +2571,7 @@ impl BillingAndUsagePageView {
                         if show_alert {
                             Some(appearance.theme().ui_error_color())
                         } else {
-                            Some(blended_colors::text_sub(
+                            Some(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2649,7 +2649,7 @@ impl BillingAndUsagePageView {
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ));
@@ -2663,7 +2663,7 @@ impl BillingAndUsagePageView {
                                 .ui_builder()
                                 .paragraph(header)
                                 .with_style(UiComponentStyles {
-                                    font_color: Some(blended_colors::text_main(
+                                    font_color: Some(internal_colors::text_main(
                                         appearance.theme(),
                                         appearance.theme().surface_1(),
                                     )),
@@ -2784,7 +2784,7 @@ impl BillingAndUsagePageView {
             .with_child(
                 Container::new(
                     Text::new_inline("Last 30 days".to_string(), appearance.ui_font_family(), 14.)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ))
@@ -2879,7 +2879,7 @@ impl BillingAndUsagePageView {
                         ConstrainedBox::new(
                             Icon::Conversation
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(
+                                    internal_colors::text_sub(
                                         appearance.theme(),
                                         appearance.theme().surface_1(),
                                     )
@@ -2897,7 +2897,7 @@ impl BillingAndUsagePageView {
                 .with_child(
                     Container::new(
                         Text::new("No usage history", appearance.ui_font_family(), 14.)
-                            .with_color(blended_colors::text_sub(
+                            .with_color(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2912,7 +2912,7 @@ impl BillingAndUsagePageView {
                         appearance.ui_font_family(),
                         14.,
                     )
-                    .with_color(blended_colors::text_disabled(
+                    .with_color(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ))
@@ -2944,7 +2944,7 @@ impl BillingAndUsagePageView {
         let icon = Container::new(
             ConstrainedBox::new(
                 Icon::AlertCircle
-                    .to_warpui_icon(blended_colors::text_sub(theme, theme.surface_1()).into())
+                    .to_warpui_icon(internal_colors::text_sub(theme, theme.surface_1()).into())
                     .finish(),
             )
             .with_width(16.)
@@ -3098,7 +3098,7 @@ impl BillingAndUsagePageView {
                     .ui_builder()
                     .paragraph(format!("Resets {formatted_next_refresh_time}"))
                     .with_style(UiComponentStyles {
-                        font_color: Some(blended_colors::text_sub(
+                        font_color: Some(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         )),
@@ -3562,7 +3562,7 @@ impl BillingAndUsagePageView {
             appearance.ui_font_size(),
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             self.requests_highlight_index.clone(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid());

@@ -30,7 +30,7 @@ use super::utils::{
 };
 use crate::ai::AIRequestUsageModel;
 use crate::server::telemetry::{SaveAsWorkflowModalSource, TelemetryEvent, WarpAIActionType};
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
@@ -797,7 +797,7 @@ impl Transcript {
                     appearance.ui_font_family(),
                     WARNING_MESSAGE_FONT_SIZE,
                 )
-                .with_color(blended_colors::text_sub(
+                .with_color(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().background(),
                 ))

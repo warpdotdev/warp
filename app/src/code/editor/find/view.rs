@@ -29,9 +29,9 @@ use crate::editor::{
 
 use crate::server::telemetry::{FindOption, TelemetryEvent};
 use crate::settings::AppEditorSettings;
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DisabledSecondaryTheme, SecondaryTheme};
 use crate::view_components::find::FindDirection;
 use warp_core::send_telemetry_from_ctx;
@@ -475,7 +475,7 @@ impl CodeEditorFind {
             self.searcher.as_ref(app).match_count()
         );
         Text::new_inline(label, appearance.ui_font_family(), FIND_EDITOR_FONT_SIZE)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))

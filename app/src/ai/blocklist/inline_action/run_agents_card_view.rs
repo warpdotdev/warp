@@ -62,8 +62,8 @@ use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ButtonSize, KeystrokeSource, NakedTheme};
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, MEDIUM_SIZE_SWITCH_THRESHOLD, RenderCompactibleActionButton,
@@ -1591,7 +1591,7 @@ fn render_summary(card: &RunAgentsCardFields, appearance: &Appearance) -> Box<dy
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(theme, theme.background()))
+    .with_color(internal_colors::text_main(theme, theme.background()))
     .with_selectable(true)
     .finish();
 
@@ -1610,7 +1610,7 @@ fn render_summary(card: &RunAgentsCardFields, appearance: &Appearance) -> Box<dy
                     appearance.ui_font_family(),
                     appearance.monospace_font_size() - 1.,
                 )
-                .with_color(blended_colors::text_disabled(theme, theme.background()))
+                .with_color(internal_colors::text_disabled(theme, theme.background()))
                 .finish(),
             )
             .with_margin_top(4.)
@@ -1631,7 +1631,7 @@ fn render_agents_section(card: &RunAgentsCardFields, app: &AppContext) -> Box<dy
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 1.,
     )
-    .with_color(blended_colors::text_disabled(theme, theme.background()))
+    .with_color(internal_colors::text_disabled(theme, theme.background()))
     .finish();
 
     let pills_row = Wrap::row()
@@ -1795,7 +1795,7 @@ fn render_status_only_card(
         app,
     );
     Container::new(row)
-        .with_background_color(blended_colors::neutral_2(theme))
+        .with_background_color(internal_colors::neutral_2(theme))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
         .finish()
         .with_agent_output_item_spacing(app)

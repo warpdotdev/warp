@@ -9,7 +9,7 @@ use crate::cloud_object::CloudObjectMetadata;
 use crate::cloud_object::model::actions::{ObjectActionType, ObjectActions};
 use crate::drive::index::DriveIndexAction;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
-use crate::themes::theme::Fill;
+use warp_core::ui::theme::Fill;
 use crate::workflows::{CloudWorkflow, WorkflowViewMode};
 use warp_core::ui::appearance::Appearance;
 

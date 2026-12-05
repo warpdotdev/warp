@@ -9,7 +9,7 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::drive::DriveObjectType;
-use crate::ui_components::blended_colors;
+use warp_core::ui::theme::color::internal_colors;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 use warp_core::ui::appearance::Appearance;
 
@@ -157,7 +157,7 @@ impl View for SharedObjectsCreationDeniedBody {
             .with_child(
                 Container::new(
                     Text::new(sub_header, appearance.ui_font_family(), 14.)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().background(),
                         ))

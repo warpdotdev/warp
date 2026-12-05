@@ -5,8 +5,8 @@ use warpui::elements::{
 use warpui::platform::Cursor;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 pub enum NewFeaturePopupLabel {
     /// A static label.

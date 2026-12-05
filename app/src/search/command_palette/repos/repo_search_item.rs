@@ -13,8 +13,8 @@ use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util;
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon as UiIcon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UiIcon;
 
 #[derive(Debug)]
 pub struct RepoSearchItem {

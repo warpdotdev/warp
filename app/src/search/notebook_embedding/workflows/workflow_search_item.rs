@@ -15,8 +15,8 @@ use crate::search::notebook_embedding::embedded_fuzzy_match::FuzzyMatchEmbeddedO
 use crate::search::notebook_embedding::searcher::EmbeddingSearchItemAction;
 use crate::search::notebook_embedding::view::styles;
 use crate::search::result_renderer::ItemHighlightState;
-use crate::themes::theme::Fill;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::icons::Icon;
 use crate::workflows::CloudWorkflow;
 use warp_core::ui::appearance::Appearance;
 

@@ -11,9 +11,9 @@ use warpui::ui_components::components::UiComponent;
 use warpui::{Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::EditorElement;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 
 pub const AUTOSUGGESTION_IGNORE_MINIMUM_HEIGHT: f32 = 12.;
 
@@ -89,7 +89,7 @@ impl View for AutosuggestionIgnore {
         let height =
             EditorElement::cursor_height(appearance.monospace_font_size(), line_height_ratio)
                 .max(AUTOSUGGESTION_IGNORE_MINIMUM_HEIGHT);
-        let disabled_color = blended_colors::semantic_text_disabled(appearance.theme());
+        let disabled_color = internal_colors::semantic_text_disabled(appearance.theme());
         let border_width = 1.;
 
         // The stack contains the ignore button and tooltip that shows upon mouse hover.
@@ -100,11 +100,11 @@ impl View for AutosuggestionIgnore {
             let (icon_color, background_color) = if state.is_hovered() {
                 (
                     appearance.theme().background().into(),
-                    Some(blended_colors::semantic_text_disabled(appearance.theme())),
+                    Some(internal_colors::semantic_text_disabled(appearance.theme())),
                 )
             } else {
                 (
-                    blended_colors::semantic_text_disabled(appearance.theme()),
+                    internal_colors::semantic_text_disabled(appearance.theme()),
                     None,
                 )
             };

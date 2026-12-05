@@ -31,7 +31,8 @@ use super::workflow::Workflow;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::editor::Event as EditorEvent;
 use crate::server::telemetry::TelemetryEvent;
-use crate::themes::theme::{self, Blend, WarpTheme};
+use warp_core::ui::theme::{Fill as ThemeFill, WarpTheme};
+use warp_core::ui::color::blend::Blend;
 use crate::user_config::{WarpConfig, WarpConfigUpdateEvent};
 use crate::util::bindings::CustomAction;
 use crate::voltron::{VoltronFeatureViewMeta, VoltronMetadata};
@@ -336,7 +337,7 @@ impl SelectionState {
         }
     }
 
-    fn background_color(&self, theme: &WarpTheme) -> theme::Fill {
+    fn background_color(&self, theme: &WarpTheme) -> ThemeFill {
         match self {
             SelectionState::Unselected => theme.surface_2(),
             SelectionState::Selected => theme.surface_2().blend(&theme.accent_overlay()),

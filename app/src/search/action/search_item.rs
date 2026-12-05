@@ -19,7 +19,7 @@ use crate::search::command_palette::render_util::{
 };
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::bindings::{BindingGroup, CommandBinding};
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;

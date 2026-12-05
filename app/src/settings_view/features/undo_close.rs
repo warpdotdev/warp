@@ -117,7 +117,7 @@ impl UndoCloseView {
         let border_color = if self.is_grace_period_valid {
             None
         } else {
-            Some(crate::themes::theme::Fill::error().into())
+            Some(warp_core::ui::theme::Fill::error().into())
         };
 
         let editor_style = UiComponentStyles {

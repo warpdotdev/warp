@@ -23,11 +23,11 @@ use crate::editor::{
 };
 use crate::server::telemetry::{FindOption, TelemetryEvent};
 use crate::settings::InputModeSettings;
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 
 pub const FIND_BAR_WIDTH: f32 = 500.;
 const ICON_PADDING: f32 = 4.;
@@ -332,7 +332,7 @@ impl<T: FindModel + Entity<Event = FindEvent> + 'static> Find<T> {
                 "Scanning...".to_string()
             };
             return Text::new_inline(label, appearance.ui_font_family(), FIND_EDITOR_FONT_SIZE)
-                .with_color(blended_colors::text_sub(
+                .with_color(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().surface_1(),
                 ))
@@ -347,7 +347,7 @@ impl<T: FindModel + Entity<Event = FindEvent> + 'static> Find<T> {
         };
         let label = format!("{}/{}", index, model.match_count());
         Text::new_inline(label, appearance.ui_font_family(), FIND_EDITOR_FONT_SIZE)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))

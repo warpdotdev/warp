@@ -19,8 +19,8 @@ use crate::ai::agent::ProgrammingLanguage;
 use crate::ai::blocklist::code_block::{CodeSnippetButtonHandles, render_runnable_code_snippet};
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
 use crate::terminal::shell::{Shell, ShellType};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon as UiIcon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon as UiIcon;
 use crate::workspace::WorkspaceAction;
 use warp_core::ui::appearance::Appearance;
 
@@ -285,7 +285,7 @@ impl WarpifySuccessBlock {
                         appearance.monospace_font_family(),
                         appearance.monospace_font_size(),
                     )
-                    .with_color(blended_colors::text_main(theme, theme.background()))
+                    .with_color(internal_colors::text_main(theme, theme.background()))
                     .finish(),
                 )
                 .with_horizontal_margin(HORIZONTAL_TEXT_MARGIN)

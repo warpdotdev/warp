@@ -38,7 +38,7 @@ use crate::server::cloud_objects::update_manager::{UpdateManager, UpdateManagerE
 use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::{AISettings, AISettingsChangedEvent};
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::util::path::display_path_with_host;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, NakedTheme};

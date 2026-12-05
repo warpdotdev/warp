@@ -14,7 +14,8 @@ use crate::ai::custom_model_routers::{
 };
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
-use crate::themes::theme::{ThemeKind, WarpTheme, WarpThemeConfig};
+use crate::themes::theme::{ThemeKind, WarpThemeConfig};
+use warp_core::ui::theme::{WarpTheme};
 use crate::workflows::workflow::Workflow;
 
 const CONFIG_FILE_SUFFIXES: &[&str] = &[".yaml", ".yml"];

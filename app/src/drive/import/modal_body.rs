@@ -23,7 +23,7 @@ use super::queue::{ImportQueue, ImportQueueArgs, ImportQueueEvent, ParentId, Req
 use crate::cloud_object::Owner;
 use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::SyncQueue;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use warp_core::ui::appearance::Appearance;

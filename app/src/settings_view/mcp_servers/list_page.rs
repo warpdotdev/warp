@@ -61,7 +61,6 @@ use crate::settings_view::mcp_servers_page::InstallOrigin;
 use crate::settings_view::settings_page::{
     LocalOnlyIconState, ToggleState, build_toggle_element, render_body_item_label,
 };
-use crate::ui_components::blended_colors;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, NakedTheme};
@@ -1168,7 +1167,7 @@ impl MCPServersListPageView {
             style::CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             HighlightedHyperlink::default(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())
@@ -1203,7 +1202,7 @@ impl MCPServersListPageView {
             style::CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             HighlightedHyperlink::default(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())
@@ -1472,7 +1471,7 @@ impl MCPServersListPageView {
             appearance.overline_font_family(),
             appearance.overline_font_size(),
         )
-        .with_color(blended_colors::text_sub(
+        .with_color(internal_colors::text_sub(
             appearance.theme(),
             appearance.theme().surface_2(),
         ))

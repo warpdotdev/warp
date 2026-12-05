@@ -5,7 +5,7 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 
 use crate::server::ids::ApiKeyUid;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::icons::Icon;
 
 #[derive(PartialEq, Eq)]
 enum RequestState {

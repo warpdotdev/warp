@@ -26,8 +26,8 @@ use crate::input_suggestions::{
     DETAILS_PANEL_MARGIN, DETAILS_PANEL_PADDING, HISTORY_DETAILS_PANEL_WIDTH,
     LABEL_PADDING as InputSuggestionsLabelPadding,
 };
-use crate::themes::theme::WarpTheme;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::WarpTheme;
 
 enum SuggestionsResizeConfig {
     WidthAndHeight,

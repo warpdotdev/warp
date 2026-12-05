@@ -726,11 +726,11 @@ impl Input {
 
 pub mod styles {
     use pathfinder_color::ColorU;
+    use warp_core::ui::theme::color::internal_colors;
     use warp_core::ui::theme::WarpTheme;
 
-    use crate::ui_components::blended_colors;
 
     pub fn default_border_color(theme: &WarpTheme) -> ColorU {
-        blended_colors::neutral_2(theme)
+        internal_colors::neutral_2(theme)
     }
 }

@@ -23,8 +23,8 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 use crate::TelemetryEvent;
 use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::CustomerType;
 use warp_core::send_telemetry_from_ctx;
@@ -133,7 +133,7 @@ impl CloudAgentCapacityModal {
     fn render_content(&self, customer_type: CustomerType, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::handle(app).as_ref(app);
         let theme = appearance.theme();
-        let neutral_bg = blended_colors::neutral_1(theme);
+        let neutral_bg = internal_colors::neutral_1(theme);
         let (title_text, mut explanation_text) = match self.variant {
             CloudAgentCapacityModalVariant::ConcurrentLimit => (
                 "Concurrent cloud agent limit reached",
@@ -147,7 +147,7 @@ impl CloudAgentCapacityModal {
 
         // Title
         let title = FormattedTextElement::from_str(title_text, appearance.ui_font_family(), 24.)
-            .with_color(blended_colors::text_main(theme, neutral_bg))
+            .with_color(internal_colors::text_main(theme, neutral_bg))
             .with_weight(Weight::Bold)
             .finish();
 
@@ -167,7 +167,7 @@ impl CloudAgentCapacityModal {
         }
         let subtitle =
             FormattedTextElement::from_str(explanation_text, appearance.ui_font_family(), 14.)
-                .with_color(blended_colors::text_sub(theme, neutral_bg))
+                .with_color(internal_colors::text_sub(theme, neutral_bg))
                 .finish();
 
         let mut content = Flex::column()
@@ -214,7 +214,7 @@ impl CloudAgentCapacityModal {
                 14.,
                 appearance.ui_font_family(),
                 appearance.ui_font_family(),
-                blended_colors::text_sub(theme, neutral_bg),
+                internal_colors::text_sub(theme, neutral_bg),
                 HighlightedHyperlink::default(),
             )
             .finish();
@@ -268,7 +268,7 @@ impl CloudAgentCapacityModal {
                                     14.,
                                     appearance.ui_font_family(),
                                     appearance.ui_font_family(),
-                                    blended_colors::text_sub(theme, neutral_bg),
+                                    internal_colors::text_sub(theme, neutral_bg),
                                     HighlightedHyperlink::default(),
                                 )
                                 .finish(),
@@ -396,7 +396,7 @@ impl View for CloudAgentCapacityModal {
                 })
                 .finish(),
             )
-            .with_background_color(blended_colors::neutral_1(theme))
+            .with_background_color(internal_colors::neutral_1(theme))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.)))
             .with_drop_shadow(DropShadow::default())
             .finish(),

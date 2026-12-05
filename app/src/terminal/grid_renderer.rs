@@ -42,8 +42,9 @@ use crate::terminal::model::index::Point;
 use crate::terminal::model::selection::SelectionPoint;
 use crate::terminal::model::{ObfuscateSecrets, SecretHandle};
 use crate::terminal::{SizeInfo, color};
-use crate::themes::theme::WarpTheme;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::theme::WarpTheme;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 
 // The scale factor of the cursor relative to the cursor width.
 const CURSOR_THICKNESS_SCALE_FACTOR: f32 = 0.15;

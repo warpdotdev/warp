@@ -20,9 +20,10 @@ use warpui::ui_components::checkbox::HOVER_BACKGROUND_COLOR;
 
 use crate::notebooks::editor::embedded_item::EmbeddedWorkflow;
 use crate::settings::{FontSettings, derived_notebook_font_size};
-use crate::themes::theme::Fill;
-use crate::ui_components::icons::Icon;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::theme::Fill;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use crate::workflows::{CloudWorkflow, WorkflowSource, WorkflowType};
 use warp_core::ui::appearance::Appearance;
 
