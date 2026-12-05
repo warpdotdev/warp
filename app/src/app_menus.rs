@@ -9,6 +9,7 @@ use itertools::Itertools;
 use settings::Setting as _;
 use settings::manager::SettingsManager;
 use warp_core::context_flag::ContextFlag;
+use warp_core::features::runtime_flags_menu_items;
 use warp_errors::{report_error, report_if_error};
 use warp_util::path::user_friendly_path;
 use warpui::actions::StandardAction;
@@ -23,7 +24,7 @@ use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::auth;
 use crate::auth::AuthStateProvider;
 use crate::default_terminal::DefaultTerminal;
-use crate::features::{FeatureFlag, runtime_flags_menu_items};
+use crate::features::FeatureFlag;
 use crate::root_view::OpenLaunchConfigArg;
 use crate::server::telemetry::LaunchConfigUiLocation;
 use crate::settings::{

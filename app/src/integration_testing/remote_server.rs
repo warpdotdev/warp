@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use warp_core::{HostId, SessionId};
+use warp_core::SessionId;
+use warp_util::host_id::HostId;
 use warp_errors::report_error;
 use warpui::integration::{
     AssertionCallback, AssertionOutcome, AssertionWithDataCallback, StepDataMap, TestStep,
