@@ -61,7 +61,6 @@ use warpui_extras::user_preferences;
 
 use super::*;
 use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::llms::{
     AvailableLLMs, LLMInfo, LLMModelHost, LLMProvider, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
 };
@@ -74,9 +73,7 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::{MockTeamClient, TeamClient};
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{
-    AISettings, AgentModeCommandExecutionPredicate, CodeSettings, FocusedTerminalInfo,
-};
+use crate::settings::{AISettings, CodeSettings, FocusedTerminalInfo};
 use crate::system::SystemStats;
 use crate::workspaces::gql_convert::{
     PLACEHOLDER_WORKSPACE_UID, workspaces_metadata_response_from_gql,
@@ -91,6 +88,9 @@ use crate::workspaces::workspace::{
     MultiAdminPolicy, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings, SplitListSetting,
     TeamByoSettings, TeamLinkSharingSettings, Workspace, WorkspaceMember, WorkspaceMemberUsageInfo,
 };
+use cloud_object_models::ActionPermission;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use warp_features::FeatureFlag;
 
 #[derive(Default)]
 struct CachedResources {

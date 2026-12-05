@@ -17,8 +17,8 @@ use warpui::{
     ViewHandle,
 };
 
+use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::templatable_installation::{VariableType, VariableValue};
-use crate::ai::mcp::{TemplatableMCPServer, TemplatableMCPServerManager, TemplateVariable};
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
 use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_BUTTON_GAP, INSTALLATION_MODAL_BUTTON_PADDING,
@@ -26,12 +26,13 @@ use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_PADDING, INSTALLATION_MODAL_TITLE_VERTICAL_SPACING,
 };
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
+use cloud_object_models::{TemplatableMCPServer, TemplateVariable};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 
 pub enum InstallationModalBodyEvent {
     Cancel,

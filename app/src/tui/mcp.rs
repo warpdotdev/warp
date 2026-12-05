@@ -10,10 +10,10 @@ use crate::ai::mcp::gallery::MCPGalleryManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServer, MCPServerExt,
-    MCPServerState, TemplatableMCPServer, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager, TransportType, VariableType, VariableValue,
+    FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServerExt,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
 };
+use cloud_object_models::{MCPServer, MCPServerState, TemplatableMCPServer, TransportType};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TuiMcpServerId {

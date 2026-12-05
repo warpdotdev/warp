@@ -17,7 +17,6 @@ use warpui::{
 };
 
 use super::{AIFact, CloudAIFact, CloudAIFactModel, is_delete_allowed, style};
-use crate::ai::facts::AIMemory;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::editor::{
@@ -27,6 +26,8 @@ use crate::editor::{
 use crate::network::NetworkStatus;
 use crate::ui_components::buttons::icon_button;
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme, PrimaryTheme};
+use cloud_object_models::AIMemory;
+use warp_core::ui::icons::Icon;
 
 const RULE_NAME_PLACEHOLDER_TEXT: &str = "e.g. Rust rules";
 const RULE_DESCRIPTION_PLACEHOLDER_TEXT: &str = "e.g. Never use unwrap in Rust";

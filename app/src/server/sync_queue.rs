@@ -34,13 +34,7 @@ use warpui::{Entity, ModelContext, RequestState, RetryOption, SingletonEntity};
 
 use super::graphql::GraphQLError;
 use super::server_api::auth::UserAuthenticationError;
-use crate::ai::ambient_agents::scheduled::CloudScheduledAmbientAgentModel;
-use crate::ai::cloud_agent_config::CloudAgentConfigModel;
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironmentModel;
-use crate::ai::execution_profiles::CloudAIExecutionProfileModel;
-use crate::ai::facts::CloudAIFactModel;
-use crate::ai::mcp::CloudMCPServerModel;
-use crate::ai::mcp::templatable::CloudTemplatableMCPServerModel;
+use super::server_api::object::ObjectClient;
 use crate::cloud_object::{
     BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudModelType,
     CloudObject, CloudObjectEventEntrypoint, CreateCloudObjectResult, CreateObjectRequest,
@@ -51,6 +45,13 @@ use crate::cloud_object::{
 use crate::cloud_object::{CloudModelType, CloudObject, ServerCloudObject};
 use crate::env_vars::CloudEnvVarCollectionModel;
 use crate::server::cloud_objects::update_manager::InitiatedBy;
+use cloud_object_models::CloudAIExecutionProfileModel;
+use cloud_object_models::CloudAIFactModel;
+use cloud_object_models::CloudAgentConfigModel;
+use cloud_object_models::CloudAmbientAgentEnvironmentModel;
+use cloud_object_models::CloudMCPServerModel;
+use cloud_object_models::CloudScheduledAmbientAgentModel;
+use cloud_object_models::CloudTemplatableMCPServerModel;
 
 lazy_static! {
     static ref DEFAULT_RETRY_OPTION: RetryOption =

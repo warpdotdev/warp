@@ -7,7 +7,7 @@ use super::ui_helpers::context_window_snap_values;
 use crate::LaunchMode;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
-    AIExecutionProfile, AIExecutionProfileAppExt as _, has_configurable_context_window,
+    AIExecutionProfileAppExt as _, has_configurable_context_window,
     should_show_long_context_pricing_warning,
 };
 use crate::ai::llms::{
@@ -25,6 +25,7 @@ use crate::server::sync_queue::SyncQueue;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::AIExecutionProfile;
 fn configurable_model(provider: LLMProvider) -> LLMInfo {
     LLMInfo {
         display_name: "test model".to_string(),

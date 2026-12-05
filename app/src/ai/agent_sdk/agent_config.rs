@@ -7,10 +7,10 @@ use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use crate::ai::agent_sdk::oauth_flow::poll_oauth_until_terminal;
-use crate::ai::cloud_environments::GithubRepo;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AgentSkillItem;
 use crate::server::team_scope::RequestTeamScope;
+use cloud_object_models::GithubRepo;
 
 const MAX_LINE_WIDTH: usize = 90;
 const MAX_AUTH_ATTEMPTS: u32 = 8;

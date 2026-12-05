@@ -11,7 +11,6 @@ use crate::ai::agent::{
     UploadArtifactResult,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
@@ -32,6 +31,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
+use cloud_object_models::ActionPermission;
 
 fn build_upload_artifact_action(file_path: &str) -> AIAgentAction {
     AIAgentAction {

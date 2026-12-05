@@ -4,6 +4,7 @@ use cloud_objects::cloud_object::{
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::SyncId;
+use cloud_object_models::{AIFact, CloudAIFact, CloudAIFactModel};
 use warp_core::ui::appearance::Appearance;
 
 use crate::cloud_object::model::generic_string_model::StringModel;

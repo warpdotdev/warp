@@ -8,7 +8,7 @@ use ai::skills::{ParsedSkill, provider_rank};
 use warp_cli::skill::SkillSpec;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
-use crate::ai::cloud_environments::GithubRepo;
+use cloud_object_models::GithubRepo;
 
 /// Parse raw skill spec strings and resolve the unique set of GitHub repos they reference.
 ///

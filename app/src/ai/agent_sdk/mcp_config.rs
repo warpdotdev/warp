@@ -3,7 +3,7 @@ use serde_json::{Map, Value};
 use warp_cli::mcp::MCPSpec;
 use warp_features::FeatureFlag;
 
-use crate::ai::mcp::TemplatableMCPServer;
+use cloud_object_models::TemplatableMCPServer;
 
 /// Build the `mcp_servers` map to send to the public ambient-agent API.
 ///

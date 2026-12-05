@@ -12,9 +12,6 @@ use warpui::{App, AppContext, Element, Entity, TypedActionView, View, WindowId};
 
 use super::*;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel, GithubRepo,
-};
 use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::root_view::CreateEnvironmentArg;
@@ -27,6 +24,7 @@ use crate::terminal::view::init_environment::mode_selector::EnvironmentSetupMode
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel, GithubRepo};
 
 fn make_test_environment(
     name: &str,

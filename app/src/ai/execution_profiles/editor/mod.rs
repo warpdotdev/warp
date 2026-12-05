@@ -26,10 +26,7 @@ use crate::ai::execution_profiles::model_menu_items::{
 use crate::ai::execution_profiles::profiles::{
     AIExecutionProfilesModel, AIExecutionProfilesModelEvent,
 };
-use crate::ai::execution_profiles::{
-    AIExecutionProfile, AIExecutionProfileAppExt as _, ActionPermission, ExecutionProfileId,
-    RunAgentsPermission, WriteToPtyPermission,
-};
+use crate::ai::execution_profiles::{AIExecutionProfileAppExt as _, ExecutionProfileId};
 use crate::ai::llms::{
     DisableReason, LLMContextWindow, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent,
 };
@@ -40,8 +37,7 @@ use crate::editor::{
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
-use crate::settings::{AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate};
-use warp_core::ui::icons::Icon;
+use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme};
 use crate::view_components::dropdown::DropdownAction;
 use crate::view_components::{
@@ -52,6 +48,11 @@ use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamScope, UserWorkspacesEvent,
 };
 use crate::{Appearance, TemplatableMCPServerManager, UserWorkspaces};
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, RunAgentsPermission, WriteToPtyPermission,
+};
+use warp_core::ui::icons::Icon;
 
 const MODEL_MENU_WIDTH: f32 = 250.;
 

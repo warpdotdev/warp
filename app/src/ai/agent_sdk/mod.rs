@@ -67,12 +67,10 @@ use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
 use crate::ai::ambient_agents::task::{HarnessConfig, TaskAttachment};
+use crate::ai::ambient_agents::task::TaskAttachment;
 use crate::ai::attachment_utils::attachments_download_dir;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::aws_credentials::{BedrockOidcCredentialsConfig, refresh_aws_credentials_oidc};
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo,
-};
 use crate::ai::llms::LLMId;
 use crate::ai::skills::ResolvedSkill;
 use crate::auth::AuthStateProvider;
@@ -81,9 +79,7 @@ use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::send_telemetry_sync_from_app_ctx;
 use crate::server::retry_strategies::with_retry;
-use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, GitCredential, TaskGitCredentialsError,
-};
+use crate::server::server_api::ai::{AIClient, GitCredential, TaskGitCredentialsError};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::server_api::{ServerApi, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
@@ -93,6 +89,9 @@ use crate::workspaces::update_manager::{TeamUpdateManager, WorkspaceMetadataRetr
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::AgentConfigSnapshot;
+use cloud_object_models::HarnessConfig;
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo};
 
 mod admin;
 mod agent_config;
@@ -650,7 +649,7 @@ fn build_execution_task_and_options(
     AgentDriverOptions,
     Task,
     Option<String>,
-    crate::ai::cloud_environments::ProvidersConfig,
+    cloud_object_models::ProvidersConfig,
 )> {
     let RepositoryContract {
         supports_deferred_repositories,

@@ -191,7 +191,7 @@ pub use crate::server::server_api::ServerApiProvider;
 #[cfg(feature = "voice_input")]
 pub use crate::server::server_api::TranscribeError;
 pub use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, AttachmentInput, SpawnAgentRequest, SpawnAgentResponse,
+    AIClient, AttachmentInput, SpawnAgentRequest, SpawnAgentResponse,
 };
 pub use crate::server::server_api::factory::FactoryGitTokenResponse;
 pub use crate::server::team_scope::RequestTeamScope;
@@ -289,6 +289,7 @@ pub use crate::workspaces::user_workspaces::{
 pub use crate::workspaces::workspace::{
     AiCreditsUsageAndCostType, ChargeUnit, UsageVisibilityGranularity,
 };
+pub use cloud_object_models::AgentConfigSnapshot;
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

@@ -56,7 +56,6 @@ use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::view_util::{
     UsageLabelKind, effective_usage_unit, format_usage, usage_label,
 };
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
@@ -83,6 +82,7 @@ use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;

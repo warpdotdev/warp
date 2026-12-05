@@ -10,9 +10,6 @@ use warpui::{App, SingletonEntity};
 
 use crate::LaunchMode;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{
-    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel,
-};
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::ServerAIExecutionProfile;
@@ -31,6 +28,7 @@ use crate::workspace::tab_settings::TabSettings;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::workspaces::workspace::FtueAccountClass;
+use cloud_object_models::{AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel};
 
 /// These tests run on a mocked `UserWorkspaces` with no teams, so no team's autonomy policy
 /// can apply and the scope only has to exist. Which team it names is asserted nowhere here;

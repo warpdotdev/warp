@@ -24,7 +24,7 @@ use warpui::rendering::ThinStrokes;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::{
     AIAgentExchangeId, AIAgentInput as FullAIAgentInput, AIIdentifiers, PassiveSuggestionTrigger,
-    ServerOutputId, SuggestedLoggingId,
+    ServerOutputId,
 };
 use crate::ai::agent_management::notifications::NotificationSourceAgent;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
@@ -32,8 +32,6 @@ use crate::ai::blocklist::{
     AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputType,
     InputTypeAutoDetectionSource, QueuedQueryOrigin,
 };
-use crate::ai::execution_profiles::AskUserQuestionPermission;
-use crate::ai::mcp::TemplateVariable;
 use crate::auth::auth_manager::LoginGatedFeature;
 use crate::cloud_object::Space;
 #[cfg(feature = "local_fs")]
@@ -81,6 +79,9 @@ use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecoration
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::{AIAgentActionId, EntrypointType};
+use cloud_object_models::AskUserQuestionPermission;
+use cloud_object_models::SuggestedLoggingId;
+use cloud_object_models::TemplateVariable;
 use warp_core::channel::Channel;
 use warp_features::FeatureFlag;
 

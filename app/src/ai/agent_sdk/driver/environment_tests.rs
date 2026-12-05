@@ -27,8 +27,8 @@ use super::{
     validate_repository_preparation_overrides,
 };
 use crate::ai::agent_sdk::driver::AgentDriverError;
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::terminal::shell::ShellType;
+use cloud_object_models::{AmbientAgentEnvironment, SourceRepo};
 
 fn checkout_outcome(
     index: usize,

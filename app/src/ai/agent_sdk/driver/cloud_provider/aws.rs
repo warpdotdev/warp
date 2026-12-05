@@ -13,8 +13,8 @@ use warpui::{ModelSpawner, SingletonEntity};
 use super::super::terminal::TerminalDriver;
 use super::{CloudProvider, CloudProviderSetupError, Result};
 use crate::ai::aws_credentials::aws_role_session_name;
-use crate::ai::cloud_environments::AwsProviderConfig;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
+use cloud_object_models::AwsProviderConfig;
 
 /// Default duration for OIDC identity tokens issued for cloud provider auth.
 /// The AWS CLI doesn't offer a mechanism for refreshing web identity tokens, so we

@@ -39,7 +39,6 @@ use super::{render_group_member_icon_collage, select_unique_pane_kinds};
 use crate::FeatureFlag;
 use crate::ai::agent::conversation::{ConversationStatus, StatusColorStyle};
 use crate::ai::agent_management::AgentNotificationsModel;
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::conversation_status_ui::render_status_element;
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::generic_string_model::StringModel;
@@ -63,13 +62,10 @@ use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::view::TerminalViewState;
 use crate::terminal::{CLIAgent, TerminalView};
-use warp_core::ui::theme::Fill as ThemeFill;
 use crate::ui_components::agent_icon::terminal_view_agent_icon_variant;
 use crate::ui_components::buttons::combo_inner_button;
 use crate::ui_components::icon_with_status::{IconWithStatusVariant, render_icon_with_status};
-use warp_core::ui::icons::Icon as UiIcon;
 use crate::util::bindings::keybinding_name_to_display_string;
-use warp_core::ui::color::Opacity;
 use crate::workspace::action::{NewSessionMenuAnchor, WorkspaceAction};
 use crate::workspace::cross_window_tab_drag::CrossWindowTabDrag;
 use crate::workspace::hoa_onboarding::HoaOnboardingStep;
@@ -86,8 +82,12 @@ use crate::workspace::{
     PaneViewLocator, TabBarLocation, TabContextMenuAnchor, VerticalTabsPaneContextMenuTarget,
     VerticalTabsPaneDropTargetData, Workspace,
 };
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_core::send_telemetry_from_app_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::Opacity;
+use warp_core::ui::icons::Icon as UiIcon;
+use warp_core::ui::theme::Fill as ThemeFill;
 
 const PANEL_WIDTH: f32 = 248.;
 const MIN_PANEL_WIDTH: f32 = 200.;

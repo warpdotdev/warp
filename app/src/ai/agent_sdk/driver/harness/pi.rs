@@ -15,8 +15,8 @@ use warp_managed_secrets::ManagedSecretValue;
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
 use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONTransportType;
+use cloud_object_models::HarnessModelConfig;
+use cloud_object_models::JSONTransportType;
 
 /// Pinned to the version baked into the sidecar image so a Pi found on `PATH` resolves the
 /// same adapter the sidecar ships.

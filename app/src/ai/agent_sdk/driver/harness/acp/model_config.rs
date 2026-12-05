@@ -11,7 +11,7 @@ use super::protocol::{
     AcpAdvertisedSetting, AcpSetSettingParams, AcpSetSettingResponse,
     METHOD_SESSION_SET_CONFIG_OPTION, NewSessionResponse,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
+use cloud_object_models::HarnessModelConfig;
 
 /// Applies requested model and thinking settings, updating the session's advertised settings.
 pub(super) async fn configure_model_and_thinking_through_acp(

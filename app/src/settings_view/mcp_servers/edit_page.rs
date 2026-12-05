@@ -32,11 +32,7 @@ use warpui::{
 use crate::GlobalResourceHandlesProvider;
 use crate::ai::blocklist::secret_redaction::find_secrets_in_text;
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, prettify_json, resolve_json};
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
-use crate::ai::mcp::{
-    MCPServer, TemplatableMCPServer, TemplatableMCPServerInstallation, TemplatableMCPServerManager,
-    TransportType,
-};
+use crate::ai::mcp::{TemplatableMCPServerInstallation, TemplatableMCPServerManager};
 use crate::banner::{Banner, BannerTextContent};
 use crate::cloud_object::{CloudObject, Space};
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
@@ -52,13 +48,15 @@ use crate::settings_view::mcp_servers::destructive_mcp_confirmation_dialog::{
 use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
     ActionButton, DangerNakedTheme, DangerSecondaryTheme, PrimaryTheme,
 };
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::CloudTemplatableMCPServer;
+use cloud_object_models::{MCPServer, TemplatableMCPServer, TransportType};
+use warp_core::ui::icons::Icon;
 
 const DEFAULT_JSON_TEXT: &str = r#"{
     "": {

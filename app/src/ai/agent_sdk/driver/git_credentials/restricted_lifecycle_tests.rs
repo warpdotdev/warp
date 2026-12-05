@@ -8,12 +8,13 @@ use warp_graphql::platform_error::PlatformErrorInfo;
 use super::tests::{response, validated_response, with_home};
 use super::*;
 use crate::ai::agent_sdk::standby::{StandbyClock, renew_standby_credentials};
-use crate::ai::mcp::{MCPServer, MCPServerExt as _, TemplatableMCPServerManager, TransportType};
+use crate::ai::mcp::{MCPServerExt as _, TemplatableMCPServerManager};
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlStream,
     PrewarmedSandboxPreparation, PrewarmedSandboxState,
 };
+use cloud_object_models::{MCPServer, TransportType};
 
 #[test]
 fn expiry_clears_credentials_while_the_original_operation_remains_pending() -> Result<()> {

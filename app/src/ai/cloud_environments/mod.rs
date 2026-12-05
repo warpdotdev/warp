@@ -12,6 +12,8 @@ pub use cloud_object_models::{
 use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Owner, Revision,
 };
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
+use cloud_objects::cloud_object::Owner;
 use warpui::{AppContext, Entity, SingletonEntity as _, ViewContext};
 
 use crate::auth::AuthStateProvider;

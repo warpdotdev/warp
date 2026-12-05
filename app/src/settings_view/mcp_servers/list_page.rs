@@ -28,7 +28,6 @@ use warpui::{
 
 use crate::ToastStack;
 use crate::ai::mcp::gallery::MCPGalleryManagerEvent;
-use crate::ai::mcp::templatable::{GalleryData, TemplatableMCPServer};
 use crate::ai::mcp::templatable_manager::{
     TemplatableMCPServerManager, TemplatableMCPServerManagerEvent,
 };
@@ -68,6 +67,8 @@ use crate::view_components::action_button::{ActionButton, NakedTheme};
 use crate::workflows::local_workflows::tail_command_for_shell;
 use crate::workspace::Workspace;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::{GalleryData, TemplatableMCPServer};
+use warp_core::ui::appearance::Appearance;
 
 const DESCRIPTION_TEXT: &str = "Add MCP servers to extend the Warp Agent's capabilities. MCP servers expose data sources or tools to agents through a standardized interface, essentially acting like plugins. Add a custom server, or use the presets to get started with popular servers. You can also find team servers that have been shared with you here. ";
 

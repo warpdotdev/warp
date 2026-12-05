@@ -6,7 +6,7 @@ use serde_json::json;
 use warp_cli::mcp::MCPSpec;
 use warp_features::FeatureFlag;
 
-use crate::ai::ambient_agents::AgentConfigSnapshot;
+use cloud_object_models::AgentConfigSnapshot;
 
 fn write_temp(suffix: &str, contents: &str) -> tempfile::NamedTempFile {
     let mut file = tempfile::Builder::new().suffix(suffix).tempfile().unwrap();

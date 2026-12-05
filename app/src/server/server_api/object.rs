@@ -139,12 +139,7 @@ use warp_graphql::queries::get_updated_cloud_objects::{
 use warp_graphql::subscriptions::get_warp_drive_updates::GetWarpDriveUpdates;
 use warp_graphql::subscriptions::start_graphql_streaming_operation;
 
-use crate::ai::ambient_agents::scheduled::ScheduledAmbientAgent;
-use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::execution_profiles::AIExecutionProfile;
-use crate::ai::facts::AIFact;
-use crate::ai::mcp::{MCPServer, TemplatableMCPServer};
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::server::graphql::schema::{
     action_type_to_gql_action_type, object_action_history_from_gql,
@@ -153,6 +148,11 @@ use crate::server::graphql::schema::{
 use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::server_api::ServerApi;
 use crate::workspaces::gql_convert::object_update_message_from_gql;
+use cloud_object_models::AIExecutionProfile;
+use cloud_object_models::AIFact;
+use cloud_object_models::AmbientAgentEnvironment;
+use cloud_object_models::ScheduledAmbientAgent;
+use cloud_object_models::{MCPServer, TemplatableMCPServer};
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

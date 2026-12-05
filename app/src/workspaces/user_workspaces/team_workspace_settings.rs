@@ -33,12 +33,14 @@ use crate::ai::llms::LLMInfo;
 use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider, ModelsByFeature};
 use crate::auth::AuthStateProvider;
 use crate::settings::{AISettings, AgentModeCommandExecutionPredicate};
+use crate::settings::AISettings;
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;
 use crate::workspaces::workspace::{
     AdminEnablementSetting, AiAutonomySettings, HostEnablementSetting, LlmHostSettings,
     LlmSettings, TeamByoSettings, Workspace,
 };
+use cloud_object_models::AgentModeCommandExecutionPredicate;
 
 mod sealed {
     pub trait Sealed {}

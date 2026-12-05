@@ -58,7 +58,6 @@ use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bound
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::ambient_agents::{
     AmbientConversationStatus, conversation_output_status_from_conversation,
 };
@@ -78,7 +77,6 @@ use crate::ai::blocklist::{
     ConversationStatusUpdate, FinalizeReason, QueuedQueryEvent, QueuedQueryModel,
     finalize_recording_for_conversation,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::{LLMId, LLMPreferences};
@@ -106,6 +104,8 @@ use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, U
 use crate::workspaces::workspace::BillingMetadata;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_object_models::HarnessModelConfig;
 use warp_core::send_telemetry_from_app_ctx;
 
 pub(crate) mod agent_setup;
@@ -1080,7 +1080,7 @@ pub(crate) struct StandbyWorkspace {
     /// What was prepared. An assignment is accepted only when its own workspace matches this.
     pub configuration: environment::WorkspaceConfiguration,
     /// Repositories to scan for skills, carried over from the preparation.
-    pub repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
+    pub repositories: Vec<cloud_object_models::SourceRepo>,
     /// Skill files read from those repositories and the global selection, registered once the
     /// assigned run knows its listing mode.
     pub skills: agent_setup::PreparedSkills,
@@ -1115,7 +1115,7 @@ pub struct AgentDriver {
     /// without re-deriving precedence.
     resolved_env_vars: Arc<HashMap<OsString, OsString>>,
     preparation_file: Option<environment_preparation::PreparationFile>,
-    deferred_repositories: Vec<crate::ai::cloud_environments::SourceRepo>,
+    deferred_repositories: Vec<cloud_object_models::SourceRepo>,
     setup_vars: Option<setup_vars::SetupVars>,
     harness_config_dir: Option<TempDir>,
 

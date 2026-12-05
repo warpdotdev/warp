@@ -12,9 +12,6 @@ use warpui::{App, SingletonEntity};
 
 use super::{EnvironmentCommandRunner, validate_default_runner};
 use crate::ASSETS;
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
 use crate::auth::UserUid;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::cloud_objects::test_utils::{
@@ -25,6 +22,9 @@ use crate::server::cloud_objects::update_manager::{
 };
 use crate::server::server_api::factory::MockFactoryClient;
 use crate::server::sync_queue::SyncQueue;
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
 
 fn runner(uid: &str, owner: Owner) -> Runner {
     let scope = match owner {

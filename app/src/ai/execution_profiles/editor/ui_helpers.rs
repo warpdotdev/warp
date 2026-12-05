@@ -14,17 +14,17 @@ use warpui::{AppContext, Element, SingletonEntity, ViewHandle};
 use super::{ExecutionProfileEditorView, ExecutionProfileEditorViewAction};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::execution_profiles::{
-    AIExecutionProfile, AIExecutionProfileAppExt as _, ActionPermission,
-    long_context_pricing_warning_title,
+    AIExecutionProfileAppExt as _, long_context_pricing_warning_title,
 };
 use crate::editor::EditorView;
 use crate::settings::AISettings;
-use warp_core::ui::icons::Icon;
 use crate::view_components::{
     Dropdown, DropdownItemAction, FilterableDropdown, SubmittableTextInput, WarningBoxConfig,
     render_warning_box,
 };
 use crate::{Appearance, TemplatableMCPServerManager};
+use cloud_object_models::{AIExecutionProfile, ActionPermission};
+use warp_core::ui::icons::Icon;
 
 const CONTEXT_WINDOW_SLIDER_WIDTH: f32 = 220.;
 const CONTEXT_WINDOW_INPUT_BOX_WIDTH: f32 = 120.;

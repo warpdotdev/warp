@@ -18,6 +18,7 @@ use warpui::{AppContext, GetSingletonModelHandle, SingletonEntity as _, UpdateMo
 use crate::ai::agent::conversation::ServerAIConversationMetadata;
 use crate::ai::agent_sdk::driver::{AgentDriverError, WARP_DRIVE_SYNC_TIMEOUT};
 use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, environment_matches_scope};
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::llms::{LLMId, LLMPreferences, is_model_allowed_for_scope};
 use crate::auth::UserUid;
 use crate::auth::auth_state::AuthStateProvider;
@@ -32,6 +33,7 @@ use crate::workspaces::user_workspaces::team_workspace_settings::{
 };
 use crate::workspaces::user_workspaces::{SoleTeamError, TeamScope, UserWorkspaces};
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 
 /// How long to wait for workspace metadata to refresh.
 pub const WORKSPACE_METADATA_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);

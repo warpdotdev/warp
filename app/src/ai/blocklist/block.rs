@@ -104,7 +104,7 @@ use crate::ai::agent::{
     MessageId, PassiveSuggestionTrigger, ProgrammingLanguage, RenderableAIError,
     RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource, SearchCodebaseResult,
     ServerOutputId, SubagentCall, SubagentType, SuggestPromptRequest, SuggestPromptResult,
-    SuggestedLoggingId, SummarizationType, TodoOperation,
+    SummarizationType, TodoOperation,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::blocklist::action_model::NewConversationDecision;
@@ -150,7 +150,6 @@ use crate::ai::blocklist::{
 };
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent,
 };
@@ -215,6 +214,8 @@ use crate::{AIAgentTodoList, Appearance, FileEdit, LLMPreferences, PrivacySettin
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::SuggestedLoggingId;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::icons::Icon;
 

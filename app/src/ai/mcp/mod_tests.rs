@@ -7,10 +7,12 @@ use warp_managed_secrets::ManagedSecretValue;
 use crate::ai::mcp::parsing::normalize_codex_toml_to_json;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::{
-    CLIServer, JsonTemplate, MCPProvider, MCPServer, MCPServerExt,
-    ParsedTemplatableMCPServerResult, ServerSentEvents, StaticEnvVar, StaticHeader,
-    TemplatableMCPServer, TemplatableMCPServerInstallation, TemplateVariable, TransportType,
+    MCPProvider, MCPServerExt, ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation,
     VariableType, VariableValue, mcp_provider_from_file_path,
+};
+use cloud_object_models::{
+    CLIServer, JsonTemplate, MCPServer, ServerSentEvents, StaticEnvVar, StaticHeader,
+    TemplatableMCPServer, TemplateVariable, TransportType,
 };
 
 #[test]

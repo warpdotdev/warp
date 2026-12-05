@@ -36,11 +36,11 @@ use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
 // The syncer's initial-load trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncerEvent;
-use crate::settings::{
-    AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate, ExecutionProfiles,
-};
+use crate::settings::{AISettings, AISettingsChangedEvent, ExecutionProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{CloudModel, LaunchMode, TelemetryEvent};
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]
 pub struct AIExecutionProfileInfo {

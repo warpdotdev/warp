@@ -75,9 +75,6 @@ use super::workspace::{
     WorkspaceMemberUsageInfo, WorkspaceSettings, WorkspaceSizePolicy,
 };
 use crate::ai::blocklist::usage::conversation_usage_view::ConversationUsageInfo;
-use crate::ai::execution_profiles::{
-    ActionPermission, ComputerUsePermission, WriteToPtyPermission,
-};
 use crate::ai::llms::ModelsByFeature;
 use crate::ai::{BonusGrant, BonusGrantScope};
 use crate::auth::UserUid;
@@ -91,6 +88,8 @@ use crate::workspaces::workspace::{
     ManagedByokByoePolicy, MultiAdminPolicy, NativeWorkspacesPolicy, PurchaseAddOnCreditsPolicy,
     UsageBasedPricingSettings, UserTier, WorkspaceUid,
 };
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
 
 pub const PLACEHOLDER_WORKSPACE_UID: &str = "NOT_A_REAL_WORKSPACE_UID";
 

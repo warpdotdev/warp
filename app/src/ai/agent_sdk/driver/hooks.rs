@@ -27,7 +27,6 @@ use crate::ai::agent::{AIAgentInput, RenderableAIError, ResolvedRunPrompt};
 use crate::ai::blocklist::hooks::PendingDeferredHookSource;
 use crate::ai::blocklist::hooks::{HookRuntime, HookRuntimeEvent, RunIdentity, RunSurface};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::cloud_environments::SourceRepo;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{
     ResolvePromptAttachedSkill, ResolvePromptRequest,
@@ -35,6 +34,7 @@ use crate::server::server_api::harness_support::{
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::SourceRepo;
 
 /// The hooks a run's execution configuration selected, and the kind of run it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

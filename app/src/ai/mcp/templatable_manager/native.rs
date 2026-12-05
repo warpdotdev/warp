@@ -36,13 +36,11 @@ use super::{
 use crate::GlobalResourceHandlesProvider;
 use crate::ai::mcp::file_based_manager::FileBasedMCPManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
-use crate::ai::mcp::templatable::{CloudTemplatableMCPServer, GalleryData};
 use crate::ai::mcp::templatable_installation::VariableValue;
 use crate::ai::mcp::templatable_manager::FigmaMcpStatus;
 use crate::ai::mcp::{
-    Author, CloudMCPServer, FileBasedMCPManager, JsonTemplate, MCPGalleryManager, MCPServer,
-    MCPServerExt, MCPServerUpdate, ParsedTemplatableMCPServerResult, StaticEnvVar,
-    TemplatableMCPServer, TemplatableMCPServerInstallation, TransportType, builtin, logs,
+    Author, FileBasedMCPManager, MCPGalleryManager, MCPServerExt, MCPServerUpdate,
+    ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation, builtin, logs,
 };
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -63,6 +61,11 @@ use crate::settings::AISettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::{
+    CloudMCPServer, JsonTemplate, MCPServer, StaticEnvVar, TemplatableMCPServer, TransportType,
+};
+use cloud_object_models::{CloudTemplatableMCPServer, GalleryData};
+use warp_core::send_telemetry_from_ctx;
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {

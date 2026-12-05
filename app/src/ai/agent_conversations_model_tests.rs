@@ -29,11 +29,9 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
     AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
-use crate::ai::ambient_agents::task::{
-    HarnessConfig, TaskPrincipalInfo, TaskScope, TaskStatusMessage,
-};
+use crate::ai::ambient_agents::task::{TaskPrincipalInfo, TaskScope, TaskStatusMessage};
 use crate::ai::ambient_agents::{
-    AgentConfigSnapshot, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
+    AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::history_model::{
@@ -49,6 +47,8 @@ use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::AgentConfigSnapshot;
+use cloud_object_models::HarnessConfig;
 
 /// Creates a test task with specified creator UID and updated_at time
 fn create_test_task(

@@ -192,7 +192,6 @@ use crate::ai::blocklist::{
     is_prompt_steering_enabled, render_ai_agent_mode_icon, render_ai_follow_up_icon,
 };
 use crate::ai::cloud_agent_settings::{AuthSecretPreference, CloudAgentSettings};
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::connected_self_hosted_workers::{
     ConnectedSelfHostedWorkersEvent, ConnectedSelfHostedWorkersModel,
 };
@@ -367,6 +366,7 @@ use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::EntrypointType;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_core::channel::{Channel, ChannelState};
 #[allow(unused_imports)]
 use warp_core::send_telemetry_from_ctx;

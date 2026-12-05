@@ -32,10 +32,9 @@ use warpui::r#async::FutureExt as _;
 
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{AIAgentAction, AIAgentActionType, AIAgentOutputMessageType};
-use crate::ai::cloud_environments::{
-    CloudAmbientAgentEnvironment, GithubRepo, sort_environments_by_recency,
-};
+use crate::ai::cloud_environments::sort_environments_by_recency;
 use crate::cloud_object::CloudObjectLookup as _;
+use cloud_object_models::{CloudAmbientAgentEnvironment, GithubRepo};
 
 /// Cap on how many of the conversation's action results we scan for paths,
 /// counted from most-recent backwards. Conversations with more than this many

@@ -10,7 +10,6 @@ use settings::manager::SettingsManager;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
@@ -28,6 +27,7 @@ use crate::system::SystemStats;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 
 type ServerAIFact = GenericServerObject<GenericStringObjectId, CloudAIFactModel>;
 

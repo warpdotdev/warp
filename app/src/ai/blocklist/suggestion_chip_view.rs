@@ -16,11 +16,17 @@ use super::suggested_rule_modal::SuggestedRuleAndId;
 use crate::TelemetryEvent;
 use crate::ai::agent::{SuggestedAgentModeWorkflow, SuggestedLoggingId, SuggestedRule};
 use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
+use crate::ai::agent::{SuggestedAgentModeWorkflow, SuggestedRule};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
+
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, SecondaryTheme};
+use cloud_object_models::SuggestedLoggingId;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const MAX_CHIP_WIDTH: f32 = 316.;
 

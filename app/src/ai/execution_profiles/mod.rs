@@ -1,4 +1,4 @@
-pub use cloud_object_models::{
+use cloud_object_models::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, CloudAIExecutionProfile,
     CloudAIExecutionProfileModel, ComputerUsePermission, PROFILE_NAME_MAX_LENGTH,
     RunAgentsPermission, WriteToPtyPermission,
@@ -129,7 +129,7 @@ fn create_default_from_legacy_settings_with_profile(
         command_allowlist: ai_settings
             .agent_mode_command_execution_allowlist
             .iter()
-            .filter(|cmd| !crate::settings::DEFAULT_COMMAND_EXECUTION_ALLOWLIST.contains(cmd))
+            .filter(|cmd| !cloud_object_models::DEFAULT_COMMAND_EXECUTION_ALLOWLIST.contains(cmd))
             .cloned()
             .collect(),
         directory_allowlist: ai_settings.agent_mode_coding_file_read_allowlist.clone(),

@@ -15,8 +15,7 @@ use warpui::{App, EntityId, SingletonEntity};
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
-    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, ExecutionProfileId,
-    WriteToPtyPermission, create_default_for_tui_from_legacy_settings,
+    ExecutionProfileId, create_default_for_tui_from_legacy_settings,
     create_default_from_legacy_settings,
 };
 use crate::ai::llms::LLMId;
@@ -37,12 +36,17 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
+use crate::settings::{AISettings, PrivacySettings};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::{LaunchMode, TuiEntryPoint};
 use ai_types::AIConversationId;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, WriteToPtyPermission,
+};
 
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.

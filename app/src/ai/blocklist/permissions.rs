@@ -13,20 +13,20 @@ use warp_util::path::EscapeChar;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::BlocklistAIHistoryModel;
+use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{
-    AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
-    ExecutionProfileId, WriteToPtyPermission,
-};
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::mcp_provider_from_file_path;
-use crate::settings::{
-    AISettings, AgentModeCodingPermissionsType, AgentModeCommandExecutionPredicate,
-};
+use crate::settings::{AISettings, AgentModeCodingPermissionsType};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::AiAutonomySettings;
 use ai_types::AIConversationId;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
+    WriteToPtyPermission,
+};
 
 /// Whether or not a command can be auto-executed, along with a detailed reason.
 #[derive(Copy, Clone, Debug, Deserialize, Serialize)]
@@ -611,7 +611,7 @@ impl BlocklistAIPermissions {
         profile_id: &ExecutionProfileId,
         scope: &impl TeamScope,
         ctx: &AppContext,
-    ) -> crate::ai::execution_profiles::ComputerUsePermission {
+    ) -> cloud_object_models::ComputerUsePermission {
         let autonomy_settings = Self::team_autonomy_settings(scope, ctx);
         let computer_use_workspace_setting = autonomy_settings.computer_use_setting;
 
@@ -630,7 +630,7 @@ impl BlocklistAIPermissions {
         terminal_view_id: Option<EntityId>,
         scope: &impl TeamScope,
         ctx: &AppContext,
-    ) -> crate::ai::execution_profiles::ComputerUsePermission {
+    ) -> cloud_object_models::ComputerUsePermission {
         if let Some(policy) = Self::team_autonomy_settings(scope, ctx).computer_use_setting {
             return policy;
         }
@@ -702,7 +702,7 @@ impl BlocklistAIPermissions {
         &self,
         ctx: &AppContext,
         profile_id: &ExecutionProfileId,
-    ) -> crate::ai::execution_profiles::RunAgentsPermission {
+    ) -> cloud_object_models::RunAgentsPermission {
         let profiles_model = AIExecutionProfilesModel::as_ref(ctx);
         profiles_model
             .get_profile_by_id(profile_id, ctx)
@@ -715,7 +715,7 @@ impl BlocklistAIPermissions {
         &self,
         ctx: &AppContext,
         terminal_view_id: Option<EntityId>,
-    ) -> crate::ai::execution_profiles::RunAgentsPermission {
+    ) -> cloud_object_models::RunAgentsPermission {
         let active_profile =
             AIExecutionProfilesModel::as_ref(ctx).active_profile(terminal_view_id, ctx);
         self.get_run_agents_setting_for_profile(ctx, active_profile.id())

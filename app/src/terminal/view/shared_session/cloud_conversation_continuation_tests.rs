@@ -16,8 +16,7 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::task::{
-    AgentConfigSnapshot, HarnessConfig, TaskPrincipalInfo, TaskScope, TaskStatusErrorCode,
-    TaskStatusMessage,
+    TaskPrincipalInfo, TaskScope, TaskStatusErrorCode, TaskStatusMessage,
 };
 use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
@@ -31,6 +30,7 @@ use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

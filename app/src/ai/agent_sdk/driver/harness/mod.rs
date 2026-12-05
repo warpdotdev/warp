@@ -31,15 +31,16 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
+
 use crate::ai::attachment_utils::DownloadedAttachment;
-use crate::ai::mcp::JSONMCPServer;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
 use crate::terminal::model::block::{BlockId, SerializedBlock};
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::HarnessModelConfig;
+use cloud_object_models::JSONMCPServer;
 use warp_util::path::resolve_executable;
 
 pub(crate) mod acp;

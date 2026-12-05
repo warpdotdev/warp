@@ -40,8 +40,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::cloud_environments::AmbientAgentEnvironment;
+
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
     COMPUTER_USE_MCP_INSTALLATION_UUID, COMPUTER_USE_MCP_SERVER_NAME,
@@ -52,9 +51,8 @@ use crate::ai::mcp::file_mcp_watcher::PendingScan;
 use crate::ai::mcp::parsing::normalize_mcp_json;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    FileMCPWatcher, FileMCPWatcherEvent, JSONMCPServer, JSONTransportType, MCPProvider,
-    MCPServerState, ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager,
+    FileMCPWatcher, FileMCPWatcherEvent, MCPProvider, ParsedTemplatableMCPServerResult,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
 use crate::auth::AuthStateProvider;
 use crate::auth::credentials::Credentials;
@@ -68,6 +66,9 @@ use crate::terminal::view::Event as TerminalViewEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::warp_managed_paths_watcher::warp_managed_mcp_config_path;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::AmbientAgentEnvironment;
+use cloud_object_models::HarnessModelConfig;
+use cloud_object_models::{JSONMCPServer, JSONTransportType, MCPServerState};
 
 #[test]
 fn test_normalize_single_cli_server() {

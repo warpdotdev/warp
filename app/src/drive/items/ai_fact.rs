@@ -11,6 +11,11 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::ai::facts::{AIFact, AIMemory, CloudAIFact};
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
+use crate::cloud_object::CloudObjectMetadata;
+use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
+use cloud_object_models::{AIFact, AIMemory, CloudAIFact};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 
 #[derive(Clone)]
 pub struct WarpDriveAIFact {

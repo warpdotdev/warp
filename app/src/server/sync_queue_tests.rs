@@ -44,6 +44,7 @@ use crate::server::sync_queue::{
 use crate::system::SystemStats;
 use crate::test_util::assert_eventually;
 use crate::{NetworkStatus, QueueItem, SyncQueue};
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 
 #[derive(Default)]
 struct Events(Vec<SyncQueueEvent>);

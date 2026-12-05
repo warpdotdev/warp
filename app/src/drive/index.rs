@@ -64,7 +64,6 @@ use super::sharing::{ContentEditability, ShareableObject};
 use super::{DriveObjectType, DriveSortOrder};
 use crate::ObjectActions;
 use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::facts::{AIFact, AIMemory};
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
 use crate::auth::auth_state::AuthState;
@@ -98,6 +97,12 @@ use crate::workspace::active_terminal_in_window;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
+use cloud_object_models::{AIFact, AIMemory};
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
+use warp_features::FeatureFlag;
 
 const WARP_DRIVE_TITLE: &str = "Warp Drive";
 

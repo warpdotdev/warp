@@ -68,7 +68,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel,
     QueuedQueryOrigin, RequestInput, ResponseStream, ResponseStreamId,
 };
-use crate::ai::cloud_environments::{GithubRepo, SourceRepo};
 use crate::ai::llms::LLMId;
 use crate::ai::skills::{SkillDescriptor, SkillManager};
 use crate::server::server_api::ServerApiProvider;
@@ -82,6 +81,7 @@ use crate::workspace::view::tests::initialize_app as initialize_workspace_test_a
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
+use cloud_object_models::{GithubRepo, SourceRepo};
 
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 

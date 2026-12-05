@@ -11,8 +11,7 @@ use warpui::{
 use crate::ai::mcp::gallery::MCPGalleryManager;
 use crate::ai::mcp::templatable_installation::VariableValue;
 use crate::ai::mcp::{
-    FileBasedMCPManager, TemplatableMCPServer, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager,
+    FileBasedMCPManager, TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
 use crate::cloud_object::Space;
 use crate::modal::{Modal, ModalViewState};
@@ -31,6 +30,7 @@ use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::settings_view::settings_page::{MatchData, PageType, SettingsPageMeta, SettingsWidget};
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
+use cloud_object_models::TemplatableMCPServer;
 use warp_core::ui::appearance::Appearance;
 
 /// Describes where an MCP install request originated.

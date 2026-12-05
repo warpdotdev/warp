@@ -13,8 +13,8 @@ use super::{
     PI_CODING_AGENT_DIR_ENV, pi_mcp_config, prepare_pi_environment_config, prepare_pi_settings,
     prepare_pi_system_prompt, publish_skills_for_pi,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONMCPServer;
+use cloud_object_models::HarnessModelConfig;
+use cloud_object_models::JSONMCPServer;
 
 struct EnvVarGuard {
     key: &'static str,

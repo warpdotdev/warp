@@ -29,7 +29,6 @@ use crate::ai::agent::{
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::permissions::CommandExecutionPermission;
-use crate::ai::execution_profiles::WriteToPtyPermission;
 use crate::terminal::TerminalModel;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::{
@@ -42,6 +41,7 @@ use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use cloud_object_models::WriteToPtyPermission;
 use warp_core::send_telemetry_from_ctx;
 
 pub struct ShellCommandExecutor {

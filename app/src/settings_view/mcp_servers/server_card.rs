@@ -20,13 +20,14 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::ui_components::switch::SwitchStateHandle;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
-use crate::ai::mcp::{MCPServerState, TemplatableMCPServerManager};
+use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::cloud_object::{CloudObject, CloudObjectUuidLookup as _};
 use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::ui_components::avatar::{Avatar, AvatarContent, StatusElementTypes};
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::red_notification_dot::RedNotificationDot;
+use cloud_object_models::CloudTemplatableMCPServer;
+use cloud_object_models::MCPServerState;
 use warp_core::ui::appearance::Appearance;
 
 /// A chip displayed inline with the server card title, optionally with a leading icon.

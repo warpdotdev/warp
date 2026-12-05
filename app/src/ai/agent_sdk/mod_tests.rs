@@ -39,7 +39,6 @@ use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, AgentRu
 use crate::ai::ambient_agents::task::{
     AmbientAgentTask, AmbientAgentTaskState, TaskAttachment, TaskScope,
 };
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::ai::skills::ResolvedSkill;
 use crate::auth::AuthStateProvider;
 use crate::auth::user::{PrincipalType, User};
@@ -47,7 +46,7 @@ use crate::network::NetworkStatus;
 use crate::root_view::NewWorkspaceSource;
 use crate::server::graphql::GraphQLError;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::{AIClient, AgentConfigSnapshot, MockAIClient};
+use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
@@ -62,6 +61,8 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid};
+use cloud_object_models::AgentConfigSnapshot;
+use cloud_object_models::{AmbientAgentEnvironment, SourceRepo};
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 

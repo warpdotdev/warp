@@ -57,10 +57,7 @@ use crate::ai::agent_sdk::driver::hooks::{
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentDriver, AgentDriverError, SDKConversationOutputStatus};
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
-use crate::ai::cloud_environments::SourceRepo;
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
@@ -70,6 +67,9 @@ use crate::terminal::model_events::ModelEvent;
 use crate::terminal::shell::ShellType;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use cloud_object_models::ActionPermission;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::SourceRepo;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

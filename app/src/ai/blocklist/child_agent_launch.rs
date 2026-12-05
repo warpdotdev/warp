@@ -15,6 +15,16 @@ use {
     crate::server::server_api::ServerApiProvider,
     crate::server::team_scope::RequestTeamScope,
 };
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::blocklist::{BlocklistAIHistoryModel, StartAgentRequestId};
+#[cfg(not(target_family = "wasm"))]
+use crate::server::server_api::ServerApiProvider;
+#[cfg(not(target_family = "wasm"))]
+use crate::server::team_scope::RequestTeamScope;
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::AgentConfigSnapshot;
 
 use crate::AIExecutionProfilesModel;
 #[cfg(not(target_family = "wasm"))]

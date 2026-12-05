@@ -12,10 +12,7 @@ use super::{
     validate_execution_model_id,
 };
 use crate::LaunchMode;
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-    environment_matches_scope,
-};
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::{
     AvailableLLMs, LLMContextWindow, LLMId, LLMInfo, LLMPreferences, LLMProvider, LLMUsageMetadata,
@@ -38,6 +35,9 @@ use crate::workspaces::user_workspaces::{
     HeadlessTeamScope, TeamContextForOperation, TeamlessScopeForTest, UserWorkspaces,
 };
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
 fn environment_with_owner(
     sync_id: SyncId,
     name: &str,

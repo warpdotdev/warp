@@ -49,7 +49,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::{self, icon_size};
 use crate::ai::blocklist::inline_action::requested_action::CTRL_C_KEYSTROKE;
-use crate::ai::execution_profiles::AskUserQuestionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::terminal::input::message_bar::common::{
     render_standard_message, standard_message_bar_height, styles,
@@ -63,6 +62,7 @@ use crate::view_components::dropdown::{Dropdown, DropdownItem};
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use cloud_object_models::AskUserQuestionPermission;
 use warp_core::ui::icons::Icon;
 
 const ASK_USER_QUESTION_ACTIVE: &str = "AskUserQuestionActive";

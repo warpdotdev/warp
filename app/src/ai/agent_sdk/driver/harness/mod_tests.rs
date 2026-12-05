@@ -20,7 +20,6 @@ use crate::ai::agent_sdk::driver::{
     AgentDriver, AgentDriverError, HarnessSetupStage, IdleTimeoutSender,
 };
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::parse_event;
 use crate::terminal::cli_agent_sessions::{
@@ -28,6 +27,7 @@ use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionsModel,
 };
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+use cloud_object_models::HarnessModelConfig;
 
 fn assert_harness_setup_failed(err: &AgentDriverError) -> (&str, &str) {
     match err {

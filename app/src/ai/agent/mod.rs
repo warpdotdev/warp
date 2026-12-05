@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use cloud_object_models::SuggestedLoggingId;
 // Re-export types that were moved to the ai and ai_types crates.
 pub use ai::agent::action::*;
 pub use ai::agent::action_result::*;
@@ -3667,8 +3668,6 @@ pub struct RequestMetadata {
     /// Whether this request is an automatic resume triggered by a previous error.
     pub is_auto_resume_after_error: bool,
 }
-
-pub use cloud_object_models::SuggestedLoggingId;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SuggestedRule {

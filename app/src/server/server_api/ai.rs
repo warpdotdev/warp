@@ -164,10 +164,9 @@ use crate::ai::agent::conversation::{
 };
 use ai_types::AmbientAgentTaskId;
 // Re-export ambient agent types for backwards compatibility
+pub use crate::ai::ambient_agents::task::{AttachmentInput, TaskAttachment};
 pub use crate::ai::ambient_agents::{
-    AgentConfigSnapshot, AgentSource, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
-    TaskStatusMessage,
-    task::{AttachmentInput, TaskAttachment},
+    AgentSource, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation, TaskStatusMessage,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::generate_code_review_content::api::{
@@ -196,6 +195,7 @@ use crate::{
     workspaces::{gql_convert::PLACEHOLDER_WORKSPACE_UID, workspace::WorkspaceUid},
 };
 use ai_types::WarpAiExecutionContext;
+pub use cloud_object_models::AgentConfigSnapshot;
 use persistence::model::ConversationUsageMetadata;
 use crate::workspaces::gql_convert::PLACEHOLDER_WORKSPACE_UID;
 use crate::workspaces::workspace::WorkspaceUid;

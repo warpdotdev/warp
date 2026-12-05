@@ -15,17 +15,14 @@ use crate::ai::blocklist::permissions::{
     FileReadPermissionAllowedReason, FileReadPermissionDeniedReason, FileWritePermission,
     FileWritePermissionAllowedReason, FileWritePermissionDeniedReason,
 };
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::execution_profiles::ComputerUsePermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{ActionPermission, WriteToPtyPermission};
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
+use crate::settings::{AISettings, PrivacySettings};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::test_util::settings::initialize_settings_for_tests_with_mode;
 use crate::workspaces::team_tester::TeamTesterStatus;
@@ -34,6 +31,10 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, LaunchMode,
 };
 use ai_types::AIConversationId;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::ComputerUsePermission;
+use cloud_object_models::{ActionPermission, WriteToPtyPermission};
 
 /// The team [`UserWorkspaces::setup_test_workspace`] puts in the test workspace. Tests that
 /// never create one resolve this scope to no team, which is what a real teamless window does.

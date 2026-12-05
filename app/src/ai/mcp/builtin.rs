@@ -26,9 +26,9 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 
-use super::templatable::{JsonTemplate, TemplatableMCPServer};
 use super::templatable_installation::TemplatableMCPServerInstallation;
 use crate::auth::credentials::Credentials;
+use cloud_object_models::{JsonTemplate, TemplatableMCPServer};
 
 /// Stable installation UUID for the built-in Factory MCP server, so lifecycle
 /// state, request grouping, and respawns are keyed consistently.

@@ -44,7 +44,6 @@ use crate::ai::blocklist::orchestration_topology::orchestration_aware_conversati
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::conversation_navigation::ConversationNavigationData;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -63,6 +62,7 @@ use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_core::ui::icons::Icon;
 
 const POLLING_INTERVAL: Duration = Duration::from_secs(30);

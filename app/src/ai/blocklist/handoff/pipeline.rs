@@ -44,7 +44,6 @@ use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::ai::orchestration::{
@@ -54,12 +53,14 @@ use crate::ai::orchestration::{
 };
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
+    AIClient, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::AgentConfigSnapshot;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";

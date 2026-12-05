@@ -23,7 +23,6 @@ use crate::ai::blocklist::permissions::{
     CommandExecutionPermission, CommandExecutionPermissionDeniedReason, FileWritePermission,
     FileWritePermissionDeniedReason,
 };
-use crate::ai::execution_profiles::ActionPermission;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::paths::host_native_absolute_path;
@@ -31,6 +30,7 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamScope;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use cloud_object_models::ActionPermission;
 
 /// What a cached verdict is keyed by: the action within its conversation (tool call ids are
 /// only unique within a conversation, and the cache is shared by every conversation in the
