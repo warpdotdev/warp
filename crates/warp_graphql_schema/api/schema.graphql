@@ -2938,6 +2938,7 @@ type PopulateMerkleTreeCacheOutput implements Response {
 union PopulateMerkleTreeCacheResult = PopulateMerkleTreeCacheOutput | UserFacingError
 
 input PrewarmedSandboxConfigInput {
+  standbyCredentialRenewalContractVersion: Int
   githubCredentialContractVersion: Int
   runnerPreparationContractVersion: Int
   sandboxId: ID!
@@ -2949,6 +2950,8 @@ input PrewarmedSandboxConfigInput {
 union PrewarmedSandboxConfigResult = PrewarmedSandboxConfiguration | UserFacingError
 
 type PrewarmedSandboxConfiguration {
+  standbyCredentialRenewalContractVersion: Int!
+  standbyAssignmentMarginSeconds: Int!
   preparationKind: String!
   runnerPreparationContractVersion: Int
   environmentVariables: [PrewarmedSandboxVariable!]!

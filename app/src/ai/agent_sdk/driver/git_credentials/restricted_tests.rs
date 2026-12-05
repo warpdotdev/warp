@@ -585,10 +585,14 @@ fn restricted_store_installs_and_refreshes_bot_gh_credentials() -> Result<()> {
             assert!(!home.join(".git-credentials").exists());
             assert!(!gh_config_dir(home).join("hosts.yml").exists());
             let hosts = directory.join("gh/hosts.yml");
+            let configuration: serde_yaml::Value =
+                serde_yaml::from_str(&fs::read_to_string(&hosts)?)?;
             assert_eq!(
-                fs::read_to_string(&hosts)?,
-                "github.com:\n    oauth_token: installation-test-token\n    git_protocol: https\n    user: test-bot[bot]\n"
+                configuration["github.com"]["oauth_token"],
+                "installation-test-token"
             );
+            assert_eq!(configuration["github.com"]["git_protocol"], "https");
+            assert_eq!(configuration["github.com"]["user"], "test-bot[bot]");
             #[cfg(unix)]
             {
                 assert_eq!(
@@ -937,7 +941,7 @@ fn partial_refresh_keeps_valid_github_when_other_forge_write_fails() -> Result<(
         &[],
         |home| {
             let directory = prepare("task")?;
-            fs::create_dir(home.join(".git-credentials.tmp"))?;
+            fs::create_dir(home.join(".git-credentials"))?;
             let mut response = response();
             response.credentials[0].expires_at = Some((Utc::now() + TimeDelta::hours(1)).into());
             response

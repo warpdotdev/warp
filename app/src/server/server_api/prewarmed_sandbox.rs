@@ -14,7 +14,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use cynic::MutationBuilder;
 use futures::{SinkExt as _, StreamExt as _};
 use http::HeaderValue;
 use serde::{Deserialize, Serialize};
@@ -65,6 +64,22 @@ pub fn is_prewarmed_sandbox_unavailable(error: &anyhow::Error) -> bool {
                         && !info.retryable
                         && info.metadata.get("reason").is_some_and(|reason| reason == "prewarmed_sandbox_unavailable")
             )
+    })
+}
+
+fn unknown_standby_renewal_schema(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    [
+        "standbyCredentialRenewalContractVersion",
+        "standbyAssignmentMarginSeconds",
+    ]
+    .iter()
+    .any(|field| {
+        message.contains(&format!(
+            "Cannot query field \"{field}\" on type \"PrewarmedSandboxConfiguration\""
+        )) || message.contains(&format!(
+            "Field \"{field}\" is not defined by type \"PrewarmedSandboxConfigInput\""
+        ))
     })
 }
 
@@ -151,6 +166,8 @@ impl fmt::Debug for PrewarmedSandboxPreparation {
 /// Supplies a standby configuration whose secrets must stay out of logs and saved app state.
 #[derive(Clone)]
 pub struct PrewarmedSandboxConfiguration {
+    pub standby_renewal: bool,
+    pub assignment_margin: Duration,
     pub runner_preparation: bool,
     pub sandbox_id: String,
     /// Identifies the configuration version that status reports and heartbeats must match.
@@ -183,7 +200,19 @@ impl TryFrom<GraphqlConfiguration> for PrewarmedSandboxConfiguration {
             _ => bail!("Unknown standby preparation kind"),
         };
         let preparation = config.spec;
+        let standby_renewal = match config.standby_credential_renewal_contract_version {
+            Some(1) => true,
+            None => false,
+            Some(_) => bail!("Unsupported standby credential renewal contract"),
+        };
+        let assignment_margin = match config.standby_assignment_margin_seconds {
+            Some(seconds @ (120 | 300)) => Duration::from_secs(seconds as u64),
+            None if !standby_renewal => Duration::from_secs(300),
+            _ => bail!("Invalid standby assignment safety margin"),
+        };
         Ok(Self {
+            standby_renewal,
+            assignment_margin,
             runner_preparation,
             sandbox_id: config.sandbox_id.inner().to_owned(),
             generation: config.fingerprint,
@@ -255,6 +284,7 @@ impl PrewarmedSandboxState {
 /// Reports a preparation outcome for a specific configuration generation.
 #[derive(Debug, Serialize)]
 struct PrewarmedSandboxStatusInput {
+    standby_credential_renewal_contract_version: i32,
     runner_preparation_contract_version: i32,
     /// The server's name for the configuration generation.
     fingerprint: String,
@@ -493,44 +523,62 @@ impl PrewarmedSandboxClient for ServerApi {
         sandbox_id: &str,
         supports_deferred_repositories: bool,
     ) -> Result<PrewarmedSandboxConfiguration> {
-        let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
-            input: PrewarmedSandboxConfigInput {
-                sandbox_id: sandbox_id.into(),
-                github_credential_contract_version: Some(1),
-                runner_preparation_contract_version: Some(1),
-                supports_deferred_repositories: Some(supports_deferred_repositories),
-                supports_agent_hooks: Some(true),
-                supports_deferred_agent_hooks: Some(supports_deferred_repositories),
-            },
-            request_context: get_request_context(),
-        });
-        let response = self.send_graphql_request(operation, None).await?;
-        match response.prewarmed_sandbox_config {
-            PrewarmedSandboxConfigResult::PrewarmedSandboxConfiguration(config) => {
-                ensure!(
-                    config.sandbox_id.inner() == sandbox_id,
-                    "Standby configuration sandbox ID does not match"
-                );
-                (*config).try_into()
-            }
-            PrewarmedSandboxConfigResult::UserFacingError(error) => {
-                let message = "Pre-warmed sandbox configuration is unavailable".to_owned();
-                Err(match error.error {
-                    UserFacingErrorInterface::PlatformError(error) => {
-                        TaskGitCredentialsError::Platform {
-                            message,
-                            detail: None,
-                            info: Box::new(error.info.into()),
-                        }
-                    }
-                    _ => TaskGitCredentialsError::Unstructured { message },
+        for renewal in [true, false] {
+            let operation = PrewarmedSandboxConfig::build_with_renewal(
+                PrewarmedSandboxConfigVariables {
+                    input: PrewarmedSandboxConfigInput {
+                        standby_credential_renewal_contract_version: renewal.then_some(1),
+                        sandbox_id: sandbox_id.into(),
+                        github_credential_contract_version: Some(1),
+                        runner_preparation_contract_version: Some(1),
+                        supports_deferred_repositories: Some(supports_deferred_repositories),
+                        supports_agent_hooks: Some(true),
+                        supports_deferred_agent_hooks: Some(supports_deferred_repositories),
+                    },
+                    request_context: get_request_context(),
+                },
+                renewal,
+            )?;
+            let response = match self.send_graphql_request(operation, None).await {
+                Err(error) if renewal && unknown_standby_renewal_schema(&error) => continue,
+                result => result?,
+            };
+            return match response.prewarmed_sandbox_config {
+                PrewarmedSandboxConfigResult::PrewarmedSandboxConfiguration(config) => {
+                    ensure!(
+                        config.sandbox_id.inner() == sandbox_id,
+                        "Standby configuration sandbox ID does not match"
+                    );
+                    (*config).try_into()
                 }
-                .into())
-            }
-            PrewarmedSandboxConfigResult::Unknown => {
-                bail!("Unknown pre-warmed sandbox configuration response")
-            }
+                PrewarmedSandboxConfigResult::UserFacingError(error) => {
+                    let message = "Pre-warmed sandbox configuration is unavailable".to_owned();
+                    Err(match error.error {
+                        UserFacingErrorInterface::PlatformError(error) => {
+                            let message = if error.info.metadata.iter().any(|entry| {
+                                entry.key == "reason"
+                                    && entry.value == "standby_credential_renewal_unsupported"
+                            }) {
+                                "prewarmedPool.maxAge requires standby credential renewal contract version 1; upgrade the sandbox runtime image".to_owned()
+                            } else {
+                                message
+                            };
+                            TaskGitCredentialsError::Platform {
+                                message,
+                                detail: None,
+                                info: Box::new(error.info.into()),
+                            }
+                        }
+                        _ => TaskGitCredentialsError::Unstructured { message },
+                    }
+                    .into())
+                }
+                PrewarmedSandboxConfigResult::Unknown => {
+                    bail!("Unknown pre-warmed sandbox configuration response")
+                }
+            };
         }
+        bail!("Standby configuration negotiation ended without a response")
     }
 
     async fn report_status(
@@ -542,6 +590,7 @@ impl PrewarmedSandboxClient for ServerApi {
         bounded_request(REQUEST_TIMEOUT, async {
             let url = Self::prewarmed_sandbox_url(sandbox_id, "status");
             let body = PrewarmedSandboxStatusInput {
+                standby_credential_renewal_contract_version: 1,
                 runner_preparation_contract_version: 1,
                 fingerprint: generation.to_string(),
                 state: state.as_wire_value(),
