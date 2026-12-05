@@ -7,11 +7,11 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntryId, AgentConversationNavigationSubject, AgentConversationsModel,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::pane_group::{PaneGroup, PaneId, TerminalPane, TerminalViewResources};
 use crate::terminal::TerminalView;
 use crate::workspace::WorkspaceAction;
+use ai_types::AmbientAgentTaskId;
 
 /// The restoration path for an ambient agent pane.
 pub(in crate::pane_group) enum AmbientRestoreKind {

@@ -15,9 +15,9 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_subagent_start};
 use super::{HookRuntime, report_denial};
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::model::session::active_session::ActiveSession;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 /// Reason a child is kept back with when a hook asked for a confirmation nobody can give.
 pub(crate) const ASK_UNAVAILABLE_REASON: &str = "An agent hook asked for confirmation before launching this child agent, which is not \

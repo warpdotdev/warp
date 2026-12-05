@@ -1,19 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use ::settings::Setting;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use warp_completer::parsers::simple::{command_without_leading_env_vars, decompose_command};
 use warp_core::execution_mode::AppExecutionMode;
-use ::settings::Setting;
-use warp_features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_util::path::EscapeChar;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
@@ -27,6 +26,7 @@ use crate::settings::{
 };
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::AiAutonomySettings;
+use ai_types::AIConversationId;
 
 /// Whether or not a command can be auto-executed, along with a detailed reason.
 #[derive(Copy, Clone, Debug, Deserialize, Serialize)]

@@ -24,8 +24,7 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionId, AIAgentActionResultType, icons};
+use crate::ai::agent::{AIAgentActionResultType, icons};
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel, RunAgentsExecutor,
     RunAgentsExecutorEvent, RunAgentsSpawningSnapshot,
@@ -62,8 +61,6 @@ use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ButtonSize, KeystrokeSource, NakedTheme};
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, MEDIUM_SIZE_SWITCH_THRESHOLD, RenderCompactibleActionButton,
@@ -74,7 +71,11 @@ use crate::view_components::{FilterableDropdownEvent, FilterableDropdownOrientat
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 
 const RUN_AGENTS_CARD_TITLE: &str = "Can I start additional agents for this task?";

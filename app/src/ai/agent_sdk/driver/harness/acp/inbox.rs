@@ -7,10 +7,10 @@ use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::ExternalHarnessPrompt;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::UndeliveredAgentMessage;
+use ai_types::AmbientAgentTaskId;
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 

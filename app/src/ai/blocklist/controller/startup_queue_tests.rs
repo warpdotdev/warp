@@ -17,13 +17,12 @@ use warpui::{App, ModelContext};
 use super::*;
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentActionResultType, AIAgentContext, AIAgentInput,
-    CancellationReason, RequestCommandOutputResult,
+    AIAgentActionResult, AIAgentActionResultType, AIAgentContext, AIAgentInput, CancellationReason,
+    RequestCommandOutputResult,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::block::FinishReason;
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
@@ -32,6 +31,9 @@ use crate::ai::blocklist::{BlocklistAIControllerEvent, QueuedQueryOrigin};
 use crate::terminal::model::block::BlockId;
 use crate::terminal::view::Event as TerminalEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+use ai_types::AIAgentActionId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 fn start_injection_command(
     controller: &mut BlocklistAIController,
     ctx: &mut ModelContext<BlocklistAIController>,

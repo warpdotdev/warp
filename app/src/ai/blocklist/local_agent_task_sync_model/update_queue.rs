@@ -3,8 +3,8 @@ use std::collections::{HashMap, VecDeque};
 use warp_graphql::ai::AgentTaskState;
 
 use super::LocalTaskUpdate;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::TaskStatusUpdate;
+use ai_types::AmbientAgentTaskId;
 
 /// Serializes and coalesces model-owned task updates independently per task.
 ///

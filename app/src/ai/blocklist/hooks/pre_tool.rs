@@ -17,8 +17,7 @@ use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_tool_pre};
 use super::{HookRuntime, report_denial};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
+use crate::ai::agent::{AIAgentAction, AIAgentActionType};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::permissions::{
     CommandExecutionPermission, CommandExecutionPermissionDeniedReason, FileWritePermission,
@@ -30,6 +29,8 @@ use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamScope;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 /// What a cached verdict is keyed by: the action within its conversation (tool call ids are
 /// only unique within a conversation, and the cache is shared by every conversation in the

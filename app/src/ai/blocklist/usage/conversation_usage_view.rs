@@ -16,7 +16,6 @@ use warpui::platform::Cursor;
 use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::agent_view::orchestration_pill_bar::{
     render_agent_avatar_disc, render_orchestrator_avatar_disc,
 };
@@ -30,6 +29,7 @@ use crate::ai::blocklist::view_util::{
 };
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
+use ai_types::AIConversationId;
 use persistence::model::{
     ContextWindowSegment, ContextWindowSegmentType, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage,
     PRIMARY_AGENT_CATEGORY, token_usage_category_display_name,

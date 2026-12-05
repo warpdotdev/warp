@@ -18,17 +18,15 @@ use uuid::Uuid;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_completer::completer::CommandOutput;
 use warp_core::command::ExitCode;
-use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warp_terminal::model::grid::Dimensions;
 use warp_util::path::ShellFamily;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
 
 use super::AgentDriverError;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::redaction::redact_secrets;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
@@ -45,6 +43,8 @@ use crate::terminal::shell::ShellType;
 use crate::terminal::view::{ConversationRestorationInNewPaneType, Event};
 use crate::terminal::{ShellLaunchData, TerminalView};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 /// Describes why a terminal session bootstrap failed.
 #[derive(Debug, Clone)]

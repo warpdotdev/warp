@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use itertools::Itertools;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId, ServerConversationToken};
-use warp_features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message;
 use warp_multi_agent_api::response_event::{ClientActions, stream_finished};
@@ -16,10 +16,10 @@ use warpui::{AppContext, ModelContext, SingletonEntity};
 use super::response_stream::ResponseStreamId;
 use super::startup_queue::{ATTACHMENT_PREPARATION_TIMEOUT, await_attachment_preparation};
 use super::{BlocklistAIController, RequestInput, SessionContext};
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus, TaskSyncMode};
-use crate::ai::agent::{AIAgentActionId, AIAgentAttachment, BaseUserQuery, EntrypointType};
+use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
+use crate::ai::agent::{AIAgentAttachment, BaseUserQuery};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::AmbientAgentTaskState;
 use crate::ai::attachment_utils::{
     build_file_attachment_map, download_task_file_attachments, resolve_agent_attachments,
 };
@@ -30,6 +30,9 @@ use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
 use crate::server::server_api::ServerApiProvider;
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::{AIAgentActionId, EntrypointType};
 
 /// Resolution of the local conversation a shared-session-injected prompt should target. See
 /// [`BlocklistAIController::resolve_shared_session_prompt_target`].

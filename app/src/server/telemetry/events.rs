@@ -16,13 +16,11 @@ use warpui::notification::{NotificationSendError, RequestPermissionsOutcome};
 use warpui::rendering::ThinStrokes;
 
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentExchangeId, AIAgentInput as FullAIAgentInput, AIIdentifiers,
-    EntrypointType, PassiveSuggestionTrigger, ServerOutputId, SuggestedLoggingId,
+    AIAgentExchangeId, AIAgentInput as FullAIAgentInput, AIIdentifiers, PassiveSuggestionTrigger,
+    ServerOutputId, SuggestedLoggingId,
 };
 use crate::ai::agent_management::notifications::NotificationSourceAgent;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::{
     AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputType,
@@ -76,6 +74,9 @@ use crate::util::openable_file_type::FileTarget;
 use crate::workflows::{WorkflowId, WorkflowSelectionSource, WorkflowSource};
 use crate::workspace::TabMovement;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecorationVisibility};
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::{AIAgentActionId, EntrypointType};
 use warp_core::channel::Channel;
 use warp_features::FeatureFlag;
 

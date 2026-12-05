@@ -6,8 +6,8 @@ use super::{
     participant_for_agent_id, transcript_avatar_tooltip, transcript_metadata,
 };
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
+use ai_types::AIConversationId;
 
 #[test]
 fn agent_display_name_from_id_returns_child_agent_name() {

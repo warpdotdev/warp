@@ -11,7 +11,6 @@ use warp_cli::artifact::UploadArtifactArgs;
 use super::common::parse_ambient_task_id;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::ServerAIConversationMetadata;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
     AIClient, CreateFileArtifactUploadRequest, CreateFileArtifactUploadResponse,
@@ -20,6 +19,7 @@ use crate::server::server_api::ai::{
 use crate::server::server_api::harness_support::FileUploadBody;
 use crate::server::server_api::presigned_upload::upload_file_to_target;
 use crate::util::image::{MIME_SNIFF_BYTES, infer_mime_type};
+use ai_types::AmbientAgentTaskId;
 
 const OZ_RUN_ID_ENV_VAR: &str = "OZ_RUN_ID";
 

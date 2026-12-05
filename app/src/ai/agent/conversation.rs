@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::document::AIDocumentId;
 use ai::skills::SkillPathOrigin;
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
 use indexmap::IndexMap;
@@ -28,16 +29,16 @@ pub use super::conversation_driver::ConversationDriver;
 use super::task::helper::*;
 use super::task::transaction::{SavedTask, Transaction};
 use super::task::{
-    ExtractMessagesError, Task, TaskId, TaskMessageContext, UpdateTaskError,
-    UpgradeOptimisticTaskError, derive_todo_lists_from_root_task,
+    ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError, UpgradeOptimisticTaskError,
+    derive_todo_lists_from_root_task,
 };
 use super::task_store::TaskStore;
 use super::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentContext,
-    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
-    AIAgentTodo, AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo,
-    RenderableAIError, RequestCost, ServerOutputId, Shared, StartRecordingResult,
-    StopRecordingResult, SuggestedLoggingId, Suggestions,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentContext, AIAgentExchange,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, AIAgentTodo,
+    AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo, RenderableAIError,
+    RequestCost, ServerOutputId, Shared, StartRecordingResult, StopRecordingResult,
+    SuggestedLoggingId, Suggestions,
 };
 use crate::ai::agent::api::convert_conversation::{
     ConvertToExchanges, compute_time_to_first_token_ms_from_messages,
@@ -57,7 +58,6 @@ use crate::ai::agent::{
     AIAgentOutputMessage, AIAgentOutputMessageType, AIIdentifiers, CancellationOutcome,
     CancellationReason, MessageToAIAgentOutputMessageError, SummarizationType,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, ConversationStatusUpdate, RequestInput, ResponseStreamId,
@@ -73,13 +73,16 @@ use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, AgentViewVisibility, BlockId, SerializedAIMetadata, SerializedBlock,
 };
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
+use ai_types::AIAgentActionId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 use persistence::model::{
     AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
     ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
 };
+use warp_core::ui::icons::Icon;
 
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
@@ -4959,8 +4962,6 @@ pub enum UpdateConversationError {
     NoPendingRequest,
 }
 
-pub use ai_types::AIConversationId;
-
 /// The harness that produced an agent conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AIAgentHarness {
@@ -5012,7 +5013,7 @@ pub struct ServerAIConversationMetadata {
     pub permissions: crate::cloud_object::ServerPermissions,
 
     /// The ID of the associated ambient agent task, if any.
-    pub ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+    pub ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
 
     /// The server conversation token used to identify this conversation on the server.
     pub server_conversation_token: ServerConversationToken,

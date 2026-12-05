@@ -34,9 +34,8 @@ use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 use super::snapshot::{HandoffUploadResult, SnapshotUploadTarget, upload_handoff_snapshot};
 use super::touched_repos::extract_paths_from_conversation;
 use super::{HandoffLaunchAttachments, PendingCloudLaunch};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{CancellationReason, extract_user_query_mode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::{
     CloudAgentTelemetryEvent, HandoffEntryPoint, HandoffInjectionPath, HandoffSurface,
 };
@@ -59,6 +58,8 @@ use crate::server::server_api::ai::{
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";

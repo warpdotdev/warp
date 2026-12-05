@@ -12,16 +12,17 @@ use warpui::platform::Cursor;
 use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, EntityId, EventContext, SingletonEntity};
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent_conversations_model::entry::AgentConversationEntryId;
 use crate::ai::agent_conversations_model::{
     AgentConversationNavigationSubject, AgentConversationsModel,
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction, WorkspaceRegistry};
+use ai_types::AIConversationId;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 /// True if the conversation is open in some other visible pane. Hidden
 /// child-agent panes are excluded so unopened children don't look

@@ -19,10 +19,11 @@ use warpui::{App, AppContext};
 use super::*;
 use crate::ai::agent::api::serde_json_to_prost;
 use crate::ai::agent::conversation::{AIConversation, ConversationDriver, ConversationStatus};
-use crate::ai::agent::{AIAgentActionId, AIAgentInput, CancellationReason};
+use crate::ai::agent::{AIAgentInput, CancellationReason};
 use crate::ai::blocklist::controller::ParticipantId;
 use crate::ai::blocklist::{CancellationRoute, QueuedQueryModel};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+use ai_types::AIAgentActionId;
 use persistence::model::AgentConversationData;
 
 fn done() -> ResponseEvent {

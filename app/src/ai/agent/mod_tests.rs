@@ -18,9 +18,9 @@ use crate::ai::agent::{
     TransientNetworkErrorKind,
 };
 use crate::ai::block_context::BlockContext;
-use crate::ai_assistant::execution_context::{WarpAiExecutionContext, WarpAiOsContext};
 use crate::server::server_api::AIApiError;
 use crate::terminal::shell::ShellType;
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 
 fn to_range(range: Range<u32>) -> Option<FileContentLineRange> {
     Some(FileContentLineRange {

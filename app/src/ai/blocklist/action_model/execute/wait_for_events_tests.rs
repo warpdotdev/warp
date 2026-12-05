@@ -11,12 +11,13 @@ use super::{
     ExecuteActionInput, HARD_FLOOR, WaitForEventsExecutor, watchdog_timeout_for_stamped_seconds,
 };
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
+use crate::ai::agent::{AIAgentAction, AIAgentActionType};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
 
 #[test]
 fn watchdog_timeout_constants_match_documented_values() {

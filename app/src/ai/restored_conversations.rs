@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex};
 use diesel::SqliteConnection;
 use warpui::{Entity, SingletonEntity};
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 #[cfg_attr(not(any(feature = "local_fs", test)), allow(unused_imports))]
 use crate::ai::blocklist::history_model::convert_persisted_conversation_to_ai_conversation_with_metadata;
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
+use ai_types::AIConversationId;
 #[cfg(test)]
 use persistence::model::AgentConversation;
 

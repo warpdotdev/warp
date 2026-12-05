@@ -34,9 +34,7 @@ use warpui::{
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent::conversation::AIAgentHarness;
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, StatusColorStyle,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, StatusColorStyle};
 use crate::ai::agent_conversations_model::entry::PrincipalType;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentRunDisplayStatus, TaskFetchError,
@@ -45,8 +43,8 @@ use crate::ai::agent_management::details_action_buttons::{
     ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
 };
 use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, OpenedFrom};
+use crate::ai::ambient_agents::cancel_task_with_toast;
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-use crate::ai::ambient_agents::{AmbientAgentTaskId, cancel_task_with_toast};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::view_util::{
@@ -65,9 +63,7 @@ use crate::server::server_api::ai::AmbientAgentTask;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::util::time_format::{format_approx_duration_from_now, human_readable_precise_duration};
 use crate::view_components::DismissibleToast;
@@ -80,8 +76,12 @@ use crate::view_components::copyable_text_field::{
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
 use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const FIELD_SPACING: f32 = 16.0;
 const HEADER_SPACING: f32 = 12.0;
@@ -2169,7 +2169,9 @@ impl View for ConversationDetailsPanel {
         content.add_child(
             Container::new(
                 Container::new(Empty::new().finish())
-                    .with_border(Border::top(1.).with_border_fill(internal_colors::neutral_2(theme)))
+                    .with_border(
+                        Border::top(1.).with_border_fill(internal_colors::neutral_2(theme)),
+                    )
                     .finish(),
             )
             .with_margin_bottom(FIELD_SPACING)

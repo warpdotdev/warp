@@ -7,8 +7,6 @@ use warpui::{App, AppContext, SingletonEntity, ViewContext};
 
 use super::super::{AIBlockMetadata, RichContentMetadata, RichContentType};
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{AIAgentInput, ServerOutputId, UserQueryMode};
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::block::cli_controller::UserTakeOverReason;
@@ -27,6 +25,8 @@ use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::{CLIAgent, Event};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 use warp_features::FeatureFlag;
 
 struct PendingAIBlockModel {

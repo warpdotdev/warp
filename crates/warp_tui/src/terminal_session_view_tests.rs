@@ -6,6 +6,7 @@ use std::time::Duration;
 use ::settings::Setting as _;
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::NaiveDate;
 use instant::Instant;
 use string_offset::CharOffset;
@@ -21,21 +22,20 @@ use warp::terminal::model::session::SessionInfo;
 use warp::terminal::model::session::command_executor::LocalCommandExecutor;
 use warp::terminal::shell::ShellType;
 use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentExchangeId, AIAgentInput,
-    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo, AIAgentTodoList,
-    AIBlockModel, AIBlockOutputStatus, AIConversationAutoexecuteMode, AIConversationId,
-    AIRequestType, AgentViewEntryOrigin, AskUserQuestionItem, AskUserQuestionOption,
-    AskUserQuestionType, BlockPadding, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
-    ChargeUnit, ConversationStatus, ConversationUsageTotals, Harness, InputTypeAutoDetectionSource,
-    LLMId, LLMPreferences, LinkedWorkflowData, LongRunningCommandControlState, MessageId,
-    OutputStatusUpdateCallback, ParsedSlashCommandInput, PtyIntent, PtyIntentEvent,
-    ResolvedTeamScope, ServerOutputId, Session, Shared, SizeInfo, SizeUpdate,
-    SlashCommandDataSource as _, SlashCommandKind, TaskId, TranscriptScope, TuiMcpAction,
-    TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers, TuiUpArrowHistoryItemKind,
-    UserTakeOverReason, UserWorkspaces, WarpConfig, WarpConfigUpdateEvent,
-    export_conversation_markdown, forkable_tui_conversation_for_test, queue_tui_permission_action,
-    register_tui_session_view_test_singletons, set_tui_default_team_admin_for_test,
-    set_tui_workspace_teams_for_test, slash_commands,
+    AIAgentAction, AIAgentActionType, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
+    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo, AIAgentTodoList, AIBlockModel,
+    AIBlockOutputStatus, AIConversationAutoexecuteMode, AIRequestType, AgentViewEntryOrigin,
+    AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType, BlockPadding,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ChargeUnit, ConversationStatus,
+    ConversationUsageTotals, Harness, InputTypeAutoDetectionSource, LLMId, LLMPreferences,
+    LinkedWorkflowData, LongRunningCommandControlState, MessageId, OutputStatusUpdateCallback,
+    ParsedSlashCommandInput, PtyIntent, PtyIntentEvent, ResolvedTeamScope, ServerOutputId, Session,
+    Shared, SizeInfo, SizeUpdate, SlashCommandDataSource as _, SlashCommandKind, TranscriptScope,
+    TuiMcpAction, TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers,
+    TuiUpArrowHistoryItemKind, UserTakeOverReason, UserWorkspaces, WarpConfig,
+    WarpConfigUpdateEvent, export_conversation_markdown, forkable_tui_conversation_for_test,
+    queue_tui_permission_action, register_tui_session_view_test_singletons,
+    set_tui_default_team_admin_for_test, set_tui_workspace_teams_for_test, slash_commands,
 };
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;

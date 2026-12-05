@@ -35,7 +35,6 @@ use warpui::{
 };
 
 use crate::AgentModeEntrypoint;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationNavigationSubject,
     AgentConversationsModel, AgentConversationsModelEvent, AgentManagementFilters, ArtifactFilter,
@@ -94,6 +93,7 @@ use crate::workspace::{
     ForkedConversationDestination, RestoreConversationLayout, ToastStack, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 

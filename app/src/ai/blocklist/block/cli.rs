@@ -46,9 +46,7 @@ use super::view_impl::common::{
 };
 use super::view_impl::output::are_all_text_sections_empty;
 use super::{EmbeddedCodeEditorView, SecretRedactionState, TableSectionHandles};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::icons::yellow_stop_icon;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
     AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentPtyWriteMode,
     AIAgentText, AIAgentTextSection, CancellationReason, ProgrammingLanguage, WebSearchStatus,
@@ -83,7 +81,6 @@ use crate::terminal::input::SET_INPUT_MODE_TERMINAL_ACTION_NAME;
 use crate::terminal::model::block::BlockId;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::{ShellLaunchData, TerminalModel};
-use warp_core::ui::icons::Icon;
 use crate::util::link_detection::{DetectedLinksState, detect_links};
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
@@ -95,7 +92,10 @@ use crate::view_components::compactible_action_button::{
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::WorkspaceAction;
 use crate::{BlocklistAIHistoryModel, ToastStack};
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 const MENU_WIDTH: f32 = 200.0;
 const MAX_HEIGHT: f32 = 320.0;
 const MIN_RESIZABLE_WIDTH: f32 = 360.0;

@@ -40,7 +40,6 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
@@ -68,6 +67,7 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::warp_managed_paths_watcher::warp_managed_mcp_config_path;
+use ai_types::AmbientAgentTaskId;
 
 #[test]
 fn test_normalize_single_cli_server() {

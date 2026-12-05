@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use session_sharing_protocol::common::ParticipantId;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use ai_types::AmbientAgentTaskId;
 
 /// A shared-session-injected prompt queued for a task whose CLI-harness session is registered
 /// (see `LocalAgentTaskSyncModel::register_cli_session`) but hasn't started a live PTY yet.

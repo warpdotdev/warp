@@ -6,8 +6,8 @@ use warp_multi_agent_api as api;
 use warpui::{App, SingletonEntity};
 
 use super::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, ConversationDriver,
-    ConversationStatus, ConversationUsageTotals, RecordingSpanStatus, RestoreConversationError,
+    AIConversation, AIConversationAutoexecuteMode, ConversationDriver, ConversationStatus,
+    ConversationUsageTotals, RecordingSpanStatus, RestoreConversationError,
     artifact_from_fork_proto, footer_model_token_usage,
 };
 use crate::ai::artifacts::Artifact;
@@ -18,6 +18,7 @@ use crate::network::NetworkStatus;
 use crate::server::server_api::ServerApiProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::AIConversationId;
 use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
 
 fn restored_conversation(conversation_data: Option<AgentConversationData>) -> AIConversation {

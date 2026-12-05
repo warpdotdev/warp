@@ -4,7 +4,7 @@ pub mod transaction;
 use std::collections::{HashMap, HashSet};
 
 use ai::skills::SkillPathOrigin;
-pub use ai_types::TaskId;
+use ai_types::TaskId;
 use anyhow::Context as _;
 use field_mask::{FieldMaskError, FieldMaskOperation};
 use helper::{MessageExt, SubagentExt, ToolCallExt};

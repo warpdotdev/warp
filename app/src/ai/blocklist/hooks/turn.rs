@@ -49,11 +49,12 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_turn_stop};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
+use ai_types::AIConversationId;
 
 /// How much longer than its hooks' timeout a run exit waits for an ended turn's stop, which
 /// covers the time between the status change and the dispatch's start.

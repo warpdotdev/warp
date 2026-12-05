@@ -34,9 +34,9 @@ pub use super::presigned_upload::UploadBody;
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::server::graphql::{get_request_context, get_user_facing_error_message};
+use ai_types::AmbientAgentTaskId;
 
 /// A presigned upload target returned by the server.
 #[serde_with::serde_as]

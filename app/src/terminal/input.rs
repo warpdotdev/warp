@@ -152,14 +152,10 @@ use super::{
 #[allow(unused_imports)]
 use crate::ASSETS;
 use crate::ai::AIRequestUsageModel;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentContext, AIAgentExchangeId, CancellationReason, EntrypointType, ImageContext,
-};
+use crate::ai::agent::{AIAgentContext, AIAgentExchangeId, CancellationReason, ImageContext};
 use crate::ai::agent_conversations_model::{
     AgentConversationNavigationSubject, AgentConversationsModel,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::HandoffEntryPoint;
 use crate::ai::attachment_utils::MAX_ATTACHMENT_SIZE_BYTES;
 use crate::ai::block_context::BlockContext;
@@ -329,7 +325,6 @@ use crate::terminal::view::{
     AIQueryRouting, CodeDiffAction, file_attach_allowed_for_shared_session,
     resolve_ai_query_routing, resolve_ambient_agent_task_id,
 };
-use warp_core::ui::icons::Icon;
 use crate::user_config::WarpConfig;
 use crate::util::bindings::{self, CustomAction, keybinding_name_to_normalized_string};
 #[cfg(feature = "local_fs")]
@@ -363,10 +358,14 @@ use crate::workspaces::user_workspaces::{
 };
 #[allow(unused_imports)]
 use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::EntrypointType;
 use warp_core::channel::{Channel, ChannelState};
 #[allow(unused_imports)]
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 
 /// Drop target data for dropping content on the [`Input`].
@@ -2024,7 +2023,7 @@ enum TaskAttachmentUploadOutcome {
 async fn upload_pending_attachments_to_task(
     ai_client: Arc<dyn AIClient>,
     server_api: Arc<ServerApi>,
-    task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+    task_id: ai_types::AmbientAgentTaskId,
     pending_attachments: Vec<PendingAttachment>,
 ) -> anyhow::Result<Vec<TaskAttachmentUploadOutcome>> {
     let n = pending_attachments.len();
@@ -15232,7 +15231,7 @@ impl Input {
     /// during startup.
     fn upload_files_then_submit_cloud_followup(
         &mut self,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         prompt: String,
         pending_attachments: Vec<PendingAttachment>,
         ctx: &mut ViewContext<Self>,
@@ -15345,7 +15344,7 @@ impl Input {
     /// with the resulting `FileReference` attachments appended.
     #[allow(clippy::too_many_arguments)]
     fn upload_files_then_send_prompt(
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         server_conversation_token: Option<
             session_sharing_protocol::common::ServerConversationToken,
         >,

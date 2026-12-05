@@ -14,11 +14,9 @@ use super::{
     ActionResult, AnyActionExecution, BlockSelector, ExecuteActionInput, ShellCommandExecutor,
     ShellCommandExecutorEvent, ShellRecoveryResult,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    ReadShellCommandOutputResult, RequestCommandOutputResult, ShellCommandDelay, ShellCommandError,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadShellCommandOutputResult,
+    RequestCommandOutputResult, ShellCommandDelay, ShellCommandError,
     TransferShellCommandControlToUserResult,
 };
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
@@ -29,6 +27,9 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 
 #[test]
 fn polling_snapshot_exposes_continuation_prompt_and_cursor() {

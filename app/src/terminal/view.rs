@@ -211,21 +211,21 @@ use super::{CLIAgent, GridType, cli_agent, should_right_click_paste};
 #[cfg(any(test, feature = "integration_tests"))]
 use crate::ai::agent::UserQueryMode;
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::todos::popup::{AgentTodosPopupEvent, AgentTodosPopupView};
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionType, AIAgentCitation, AIAgentContext, AIAgentExchangeId,
-    AIAgentInput, AIAgentOutputStatus, AIAgentPtyWriteMode, AIAgentTextSection,
-    AgentReviewCommentBatch, CancellationReason, FileLocations, FinishedAIAgentOutput,
-    PassiveCodeDiffEntry, PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError,
-    ServerOutputId, ShellCommandCompletedTrigger,
+    AIAgentActionType, AIAgentCitation, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutputStatus, AIAgentPtyWriteMode, AIAgentTextSection, AgentReviewCommentBatch,
+    CancellationReason, FileLocations, FinishedAIAgentOutput, PassiveCodeDiffEntry,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, ServerOutputId,
+    ShellCommandCompletedTrigger,
 };
 #[cfg(feature = "local_fs")]
 use crate::ai::agent::{CurrentHead, DiffBase};
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::ambient_agents::{
-    AmbientAgentTaskId, AmbientConversationStatus, conversation_output_status_from_conversation,
+    AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::blocklist::agent_view::agent_input_footer::toolbar_item::AgentToolbarItemKind;
 use crate::ai::blocklist::agent_view::orchestration_conversation_links::pane_group_id_containing_terminal_view;
@@ -526,15 +526,12 @@ use crate::terminal::{
     shell::ShellType,
     terminal_size_element::TerminalSizeElement,
 };
-use warp_core::ui::theme::WarpTheme;
 use crate::throttle::throttle;
-use warp_core::ui::icons::{self};
 use crate::util::bindings::{
     CustomAction, custom_tag_to_keystroke, keybinding_name_to_display_string,
     keybinding_name_to_keystroke, set_custom_keybinding,
 };
 use crate::util::clipboard::clipboard_content_with_escaped_paths;
-use warp_core::ui::color::darken;
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::{EditorSettings, settings::EditorLayout};
 #[cfg(feature = "local_fs")]
@@ -561,10 +558,16 @@ use crate::{
     AIAgentActionResultType, AIRequestUsageModel, ActiveSession as WindowActiveSession,
     send_telemetry_sync_from_ctx,
 };
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 use warp_core::safe_error;
 use warp_core::safe_warn;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::color::darken;
+use warp_core::ui::icons::{self};
+use warp_core::ui::theme::WarpTheme;
 use warp_features::FeatureFlag;
 
 lazy_static! {
@@ -24035,11 +24038,12 @@ impl TerminalView {
             RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
         };
 
-        use crate::ai::agent::task::TaskId;
         use crate::ai::agent::{
-            AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentOutput, AIAgentOutputMessage,
-            AIAgentText, AIAgentTextSection, MessageId,
+            AIAgentAction, AIAgentActionType, AIAgentOutput, AIAgentOutputMessage, AIAgentText,
+            AIAgentTextSection, MessageId,
         };
+        use ai_types::AIAgentActionId;
+        use ai_types::TaskId;
 
         let request = RunAgentsRequest {
             delegated_github_coauthor_user_uid: None,

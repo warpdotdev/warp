@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::settings::Setting;
+use ai_types::{AIAgentActionId, AIConversationId};
 use async_channel::Sender;
 use instant::Instant;
 use parking_lot::FairMutex;
@@ -20,9 +21,9 @@ use warp::settings::{
 #[cfg(feature = "voice_input")]
 use warp::tui_export::slash_commands;
 use warp::tui_export::{
-    AIAgentActionId, AIAgentContext, AIAgentExchangeId, AIAgentPtyWriteMode, AIConversation,
-    AIConversationAutoexecuteMode, AIConversationId, AcceptSlashCommandOrSavedPrompt,
-    ActiveSession, ActiveSessionEvent, AfterBlockCompletedEvent, AgentConversationEntryId,
+    AIAgentContext, AIAgentExchangeId, AIAgentPtyWriteMode, AIConversation,
+    AIConversationAutoexecuteMode, AcceptSlashCommandOrSavedPrompt, ActiveSession,
+    ActiveSessionEvent, AfterBlockCompletedEvent, AgentConversationEntryId,
     AgentConversationListEntryState, AgentConversationsModel, AgentInteractionMetadata,
     AgentViewEntryOrigin, Appearance, BlockId, BlockType, BlocklistAIActionEvent,
     BlocklistAIActionModel, BlocklistAIContextModel, BlocklistAIController,

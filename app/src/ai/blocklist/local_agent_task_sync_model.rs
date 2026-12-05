@@ -14,15 +14,16 @@ use super::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, LocalChildRestorationStatus,
+    AIConversation, ConversationStatus, LocalChildRestorationStatus,
 };
 use crate::ai::agent::{AIAgentOutputStatus, FinishedAIAgentOutput, RenderableAIError};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskStatusUpdate};
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionStatus, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 /// Syncs locally-owned conversation state to the server `ai_tasks` row via
 /// `AIClient::update_agent_task`. This includes task state, status message,

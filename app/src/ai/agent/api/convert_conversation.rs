@@ -25,9 +25,8 @@ use crate::ai::agent::api::convert_from::{
     convert_user_query_mode,
 };
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ServerAIConversationMetadata, update_todo_list_from_todo_op,
+    AIConversation, ServerAIConversationMetadata, update_todo_list_from_todo_op,
 };
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
     AIAgentActionResult, AIAgentActionResultType, AIAgentContext, AIAgentExchange,
@@ -46,9 +45,11 @@ use crate::ai::agent::{
 use crate::ai::block_context::BlockContext;
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::ai::llms::LLMId;
-use crate::ai_assistant::execution_context::{WarpAiExecutionContext, WarpAiOsContext};
 use crate::terminal::model::block::BlockId;
 use crate::terminal::model::terminal_model::BlockIndex;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 
 /// How to restore a conversation from the cloud.
 pub enum RestorationMode {

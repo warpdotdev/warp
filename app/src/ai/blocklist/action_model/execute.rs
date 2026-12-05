@@ -91,13 +91,11 @@ use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonE
 
 use self::search_codebase::SearchCodebaseExecutor;
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, AIAgentActionTypeDiscriminants, CancellationReason, FileContext,
-    FileLocations, ReadFilesFailedFile, ServerOutputId,
+    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
+    AIAgentActionTypeDiscriminants, CancellationReason, FileContext, FileLocations,
+    ReadFilesFailedFile, ServerOutputId,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::hooks::pre_tool::{self, PendingDispatch, PreToolLookup};
 use crate::ai::blocklist::hooks::tool_result;
@@ -117,6 +115,9 @@ use crate::util::image::{
     ProcessImageResult, is_supported_image_mime_type, process_image_for_agent,
 };
 use crate::workspaces::user_workspaces::TeamContextResolver;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 #[cfg(feature = "local_fs")]
 use warp_util::file_type::is_binary_file;
 

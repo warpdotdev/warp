@@ -12,7 +12,6 @@ use warpui_core::r#async::BoxFuture;
 
 use super::workflows::{WorkflowIdentity, WorkflowSearchItem};
 use crate::ai::AIRequestUsageModel;
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::ai_assistant::{AI_ASSISTANT_LOGO_COLOR, GenerateCommandsFromNaturalLanguageError};
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::search::data_source::{Query, QueryResult};
@@ -23,12 +22,13 @@ use crate::search::mixer::{
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::server::server_api::ai::AIClient;
-use warp_core::ui::color::blend::Blend;
-use warp_core::ui::icons::Icon as UIIcon;
-use warp_core::ui::color::ContrastingColor;
-use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use crate::workflows::{AIWorkflowOrigin, WorkflowSource, WorkflowType};
+use ai_types::WarpAiExecutionContext;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
+use warp_core::ui::icons::Icon as UIIcon;
 use warp_features::FeatureFlag;
 
 const OPEN_WARP_AI_ITEM_BODY_TEXT: &str = "Ask Warp AI for command suggestions";

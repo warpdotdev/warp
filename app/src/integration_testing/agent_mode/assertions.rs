@@ -9,7 +9,7 @@ use warpui::{EntityId, SingletonEntity as _, integration_assert};
 
 use super::llm_judge::{LLMJudge, LLMJudgeConfig};
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
     AIAgentActionResultType, AIAgentActionType, AIAgentExchange, AIAgentInput,
@@ -19,6 +19,7 @@ use crate::ai::agent::{
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::integration_testing::view_getters::terminal_view;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use ai_types::AIConversationId;
 
 type TextAssertion = Box<dyn Fn(&str) -> bool + 'static>;
 type ActionAssertion = Box<dyn Fn(&AIAgentActionType) -> bool + 'static>;

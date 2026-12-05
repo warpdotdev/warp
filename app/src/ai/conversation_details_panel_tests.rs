@@ -9,7 +9,7 @@ use warpui::{App, EntityId, SingletonEntity};
 use super::{ConversationDetailsData, ConversationDetailsPanel, PanelMode};
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ServerAIConversationMetadata,
+    AIAgentHarness, AIConversation, ServerAIConversationMetadata,
 };
 use crate::ai::ambient_agents::task::{
     AgentConfigSnapshot, HarnessConfig, RequestUsage, TaskPrincipalInfo,
@@ -20,6 +20,7 @@ use crate::auth::UserUid;
 use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use crate::server::ids::ServerId;
 use crate::workspaces::user_profiles::UserProfileWithUID;
+use ai_types::AIConversationId;
 
 fn create_test_task(task_id: &str) -> AmbientAgentTask {
     let now = Utc::now();

@@ -15,9 +15,7 @@ use crate::ai::ambient_agents::task::{
     AgentConfigSnapshot, HarnessConfig, TaskPrincipalInfo, TaskScope, TaskStatusErrorCode,
     TaskStatusMessage,
 };
-use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-};
+use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::auth::user::TEST_USER_UID;
 use crate::auth::{AuthStateProvider, UserUid};
@@ -32,6 +30,7 @@ use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
+use ai_types::AmbientAgentTaskId;
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

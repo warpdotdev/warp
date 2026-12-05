@@ -12,9 +12,9 @@ use warp_errors::report_error;
 pub(crate) const MAX_ATTACHMENT_SIZE_BYTES: usize = 10 * 1024 * 1024;
 
 use crate::ai::agent::AIAgentAttachment;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::AIClient;
 use crate::terminal::model::BlockId;
+use ai_types::AmbientAgentTaskId;
 
 /// Returns the per-session directory for downloading file attachments,
 /// based on the agent's working directory.

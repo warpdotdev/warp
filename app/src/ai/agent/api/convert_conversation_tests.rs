@@ -5,13 +5,12 @@ use warp_multi_agent_api as api;
 
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::api::convert_conversation::*;
-use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversationId, ServerAIConversationMetadata,
-};
+use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent::{AIAgentInput, UserQueryMode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use crate::server::ids::ServerId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 use persistence::model::ConversationUsageMetadata;
 
 #[test]
@@ -238,7 +237,7 @@ fn set_server_metadata_with_zero_usage_keeps_footer_usage_hidden() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_transfer_control_snapshot() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -293,7 +292,7 @@ fn test_convert_tool_call_result_to_input_transfer_control_snapshot() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_upload_artifact_success() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -344,7 +343,7 @@ fn test_convert_tool_call_result_to_input_upload_artifact_success() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_upload_artifact_missing_result_is_error() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -377,7 +376,7 @@ fn test_convert_tool_call_result_to_input_upload_artifact_missing_result_is_erro
 
 #[test]
 fn test_convert_tool_call_result_to_input_transfer_control_cancelled() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let original_tool_call = api::message::ToolCall {
         tool_call_id: "tool_call".to_string(),

@@ -36,7 +36,7 @@ fn pi_remote_child_forwards_auth_and_model_without_computer_use() {
                 model_id: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -121,7 +121,7 @@ fn prepared_remote_request_matches_gui_wire_semantics() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -234,7 +234,7 @@ fn repo_qualified_skill_spec_resolves_into_runtime_skills() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -288,7 +288,7 @@ fn missing_repo_qualified_skill_reports_repository_and_reason() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };

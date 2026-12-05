@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use warp_errors::report_error;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{LifecycleEventType, StartAgentExecutionMode};
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::server::team_scope::RequestTeamScope;
+use ai_types::AIConversationId;
 pub const TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR: &str =
     "The window's team changed before the child agent could start. Run the orchestration again.";
 

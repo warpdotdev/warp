@@ -1,12 +1,12 @@
 use settings::Setting as _;
-use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::AgentNotificationsModel;
 use crate::BlocklistAIHistoryModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent_management::notifications::{
     NotificationCategory, NotificationFilter, NotificationOrigin, NotificationSourceAgent,
 };
@@ -15,6 +15,7 @@ use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::settings::AISettings;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::test_util::settings::initialize_settings_for_tests;
+use ai_types::AIConversationId;
 
 fn setup_app(
     app: &mut App,

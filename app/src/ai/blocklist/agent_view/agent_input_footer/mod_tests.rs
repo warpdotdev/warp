@@ -9,7 +9,6 @@ use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::{AmbientAgentTask, AmbientAgentTaskState, TaskPrincipalInfo};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::{InputConfig, InputType};
@@ -27,6 +26,7 @@ use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
+use ai_types::AmbientAgentTaskId;
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

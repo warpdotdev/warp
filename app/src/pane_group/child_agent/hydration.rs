@@ -5,9 +5,9 @@ use warpui::{SingletonEntity, ViewContext};
 
 use super::materialization::{ChildPaneMaterialization, decide_child_pane_materialization};
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId};
+use crate::ai::ambient_agents::AmbientAgentTask;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::history_model::CloudConversationData;
@@ -20,6 +20,8 @@ use crate::terminal::view::{
     CompletedChildPresentation, ConversationAccess, completed_child_conversation_access,
     completed_child_presentation,
 };
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 impl PaneGroup {
     /// Materializes the pane for a placeholder child conversation from its

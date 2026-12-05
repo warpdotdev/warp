@@ -49,9 +49,9 @@ use crate::editor::position_id_for_first_cursor;
 use crate::editor::view::AutosuggestionLocation;
 use crate::settings::CursorDisplayType;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 
 // Similar to the terminal::model::ansi::CursorShape, this Editor Element has different cursor
 // shapes. However, this element doesn't implement all the same variants, so we don't share that

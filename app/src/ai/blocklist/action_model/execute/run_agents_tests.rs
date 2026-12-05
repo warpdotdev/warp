@@ -12,7 +12,6 @@ use warpui::{App, Entity, EntityId, ModelHandle};
 
 use super::*;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::task::TaskId;
 use crate::ai::blocklist::hooks::test_utils::mock_active_session;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, BlocklistAIPermissions, StartAgentExecutorEvent, StartAgentRequest,
@@ -39,6 +38,7 @@ use crate::workspaces::user_workspaces::{
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, LaunchMode,
 };
+use ai_types::TaskId;
 use warp_core::ui::appearance::Appearance;
 
 struct RunAgentsTestState {

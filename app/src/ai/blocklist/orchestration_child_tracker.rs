@@ -42,7 +42,8 @@ use crate::ai::agent::conversation::ConversationStatus;
 // without installing the full model singleton graph.
 #[cfg(not(test))]
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
+use ai_types::AmbientAgentTaskId;
 
 /// Every way a child run can become known funnels into
 /// [`OrchestrationChildTracker::observe_child`].

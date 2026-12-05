@@ -29,7 +29,6 @@ use warpui::{
 };
 
 use crate::ai::active_agent_views_model::{ActiveAgentViewsModel, ConversationOrTaskId};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::agent_view::{
     AgentViewController, AgentViewEntryOrigin, ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
     ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
@@ -52,6 +51,7 @@ use crate::ui_components::icon_with_status::{
     CIRCLE_RATIO, IconWithStatusVariant, render_icon_with_status,
 };
 use crate::util::time_format::format_approx_duration_from_now_utc;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 
 const CLOUD_AGENT_DOCS_URL: &str = "https://docs.warp.dev/platform/";

@@ -1,7 +1,7 @@
 use warp_graphql::ai::AgentTaskState;
 
 use super::{LocalTaskUpdate, LocalTaskUpdateQueue};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use ai_types::AmbientAgentTaskId;
 
 fn task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440a00".parse().unwrap()

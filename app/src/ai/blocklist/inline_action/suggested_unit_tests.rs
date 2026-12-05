@@ -17,21 +17,22 @@ use warpui::{
 };
 
 use crate::TelemetryEvent;
-use crate::ai::agent::{AIAgentActionId, AIIdentifiers};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::predict::prompt_suggestions::{
     ACCEPT_PROMPT_SUGGESTION_KEYBINDING, REJECT_PROMPT_SUGGESTION_KEYSTROKE,
 };
 use crate::server::telemetry::ToggleCodeSuggestionsSettingSource;
 use crate::settings::AISettings;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, MEDIUM_SIZE_SWITCH_THRESHOLD, render_compact_and_regular_button_rows,
 };
+use ai_types::AIAgentActionId;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const ACCEPT_LABEL: &str = "Generate tests";
 const CANCEL_LABEL: &str = "Dismiss";

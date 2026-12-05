@@ -13,14 +13,11 @@ use super::{
     LocalAgentTaskSyncModel, classify_renderable_error, map_cli_session_status,
     map_conversation_status,
 };
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, TaskSyncMode,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, TaskSyncMode};
 use crate::ai::agent::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutputStatus, FinishedAIAgentOutput,
     RenderableAIError, TransientNetworkErrorKind,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::llms::LLMId;
 use crate::server::server_api::ai::{AIClient, MockAIClient, TaskStatusUpdate};
 use crate::terminal::CLIAgent;
@@ -29,6 +26,8 @@ use crate::terminal::cli_agent_sessions::{
     BlockedSource, CLIAgentInputState, CLIAgentSession, CLIAgentSessionStatus,
     CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 /// Helper to assert a (state, Option<TaskStatusUpdate>) tuple.
 fn assert_update(

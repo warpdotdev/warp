@@ -30,7 +30,6 @@ use super::view_impl::common::{
 };
 use crate::BlocklistAIHistoryModel;
 use crate::ai::AgentTip;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
     AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessageType, CancellationReason,
     OutputModelInfo, SummarizationType, icons,
@@ -69,6 +68,7 @@ use crate::terminal::{
     TOGGLE_HIDE_CLI_RESPONSES_KEYBINDING, TOGGLE_QUEUE_NEXT_PROMPT_KEYBINDING, TerminalModel,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_app_ctx;
 
 pub fn init(app: &mut AppContext) {

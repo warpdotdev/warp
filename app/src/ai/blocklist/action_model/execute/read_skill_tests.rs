@@ -8,9 +8,9 @@ use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use tempfile::TempDir;
-use warp_util::host_id::HostId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
+use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
@@ -18,18 +18,18 @@ use warpui::{App, ModelHandle};
 use watcher::HomeDirectoryWatcher;
 
 use super::*;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, ReadSkillRequest,
-    ReadSkillResult,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadSkillRequest, ReadSkillResult,
 };
-use crate::ai::blocklist::action_model::AIConversationId;
 use crate::ai::skills::{BundledSkillActivation, SkillManager};
 use crate::settings::AISettings;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{BootstrapSessionType, SessionId, SessionInfo, Sessions};
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::warp_managed_paths_watcher::WarpManagedPathsWatcher;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 
 fn initialize_app(app: &mut App) {
     app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

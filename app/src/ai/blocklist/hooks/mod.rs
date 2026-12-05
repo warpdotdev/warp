@@ -52,14 +52,15 @@ use self::session::SessionStarts;
 use self::stream::StreamObserverState;
 use self::tool_result::ShellCompletions;
 use self::turn::TurnStops;
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::{AIConversationId, ConversationDriver};
+use crate::ai::agent::conversation::ConversationDriver;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 #[cfg(feature = "local_tty")]
 use crate::process_environment::InitialProcessEnvironment;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_shell::LocalShellState;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 /// Which kind of headless run this process is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

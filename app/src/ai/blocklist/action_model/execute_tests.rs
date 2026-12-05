@@ -244,7 +244,6 @@ mod hooks {
         BlocklistAIActionExecutor, BlocklistAIActionExecutorEvent, NotExecutedReason,
         TryExecuteResult,
     };
-    use crate::ai::agent::conversation::AIConversationId;
     use crate::ai::agent::{AIAgentAction, AIAgentActionResult, AIAgentActionResultType};
     use crate::ai::blocklist::RecordingController;
     use crate::ai::blocklist::hooks::pre_tool::{PreToolHookState, cached_state};
@@ -256,6 +255,7 @@ mod hooks {
     use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
     use crate::terminal::model::terminal_model::TerminalModel;
     use crate::workspaces::user_workspaces::UserWorkspaces;
+    use ai_types::AIConversationId;
 
     /// Executor events in the order they were emitted, reduced to strings so sequences can be
     /// compared across runs.

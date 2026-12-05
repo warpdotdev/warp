@@ -11,17 +11,17 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, Element, EntityId, SingletonEntity, ViewHandle};
 
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::block::DirectoryContext;
 use crate::ai::blocklist::{
     get_ai_block_overflow_menu_element_position_id, get_attached_blocks_chip_element_position_id,
 };
 use crate::terminal::block_list_element::render_hoverable_block_button;
 use crate::terminal::view::{TerminalAction, WARP_PROMPT_HEIGHT_LINES};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 /// Data required to render the AI block header.
 pub(super) struct Props<'a> {

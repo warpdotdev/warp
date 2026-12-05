@@ -8,12 +8,13 @@ use session_sharing_protocol::common::ParticipantId;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, ViewContext};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutput, CancellationReason, PassiveSuggestionTrigger,
-    PassiveSuggestionTriggerType, RenderableAIError, ServerOutputId, Shared,
+    RenderableAIError, ServerOutputId, Shared,
 };
 use crate::ai::llms::LLMId;
+use ai_types::AIConversationId;
+use ai_types::PassiveSuggestionTriggerType;
 
 #[derive(Debug, Clone, Copy)]
 pub enum PassiveRequestType {
@@ -224,15 +225,14 @@ pub mod testing {
     use warpui::{AppContext, ViewContext};
 
     use super::{AIBlockModel, AIBlockOutputStatus, OutputStatusUpdateCallback};
-    use crate::ai::agent::conversation::AIConversationId;
     use crate::ai::agent::{
         AIAgentInput, AIAgentOutput, CancellationReason, ServerOutputId, Shared,
     };
     use crate::ai::blocklist::AIBlock;
-    use crate::ai::blocklist::model::{
-        AIRequestType, PassiveRequestType, PassiveSuggestionTriggerType,
-    };
+    use crate::ai::blocklist::model::{AIRequestType, PassiveRequestType};
     use crate::ai::llms::LLMId;
+    use ai_types::AIConversationId;
+    use ai_types::PassiveSuggestionTriggerType;
 
     /// The output shape a [`FakeAIBlockModel`] reports, mirroring the streaming,
     /// successful, and cancelled states of a live block.

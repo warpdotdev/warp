@@ -16,7 +16,7 @@ use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext};
 
 use super::DEFAULT_AI_BLOCK_HEIGHT;
 use super::blocklist_filter::exchanges_for_blocklist;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentExchange, AIAgentExchangeId,
     AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, CreateDocumentsRequest,
@@ -53,6 +53,7 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
+use ai_types::AIConversationId;
 use persistence::model::AgentConversationData;
 
 /// Describes restore-context setup state for directory reconciliation and hinting.
@@ -88,7 +89,7 @@ pub enum ConversationRestorationInNewPaneType {
         should_use_live_appearance: bool,
         /// The ambient agent task ID, if this is an ambient agent conversation.
         /// Used to display the session ended tombstone.
-        ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+        ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
     },
 
     /// Fork an existing conversation into this new pane.

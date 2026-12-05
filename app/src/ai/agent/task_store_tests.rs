@@ -5,7 +5,7 @@ use chrono::Local;
 use uuid::Uuid;
 
 use super::TaskStore;
-use crate::ai::agent::task::{Task, TaskId};
+use crate::ai::agent::task::Task;
 use crate::ai::agent::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
@@ -13,6 +13,7 @@ use crate::ai::agent::{
 };
 use crate::ai::llms::LLMId;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_subagent_tool_call_message};
+use ai_types::TaskId;
 
 fn create_test_exchange() -> AIAgentExchange {
     AIAgentExchange {

@@ -5,7 +5,6 @@ use warp_graphql::object_permissions::AccessLevel;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
@@ -36,6 +35,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::{LaunchMode, TuiEntryPoint};
+use ai_types::AIConversationId;
 
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.

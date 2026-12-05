@@ -4,9 +4,7 @@ use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
 use crate::LaunchMode;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionResultType};
+use crate::ai::agent::{AIAgentAction, AIAgentActionResultType};
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::AskUserQuestionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
@@ -19,6 +17,9 @@ use crate::server::sync_queue::SyncQueue;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 
 fn build_action(action_id: &str) -> AIAgentAction {
     AIAgentAction {

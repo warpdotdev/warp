@@ -10,7 +10,7 @@ use thiserror::Error;
 use warp_features::FeatureFlag;
 use warpui::{Entity, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
+use ai_types::AIConversationId;
 
 /// Returns whether computer-use video recording is available on the current platform.
 ///

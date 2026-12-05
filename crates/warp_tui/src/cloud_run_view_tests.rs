@@ -1,6 +1,5 @@
-use warp::tui_export::{
-    AmbientAgentTaskId, BlocklistAIHistoryModel, CloudAgentStartupBlocker, ConversationStatus,
-};
+use ai_types::AmbientAgentTaskId;
+use warp::tui_export::{BlocklistAIHistoryModel, CloudAgentStartupBlocker, ConversationStatus};
 use warp_core::ui::appearance::Appearance;
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, SingletonEntity as _};

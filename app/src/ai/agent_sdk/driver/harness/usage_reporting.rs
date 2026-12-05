@@ -14,11 +14,11 @@ use warpui::r#async::{FutureExt as _, Timer};
 use warpui::duration_with_jitter;
 
 use super::transcript_persistence::UploadedTranscriptUsage;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{
     HarnessUsageCapability, HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus,
 };
+use ai_types::AmbientAgentTaskId;
 
 const MAX_PUBLICATION_ATTEMPTS: usize = 3;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);

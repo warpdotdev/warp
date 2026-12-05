@@ -29,7 +29,6 @@ use super::artifact_upload::{
     FileArtifactUploadRequest, FileArtifactUploader, file_size_and_prefix_for_path,
 };
 use super::common::set_ambient_task_context_from_run_id;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{
@@ -38,6 +37,7 @@ use crate::server::server_api::harness_support::{
 };
 use crate::server::server_api::presigned_upload::{FileUploadBody, upload_to_target};
 use crate::util::image::{MIME_SNIFF_BYTES, infer_mime_type};
+use ai_types::AmbientAgentTaskId;
 
 /// Run harness-support commands.
 pub fn run(

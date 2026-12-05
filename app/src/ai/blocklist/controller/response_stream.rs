@@ -14,7 +14,6 @@ use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_output};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
 use crate::network::NetworkStatus;
 use crate::server::retry_strategies::backoff_after_attempts;
@@ -22,6 +21,7 @@ use crate::server::server_api::{AIApiError, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
 #[cfg(test)]
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
 
 /// Maximum number of recovery attempts spent on one request before the failure is

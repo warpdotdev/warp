@@ -5,11 +5,12 @@ use indexmap::IndexMap;
 use warp_multi_agent_api as api;
 use warp_util::hashed::Hashed;
 
+use super::task::Task;
 use super::task::helper::{MessageExt, ToolCallExt};
-use super::task::{Task, TaskId};
 use super::{AIAgentExchange, AIAgentExchangeId, AIAgentOutputMessageType, MessageId};
 use crate::ai::agent::{AIAgentContext, AIAgentInput};
 use crate::ai::skills::SkillDescriptor;
+use ai_types::TaskId;
 
 #[derive(Debug, Clone)]
 struct ExchangeRef {
@@ -457,7 +458,7 @@ impl TaskStore {
 #[cfg(test)]
 mod testing {
     use super::TaskStore;
-    use crate::ai::agent::task::TaskId;
+    use ai_types::TaskId;
 
     impl TaskStore {
         pub fn contains(&self, task_id: &TaskId) -> bool {

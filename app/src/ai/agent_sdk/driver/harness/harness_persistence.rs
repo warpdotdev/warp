@@ -11,9 +11,9 @@ use super::save_coordinator::{SaveCoordinator, SaveOperation, final_save_budget}
 use super::transcript_persistence::UploadedTranscriptUsage;
 use super::usage_reporting::{CaptureIdentity, UsageReporter};
 use super::{AgentDriver, HarnessRunner, SavePoint};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessUsageCapability;
+use ai_types::AmbientAgentTaskId;
 
 pub(crate) struct PersistenceOutcome {
     // Transcript and block persistence determine save success. Usage publication is best-effort

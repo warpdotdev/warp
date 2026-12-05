@@ -54,7 +54,6 @@ use crate::terminal::shared_session::permissions_manager::{
     SessionPermissionsEvent, SessionPermissionsManager,
 };
 use crate::ui_components::buttons::icon_button_with_color;
-use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::word_block_editor::{
     WordBlockEditorStyles, WordBlockEditorView, WordBlockEditorViewEvent, WordBlockLayout,
@@ -63,6 +62,7 @@ use crate::word_block_editor::{
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces, UserWorkspacesEvent};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 
 mod inheritance;
 
@@ -1252,7 +1252,7 @@ impl SharingDialog {
     fn remove_targeted_guest_for_conversation(
         &mut self,
         guest_idx: usize,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: ai_types::AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
         let Some(guest) = self.guest_states.get(guest_idx) else {
@@ -1294,7 +1294,7 @@ impl SharingDialog {
         &mut self,
         guest_idx: usize,
         access_level: SharingAccessLevel,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: ai_types::AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
         let guest_email = match self.guest_states.get(guest_idx) {
@@ -1336,7 +1336,7 @@ impl SharingDialog {
         &mut self,
         guest_emails: Vec<String>,
         access_level: SharingAccessLevel,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: ai_types::AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
         // Get the conversation's server_id from metadata

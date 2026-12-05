@@ -15,7 +15,6 @@ use super::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
     get_server_output_id, is_file_path, is_git_repository,
 };
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionResultType, AIAgentActionType, GrepFileMatch, GrepLineMatch,
@@ -30,6 +29,7 @@ use crate::terminal::model::session::{ExecuteCommandOptions, Session, shell_quot
 use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
 use crate::{PrivacySettings, TelemetryEvent};
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_app_ctx;
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(10);

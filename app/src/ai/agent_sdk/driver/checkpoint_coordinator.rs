@@ -31,9 +31,9 @@ use warpui::{ModelSpawner, SingletonEntity};
 
 use super::AgentDriver;
 use super::snapshot::{self, CheckpointResult, DeclarationsWriterHandle};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::server_api::harness_support::{CheckpointGeneration, HarnessSupportClient};
+use ai_types::AmbientAgentTaskId;
 
 /// Whether the conversation can tolerate a checkpoint attempt right now.
 ///

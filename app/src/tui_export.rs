@@ -10,6 +10,7 @@ pub use ::ai::agent::{
 };
 pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
 pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+pub use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
 pub use repo_metadata::repositories::RepoDetectionSource;
 #[cfg(feature = "voice_input")]
 pub use voice_input::{
@@ -25,23 +26,21 @@ use warpui::SingletonEntity as _;
 pub use self::history::{TuiUpArrowHistoryItem, TuiUpArrowHistoryItemKind, tui_up_arrow_history};
 pub use crate::ai::agent::api::ServerConversationToken;
 pub use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, ConversationStatus,
-    ConversationUsageTotals, TodoStatus,
+    AIConversation, AIConversationAutoexecuteMode, ConversationStatus, ConversationUsageTotals,
+    TodoStatus,
 };
-pub use crate::ai::agent::task::TaskId;
 pub use crate::ai::agent::todos::AIAgentTodoList;
 pub use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentPtyWriteMode, AIAgentText,
-    AIAgentTextSection, AIAgentTodo, AIAgentTodoId, AgentOutputImage, AgentOutputImageLayout,
-    AgentOutputMermaidDiagram, AgentOutputTable, AskUserQuestionResult, CancellationReason,
-    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, FileGlobV2Result,
-    GrepResult, ImageContext, MessageId, ReceivedMessageDisplay, RenderableAIError,
-    RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult,
-    SearchCodebaseFailureReason, SearchCodebaseResult, ServerOutputId, Shared, ShellCommandDelay,
-    StartAgentExecutionMode, StopRecordingResult, SuggestNewConversationResult, SummarizationType,
-    TodoOperation, UserQueryMode,
+    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType, AIAgentContext,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType,
+    AIAgentPtyWriteMode, AIAgentText, AIAgentTextSection, AIAgentTodo, AIAgentTodoId,
+    AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable,
+    AskUserQuestionResult, CancellationReason, ChatGPTSubscriptionErrorAction,
+    ChatGPTSubscriptionErrorActionKind, FileGlobV2Result, GrepResult, ImageContext, MessageId,
+    ReceivedMessageDisplay, RenderableAIError, RequestCommandOutputResult,
+    RunAgentsAgentOutcomeKind, RunAgentsResult, SearchCodebaseFailureReason, SearchCodebaseResult,
+    ServerOutputId, Shared, ShellCommandDelay, StartAgentExecutionMode, StopRecordingResult,
+    SuggestNewConversationResult, SummarizationType, TodoOperation, UserQueryMode,
 };
 pub use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationListEntryState,
@@ -50,7 +49,6 @@ pub use crate::ai::agent_conversations_model::{
     query_conversation_entries,
 };
 pub use crate::ai::agent_sdk::authenticate_then_execute;
-pub use crate::ai::ambient_agents::AmbientAgentTaskId;
 pub use crate::ai::ambient_agents::telemetry::{
     CloudAgentTelemetryEvent, HandoffEntryPoint, HandoffSurface,
 };

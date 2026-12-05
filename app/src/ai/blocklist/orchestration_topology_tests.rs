@@ -2,9 +2,10 @@ use uuid::Uuid;
 use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
+use ai_types::AIConversationId;
 
 #[test]
 fn participant_resolution_uses_the_direct_parent_as_orchestrator() {

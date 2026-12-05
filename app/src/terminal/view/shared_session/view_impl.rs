@@ -33,7 +33,6 @@ use super::viewer::Viewer;
 use super::{ConversationEndedTombstoneEvent, ConversationEndedTombstoneView};
 use crate::TelemetryEvent;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::auth::UserUid;
 use crate::context_chips::ContextChipKind;
@@ -69,6 +68,7 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::view_components::{DismissibleToast, ToastFlavor};
+use ai_types::AmbientAgentTaskId;
 use warp_core::send_telemetry_from_ctx;
 
 impl TerminalView {
@@ -986,7 +986,7 @@ impl TerminalView {
 
     fn start_cloud_followup_from_tombstone(
         &mut self,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         ctx: &mut ViewContext<Self>,
     ) {
         if !FeatureFlag::HandoffCloudCloud.is_enabled() {

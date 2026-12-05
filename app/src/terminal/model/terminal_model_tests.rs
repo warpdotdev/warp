@@ -12,7 +12,6 @@ use warpui::r#async::executor::Background;
 use warpui::text::{SelectionType, str_to_byte_vec};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::color;
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::ObfuscateSecrets;
@@ -25,6 +24,7 @@ use crate::terminal::model::index::Side;
 use crate::terminal::model::selection::ExpandedSelectionRange;
 use crate::terminal::model::test_utils::block_size;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
+use ai_types::AIConversationId;
 
 /// Helper function to create a SerializedBlock with default values,
 /// including the new is_local field.
@@ -86,7 +86,7 @@ fn take_typeahead_for_input_advances_incremental_typeahead() {
 fn take_typeahead_for_input_ignores_agent_requested_commands() {
     let mut model = TerminalModel::mock(None, None);
     model.simulate_long_running_block("sleep 5", "");
-    let action_id: crate::ai::agent::AIAgentActionId = "action".to_owned().into();
+    let action_id: ai_types::AIAgentActionId = "action".to_owned().into();
     model
         .block_list_mut()
         .active_block_mut()

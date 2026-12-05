@@ -5,7 +5,6 @@ use warpui::r#async::executor::Background;
 use warpui::{App, EntityId};
 
 use super::{AgentViewConversationSelection, classify_gui_list_entry};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntryId, AgentConversationListEntryState,
 };
@@ -18,6 +17,7 @@ use crate::terminal::color::{self, Colors};
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_settings_for_tests;
+use ai_types::AIConversationId;
 #[test]
 fn gui_list_policy_classifies_selected_entry() {
     let entry_id = AgentConversationEntryId::Conversation(AIConversationId::new());

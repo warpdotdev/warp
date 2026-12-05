@@ -689,7 +689,7 @@ async fn followup_bounded_skip_for_server_stall() {
     );
 }
 
-fn run_id() -> crate::ai::ambient_agents::AmbientAgentTaskId {
+fn run_id() -> ai_types::AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
 }
 fn request_team_scope() -> RequestTeamScope {

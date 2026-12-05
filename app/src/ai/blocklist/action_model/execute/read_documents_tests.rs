@@ -1,11 +1,9 @@
 use warpui::{App, EntityId};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    ReadDocumentsRequest, ReadDocumentsResult,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadDocumentsRequest,
+    ReadDocumentsResult,
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel};
@@ -16,6 +14,9 @@ use crate::cloud_object::{
 use crate::notebooks::{CloudNotebook, CloudNotebookModel};
 use crate::server::ids::SyncId;
 use crate::test_util::settings::initialize_settings_for_tests;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 use warp_core::ui::appearance::Appearance;
 
 fn initialize_app(app: &mut App) {

@@ -7,7 +7,7 @@ use super::BlocklistAIController;
 use super::response_stream::{ResponseStream, ResponseStreamId};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::CancellationReason;
-use crate::ai::agent::conversation::AIConversationId;
+use ai_types::AIConversationId;
 
 pub(super) struct PendingResponseStreams {
     streams: HashMap<ResponseStreamId, ModelHandle<ResponseStream>>,

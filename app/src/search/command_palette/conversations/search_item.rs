@@ -15,7 +15,6 @@ use warpui::ui_components::button::ButtonTooltipPosition;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Gradient, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::search::SearchItem;
 use crate::search::command_palette::conversations::search::MatchedConversation;
@@ -26,6 +25,7 @@ use crate::search::item::IconLocation;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::ui_components::buttons::icon_button;
 use crate::util::time_format::format_approx_duration_from_now;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 
 /// Information about which action to take once the conversation item is accepted.

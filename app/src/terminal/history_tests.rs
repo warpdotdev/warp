@@ -11,7 +11,6 @@ use warp_core::command::ExitCode;
 use warpui::{App, ModelHandle};
 
 use super::{HistoryEntry, HistoryEvent, PersistedCommand, ShellHost};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::History;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, SerializedAIMetadata, SerializedBlock,
@@ -22,6 +21,7 @@ use crate::terminal::model::session::{BootstrapSessionType, Session, SessionId, 
 use crate::terminal::model::test_utils::TestBlockBuilder;
 use crate::terminal::shell::ShellType;
 use crate::test_util::{Stub, VirtualFS};
+use ai_types::AIConversationId;
 
 impl History {
     /// Returns a Future that completes when `History` is initialized for all sessions with IDs in

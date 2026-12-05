@@ -27,9 +27,8 @@ use super::network::{
 };
 use super::orchestration_viewer_model::OrchestrationViewerModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{
@@ -68,6 +67,8 @@ use crate::terminal::{
 };
 use crate::view_components::ToastFlavor;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 use warp_features::FeatureFlag;
 
 enum NetworkState {

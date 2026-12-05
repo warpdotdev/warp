@@ -5507,13 +5507,12 @@ mod simplified_wasm_tab_bar {
         AIAgentHarness, AIConversation, ServerAIConversationMetadata,
     };
     use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-    use crate::ai::ambient_agents::{
-        AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-    };
+    use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
     use crate::ai::blocklist::history_model::CloudConversationData;
     use crate::auth::user::TEST_USER_UID;
     use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
     use crate::server::ids::ServerId;
+    use ai_types::AmbientAgentTaskId;
     use persistence::model::ConversationUsageMetadata;
 
     fn mock_workspace_from_cloud_conversation(app: &mut App) -> ViewHandle<Workspace> {

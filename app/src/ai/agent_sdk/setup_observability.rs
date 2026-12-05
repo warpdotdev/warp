@@ -10,10 +10,10 @@ use tracing::Instrument as _;
 use warp_cli::agent::HarnessTransport;
 use warpui::r#async::executor::Background;
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{
     AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest,
 };
+use ai_types::AmbientAgentTaskId;
 
 /// Records setup spans and optional run events, with an agent-only scope for standby.
 #[derive(Clone)]

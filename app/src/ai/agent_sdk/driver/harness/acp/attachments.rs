@@ -19,7 +19,6 @@ use url::Url;
 use warp_core::safe_warn;
 
 use super::protocol::{ContentBlock, EmbeddedResource, PromptCapabilities};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::{
     DownloadedAttachment, download_task_file_attachments, resolve_agent_attachments,
 };
@@ -27,6 +26,7 @@ use crate::server::server_api::ai::AIClient;
 use crate::util::image::{
     MAX_IMAGE_SIZE_BYTES, MIME_SNIFF_BYTES, infer_mime_type, is_supported_image_mime_type,
 };
+use ai_types::AmbientAgentTaskId;
 
 /// Largest text file embedded inline in the prompt. Larger files are linked instead, so a
 /// stray log or fixture does not consume the agent's context on its own.

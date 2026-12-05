@@ -36,9 +36,7 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, StatusColorStyle,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, StatusColorStyle};
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::agent_view::orchestration_conversation_links::{
     is_conversation_open_in_other_visible_view, pane_group_id_containing_terminal_view,
@@ -65,8 +63,9 @@ use crate::ui_components::icon_with_status::{
     BadgeInnerShape, IconWithStatusVariant, StatusBadgeStyle,
     render_icon_with_status_with_badge_style,
 };
-use warp_core::ui::icons::Icon;
 use crate::workspace::WorkspaceAction;
+use ai_types::AIConversationId;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 
 const PILL_HEIGHT: f32 = 22.;

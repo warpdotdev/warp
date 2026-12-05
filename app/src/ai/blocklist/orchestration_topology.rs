@@ -7,8 +7,9 @@
 //! tree without duplicating the logic.
 use std::collections::HashSet;
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
+use ai_types::AIConversationId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrchestrationNavigationDirection {

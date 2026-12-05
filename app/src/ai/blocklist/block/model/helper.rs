@@ -4,10 +4,10 @@ use super::AIBlockModel;
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentInput, AIAgentOutputMessageType,
-    SummarizationType,
+    AIAgentAction, AIAgentActionType, AIAgentInput, AIAgentOutputMessageType, SummarizationType,
 };
 use crate::ai::blocklist::BlocklistAIActionModel;
+use ai_types::AIAgentActionId;
 
 // Helper methods for accessing data on an impl of `AIBlockModel`.
 //

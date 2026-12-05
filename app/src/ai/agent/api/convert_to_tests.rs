@@ -6,12 +6,12 @@ use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
     AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
     BaseUserQuery, RunningCommand, TransferShellCommandControlToUserResult, UserQueryMode,
 };
 use crate::terminal::model::block::BlockId;
+use ai_types::TaskId;
 
 #[test]
 fn git_context_converts_repository_and_pull_request_metadata() {

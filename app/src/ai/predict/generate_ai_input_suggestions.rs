@@ -11,9 +11,9 @@ use itertools::Itertools;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
 
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::terminal::TerminalModel;
 use crate::terminal::model::block::BlockState;
+use ai_types::WarpAiExecutionContext;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandContext {

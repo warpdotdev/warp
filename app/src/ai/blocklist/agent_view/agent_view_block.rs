@@ -20,13 +20,13 @@ use warpui::{
 use super::{AgentViewController, AgentViewEntryOrigin};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::terminal::BlockListSettings;
-use warp_core::ui::theme::color::internal_colors;
 use crate::ui_components::icon_with_status::{IconWithStatusVariant, render_icon_with_status};
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ToastStack, WorkspaceAction};
+use ai_types::AIConversationId;
+use warp_core::ui::theme::color::internal_colors;
 
 #[derive(Default)]
 struct StateHandles {

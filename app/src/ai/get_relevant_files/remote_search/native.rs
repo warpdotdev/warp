@@ -58,7 +58,7 @@ pub(super) fn send_request(
     partial_paths: Option<Vec<String>>,
     session_context: SessionContext,
     requested_codebase_path: Option<String>,
-    action_id: crate::ai::agent::AIAgentActionId,
+    action_id: ai_types::AIAgentActionId,
     ctx: &mut ModelContext<GetRelevantFilesController>,
 ) -> RemoteSearchRequest {
     if !should_use_codebase_indexing(CodebaseAutoIndexingSurface::Remote, ctx) {

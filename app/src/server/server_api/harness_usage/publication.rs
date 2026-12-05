@@ -10,7 +10,7 @@ use serde_json::Value;
 use warp_harness_usage::api::HarnessUsageRequest;
 
 use super::super::ServerApi;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use ai_types::AmbientAgentTaskId;
 mod wire;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;

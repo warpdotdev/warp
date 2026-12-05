@@ -14,13 +14,10 @@ use warp_multi_agent_api::{AgentType, response_event};
 use warpui::{App, ModelHandle, SingletonEntity, ViewHandle};
 
 use super::response_stream::{PendingResume, RecoveryBudget};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
     AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery, CancellationReason,
     ImageContext, PassiveSuggestionTrigger, UserQueryMode,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::local_agent_task_sync_model::map_conversation_status_for_test;
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
@@ -43,6 +40,9 @@ use crate::workspaces::workspace::{
     ByoApiKeyPolicy, ByoEndpointPolicy, HostEnablementSetting, LlmHostSettings,
     ManagedByokByoePolicy, TeamByoSettings, Workspace,
 };
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 
 /// A workload identity provider resource name shaped like a real one, used only to satisfy
 /// [`current_geap_policy_for_any_team`]'s non-empty-audience check.
@@ -1086,7 +1086,7 @@ mod hooks {
 
     use super::{register_mock_response_stream, stream_init_event};
     use crate::ai::agent::AIAgentInput;
-    use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+    use crate::ai::agent::conversation::ConversationStatus;
     use crate::ai::blocklist::hooks::HookRuntime;
     use crate::ai::blocklist::hooks::test_utils::{
         TestHooks, create_task_with_messages, done_event, exchange_count, install_test_hooks,
@@ -1096,6 +1096,7 @@ mod hooks {
         BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
     };
     use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+    use ai_types::AIConversationId;
 
     /// Hooks installed for every boundary the controller fires, so a missing call shows up as a
     /// missing envelope rather than an inactive boundary.

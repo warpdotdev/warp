@@ -16397,6 +16397,7 @@ name = "warp_tui"
 version = "0.0.0"
 dependencies = [
  "ai",
+ "ai_types",
  "anyhow",
  "arboard",
  "async-channel",

@@ -22,9 +22,7 @@ use warpui::{AppContext, ModelContext, SingletonEntity as _};
 use super::{
     AgentDriver, AgentDriverError, IdleTimeoutSender, SDKConversationOutputStatus, output,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionId, AIAgentInput, RenderableAIError, ResolvedRunPrompt};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent::{AIAgentInput, RenderableAIError, ResolvedRunPrompt};
 #[cfg(feature = "local_fs")]
 use crate::ai::blocklist::hooks::PendingDeferredHookSource;
 use crate::ai::blocklist::hooks::{HookRuntime, HookRuntimeEvent, RunIdentity, RunSurface};
@@ -34,6 +32,9 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{
     ResolvePromptAttachedSkill, ResolvePromptRequest,
 };
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 /// The hooks a run's execution configuration selected, and the kind of run it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

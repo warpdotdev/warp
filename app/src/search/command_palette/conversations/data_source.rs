@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use itertools::Itertools;
 use warpui::{AppContext, Entity};
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::conversation_navigation::ConversationNavigationData;
 use crate::search::SyncDataSource;
 use crate::search::command_palette::conversations::search::{
@@ -17,6 +17,7 @@ use crate::search::command_palette::separator_search_item::SeparatorSearchItem;
 use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::workspace::Workspace;
+use ai_types::AIConversationId;
 
 /// Sections for grouping conversations in the command palette.
 #[derive(Debug, PartialEq, Eq, Hash)]

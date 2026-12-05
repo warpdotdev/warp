@@ -20,8 +20,6 @@ use warp_multi_agent_api as maa_api;
 use warpui::color::ColorU;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::auth::auth_state::AuthStateProvider;
@@ -47,6 +45,8 @@ use crate::terminal::model::session::Session;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::throttle::throttle;
 use crate::workspaces::user_workspaces::{SoleTeamError, UserWorkspaces};
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 
 /// The frequency at which we check for modifications and save the AI document to the server.

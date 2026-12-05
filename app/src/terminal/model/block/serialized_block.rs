@@ -6,9 +6,6 @@ use serde_bytes_repr::{ByteFmtDeserializer, ByteFmtSerializer};
 use warp_core::command::ExitCode;
 
 use super::AgentInteractionMetadata;
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::blocklist::block::cli_controller::LongRunningCommandControlState;
 use crate::terminal::ShellHost;
 use crate::terminal::model::BlockId;
@@ -18,6 +15,9 @@ use crate::terminal::model::block::{
 };
 use crate::terminal::model::session::SessionId;
 use crate::util::extensions::TrimStringExt;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 
 /// Serialization-stable representation of [`AgentViewVisibility`].
 ///

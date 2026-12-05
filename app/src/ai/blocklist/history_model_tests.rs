@@ -15,8 +15,7 @@ use super::{
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    ServerAIConversationMetadata, TodoStatus,
+    AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata, TodoStatus,
 };
 use crate::ai::agent::task::helper::MessageExt;
 use crate::ai::agent::todos::AIAgentTodoList;
@@ -26,7 +25,7 @@ use crate::ai::agent::{
     UserQueryMode,
 };
 use crate::ai::ambient_agents::{
-    AmbientAgentTaskId, AmbientConversationStatus, conversation_output_status_from_conversation,
+    AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::blocklist::ResponseStreamId;
 use crate::ai::blocklist::controller::RequestInput;
@@ -45,6 +44,8 @@ use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 use persistence::model::{
     AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
     PersistedAutoexecuteMode,
@@ -2924,7 +2925,7 @@ fn test_truncate_from_exchange_to_empty_persist_event_has_empty_updated_tasks() 
             let request_input = RequestInput {
                 conversation_id,
                 input_messages: Vec::from([(
-                    crate::ai::agent::task::TaskId::new(server_root_id.clone()),
+                    ai_types::TaskId::new(server_root_id.clone()),
                     exchange.input,
                 )]),
                 working_directory: exchange.working_directory,
@@ -4329,8 +4330,8 @@ fn test_fork_conversation_title_override_replaces_prefix() {
 #[test]
 fn hydrate_remote_child_placeholder_with_cloud_transcript_preserves_placeholder_identity() {
     use crate::ai::agent::conversation::AIConversation;
-    use crate::ai::ambient_agents::AmbientAgentTaskId;
     use crate::test_util::ai_agent_tasks::create_api_task;
+    use ai_types::AmbientAgentTaskId;
     use persistence::model::AgentConversationData;
 
     App::test((), |mut app| async move {
@@ -5153,8 +5154,8 @@ fn rewind_removes_summarized_away_user_query_from_next_request() {
 /// subtask, no dangling sub-agent tool_call).
 #[test]
 fn straddle_rewind_followup_requests_are_clean_and_durable() {
-    use crate::ai::agent::task::TaskId;
     use crate::test_util::ai_agent_tasks::{create_api_subtask, create_api_task};
+    use ai_types::TaskId;
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);

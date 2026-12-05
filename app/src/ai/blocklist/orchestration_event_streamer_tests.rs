@@ -939,7 +939,8 @@ fn ai_conversation_new_restored_preserves_last_event_sequence() {
     // Guards against regressions that drop the field when wiring the restore
     // path: a conversation restored with `last_event_sequence: Some(N)`
     // should expose it via `conversation.last_event_sequence()`.
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+    use crate::ai::agent::conversation::AIConversation;
+    use ai_types::AIConversationId;
     use persistence::model::AgentConversationData;
 
     let task = api::Task {
@@ -1185,12 +1186,13 @@ fn persist_event_cursor_keeps_the_max_sequence_and_updates_history_model() {
 
     use warpui::App;
 
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+    use crate::ai::agent::conversation::AIConversation;
     use crate::persistence::ModelEvent;
     use crate::server::server_api::ServerApiProvider;
     use crate::server::server_api::ai::MockAIClient;
     use crate::test_util::settings::initialize_settings_for_tests;
     use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+    use ai_types::AIConversationId;
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);
@@ -1569,7 +1571,7 @@ fn finish_restore_fetch_uses_server_cursor_when_sqlite_is_absent() {
             me.streams.entry(conversation_id).or_default();
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -1596,12 +1598,13 @@ fn handle_event_batch_persists_max_seq_to_history_model() {
 
     use warpui::App;
 
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+    use crate::ai::agent::conversation::AIConversation;
     use crate::persistence::ModelEvent;
     use crate::server::server_api::ServerApiProvider;
     use crate::server::server_api::ai::MockAIClient;
     use crate::test_util::settings::initialize_settings_for_tests;
     use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+    use ai_types::AIConversationId;
 
     App::test((), |mut app| async move {
         // `update_event_sequence` calls `write_updated_conversation_state`,
@@ -1867,7 +1870,7 @@ fn finish_restore_fetch_no_ops_when_conversation_deleted_mid_flight() {
         });
 
         // The in-flight fetch now completes — with children.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -1934,7 +1937,7 @@ fn finish_restore_fetch_err_does_not_resurrect_deleted_conversation() {
         });
 
         // The in-flight fetch now completes with an error.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -2625,7 +2628,7 @@ fn finish_restore_fetch_reconnects_sse_when_children_added_to_open_connection() 
         });
 
         // The restore fetch returns with a child run_id.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -3114,7 +3117,7 @@ fn restored_parent_with_children_opens_ancestor_include_self_stream() {
             stream.consumers.insert(consumer_id);
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -3184,7 +3187,7 @@ fn restored_child_without_children_opens_self_run_id_stream() {
             stream.consumers.insert(consumer_id);
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(

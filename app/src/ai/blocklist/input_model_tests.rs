@@ -21,7 +21,6 @@ use warpui::r#async::executor::Background;
 use warpui::{App, AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIContextModel;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::conversation_selection::{
@@ -36,6 +35,7 @@ use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
+use ai_types::AIConversationId;
 
 /// Returns a timestamp and a strictly-later timestamp, for ordering assertions.
 fn earlier_and_later() -> (DateTime<Local>, DateTime<Local>) {

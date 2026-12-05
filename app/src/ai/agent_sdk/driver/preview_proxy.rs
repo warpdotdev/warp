@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{AIClient, ListRunPreviewsResponse};
+use ai_types::AmbientAgentTaskId;
 
 pub(super) struct Manager {
     cancel: CancellationToken,

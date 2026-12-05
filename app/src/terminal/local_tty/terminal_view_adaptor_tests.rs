@@ -11,7 +11,6 @@ use warpui::{App, SingletonEntity};
 
 use super::{accept_agent_prompt, is_setup_failure_debug_prompt_authorized};
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
 use crate::auth::UserUid;
@@ -22,6 +21,7 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::view::Event;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+use ai_types::AmbientAgentTaskId;
 
 fn fixed_task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440b00"

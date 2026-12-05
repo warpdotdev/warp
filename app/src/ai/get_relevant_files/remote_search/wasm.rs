@@ -2,9 +2,10 @@ use std::path::PathBuf;
 
 use warpui::{AppContext, ModelContext};
 
-use crate::ai::agent::{AIAgentActionId, SearchCodebaseFailureReason, SearchCodebaseResult};
+use crate::ai::agent::{SearchCodebaseFailureReason, SearchCodebaseResult};
 use crate::ai::blocklist::SessionContext;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
+use ai_types::AIAgentActionId;
 
 pub(super) enum RemoteSearchRequest {
     Ready(SearchCodebaseResult),

@@ -17,8 +17,8 @@ use warpui::{
 };
 
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 

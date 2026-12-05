@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use anyhow::{Context as _, bail};
 
-use super::{AmbientAgentTask, AmbientAgentTaskId, ExecutionLocation};
+use super::{AmbientAgentTask, ExecutionLocation};
 use crate::server::server_api::ai::{AIClient, RunSortBy, RunSortOrder, TaskListFilter};
+use ai_types::AmbientAgentTaskId;
 
 /// Returns all direct children, or an error without exposing a partial traversal.
 pub async fn list_direct_children(

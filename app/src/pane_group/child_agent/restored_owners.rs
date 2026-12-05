@@ -5,9 +5,7 @@ use anyhow::Context as _;
 use warp_cli::agent::Harness;
 use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext, ViewHandle};
 
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, LocalChildRestorationStatus,
-};
+use crate::ai::agent::conversation::{AIConversation, LocalChildRestorationStatus};
 use crate::ai::ambient_agents::discovery::is_native_local_run;
 use crate::ai::ambient_agents::task::AmbientAgentTask;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
@@ -19,6 +17,7 @@ use crate::terminal::TerminalView;
 use crate::terminal::view::load_ai_conversation::{
     RestoreConversationEntryBehavior, RestoredAIConversation,
 };
+use ai_types::AIConversationId;
 
 impl PaneGroup {
     pub(in crate::pane_group) fn install_local_child_history(

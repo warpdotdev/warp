@@ -33,10 +33,7 @@ use super::*;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::conversation::ConversationStatus;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentExchange, AIAgentInput, AIAgentOutputStatus, UserQueryMode,
-};
+use crate::ai::agent::{AIAgentExchange, AIAgentInput, AIAgentOutputStatus, UserQueryMode};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::blocklist::{AIQueryHistory, BlocklistAIPermissions, ResponseStreamId};
 use crate::ai::cloud_agent_settings::{AuthSecretPreference, CloudAgentSettings};
@@ -113,7 +110,6 @@ use crate::terminal::view::inline_banner::ByoLlmAuthBannerSessionState;
 use crate::terminal::writeable_pty::command_history::update_command_history;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
-use warp_core::ui::theme::AnsiColorIdentifier;
 use crate::warp_managed_paths_watcher::WarpManagedPathsWatcher;
 use crate::workspace::{ActiveSession, OneTimeModalModel, ToastStack, WorkspaceRegistry};
 use crate::workspaces::team::Team;
@@ -125,6 +121,9 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider,
     ReferralThemeStatus, experiments,
 };
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
+use warp_core::ui::theme::AnsiColorIdentifier;
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
     PendingShellWidgetHandoff {
@@ -1917,7 +1916,7 @@ fn unresolved_ambient_task_blocks_submission() {
             TerminalView::new_for_test(tips_model, None, ctx)
         });
         let input = terminal.read(&app, |view, _| view.input().clone());
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-000000000099".parse().unwrap();
 
         let blocked = input.update(&mut app, |input, ctx| {
@@ -11315,7 +11314,7 @@ fn upload_files_then_submit_cloud_followup_restores_input_on_upload_error() {
             file_name: "test.png".to_string(),
             is_figma: false,
         });
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "11111111-1111-1111-1111-111111111111".parse().unwrap();
 
         // Spawn the upload and await the completion of its foreground callback

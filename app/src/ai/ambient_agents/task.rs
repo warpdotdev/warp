@@ -14,13 +14,13 @@ use warp_errors::report_error;
 use warpui::color::ColorU;
 use warpui::{SingletonEntity, View, ViewContext};
 
-use super::AmbientAgentTaskId;
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::artifacts::{Artifact, deserialize_artifacts};
 use crate::server::server_api::ServerApiProvider;
-use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
+use ai_types::AmbientAgentTaskId;
+use warp_core::ui::icons::Icon;
 
 fn parse_session_id_from_link(session_link: &str) -> Option<SessionId> {
     Url::parse(session_link).ok().and_then(|url| {

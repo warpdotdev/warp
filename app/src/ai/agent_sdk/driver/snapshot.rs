@@ -43,7 +43,6 @@ use warpui::r#async::FutureExt as _;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{
     AIClient, InitialSnapshotToken, SnapshotUploadFileInfo as AiSnapshotUploadFileInfo,
     UploadLocalHandoffSnapshotRequest,
@@ -52,6 +51,7 @@ use crate::server::server_api::harness_support::{
     CheckpointGeneration, CommitSnapshotRequest, HarnessSupportClient, SnapshotFileInfo,
     SnapshotUploadRequest, UploadTarget, upload_to_target,
 };
+use ai_types::AmbientAgentTaskId;
 
 /// Default path of the declarations file when neither the env var override nor a task ID
 /// is available. Per-run files use `{DEFAULT_DECLARATIONS_DIR}/<id>/{DEFAULT_DECLARATIONS_FILENAME}`.

@@ -20,13 +20,14 @@ use crate::ai::agent::api::convert_conversation::{
     RestorationMode, convert_conversation_data_to_ai_conversation,
 };
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ServerAIConversationMetadata,
+    AIAgentHarness, AIConversation, ServerAIConversationMetadata,
 };
 #[cfg(feature = "local_fs")]
 use crate::persistence::agent::read_agent_conversation_by_id;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::terminal::model::block::SerializedBlock;
+use ai_types::AIConversationId;
 use persistence::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
 
 /// A conversation transcript from a CLI agent harness (e.g. Claude Code).

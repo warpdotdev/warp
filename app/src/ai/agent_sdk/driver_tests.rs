@@ -47,8 +47,7 @@ use super::{
     idle_window_for_cli_session_status, idle_window_for_terminal_status,
     setup_failure_status_update, terminal_status_log_outcome,
 };
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
-use crate::ai::agent::task::TaskId;
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
     AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentInput, AIAgentOutput,
     AIAgentOutputMessage, ArtifactCreatedData, CancellationReason, MessageId, RenderableAIError,
@@ -59,7 +58,6 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
 use crate::ai::blocklist::hooks::{HookRuntime, RunSurface};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -81,6 +79,9 @@ use crate::terminal::cli_agent_sessions::{
 use crate::test_util::assert_eventually;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspace::view::tests::initialize_app as initialize_workspace_test_app;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 
@@ -1914,8 +1915,7 @@ fn overlap_repo_in_env_and_global_scopes_repo_skills_and_keeps_selection() {
 
 fn load_overlap_repo_as_env_and_global(cwd_scoped: bool) {
     App::test((), |mut app| async move {
-        let _flag =
-            warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
+        let _flag = warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
         initialize_app_for_terminal_view(&mut app);
 
         let temp = TempDir::new().unwrap();
@@ -3055,7 +3055,7 @@ fn conversation_with_in_progress_mock_stream(
     terminal_id: warpui::EntityId,
     ai_controller: &warpui::ModelHandle<crate::ai::blocklist::BlocklistAIController>,
 ) -> (
-    crate::ai::agent::conversation::AIConversationId,
+    ai_types::AIConversationId,
     warpui::ModelHandle<ResponseStream>,
 ) {
     let stream_id = ResponseStreamId::new_for_test();
@@ -3131,10 +3131,7 @@ fn complete_mock_stream_successfully(app: &mut App, stream: &warpui::ModelHandle
 
 /// Enqueues a single buffered child message for `conversation_id`, as if a child
 /// agent's report had just arrived over the orchestration SSE stream.
-fn enqueue_buffered_child_message(
-    app: &mut App,
-    conversation_id: crate::ai::agent::conversation::AIConversationId,
-) {
+fn enqueue_buffered_child_message(app: &mut App, conversation_id: ai_types::AIConversationId) {
     OrchestrationEventService::handle(app).update(app, |service, ctx| {
         service.enqueue_event_batch(
             conversation_id,
@@ -4032,7 +4029,7 @@ fn driver_wired_for_resumed_conversation(
     app: &mut App,
     terminal_view: warpui::ViewHandle<crate::terminal::TerminalView>,
     idle_on_complete: Option<Duration>,
-    resumed_conversation_id: crate::ai::agent::conversation::AIConversationId,
+    resumed_conversation_id: ai_types::AIConversationId,
 ) -> warpui::ModelHandle<AgentDriver> {
     let temp = TempDir::new().unwrap();
     let driver_handle = app.add_model(|ctx| {

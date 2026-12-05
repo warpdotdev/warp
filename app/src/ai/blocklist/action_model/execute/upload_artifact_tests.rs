@@ -6,10 +6,9 @@ use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
 use crate::LaunchMode;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    UploadArtifactRequest, UploadArtifactResult,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, UploadArtifactRequest,
+    UploadArtifactResult,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::ActionPermission;
@@ -31,6 +30,8 @@ use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
 
 fn build_upload_artifact_action(file_path: &str) -> AIAgentAction {
     AIAgentAction {

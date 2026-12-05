@@ -47,10 +47,9 @@ use super::test_utils::{
     text_message,
 };
 use super::{HookRuntime, RunIdentity, RunSurface};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    CancellationReason,
+    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, CancellationReason,
 };
 use crate::ai::agent_sdk::driver::hooks::{
     ConfiguredHookLocation, ConfiguredHookSource, RunHooks, write_diagnostic, write_notice,
@@ -69,6 +68,8 @@ use crate::terminal::model::session::{SessionId, SessionInfo};
 use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEvent;
 use crate::terminal::shell::ShellType;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

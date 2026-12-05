@@ -2,11 +2,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use parking_lot::FairMutex;
 use string_offset::CharOffset;
 use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId, Appearance, TaskId,
-    TerminalModel, queue_tui_permission_action,
+    AIAgentAction, AIAgentActionType, Appearance, TerminalModel, queue_tui_permission_action,
 };
 use warpui::AddWindowOptions;
 use warpui::platform::WindowStyle;

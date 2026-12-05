@@ -7,10 +7,8 @@ use chrono::Local;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentPtyWriteMode, RunAgentsExecutionMode,
-    RunAgentsRequest,
+    AIAgentActionResult, AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest,
 };
 use crate::ai::blocklist::hooks::test_utils::{
     HookTestApp, action_model, hook_test_app, init_project_action, read_nothing_action, settle,
@@ -18,6 +16,8 @@ use crate::ai::blocklist::hooks::test_utils::{
 };
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
 use crate::terminal::model::block::BlockId;
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
 
 fn observe(
     app: &mut App,

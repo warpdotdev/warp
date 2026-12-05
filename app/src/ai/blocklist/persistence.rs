@@ -13,7 +13,6 @@ use warpui::{AppContext, EntityId, SingletonEntity};
 use super::history_model::{
     AIQueryHistoryOutputStatus, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
 };
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
     AIAgentActionType, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
     AIAgentPtyWriteMode, AskUserQuestionItem, FileLocations, PassiveSuggestionResultType,
@@ -23,6 +22,7 @@ use crate::ai::agent::{
 use crate::ai::llms::LLMId;
 use crate::persistence::ModelEvent;
 use crate::terminal::model::block::{BlockId, SerializedBlock};
+use ai_types::AIConversationId;
 
 /// Data we persist for each [`AIAgentExchange`] for use in history. Does not contain output data.
 #[derive(Debug, Deserialize, Clone)]

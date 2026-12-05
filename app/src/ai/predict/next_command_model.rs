@@ -27,7 +27,6 @@ use super::generate_ai_input_suggestions::{
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::BlocklistAIController;
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::completer::SessionContext;
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
@@ -41,6 +40,7 @@ use crate::terminal::input::{CompleterData, IntelligentAutosuggestionResult};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::{History, HistoryEntry, TerminalModel};
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::WarpAiExecutionContext;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

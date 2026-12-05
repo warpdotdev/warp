@@ -22,7 +22,6 @@ use warpui::{
 };
 
 use crate::TelemetryEvent;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::auth::AuthStateProvider;
 #[cfg(feature = "local_fs")]
@@ -46,7 +45,6 @@ use crate::settings::AISettings;
 use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChangedNotifier};
 use crate::terminal::resizable_data::{ModalType, ResizableData};
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
-use warp_core::ui::icons;
 use crate::util::bindings::keybinding_name_to_display_string;
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::EditorSettings;
@@ -67,7 +65,9 @@ use crate::workspace::view::{
     TOGGLE_PROJECT_EXPLORER_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Default)]

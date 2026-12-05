@@ -102,7 +102,7 @@ fn should_skip_sharer_op(is_ambient_session: bool, op: &CrdtOperation) -> bool {
 /// deliberately no local fallback.
 async fn is_setup_failure_debug_prompt_authorized(
     ai_client: &Arc<dyn crate::server::server_api::ai::AIClient>,
-    task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+    task_id: ai_types::AmbientAgentTaskId,
     participant_firebase_uid: Option<crate::auth::UserUid>,
     workload_token: Option<String>,
 ) -> bool {

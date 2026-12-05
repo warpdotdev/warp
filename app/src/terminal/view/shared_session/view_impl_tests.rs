@@ -22,9 +22,7 @@ use crate::ai::agent_conversations_model::{
     AgentConversationsModel, AgentConversationsModelEvent, AgentRunDisplayStatus,
 };
 use crate::ai::ambient_agents::task::{TaskPrincipalInfo, TaskStatusErrorCode, TaskStatusMessage};
-use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-};
+use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
@@ -46,6 +44,7 @@ use crate::test_util::terminal::initialize_app_for_terminal_view;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
 use crate::{FeatureFlag, assert_lines_approx_eq};
+use ai_types::AmbientAgentTaskId;
 
 #[test]
 fn test_prompt_context_menu_items_shared_session_viewer_no_edit_prompt() {

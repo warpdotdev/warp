@@ -7,9 +7,9 @@ use futures::FutureExt;
 use warpui::{App, AppContext, EntityId};
 
 use super::*;
-use crate::ai::agent::task::TaskId;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::ModelEventDispatcher;
+use ai_types::TaskId;
 
 /// Shared observable state for a [`TestStorage`].
 struct TestStorageState {

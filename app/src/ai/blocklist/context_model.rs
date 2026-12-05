@@ -17,7 +17,7 @@ use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
 use super::block::DirectoryContext;
 use super::{ConversationSelectionEvent, ConversationSelectionHandle};
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, ConversationStatus,
+    AIConversation, AIConversationAutoexecuteMode, ConversationStatus,
 };
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
@@ -35,6 +35,7 @@ use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
+use ai_types::AIConversationId;
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]

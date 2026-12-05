@@ -4,14 +4,13 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
 use super::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId,
-};
+use crate::ai::agent::conversation::{AIConversation, AIConversationAutoexecuteMode};
 use crate::ai::agent_conversations_model::AgentConversationListPolicy;
 #[cfg(any(test, feature = "test-util"))]
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationListEntryState,
 };
+use ai_types::AIConversationId;
 
 /// Handle to a terminal surface's conversation-selection implementation.
 pub type ConversationSelectionHandle = ModelHandle<Box<dyn ConversationSelection>>;

@@ -5,13 +5,14 @@ use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext};
 
 use crate::AIAgentActionResultType;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, SuggestPromptRequest, SuggestPromptResult,
+    AIAgentAction, AIAgentActionType, SuggestPromptRequest, SuggestPromptResult,
 };
 use crate::ai::blocklist::action_model::execute::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
 };
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 pub struct PromptSuggestionExecutor {
     suggest_prompt_result_tx: Option<oneshot::Sender<SuggestPromptResult>>,
