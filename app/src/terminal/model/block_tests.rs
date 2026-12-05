@@ -5,7 +5,7 @@ use std::time::Duration;
 use chrono::TimeZone;
 use float_cmp::assert_approx_eq;
 use futures_lite::stream::StreamExt;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use super::*;
 use crate::terminal::model::ansi::{Attr, Handler};

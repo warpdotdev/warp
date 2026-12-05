@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, EntityId, SingletonEntity};
 
 use super::{

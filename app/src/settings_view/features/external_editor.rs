@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use settings::{Setting, ToggleableSetting};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
 use warpui::elements::{Flex, MouseStateHandle, ParentElement};
 use warpui::ui_components::components::UiComponent;

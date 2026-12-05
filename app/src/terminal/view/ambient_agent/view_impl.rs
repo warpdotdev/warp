@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_terminal::model::BlockId;

@@ -8,7 +8,7 @@ use cloud_object_persistence::to_cloud_object_permissions;
 use diesel::connection::SimpleConnection;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 
 use super::{

@@ -1,4 +1,4 @@
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, SingletonEntity};
 
 use super::{

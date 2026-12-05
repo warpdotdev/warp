@@ -1,5 +1,5 @@
 use itertools::Itertools;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelHandle, SingletonEntity};
 
 use crate::ai::skills::SkillManager;

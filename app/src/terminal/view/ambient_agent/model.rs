@@ -5,7 +5,7 @@ use futures::channel::oneshot;
 use instant::Instant;
 use session_sharing_protocol::common::SessionId;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
 use warp_terminal::model::BlockId;

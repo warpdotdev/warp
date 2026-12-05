@@ -1,5 +1,5 @@
 use ::ai::api_keys::ApiKeyManager;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, HyperlinkUrl,

@@ -2,7 +2,7 @@ use std::future::Future;
 
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_util::sync::Condition;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};

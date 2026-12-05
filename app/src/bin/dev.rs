@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features;
+use warp_features;
 
 // Simple wrapper around warp::run() for dev channel builds.
 fn main() -> Result<()> {

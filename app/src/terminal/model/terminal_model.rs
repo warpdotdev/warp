@@ -15,7 +15,7 @@ use session_sharing_protocol::sharer::SessionSourceType;
 use string_offset::CharOffset;
 use warp_completer::meta::Span;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_error;
 pub use warp_terminal::event::ExitReason;

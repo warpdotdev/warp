@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::entry::{

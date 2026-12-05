@@ -43,7 +43,7 @@ use serde::Serialize;
 use settings::Setting as _;
 use string_offset::StringRange;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use session_sharing_protocol::common::{ParticipantId, Role, RoleRequestId};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle,
     ParentElement, Text,

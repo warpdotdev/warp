@@ -12,7 +12,7 @@ use axum::http::header::{AUTHORIZATION, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue};
 use chrono::Duration;
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity as _;
 
 #[cfg(unix)]

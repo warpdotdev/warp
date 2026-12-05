@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 use warp_cli::mcp::MCPSpec;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use super::build_mcp_servers_from_specs;
 

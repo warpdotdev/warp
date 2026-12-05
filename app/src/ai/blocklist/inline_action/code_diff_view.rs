@@ -17,7 +17,7 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::platform::SessionPlatform;
 use warp_core::settings::ToggleableSetting;
 use warp_core::ui::appearance::Appearance;

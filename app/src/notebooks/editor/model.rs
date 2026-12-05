@@ -16,7 +16,7 @@ use string_offset::CharOffset;
 use url::Url;
 use vec1::{Vec1, vec1};
 use warp_core::r#async::debounce;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_editor::content::buffer::{
     AutoScrollBehavior, Buffer, BufferEditAction, BufferEvent, BufferSelectAction, EditOrigin,

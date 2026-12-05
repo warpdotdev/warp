@@ -19,7 +19,7 @@ use warp_cli::agent::Harness;
 use warp_cli::mcp::MCPSpec;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };

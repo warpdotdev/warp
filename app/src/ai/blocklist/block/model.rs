@@ -5,7 +5,7 @@ use chrono::{DateTime, Local, TimeDelta};
 pub use helper::AIBlockModelHelper;
 pub use model_impl::*;
 use session_sharing_protocol::common::ParticipantId;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, ViewContext};
 
 use crate::ai::agent::conversation::AIConversationId;

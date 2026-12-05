@@ -15,7 +15,7 @@ use warp_completer::completer::{
     GeneratorContext, PathCompletionContext, PathSeparators, TopLevelCommandCaseSensitivity,
 };
 use warp_completer::signatures::CommandRegistry;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_util::path::{EscapeChar, ShellFamily};
 use warpui::{AppContext, SingletonEntity};
 

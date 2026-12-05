@@ -1,7 +1,7 @@
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext};
 
 use crate::AIAgentActionResultType;

@@ -1,7 +1,7 @@
 use chrono::Utc;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warp_server_client::auth::AgentIdentity;
 use warpui::elements::{

@@ -3,7 +3,7 @@
 //! [`crate::workspaces::user_workspaces::team_workspace_settings`] for the workspace-vs-team
 //! two-layer model and the team-scoped policies that layer on top.
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
 use super::UserWorkspaces;

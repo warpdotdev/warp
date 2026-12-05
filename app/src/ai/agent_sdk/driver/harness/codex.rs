@@ -13,7 +13,7 @@ use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::safe_info;
 use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;

@@ -28,7 +28,7 @@ use strum::IntoEnumIterator;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_if_error;
@@ -989,7 +989,7 @@ impl WarpAgentPageView {
         });
         #[cfg(feature = "local_fs")]
         {
-            let is_enabled = warp_core::features::FeatureFlag::CustomModelRouters.is_enabled()
+            let is_enabled = warp_features::FeatureFlag::CustomModelRouters.is_enabled()
                 && is_any_ai_enabled;
             add_router_button.update(ctx, |button, ctx| {
                 button.set_disabled(!is_enabled, ctx);
@@ -2472,7 +2472,7 @@ impl WarpAgentPageView {
     ) -> Vec<ViewHandle<super::custom_router_view::CustomRouterView>> {
         use super::custom_router_view::{CustomRouterView, CustomRouterViewEvent};
         use crate::user_config::WarpConfig;
-        if !warp_core::features::FeatureFlag::CustomModelRouters.is_enabled() {
+        if !warp_features::FeatureFlag::CustomModelRouters.is_enabled() {
             return Vec::new();
         }
         let routers: Vec<crate::ai::custom_model_routers::CustomModelRouter> =

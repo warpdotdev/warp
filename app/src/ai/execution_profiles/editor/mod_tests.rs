@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::App;
 
 use super::ui_helpers::context_window_snap_values;

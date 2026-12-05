@@ -24,7 +24,7 @@ use warp_cli::{
     WS_SERVER_URL_OVERRIDE_ENV,
 };
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_managed_mcp_client_config::CreateManagedMcpClientConfigOutput;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;

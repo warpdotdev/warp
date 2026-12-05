@@ -2,7 +2,7 @@ use std::path::Path;
 
 use settings::{Setting as _, SettingsManager};
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_if_error;
 use warpui::rendering::GPUPowerPreference;
@@ -339,7 +339,7 @@ pub fn init_public_user_preferences() -> (user_preferences::Model, Option<user_p
         } else if #[cfg(target_family = "wasm")] {
             (Box::<user_preferences::local_storage::LocalStoragePreferences>::default(), None)
         } else {
-            if warp_core::features::FeatureFlag::SettingsFile.is_enabled() {
+            if warp_features::FeatureFlag::SettingsFile.is_enabled() {
                 let (prefs, parse_error) =
                     user_preferences::toml_backed::TomlBackedUserPreferences::new(
                         super::user_preferences_toml_file_path(),

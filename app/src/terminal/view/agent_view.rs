@@ -1,4 +1,4 @@
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;

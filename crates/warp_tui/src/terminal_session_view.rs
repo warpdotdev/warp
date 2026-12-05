@@ -52,7 +52,7 @@ use warp::tui_export::{
     slash_command_selection_behavior, throttle,
 };
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::settings::Setting;
 use warp_editor::model::CoreEditorModel;
 use warp_errors::report_error;

@@ -6,7 +6,7 @@ use ai::grok_subscription::oauth::OauthAttempt;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
 use warp::settings::{AISettings, AISettingsChangedEvent};
 use warp::tui_export::{TeamContextResolver, UserWorkspaces};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::settings::ToggleableSetting as _;
 use warp_editor::model::CoreEditorModel;
 use warpui::SingletonEntity as _;

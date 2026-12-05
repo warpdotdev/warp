@@ -7,7 +7,7 @@ use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use string_offset::CharOffset;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::render::model::BlockItem;
 #[cfg(feature = "local_fs")]

@@ -1,6 +1,6 @@
 use pathfinder_color::ColorU;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::UiBuilder;
 use warp_core::ui::color::{darken, lighten};

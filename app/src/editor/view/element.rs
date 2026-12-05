@@ -10,7 +10,7 @@ use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use smallvec::SmallVec;
 use vim::vim::{MotionType, VimMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::appearance::DEFAULT_UI_FONT_SIZE;
 use warp_errors::report_error;
 use warp_util::user_input::UserInput;

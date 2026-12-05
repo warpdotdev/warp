@@ -16,7 +16,7 @@ use repo_metadata::{RepoMetadataModel, RepositoryIdentifier};
 use warp_cli::agent::Harness;
 use warp_cli::mcp::MCPSpec;
 use warp_cli::skill::SkillSpec;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::safe_info;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{Entity, ModelSpawner, SingletonEntity};

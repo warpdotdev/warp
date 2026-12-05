@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures::future::{Either, select};
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId, ServerConversationToken};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warpui::r#async::Timer;
 use warpui::{ModelContext, SingletonEntity};

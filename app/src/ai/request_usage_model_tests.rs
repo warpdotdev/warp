@@ -7,7 +7,7 @@ use ai::api_keys::{
     CustomEndpointModel, GrokTokens,
 };
 use chrono::{Duration, TimeZone};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
 use warp_graphql::billing::{AddonCreditsOption, OveragesPricing, PricingInfo};
 use warpui::{App, ModelHandle};

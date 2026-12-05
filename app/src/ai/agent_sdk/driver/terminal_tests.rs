@@ -7,7 +7,7 @@ use futures::channel::oneshot;
 use regex::Regex;
 use serial_test::serial;
 use session_sharing_protocol::sharer::SessionRetentionReason;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, SingletonEntity as _};
 
 use super::{ShareSessionError, TerminalDriver, WaitingCommand};

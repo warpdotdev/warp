@@ -19,7 +19,7 @@ use regex::Regex;
 use settings::Setting;
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::scope::{ObjectScope, TeamSelection};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
 
 #[cfg(not(target_family = "wasm"))]

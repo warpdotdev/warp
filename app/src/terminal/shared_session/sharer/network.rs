@@ -41,7 +41,7 @@ use session_sharing_protocol::sharer::{
     SessionTerminatedReason, TeamAccessLevelUpdateResponse, UpdatePendingUserRoleResponse,
     UpstreamMessage,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warpui::r#async::{FutureExt as _, Spawnable, SpawnableOutput, Timer};
 use warpui::{Entity, ModelContext, RetryOption, SingletonEntity};

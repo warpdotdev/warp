@@ -15,7 +15,7 @@ use lsp_types::{
 #[cfg(not(target_arch = "wasm32"))]
 use simple_logger::manager::LogManager;
 #[cfg(not(target_arch = "wasm32"))]
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 #[cfg(not(target_arch = "wasm32"))]
 use warp_errors::report_error;
 #[cfg(not(target_arch = "wasm32"))]

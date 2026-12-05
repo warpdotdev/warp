@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use url::Url;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::{safe_anyhow, safe_error};
 use warp_errors::{ErrorExt, report_error};
 use warpui::actions::StandardAction;

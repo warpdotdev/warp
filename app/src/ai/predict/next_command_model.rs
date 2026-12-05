@@ -16,7 +16,7 @@ use warp_completer::parsers::ParsedExpression;
 use warp_completer::parsers::hir::{Command, Expression, FlagType};
 #[cfg(feature = "local_fs")]
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::RwLock;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Expanded, Flex, ParentElement, SavePosition,

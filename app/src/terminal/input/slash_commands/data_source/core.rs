@@ -6,7 +6,7 @@ use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 #[cfg(not(target_family = "wasm"))]
 use repo_metadata::repositories::DetectedRepositories;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::Icon as WarpIcon;
 use warp_core::ui::appearance::Appearance;
 #[cfg(not(target_family = "wasm"))]

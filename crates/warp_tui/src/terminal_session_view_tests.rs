@@ -38,7 +38,7 @@ use warp::tui_export::{
     set_tui_workspace_teams_for_test, slash_commands,
 };
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::settings::Setting as _;
 use warp_editor::model::CoreEditorModel;
 use warpui::platform::WindowStyle;
@@ -3125,7 +3125,7 @@ fn empty_typeahead_event_leaves_the_tui_input_unchanged() {
 #[test]
 fn nld_slash_command_toggles_and_reports_its_effects() {
     App::test((), |mut app| async move {
-        let _agent_mode = warp_core::features::FeatureFlag::AgentMode.override_enabled(true);
+        let _agent_mode = warp_features::FeatureFlag::AgentMode.override_enabled(true);
         let fixture = focus_test_fixture(&mut app);
         let (view, _) = add_focus_test_session(&mut app, &fixture, true);
         flush_events();

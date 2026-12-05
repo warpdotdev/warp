@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use chrono::TimeDelta;
 use futures::channel::oneshot;
 use futures::future;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::PlatformErrorInfo;
 use warp_graphql::queries::execution_config::CodeForge as ConfigCodeForge;

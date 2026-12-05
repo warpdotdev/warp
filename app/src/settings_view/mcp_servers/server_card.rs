@@ -1,6 +1,6 @@
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::AnsiColorIdentifier;

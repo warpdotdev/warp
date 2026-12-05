@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use ai::api_keys::{ApiKeyManager, ChatGPTConnection, ChatGPTConnectionStatus};
 use futures::FutureExt;
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::{

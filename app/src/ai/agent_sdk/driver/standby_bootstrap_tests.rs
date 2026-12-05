@@ -19,7 +19,7 @@ use tempfile::TempDir;
 use warp_cli::{Args, Command};
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_server_client::base_client::AMBIENT_WORKLOAD_TOKEN_HEADER;
 use warp_server_client::network_logging::NetworkLogModel;
 use warpui::r#async::{FutureExt as _, Timer};

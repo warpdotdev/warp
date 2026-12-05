@@ -10,7 +10,7 @@ use std::ops::{Range, RangeInclusive};
 use lazy_static::lazy_static;
 use num_traits::Float as _;
 use unicode_width::UnicodeWidthChar;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::{ReportErrorLogMode, report_error};
 use warpui::assets::asset_cache::{AssetCache, AssetSource, AssetState};
 use warpui::color::ColorU;

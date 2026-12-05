@@ -1,4 +1,4 @@
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::settings::ToggleableSetting as _;
 use warp_errors::report_if_error;
 use warpui::elements::{

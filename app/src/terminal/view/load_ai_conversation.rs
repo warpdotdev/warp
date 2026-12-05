@@ -8,7 +8,7 @@ use itertools::Itertools;
 use prost::Message;
 use vec1::Vec1;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warp_multi_agent_api as api;
 use warpui::units::IntoPixels;

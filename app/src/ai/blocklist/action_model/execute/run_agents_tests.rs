@@ -7,7 +7,7 @@ use ai::agent::orchestration_config::{
 use settings::Setting;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::ExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{App, Entity, EntityId, ModelHandle};
 
 use super::*;

@@ -107,7 +107,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     InputSettings::register(app);
     KeysSettings::register(app);
     LigatureSettings::register(app);
-    if warp_core::features::FeatureFlag::WarpControlCli.is_enabled() {
+    if warp_features::FeatureFlag::WarpControlCli.is_enabled() {
         LocalControlSettings::register(app);
     }
 

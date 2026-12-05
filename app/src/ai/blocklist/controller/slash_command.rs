@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 

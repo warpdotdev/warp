@@ -6,7 +6,7 @@ use chrono::Local;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
 use warpui::{App, AppContext, Element, SingletonEntity};

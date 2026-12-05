@@ -18,7 +18,7 @@ use warp_cli::task::{
 };
 use warp_cli::{GlobalOptions, SortOrderArg};
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_server_client::HttpStatusError;
 use warpui::r#async::{Spawnable, Timer};
 use warpui::platform::TerminationMode;

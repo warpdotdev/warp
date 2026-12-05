@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle, WindowId};
 
 use crate::BlocklistAIHistoryModel;

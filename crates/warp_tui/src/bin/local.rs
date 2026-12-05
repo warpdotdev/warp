@@ -8,7 +8,7 @@
 
 use anyhow::Result;
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features;
+use warp_features;
 
 fn main() -> Result<()> {
     ChannelState::set(

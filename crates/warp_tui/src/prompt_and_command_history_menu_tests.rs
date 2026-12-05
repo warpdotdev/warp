@@ -10,7 +10,7 @@ use warp::tui_export::{
     add_tui_history_test_models, append_tui_history_test_command,
     blocklist_ai_history_model_with_queries, register_tui_input_mode_test_settings,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_editor::model::CoreEditorModel;
 use warpui_core::elements::tui::{Modifier, TuiBufferExt, TuiRect};
 use warpui_core::presenter::tui::TuiPresenter;

@@ -15,6 +15,7 @@ diesel = { workspace = true, features = ["sqlite", "chrono"] }
 log.workspace = true
 persistence.workspace = true
 serde.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_graphql.workspace = true
 

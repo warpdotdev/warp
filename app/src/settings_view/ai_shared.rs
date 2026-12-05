@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use settings::Setting;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, Container, Element, Fill, Flex, MouseStateHandle, ParentElement,

@@ -539,7 +539,7 @@ fn head_probe_timeout_preserves_later_snapshot_repositories() {
     use nix::sys::stat::Mode;
     use nix::unistd::mkfifo;
     use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
-    use warp_core::features::FeatureFlag;
+    use warp_features::FeatureFlag;
 
     let _mirrors = FeatureFlag::GitMirrorCache.override_enabled(false);
     let directory = tempfile::tempdir().unwrap();

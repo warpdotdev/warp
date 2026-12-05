@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use strum::IntoEnumIterator;
 use strum_macros::{EnumDiscriminants, EnumIter};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 #[cfg(target_os = "macos")]

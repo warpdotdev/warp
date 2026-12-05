@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::core::subscribe_to_shared_dependencies;

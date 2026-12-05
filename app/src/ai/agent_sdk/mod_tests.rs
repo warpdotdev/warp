@@ -22,7 +22,7 @@ use warp_cli::artifact::{
 use warp_cli::mcp::MCPSpec;
 use warp_cli::task::{MessageCommand, MessageSendArgs, MessageWatchArgs, TaskCommand};
 use warp_cli::{Args, CliCommand, Command};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::telemetry::TelemetryEvent;
 use warp_graphql::ai::AgentTaskState;
 use warpui::{App, SingletonEntity, WindowId};

@@ -31,7 +31,7 @@ use warp::tui_export::{
     oz_run_url, prepare_local_oz_child_launch, prepare_remote_child_launch,
     register_agent_event_consumer, unregister_agent_event_consumer,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
 

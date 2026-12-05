@@ -7,7 +7,7 @@ use cloud_object_client::MockObjectClient;
 use cloud_object_models::JsonSerializer;
 use futures_lite::future;
 use settings::{RespectUserSyncSetting, SyncToCloud};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::{App, ModelHandle, SingletonEntity};

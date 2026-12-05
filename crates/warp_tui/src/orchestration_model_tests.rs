@@ -6,7 +6,7 @@ use warp::tui_export::{
     TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR, UserWorkspaces,
     register_tui_session_view_test_singletons, set_tui_workspace_teams_for_test,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, Entity, ModelHandle, ReadModel, SingletonEntity as _, UpdateModel};
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect, text_width};

@@ -24,7 +24,7 @@ pub use login_failure_notification::LoginFailureReason;
 use url::Url;
 pub use user_uid::UserUid;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::{report_error, report_if_error};
 use warpui::modals::{AlertDialogWithCallbacks, ModalButton};

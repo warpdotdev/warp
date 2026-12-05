@@ -1915,7 +1915,7 @@ fn overlap_repo_in_env_and_global_scopes_repo_skills_and_keeps_selection() {
 fn load_overlap_repo_as_env_and_global(cwd_scoped: bool) {
     App::test((), |mut app| async move {
         let _flag =
-            warp_core::features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
+            warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
         initialize_app_for_terminal_view(&mut app);
 
         let temp = TempDir::new().unwrap();
@@ -2055,7 +2055,7 @@ fn write_flat_skill(skills_dir: &Path, name: &str) {
 #[test]
 fn factory_reference_folders_remain_home_skills_across_cwd_changes() {
     App::test((), |mut app| async move {
-        let _flag = warp_core::features::FeatureFlag::CwdScopedCloudSkills.override_enabled(true);
+        let _flag = warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(true);
         initialize_app_for_terminal_view(&mut app);
         let temp = TempDir::new().unwrap();
         let working_dir = dunce::canonicalize(temp.path()).unwrap();
@@ -4255,7 +4255,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
         );
         return;
     }
-    let _factory_mcp = warp_core::features::FeatureFlag::FactoryMcp.override_enabled(false);
+    let _factory_mcp = warp_features::FeatureFlag::FactoryMcp.override_enabled(false);
     for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
         for use_factory_repositories in [true, false] {
             for (harness, skill_parent) in [
@@ -4264,7 +4264,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                 (Harness::Gemini, ".gemini"),
             ] {
                 App::test((), |mut app| async move {
-                    let _capability = warp_core::features::FeatureFlag::FactoryDeferredRepositories
+                    let _capability = warp_features::FeatureFlag::FactoryDeferredRepositories
                         .override_enabled(!use_factory_repositories);
                     let should_activate = use_factory_repositories;
                     initialize_workspace_test_app(&mut app);

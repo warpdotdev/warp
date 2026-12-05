@@ -8,7 +8,7 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine, p
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use settings::Setting;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_errors::report_if_error;
 use warpui::elements::{

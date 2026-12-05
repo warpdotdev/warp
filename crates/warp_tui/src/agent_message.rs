@@ -5,7 +5,7 @@ use warp::tui_export::{
     OrchestrationParticipantKind, ReceivedMessageDisplay, orchestrator_agent_id_for_conversation,
     resolve_orchestration_participant,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_core::AppContext;
 use warpui_core::elements::tui::{

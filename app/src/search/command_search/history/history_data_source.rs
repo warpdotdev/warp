@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::Local;
 use futures_lite::future::yield_now;
 use ordered_float::OrderedFloat;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
 use super::HistorySearchItem;

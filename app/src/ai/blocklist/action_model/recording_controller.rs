@@ -7,7 +7,7 @@ use std::time::Duration;
 use ai::agent::action_result::StopRecordingResult;
 use futures::channel::oneshot;
 use thiserror::Error;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{Entity, SingletonEntity};
 
 use crate::ai::agent::conversation::AIConversationId;

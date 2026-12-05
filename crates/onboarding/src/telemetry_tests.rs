@@ -1,5 +1,5 @@
 use serde_json::json;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::telemetry::TelemetryEvent;
 
 use super::{ACCOUNT_FIRST_FLOW_VERSION, OnboardingEvent};

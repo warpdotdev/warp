@@ -10,7 +10,7 @@ use repo_metadata::watcher::DirectoryWatcher;
 use tempfile::TempDir;
 use warp_core::HostId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;

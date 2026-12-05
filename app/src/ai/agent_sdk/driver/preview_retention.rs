@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_isolation_platform::IsolationPlatformType;
 use warpui::r#async::executor::Background;
 use warpui::r#async::{BoxFuture, FutureExt as _, Timer};

@@ -78,6 +78,7 @@ warp = { workspace = true, features = [
 ] }
 warp_channel_config.workspace = true
 warp_completer.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
 warp_editor.workspace = true

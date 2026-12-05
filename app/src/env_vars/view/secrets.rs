@@ -1,5 +1,5 @@
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;

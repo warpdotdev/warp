@@ -6,7 +6,7 @@ use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use remote_server::proto::{
     RemoteAgentContextSnapshot, RemoteContextFileProto, RemoteSkillProto, remote_skill_proto,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::safe_warn;
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;

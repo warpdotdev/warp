@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_core::settings::{ChangeEventReason, Setting};
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
