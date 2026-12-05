@@ -2,12 +2,12 @@ use warpui::elements::MouseStateHandle;
 use warpui::{AppContext, Element};
 
 use super::{WarpDriveItem, WarpDriveItemId};
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObjectMetadata;
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
 use crate::server::ids::ClientId;
 use crate::themes::theme::Fill;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone)]
 pub struct WarpDriveMCPServerCollection {

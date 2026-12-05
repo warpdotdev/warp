@@ -7,7 +7,7 @@ use warpui::elements::{
 };
 use warpui::fonts::{Properties, Weight};
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 fn render_inline_shared_session_banner(
     is_active: bool,

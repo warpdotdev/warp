@@ -23,17 +23,17 @@ use super::{
     ChangelogSectionView, ContentSectionData, ContentSectionView, FeatureSection,
     FeatureSectionData, FeatureSectionView, Section, TipsCompleted,
 };
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::changelog_model::ChangelogModel;
-use crate::channel::ChannelState;
-use crate::features::FeatureFlag;
 use crate::resource_center::skip_tips_and_write_to_user_defaults;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::Settings;
 use crate::themes::theme::{Blend, Fill as FillTheme};
 use crate::workspace::WorkspaceAction;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 const SEND_SVG_PATH: &str = "bundled/svg/send.svg";
 

@@ -7,8 +7,8 @@ use super::{
     InlineBannerButtonState, InlineBannerCloseButton, InlineBannerContent, InlineBannerStyle,
     InlineBannerTextButton, InlineBannerTextButtonVariant, render_inline_block_list_banner,
 };
-use crate::appearance::Appearance;
 use crate::terminal::view::{InlineBannerId, TerminalAction};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub enum NotificationsErrorBannerAction {

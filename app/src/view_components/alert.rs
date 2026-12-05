@@ -7,8 +7,8 @@ use warpui::elements::{
 };
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 
-use crate::appearance::Appearance;
 use crate::themes::theme::Fill;
+use warp_core::ui::appearance::Appearance;
 
 const ALERT_CORNER_RADIUS: f32 = 4.;
 const ALERT_VERTICAL_PADDING: f32 = 8.;

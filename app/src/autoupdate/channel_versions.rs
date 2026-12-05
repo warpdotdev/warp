@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result};
 use channel_versions::ChannelVersions;
 use warp_errors::report_error;
 
-use crate::channel::{Channel, ChannelState};
 use crate::server::server_api::{FETCH_CHANNEL_VERSIONS_TIMEOUT, ServerApi};
+use warp_core::channel::{Channel, ChannelState};
 
 // Fetches channel versions asynchronously from the Warp server. If the Warp server request fails,
 // then fetches from GCP JSON storage as a fallback.

@@ -9,7 +9,7 @@ use warpui::keymap::{FixedBinding, Keystroke};
 use warpui::prelude::*;
 use warpui::{AppContext, BlurContext, Element, Entity, SingletonEntity, View, ViewContext};
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

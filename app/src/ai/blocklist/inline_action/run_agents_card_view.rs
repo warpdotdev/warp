@@ -58,8 +58,6 @@ use crate::ai::harness_availability::{
     AuthSecretFetchState, HarnessAvailabilityEvent, HarnessAvailabilityModel,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
 use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
@@ -76,6 +74,8 @@ use crate::view_components::{FilterableDropdownEvent, FilterableDropdownOrientat
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 const RUN_AGENTS_CARD_TITLE: &str = "Can I start additional agents for this task?";
 const SPAWN_AGENTS_CANCELLED_LABEL: &str = "Spawn agents cancelled";

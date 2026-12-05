@@ -17,8 +17,8 @@ use crate::ai::agent::icons::yellow_stop_icon;
 use crate::ai::blocklist::block::toggleable_items::{ToggleableItemBuilder, ToggleableItemsView};
 use crate::ai::blocklist::inline_action::inline_action_header::INLINE_ACTION_HORIZONTAL_PADDING;
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
-use crate::appearance::Appearance;
 use crate::ui_components::blended_colors;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub struct LSPServerInfo {

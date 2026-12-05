@@ -14,7 +14,6 @@ use super::{
     CHEVRON_ICON_SIZE, DESCRIPTION_FONT_SIZE, ELLIPSE_ICON_SIZE, ELLIPSE_SVG_PATH, ICON_PADDING,
     ITEM_PADDING_BOTTOM, SCROLLBAR_OFFSET, SECTION_SPACING, SectionAction, SectionView,
 };
-use crate::appearance::Appearance;
 use crate::resource_center::main_page::ActionTarget;
 use crate::resource_center::{
     FeatureItem, FeatureSectionData, Tip, TipsCompleted, complete_tips_and_write_to_user_defaults,
@@ -24,6 +23,7 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChangedNotifier};
 use crate::themes::theme::Fill;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeatureSection {

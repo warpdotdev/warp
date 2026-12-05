@@ -8,13 +8,13 @@ use warpui::elements::{Align, ConstrainedBox, Container, Flex, Icon, ParentEleme
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::styles;
 use crate::search::files::icon::icon_from_file_path;
 use crate::search::item::{IconLocation, SearchItem};
 use crate::search::result_renderer::ItemHighlightState;
 use crate::ui_components::render_file_search_row::{FileSearchRowOptions, render_file_search_row};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug)]
 pub struct FileSearchItem {

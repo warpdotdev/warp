@@ -19,7 +19,6 @@ use crate::ai::blocklist::{
 use crate::ai::pricing_promotion::{
     PricingPromotionState, PricingPromotionStateEvent, PricingPromotionSurface,
 };
-use crate::appearance::Appearance;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::terminal::input::SET_INPUT_MODE_TERMINAL_ACTION_NAME;
 use crate::terminal::input::inline_history::{AcceptHistoryItem, HistoryTab};
@@ -31,6 +30,7 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::init::SELECT_PREVIOUS_BLOCK_ACTION_NAME;
 use crate::util::bindings::keybinding_name_to_keystroke;
+use warp_core::ui::appearance::Appearance;
 
 /// Renders contextual hint text at the bottom of the terminal input when `FeatureFlag::AgentView`
 /// is enabled.

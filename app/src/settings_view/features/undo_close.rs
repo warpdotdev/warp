@@ -13,12 +13,12 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{self, EditorView, SingleLineEditorOptions, TextOptions};
 use crate::settings_view::features_page::render_group;
 use crate::settings_view::settings_page::{LocalOnlyIconState, ToggleState, render_body_item};
 use crate::undo_close::UndoCloseSettings;
 use crate::undo_close::settings::UndoCloseEnabled;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Action {

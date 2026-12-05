@@ -6,7 +6,7 @@ use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 // Constants for the *tada* emoji rendering
 // Note: Long-term, we should convert this to a SVG, since there's no guarantee the emoji will be

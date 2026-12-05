@@ -14,7 +14,6 @@ use crate::ai::mcp::{
     FileBasedMCPManager, TemplatableMCPServer, TemplatableMCPServerInstallation,
     TemplatableMCPServerManager,
 };
-use crate::appearance::Appearance;
 use crate::cloud_object::Space;
 use crate::modal::{Modal, ModalViewState};
 use crate::server::cloud_objects::update_manager::InitiatedBy;
@@ -32,6 +31,7 @@ use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::settings_view::settings_page::{MatchData, PageType, SettingsPageMeta, SettingsWidget};
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
+use warp_core::ui::appearance::Appearance;
 
 /// Describes where an MCP install request originated.
 ///

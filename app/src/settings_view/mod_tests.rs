@@ -10,8 +10,8 @@ use warpui::{
 };
 
 use super::*;
-use crate::appearance::Appearance;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
+use warp_core::ui::appearance::Appearance;
 
 fn billing_metadata(customer_type: CustomerType) -> BillingMetadata {
     BillingMetadata {

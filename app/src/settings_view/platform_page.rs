@@ -26,7 +26,6 @@ use super::settings_page::{
     CONTENT_FONT_SIZE, MatchData, PageType, SUBHEADER_FONT_SIZE, SettingsPageMeta,
     SettingsPageViewHandle, SettingsWidget,
 };
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
@@ -38,6 +37,7 @@ use crate::server::ids::ApiKeyUid;
 use crate::ui_components::icons::Icon;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
+use warp_core::ui::appearance::Appearance;
 
 const MODAL_WIDTH: f32 = 460.;
 const MODAL_HEIGHT: f32 = 320.;

@@ -15,7 +15,6 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::UiComponent;
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
 use crate::tab_configs::session_config::SessionType;
 use crate::ui_components::blended_colors;
 use crate::view_components::callout_bubble::{
@@ -23,6 +22,7 @@ use crate::view_components::callout_bubble::{
     phenomenon_body_text_color, phenomenon_disabled_label_text_color, phenomenon_foreground_color,
     phenomenon_subtle_border_color,
 };
+use warp_core::ui::appearance::Appearance;
 
 const PILL_GAP: f32 = 8.;
 

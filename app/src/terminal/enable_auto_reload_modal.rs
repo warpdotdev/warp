@@ -15,7 +15,6 @@ use warpui::ui_components::components::{Coords, UiComponent as _, UiComponentSty
 use warpui::{AppContext, Element, Entity, SingletonEntity as _, View, ViewContext, ViewHandle};
 
 use crate::ai::blocklist::view_util::usage_display_unit;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::modal::{MODAL_PADDING, MODAL_WIDTH, Modal, ModalEvent};
 use crate::pricing::addon_pack::pack_menu_label;
@@ -27,6 +26,7 @@ use crate::ui_components::blended_colors;
 use crate::view_components::{Dropdown, DropdownAction, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 
 const DENOMINATION_DROPDOWN_WIDTH: f32 = MODAL_WIDTH - 2. * MODAL_PADDING;
 

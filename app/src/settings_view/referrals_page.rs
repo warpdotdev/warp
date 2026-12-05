@@ -26,7 +26,6 @@ use super::SettingsSection;
 use super::settings_page::{
     MatchData, PAGE_PADDING, PageType, SettingsPageMeta, SettingsPageViewHandle, SettingsWidget,
 };
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::server::server_api::referral::{ReferralInfo, ReferralsClient};
@@ -35,6 +34,7 @@ use crate::ui_components::blended_colors;
 use crate::view_components::ToastFlavor;
 use warp_core::safe_info;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const HEADER_FONT_SIZE: f32 = 18.;
 const HEADER_MARGIN_BOTTOM: f32 = 32.;

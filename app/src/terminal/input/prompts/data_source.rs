@@ -8,7 +8,6 @@ use warpui::{
     AppContext, Element, Entity, ModelContext, ModelHandle, SingletonEntity as _, WindowId,
 };
 
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::command_palette::warp_drive;
@@ -24,6 +23,7 @@ use crate::terminal::input::inline_menu::{
 use crate::terminal::input::message_bar::Message;
 use crate::workflows::CloudWorkflow;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 pub struct AcceptPrompt {

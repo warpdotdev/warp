@@ -14,7 +14,6 @@ use warpui_core::r#async::BoxFuture;
 
 use super::*;
 use crate::ai::blocklist::AIQueryHistoryOutputStatus;
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::search::ai_queries::fuzzy_match::FuzzyMatchAIQueryResults;
@@ -38,6 +37,7 @@ use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
 use crate::workflows::workflow::Workflow;
 use crate::workflows::{WorkflowSource, WorkflowType};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 enum TestItemAction {

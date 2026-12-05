@@ -6,11 +6,11 @@ use warpui::elements::{
 use warpui::platform::Cursor;
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::search::{FilterChipRenderer as CommonFilterChipRenderer, QueryFilter};
 use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::appearance::Appearance;
 
 /// Trait to render filter chips for the command palette.
 pub trait FilterChipRenderer: crate::search::FilterChipRenderer {

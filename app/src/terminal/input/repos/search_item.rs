@@ -11,12 +11,12 @@ use warpui::fonts::{Properties, Weight};
 use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::search::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::terminal::input::repos::AcceptRepo;
 use crate::util::git::RepoGitSummary;
+use warp_core::ui::appearance::Appearance;
 
 /// Search item for rendering a repo in the inline repo menu.
 #[derive(Debug, Clone)]

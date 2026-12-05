@@ -4,8 +4,8 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::auth_manager::AuthManager;
-use crate::appearance::Appearance;
 use crate::auth::login_error_modal::LoginErrorModal;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug)]
 pub enum NeedsSsoLinkViewAction {

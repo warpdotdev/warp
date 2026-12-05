@@ -34,11 +34,11 @@ pub use self::context_chip::{
 };
 use self::context_chip::{ChipFingerprintInput, ChipRuntimePolicy, ContextChip, RefreshConfig};
 use self::renderer::RendererStyles;
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
 use crate::themes::theme::PromptColors;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 /// The value of a context chip. Most chips produce plain text, but some
 /// (like `GitDiffStats`) carry structured data to avoid string round-trips.

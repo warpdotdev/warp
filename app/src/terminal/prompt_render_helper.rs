@@ -21,10 +21,8 @@ use super::settings::TerminalSettings;
 use super::shell::ShellType;
 use super::{SizeInfo, TerminalModel, prompt, should_right_click_paste};
 use crate::ai::blocklist::BlocklistAIInputModel;
-use crate::appearance::Appearance;
 use crate::context_chips::display::PromptDisplay;
 use crate::context_chips::spacing;
-use crate::features::FeatureFlag;
 use crate::settings::{FontSettings, InputSettings};
 use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::grid_size_util::grid_compute_baseline_position_fn;
@@ -35,6 +33,8 @@ use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::view::{PADDING_LEFT as TERMINAL_VIEW_PADDING_LEFT, TerminalAction};
 use crate::themes::theme::PromptColors;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 /// How long we're willing to wait after precmd for a marker-based prompt to appear before we
 /// display an empty prompt grid in the input.

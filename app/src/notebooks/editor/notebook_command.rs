@@ -46,11 +46,9 @@ use super::model::ChildModelHandle;
 use super::view::EditorViewAction;
 use super::{NotebookWorkflow, rich_text_styles};
 use crate::ASSETS;
-use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
 use crate::drive::workflows::arguments::ArgumentsState;
 use crate::editor::InteractionState;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::styles::block_footer_action_button;
@@ -70,6 +68,8 @@ use crate::view_components::dropdown::DropdownAction;
 use crate::workflows::WorkflowType;
 use crate::workflows::workflow::Workflow;
 use crate::workspace::WorkspaceAction;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 lazy_static! {
     static ref SUPPORTED_LANGUAGES: &'static [&'static str] = &[

@@ -44,7 +44,6 @@ use crate::ai::harness_availability::{
     AuthSecretFetchState, HarnessAvailabilityEvent, HarnessAvailabilityModel,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
@@ -53,6 +52,7 @@ use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
 };
+use warp_core::ui::appearance::Appearance;
 
 /// True when the mode is remote and `environment_id` is non-empty.
 fn env_presence(execution_mode: &RunAgentsExecutionMode) -> bool {

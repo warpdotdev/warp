@@ -9,8 +9,8 @@ use warpui::elements::{
 use warpui::ui_components::checkbox::Checkbox;
 use warpui::ui_components::components::UiComponentStyles;
 
-use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 /// Which direction the callout arrow points.
 #[derive(Debug, Clone, Copy)]

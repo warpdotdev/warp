@@ -9,8 +9,8 @@ use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, SingletonEntity as _};
 
 use crate::ai::llms::LLMSpec;
-use crate::appearance::Appearance;
 use crate::terminal::input::inline_menu::styles as inline_styles;
+use warp_core::ui::appearance::Appearance;
 
 const CORNER_RADIUS: f32 = 4.0;
 const ROW_SPACING: f32 = 12.0;

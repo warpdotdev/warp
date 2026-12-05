@@ -29,11 +29,11 @@ use super::utils::{
     render_prepared_response_button, render_request_limit_info, save_as_workflow_position_id,
 };
 use crate::ai::AIRequestUsageModel;
-use crate::appearance::Appearance;
 use crate::server::telemetry::{SaveAsWorkflowModalSource, TelemetryEvent, WarpAIActionType};
 use crate::ui_components::blended_colors;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const TRANSCRIPT_POSITION_ID: &str = "ai_assistant::transcript";
 

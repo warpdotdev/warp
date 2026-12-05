@@ -3,13 +3,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::Setting as _;
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use chrono::NaiveDate;
 use instant::Instant;
 use string_offset::CharOffset;
 use tempfile::TempDir;
-use warp::appearance::Appearance;
 #[cfg(feature = "voice_input")]
 use warp::settings::TuiVoiceSettings;
 use warp::settings::{
@@ -38,9 +38,9 @@ use warp::tui_export::{
     set_tui_workspace_teams_for_test, slash_commands,
 };
 use warp_core::channel::{Channel, ChannelState};
-use ::settings::Setting as _;
-use warp_features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{
     AddWindowOptions, EntityIdMap, ModelHandle, ReadModel, SingletonEntity, UpdateModel, ViewHandle,

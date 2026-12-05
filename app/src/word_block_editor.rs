@@ -11,12 +11,12 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event, InteractionState, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
 use crate::themes::theme::Fill;
+use warp_core::ui::appearance::Appearance;
 
 pub struct WordBlockEditorView {
     editor_view: ViewHandle<EditorView>,

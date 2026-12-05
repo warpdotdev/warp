@@ -9,11 +9,11 @@ use super::{
     InlineBannerTextButton, InlineBannerTextButtonFont, InlineBannerTextButtonVariant,
     render_inline_block_list_banner,
 };
-use crate::appearance::Appearance;
 use crate::terminal::model::session::Session;
 use crate::terminal::view::open_in_warp::OpenablePath;
 use crate::terminal::view::{InlineBannerId, TerminalAction};
 use crate::util::openable_file_type::OpenableFileType;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug)]
 pub enum OpenInWarpBannerAction {

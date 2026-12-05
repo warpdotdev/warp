@@ -10,8 +10,8 @@ use ai::agent::action::RunAgentsExecutionMode;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use warp_cli::agent::Harness;
-use warp_features::FeatureFlag;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
@@ -46,7 +46,6 @@ pub use crate::ai::orchestration::{
     resolve_auth_secret_selection_for_harness, resolve_default_host_slug,
     should_show_auth_secret_picker,
 };
-use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::server::experiments::{ServerExperiment, ServerExperiments};
 use crate::ui_components::blended_colors;
@@ -56,6 +55,7 @@ use crate::view_components::dropdown::{
     Dropdown, DropdownAction, DropdownItemAction, DropdownStyle,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::appearance::Appearance;
 
 // ── Shared constants ────────────────────────────────────────────────
 

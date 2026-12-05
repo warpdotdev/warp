@@ -4,7 +4,7 @@ use warpui::{AppContext, SingletonEntity};
 use crate::ai::blocklist::agent_view::orchestration_pill_bar::{
     render_agent_avatar_disc, render_orchestrator_avatar_disc,
 };
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 const TRANSCRIPT_AVATAR_SCALE: f32 = 1.25;
 

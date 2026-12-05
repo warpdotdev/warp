@@ -7,7 +7,7 @@ use warpui::elements::{
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, EventContext};
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 /// A value which may be rendered as a breadcrumb.
 pub trait Breadcrumb: Debug + 'static {

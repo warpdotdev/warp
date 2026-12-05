@@ -16,7 +16,6 @@ pub use cloud_object_models::{CloudNotebook, CloudNotebookModel, NotebookId, Ser
 use serde::{Deserialize, Serialize};
 use warpui::AppContext;
 
-use crate::appearance::Appearance;
 use crate::cloud_object::{
     CloudModelType, CloudObjectEventEntrypoint, CloudObjectUpsertParams, CreateCloudObjectResult,
     CreateObjectRequest, GenericServerObject, ObjectType, Owner, Revision, UpdateCloudObjectResult,
@@ -29,6 +28,7 @@ use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::object::ObjectClient;
 use crate::server::sync_queue::{QueueItem, SerializedModel};
+use warp_core::ui::appearance::Appearance;
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

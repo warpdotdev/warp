@@ -16,7 +16,7 @@ use super::{
     AgentOutputTable, ProgrammingLanguage,
 };
 use crate::code::editor_management::CodeSource;
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 lazy_static! {
     /// Markdown prefix for code blocks. Matches on triple backticks followed by a language.

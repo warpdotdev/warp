@@ -22,7 +22,7 @@ use warpui::{
 };
 
 use super::theme;
-use crate::appearance::{Appearance, AppearanceManager};
+use crate::appearance::AppearanceManager;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
@@ -44,6 +44,7 @@ use crate::util::traffic_lights::{TrafficLightData, TrafficLightSide, traffic_li
 use crate::window_settings::WindowSettings;
 use crate::workspace::PANEL_HEADER_HEIGHT;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 // All units in px
 const THEME_CHOOSER_TITLE: &str = "Themes";

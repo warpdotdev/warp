@@ -22,12 +22,12 @@ use super::{
     Input, InputAction, MenuPositioning, RUN_DYNAMIC_ENUM_COMMAND_KEYSTROKE,
     TERMINAL_VIEW_PADDING_LEFT,
 };
-use crate::appearance::Appearance;
 use crate::input_suggestions::{
     DETAILS_PANEL_MARGIN, DETAILS_PANEL_PADDING, HISTORY_DETAILS_PANEL_WIDTH,
     LABEL_PADDING as InputSuggestionsLabelPadding,
 };
 use crate::themes::theme::WarpTheme;
+use warp_core::ui::appearance::Appearance;
 
 enum SuggestionsResizeConfig {
     WidthAndHeight,

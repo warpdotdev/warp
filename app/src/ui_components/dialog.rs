@@ -6,7 +6,7 @@ use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 
 use super::blended_colors;
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 const DIALOG_PADDING: f32 = 20.;
 

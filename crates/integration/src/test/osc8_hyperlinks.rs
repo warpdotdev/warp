@@ -17,7 +17,6 @@ use std::sync::OnceLock;
 
 use parking_lot::Mutex;
 use warp::cmd_or_ctrl_shift;
-use warp::features::FeatureFlag;
 use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::terminal::util::{ExactLine, ExpectedExitStatus};
 use warp::integration_testing::terminal::{
@@ -28,6 +27,7 @@ use warp::terminal::block_list_element::GridType;
 use warp::terminal::model::index::Point;
 use warp::terminal::model::terminal_model::{WithinBlock, WithinModel};
 use warp::terminal::view::{GridHighlightedLink, TerminalAction};
+use warp_features::FeatureFlag;
 use warpui_core::async_assert;
 
 use super::new_builder;

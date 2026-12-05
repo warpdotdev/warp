@@ -20,9 +20,9 @@ use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::platform::Cursor;
 
 use crate::WorkspaceAction;
-use crate::appearance::Appearance;
 use crate::settings::SettingsFileError;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 /// Horizontal + vertical padding applied to the footer inside the sidebar.
 const FOOTER_PADDING: f32 = 12.;

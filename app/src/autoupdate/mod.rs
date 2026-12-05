@@ -26,13 +26,13 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity, ViewContext};
 
 pub use self::changelog::get_current_changelog;
 use self::channel_versions::fetch_channel_versions;
-use crate::channel::Channel;
-use crate::features::FeatureFlag;
 use crate::server::server_api::ServerApi;
 use crate::server::telemetry::TelemetryEvent;
 use crate::workspace::Workspace;
 use crate::{ChannelState, send_telemetry_sync_from_app_ctx};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::channel::Channel;
+use warp_features::FeatureFlag;
 
 /// A successfully downloaded and unpacked target update.
 #[derive(Clone, Debug)]

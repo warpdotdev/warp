@@ -66,7 +66,6 @@ use crate::ai::agent::{
     AIAgentAttachment, AgentReviewCommentBatch, CurrentHead, DiffBase, DiffSetHunk,
 };
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
-use crate::appearance::Appearance;
 use crate::code::ShowCommentEditorProvider;
 #[cfg(not(target_family = "wasm"))]
 use crate::code::ShowFindReferencesCard;
@@ -151,6 +150,7 @@ use crate::view_components::find::{Event as FindViewEvent, Find, FindEvent, Find
 use crate::workspace::view::right_panel::{ReviewDestination, ReviewSubmissionResult};
 use crate::workspace::{ToastStack, Workspace, WorkspaceAction};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 pub struct CodeReviewHeaderFields {
     pub is_in_split_pane: bool,

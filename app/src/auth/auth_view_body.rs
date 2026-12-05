@@ -27,7 +27,6 @@ use super::auth_view_shared_helpers::{
     render_offline_info_overlay_body, render_overlay, render_privacy_settings_overlay_body,
     render_square_logo,
 };
-use crate::appearance::Appearance;
 use crate::auth::auth_view_shared_helpers::render_offline_contents;
 use crate::editor::{
     EditorView, InteractionState, SingleLineEditorOptions, TextColors, TextOptions,
@@ -41,6 +40,7 @@ use crate::settings::{AISettings, PrivacySettings};
 use crate::themes::theme::Fill as ThemeFill;
 use crate::util::color::{darken, lighten};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

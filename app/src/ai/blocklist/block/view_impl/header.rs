@@ -16,12 +16,12 @@ use crate::ai::blocklist::block::DirectoryContext;
 use crate::ai::blocklist::{
     get_ai_block_overflow_menu_element_position_id, get_attached_blocks_chip_element_position_id,
 };
-use crate::appearance::Appearance;
 use crate::terminal::block_list_element::render_hoverable_block_button;
 use crate::terminal::view::{TerminalAction, WARP_PROMPT_HEIGHT_LINES};
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::ActionButton;
+use warp_core::ui::appearance::Appearance;
 
 /// Data required to render the AI block header.
 pub(super) struct Props<'a> {

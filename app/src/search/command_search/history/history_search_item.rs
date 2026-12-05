@@ -10,7 +10,6 @@ use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::search::command_search::searcher::{AcceptedHistoryItem, CommandSearchItemAction};
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
@@ -18,6 +17,7 @@ use crate::terminal::HistoryEntry;
 use crate::terminal::rich_history::render_rich_history;
 use crate::ui_components::icons::Icon as UiIcon;
 use crate::util::time_format::format_approx_duration_from_now;
+use warp_core::ui::appearance::Appearance;
 
 const COMMAND_METADATA_LEFT_MARGIN_FROM_METADATA: f32 = 8.;
 

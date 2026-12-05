@@ -2,8 +2,8 @@ use std::future::Future;
 
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use settings::Setting as _;
-use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 use warp_util::sync::Condition;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
 
@@ -17,7 +17,6 @@ use crate::ai::blocklist::agent_view::toolbar_item::AgentToolbarItemKind;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
 use crate::auth::auth_manager::AuthManagerEvent;
 use crate::auth::{AuthManager, AuthStateProvider, UserUid};
-use crate::channel::{Channel, ChannelState};
 use crate::root_view::{RootView, has_completed_local_onboarding};
 use crate::settings::cloud_preferences_syncer::{
     CloudPreferencesSyncer, CloudPreferencesSyncerEvent,
@@ -27,6 +26,7 @@ use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::session_settings::{AgentToolbarChipSelection, SessionSettings};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::CustomerType;
+use warp_core::channel::{Channel, ChannelState};
 
 /// A generic model for managing one-time modals that should be shown to users only once.
 ///

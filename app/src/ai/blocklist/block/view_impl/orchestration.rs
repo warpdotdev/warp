@@ -42,9 +42,9 @@ use crate::ai::blocklist::orchestration_topology::{
     OrchestrationParticipantKind, orchestrator_agent_id_for_conversation,
     resolve_orchestration_participant,
 };
-use crate::appearance::Appearance;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 const ORCHESTRATION_COLLAPSED_MAX_HEIGHT: f32 = 200.;
 #[derive(Clone, Debug, PartialEq, Eq)]

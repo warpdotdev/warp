@@ -7,7 +7,6 @@ use warpui::presenter::ChildView;
 use warpui::{App, Element, Entity, TypedActionView, View, ViewHandle, WindowId};
 
 use super::{create_editable_comment_markdown_editor, create_readonly_comment_markdown_editor};
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::notebooks::editor::keys::NotebookKeybindings;
@@ -21,6 +20,7 @@ use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
+use warp_core::ui::appearance::Appearance;
 
 struct TestView {
     editor: ViewHandle<RichTextEditorView>,

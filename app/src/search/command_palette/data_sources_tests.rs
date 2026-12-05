@@ -14,7 +14,6 @@ use crate::cloud_object::{
     Owner, Revision, ServerGuestSubject, ServerMetadata, ServerNotebook, ServerObjectGuest,
     ServerPermissions, ServerWorkflow,
 };
-use crate::features::FeatureFlag;
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
 use crate::notebooks::{CloudNotebookModel, NotebookId};
@@ -36,6 +35,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
+use warp_features::FeatureFlag;
 
 fn mock_server_metadata() -> ServerMetadata {
     ServerMetadata {

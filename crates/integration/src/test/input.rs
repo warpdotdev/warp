@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use warp::features::FeatureFlag;
 use warp::integration_testing::clipboard::write_to_clipboard;
 use warp::integration_testing::input::{
     AutosuggestionState, assert_autosuggestion_state, input_contains_string, input_is_empty,
@@ -18,6 +17,7 @@ use warp::integration_testing::view_getters::{
     single_input_view_for_tab, single_terminal_view_for_tab,
 };
 use warp::terminal::shell::ShellType;
+use warp_features::FeatureFlag;
 use warpui_core::integration::TestStep;
 use warpui_core::{Event, async_assert_eq};
 

@@ -3,10 +3,10 @@ use ordered_float::OrderedFloat;
 use warpui::elements::{ConstrainedBox, Container, Icon, Text};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 pub struct CommandSearchItem {

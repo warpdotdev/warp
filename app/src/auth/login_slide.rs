@@ -29,7 +29,6 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::auth_view_modal::AuthRedirectPayload;
 use crate::auth::auth_view_shared_helpers::{
@@ -43,6 +42,7 @@ use crate::settings::PrivacySettings;
 use crate::themes::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

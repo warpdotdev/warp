@@ -7,12 +7,12 @@ use warpui::fonts::{Properties, Weight};
 use warpui::geometry::vector::Vector2F;
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
 use crate::tab_configs::session_config::SessionType;
 use crate::tab_configs::session_config_rendering;
 use crate::view_components::callout_bubble::{
     callout_background_fill, callout_body_color, callout_title_color,
 };
+use warp_core::ui::appearance::Appearance;
 
 const SECTION_GAP: f32 = 16.;
 

@@ -7,7 +7,6 @@ use warpui::{SingletonEntity, TypedActionView, async_assert_eq};
 
 use crate::ai::agent::conversation::{AIConversation, AIConversationId};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::features::FeatureFlag;
 use crate::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
 use crate::integration_testing::view_getters::{single_terminal_view_for_tab, workspace_view};
 use crate::integration_testing::workspace::{
@@ -20,6 +19,7 @@ use crate::terminal::view::load_ai_conversation::{
     RestoreConversationEntryBehavior, RestoredAIConversation,
 };
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
+use warp_features::FeatureFlag;
 
 fn restored_conversation(task_id: &str, output: &str) -> AIConversation {
     AIConversation::new_restored(

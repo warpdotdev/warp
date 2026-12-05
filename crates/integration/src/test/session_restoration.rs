@@ -1,5 +1,4 @@
 use settings::{RespectUserSyncSetting, SyncToCloud};
-use warp::features::FeatureFlag;
 use warp::integration_testing::notebook::{
     assert_cloud_preference_exists, assert_notebook_contents, assert_notebook_metadata_revision,
 };
@@ -19,6 +18,7 @@ use warp::terminal::model::terminal_model::BlockIndex;
 use warp::terminal::shell::ShellType;
 use warp::terminal::{History, ShellHost, TerminalView};
 use warp::workspace::Workspace;
+use warp_features::FeatureFlag;
 use warpui_core::integration::{AssertionOutcome, TestStep};
 use warpui_core::{SingletonEntity, ViewHandle, async_assert_eq};
 

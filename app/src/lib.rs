@@ -119,7 +119,6 @@ mod workspaces;
 // simpler API for integration tests to consume.
 pub mod ai_assistant;
 pub mod appearance;
-pub mod channel;
 pub mod editor;
 pub mod features;
 pub mod input_suggestions;
@@ -207,8 +206,7 @@ use ::settings::{Setting, ToggleableSetting};
 #[cfg(feature = "local_tty")]
 use anyhow::Context;
 use anyhow::{Result, anyhow};
-use appearance::{Appearance, AppearanceManager};
-use channel::ChannelState;
+use appearance::AppearanceManager;
 use itertools::Itertools;
 #[cfg(feature = "integration_tests")]
 pub use persistence::testing as sqlite_testing;
@@ -220,9 +218,11 @@ use shellexpand::tilde;
 use terminal::input;
 use terminal::session_settings::SessionSettings;
 use url::Url;
+use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_core::interval_timer::IntervalTimer;
 use warp_core::send_telemetry_from_app_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
@@ -239,7 +239,6 @@ use window_settings::WindowSettings;
 use workflows::manager::WorkflowManager;
 use workspace::sync_inputs::SyncedInputState;
 
-use self::features::FeatureFlag;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::agent::conversation::AIConversationId;
 #[cfg(not(target_family = "wasm"))]
@@ -330,6 +329,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use warp_features::FeatureFlag;
 
 /// Our embedded application assets.
 pub static ASSETS: warp_assets::Assets = warp_assets::Assets;

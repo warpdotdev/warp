@@ -4,8 +4,8 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
 use super::icons::{ICON_DIMENSIONS, Icon};
 use super::{BORDER_RADIUS, blended_colors};
-use crate::appearance::Appearance;
 use crate::themes::theme::{Fill, WarpTheme};
+use warp_core::ui::appearance::Appearance;
 
 const ICON_BUTTON_PADDING: f32 = 4.;
 

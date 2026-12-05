@@ -9,10 +9,10 @@ use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessA
 use crate::ai::agent::{AIAgentActionId, AIAgentActionType};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::features::FeatureFlag;
 use crate::server::telemetry::TelemetryEvent;
 use crate::workspaces::user_workspaces::TeamContext;
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 
 pub struct RequestComputerUseExecutor {
     terminal_view_id: EntityId,

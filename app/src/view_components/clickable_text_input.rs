@@ -8,8 +8,8 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{EditorOptions, EditorView, Event as EditorEvent, TextOptions};
+use warp_core::ui::appearance::Appearance;
 
 /// This View is a text that can be hovered over. Upon clicking,
 /// the text becomes a text input that can be submitted

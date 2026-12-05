@@ -39,7 +39,6 @@ use warpui::{
     TypedActionView, View, ViewContext, ViewHandle, WeakViewHandle, id,
 };
 
-use crate::appearance::Appearance;
 use crate::code::active_file::{ActiveFileEvent, ActiveFileModel};
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::coding_panel_enablement_state::CodingPanelEnablementState;
@@ -61,6 +60,7 @@ use crate::util::openable_file_type::{
 use crate::util::openable_file_type::{
     resolve_file_target_to_open_in_warp, resolve_file_target_with_editor_choice,
 };
+use warp_core::ui::appearance::Appearance;
 
 mod editing;
 mod render;

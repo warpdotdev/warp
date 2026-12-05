@@ -24,8 +24,8 @@ use warpui::{
 };
 
 use super::action_button::ActionButton;
-use crate::appearance::Appearance;
 use crate::themes::theme::Fill;
+use warp_core::ui::appearance::Appearance;
 
 const TOAST_WIDTH: f32 = 464.;
 const TOAST_CORNER_RADIUS: f32 = 4.;

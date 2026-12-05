@@ -7,7 +7,7 @@ use warpui::r#async::executor::BackgroundTask;
 use warpui::{AppContext, SingletonEntity};
 use zbus::{interface, proxy, zvariant};
 
-use crate::channel::ChannelState;
+use warp_core::channel::ChannelState;
 
 /// Initializes application services.
 pub fn init(ctx: &mut AppContext) {

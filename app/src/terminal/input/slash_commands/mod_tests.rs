@@ -1,8 +1,8 @@
 use super::slash_command_is_submitted_as_prompt;
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::{
     Availability, SlashCommandKind, commands,
 };
+use warp_features::FeatureFlag;
 
 const BASELINE_AVAILABILITY: Availability = Availability::AGENT_VIEW
     .union(Availability::AI_ENABLED)

@@ -4,8 +4,8 @@ use onboarding::{
     UICustomizationSettings,
 };
 use session_sharing_protocol::common::SessionId;
-use warp_features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences as _;
+use warp_features::FeatureFlag;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -19,7 +19,6 @@ use super::{
     refresh_pending_onboarding_choices, requires_post_onboarding_login,
 };
 use crate::GlobalResourceHandles;
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::login_slide::{LoginSlideSource, LoginSlideView};
@@ -29,6 +28,7 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::themes::onboarding_theme_picker_themes;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::FtueAccountClass;
+use warp_core::ui::appearance::Appearance;
 
 fn initialize_app(app: &mut App) {
     app.update(crate::settings::init_and_register_user_preferences);

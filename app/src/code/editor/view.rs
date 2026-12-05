@@ -52,7 +52,6 @@ use warpui::{
     SingletonEntity, View, ViewContext, ViewHandle, WeakViewHandle, WindowId,
 };
 
-use crate::appearance::Appearance;
 use crate::code::editor::EditorReviewComment;
 use crate::code::editor::comment_editor::{CommentEditor, CommentEditorEvent};
 use crate::code::editor::comments::PendingComment;
@@ -75,10 +74,11 @@ use crate::code::{
 };
 use crate::code_review::comments::{CommentId, CommentOrigin};
 use crate::editor::InteractionState;
-use crate::features::FeatureFlag;
 use crate::notebooks::editor::rich_text_styles;
 use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, FontSettings};
 use crate::view_components::find::FindDirection;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 mod actions;
 pub(super) use actions::CodeEditorViewAction;

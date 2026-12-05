@@ -17,10 +17,10 @@ use super::{BlockPadding, ShellLaunchState, SizeInfo, TerminalModel, color};
 use crate::PrivacySettings;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
-use crate::appearance::Appearance;
 use crate::pane_group::pane::DetachType;
 use crate::settings::{BlockVisibilitySettings, DebugSettings, InputModeSettings};
 use crate::terminal::shell_recovery::{CloudShellRecoveryRequest, ShellReplacementRequest};
+use warp_core::ui::appearance::Appearance;
 
 pub trait TerminalManager: Any {
     /// Returns the backing terminal model.

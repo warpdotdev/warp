@@ -11,10 +11,10 @@ use super::settings_page::{
     MatchData, PageType, SettingsPageEvent, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget,
 };
-use crate::appearance::Appearance;
-use crate::channel::ChannelState;
 use crate::themes::theme::ColorScheme;
 use crate::workspace::WorkspaceAction;
+use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
 
 pub struct AboutPageView {
     page: PageType<Self>,

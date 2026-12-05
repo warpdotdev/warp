@@ -26,8 +26,8 @@ use crate::ai::agent::{
     AIAgentInput, AIAgentTextSection, AgentOutputImage, AgentOutputImageLayout,
     AgentOutputMermaidDiagram, MessageId, UserQueryMode,
 };
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::commands;
+use warp_features::FeatureFlag;
 
 #[test]
 fn query_prefix_highlight_len_highlights_invoke_skill_inputs() {

@@ -11,11 +11,11 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::ai::agent_conversations_model::AgentConversationEntry;
 use crate::ai::conversation_status_ui::render_status_element;
-use crate::appearance::Appearance;
 use crate::search::{ItemHighlightState, SearchItem};
 use crate::terminal::input::conversations::AcceptConversation;
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::util::time_format::format_approx_duration_from_now_utc;
+use warp_core::ui::appearance::Appearance;
 
 /// Search item for rendering a conversation in the inline conversation menu.
 #[derive(Debug, Clone)]

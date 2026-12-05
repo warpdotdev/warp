@@ -21,12 +21,12 @@ use crate::ai::execution_profiles::{
     WriteToPtyPermission,
 };
 use crate::ai::llms::LLMPreferences;
-use crate::appearance::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::settings::AISettings;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 use crate::{TemplatableMCPServerManager, UserWorkspaces};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub enum ExecutionProfileViewAction {

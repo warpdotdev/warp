@@ -15,7 +15,6 @@ use warpui::{
     AppContext, Element, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _,
 };
 
-use crate::appearance::Appearance;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::result_renderer::ItemHighlightState;
@@ -28,6 +27,7 @@ use crate::terminal::input::message_bar::{Message, MessageItem};
 use crate::terminal::input::skills::{SelectableSkill, query_selectable_skills};
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 pub struct AcceptSkill {

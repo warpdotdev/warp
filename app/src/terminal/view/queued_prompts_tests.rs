@@ -27,7 +27,6 @@ use crate::ai::blocklist::{
     ConversationStatusUpdate, PendingAttachment, QueuedQuery, QueuedQueryId, QueuedQueryModel,
     QueuedQueryOrigin, ResponseStreamId,
 };
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::team_scope::RequestTeamScope;
@@ -37,6 +36,7 @@ use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
+use warp_features::FeatureFlag;
 
 fn request_team_scope() -> RequestTeamScope {
     RequestTeamScope::from_scope(&TeamlessScopeForTest)

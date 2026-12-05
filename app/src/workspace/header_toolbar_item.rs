@@ -3,10 +3,10 @@ use settings::Setting as _;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::auth::AuthStateProvider;
-use crate::features::FeatureFlag;
 use crate::settings::AISettings;
 use crate::ui_components::icons::Icon;
 use crate::workspace::tab_settings::TabSettings;
+use warp_features::FeatureFlag;
 
 /// A configurable item in the vertical tabs header toolbar.
 ///

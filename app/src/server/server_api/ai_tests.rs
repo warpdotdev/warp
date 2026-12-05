@@ -288,7 +288,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
 
 #[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
-    let _feature = crate::features::FeatureFlag::SessionAgentMessages.override_enabled(true);
+    let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
         response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =

@@ -234,7 +234,7 @@ use crate::app_state::{
     PaneNodeSnapshot, PaneUuid, RightPanelSnapshot, SettingsPaneSnapshot, TabGroupSnapshot,
     TabSnapshot, TerminalPaneSnapshot, WindowSnapshot, WorkflowPaneSnapshot,
 };
-use crate::appearance::{Appearance, AppearanceManager};
+use crate::appearance::AppearanceManager;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::auth_override_warning_modal::{
@@ -250,7 +250,6 @@ use crate::billing::shared_objects_creation_denied_modal::{
     SharedObjectsCreationDeniedModal, SharedObjectsCreationDeniedModalEvent,
 };
 use crate::changelog_model::{ChangelogModel, ChangelogRequestType, Event as ChangelogEvent};
-use crate::channel::{Channel, ChannelState};
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::toast_message::CloudObjectToastMessage;
 use crate::cloud_object::{
@@ -553,6 +552,8 @@ use crate::{
     autoupdate, settings,
 };
 use warp_core::send_telemetry_from_ctx;
+use warp_core::channel::{Channel, ChannelState};
+use warp_core::ui::appearance::Appearance;
 
 /// The padding that should be applied to the workspace as a whole.
 ///

@@ -8,9 +8,9 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine, p
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use settings::Setting;
-use warp_features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Clipped, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult, EventHandler, Flex,
     FormattedTextElement, HighlightedHyperlink, MainAxisSize, MouseStateHandle, ParentElement,
@@ -37,7 +37,6 @@ use crate::ai::blocklist::agent_view::{
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::blocklist::view_util::format_dollars;
 use crate::ai::conversation_navigation::ConversationNavigationData;
-use crate::appearance::Appearance;
 use crate::changelog_model::{self, ChangelogModel};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::event::BlockType;
@@ -53,6 +52,7 @@ use crate::ui_components::icon_with_status::{
     CIRCLE_RATIO, IconWithStatusVariant, render_icon_with_status,
 };
 use crate::util::time_format::format_approx_duration_from_now_utc;
+use warp_core::ui::appearance::Appearance;
 
 const CLOUD_AGENT_DOCS_URL: &str = "https://docs.warp.dev/platform/";
 const OZ_UPDATES_SECTION_HEADER: &str = "Latest updates";

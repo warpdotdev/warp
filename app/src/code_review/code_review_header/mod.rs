@@ -14,7 +14,6 @@ use warpui::ui_components::button::{ButtonVariant, TextAndIcon, TextAndIconAlign
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, ModelHandle, ViewHandle};
 
-use crate::appearance::Appearance;
 use crate::code_review::code_review_view::{
     CONTENT_TOP_MARGIN, CodeReviewAction, CodeReviewHeaderFields, CodeReviewView, LoadedState,
     get_discard_button_disabled_tooltip,
@@ -23,6 +22,7 @@ use crate::code_review::diff_state::DiffStateModel;
 use crate::menu::Menu;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::ActionButton;
+use warp_core::ui::appearance::Appearance;
 
 // This is a best effort guess of the size of all of the elements in the header to know when we should start to wrap to the second row
 const HEADER_WRAP_BREAKPOINT: f32 = 450.;

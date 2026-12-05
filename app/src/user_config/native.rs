@@ -17,7 +17,6 @@ use super::{
     tab_configs_dir, themes_dir, workflows_dir,
 };
 use crate::ai::custom_model_routers::{CustomModelRouter, ModelConfigError};
-use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
 use crate::themes::theme::WarpThemeConfig;
@@ -26,6 +25,7 @@ use crate::warp_managed_paths_watcher::{
     repository_update_touches_prefix,
 };
 use crate::workflows::workflow::Workflow;
+use warp_features::FeatureFlag;
 
 impl super::WarpConfig {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {

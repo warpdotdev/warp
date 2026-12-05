@@ -5,11 +5,11 @@ use ordered_float::OrderedFloat;
 use warpui::{AppContext, Element, SingletonEntity};
 
 use super::new_session_option::NewSessionOption;
-use crate::appearance::Appearance;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::render_search_item_icon;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug)]
 pub struct SearchItem {

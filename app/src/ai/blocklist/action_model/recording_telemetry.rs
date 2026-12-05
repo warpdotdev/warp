@@ -3,7 +3,7 @@ use serde_json::json;
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 /// Telemetry events for the computer-use video recording lifecycle.
 ///

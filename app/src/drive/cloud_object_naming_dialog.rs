@@ -11,11 +11,11 @@ use warpui::{AppContext, Element, ViewHandle};
 
 use super::DriveObjectType;
 use super::index::DriveIndexAction;
-use crate::appearance::Appearance;
 use crate::cloud_object::Space;
 use crate::editor::EditorView;
 use crate::server::ids::SyncId;
 use crate::ui_components::blended_colors;
+use warp_core::ui::appearance::Appearance;
 
 const DIALOG_PADDING: f32 = 24.;
 const INPUT_MARGIN_TOP: f32 = 16.;

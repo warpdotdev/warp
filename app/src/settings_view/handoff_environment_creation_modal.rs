@@ -12,7 +12,6 @@ use warpui::{
 
 use crate::ai::ambient_agents::github_auth_url::{AuthSource, GithubAuthRedirectTarget};
 use crate::ai::cloud_environments;
-use crate::appearance::Appearance;
 use crate::modal::MODAL_BACKDROP_OPACITY;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::{ClientId, SyncId};
@@ -22,6 +21,7 @@ use crate::settings_view::update_environment_form::{
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 const DIALOG_WIDTH: f32 = 600.;
 

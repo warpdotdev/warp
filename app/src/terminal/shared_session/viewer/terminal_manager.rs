@@ -39,7 +39,6 @@ use crate::ai::blocklist::{
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::context_chips::prompt_type::PromptType;
-use crate::features::FeatureFlag;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::pane_group::TerminalViewResources;
 use crate::pane_group::pane::DetachType;
@@ -69,6 +68,7 @@ use crate::terminal::{
 };
 use crate::view_components::ToastFlavor;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use warp_features::FeatureFlag;
 
 enum NetworkState {
     /// No viewer network is attached yet; deferred cloud-mode viewers start here until the

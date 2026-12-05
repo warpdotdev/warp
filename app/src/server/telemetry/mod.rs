@@ -28,10 +28,10 @@ use warpui::telemetry::Event;
 
 use crate::ChannelState;
 use crate::auth::UserUid;
-use crate::features::FeatureFlag;
 use crate::server::telemetry::context::AttachContext;
 use crate::server::telemetry_ext::TelemetryExt;
 use crate::settings::PrivacySettingsSnapshot;
+use warp_features::FeatureFlag;
 
 /// Filename for file where telemetry events are written on app quit.
 const RUDDER_TELEMETRY_EVENTS_FILE_NAME: &str = "rudder_telemetry_events.json";

@@ -35,7 +35,6 @@ use crate::ai::llms::{
     should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
-use crate::features::FeatureFlag;
 use crate::search::data_source::{Query, QueryFilter, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::result_renderer::ItemHighlightState;
@@ -49,6 +48,7 @@ use crate::terminal::input::message_bar::{Message, MessageItem};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope, UserWorkspaces};
+use warp_features::FeatureFlag;
 
 /// Auto models pick their concrete model server-side, so the cost line names the
 /// class of inference rather than a host the request may never reach.
@@ -442,7 +442,7 @@ impl SearchItem for ModelSearchItem {
     fn render_icon(
         &self,
         _highlight_state: ItemHighlightState,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
     ) -> Box<dyn Element> {
         let icon_size = inline_styles::font_size(appearance);
         let icon_color = inline_styles::icon_color(appearance);
@@ -467,7 +467,7 @@ impl SearchItem for ModelSearchItem {
         use warpui::elements::{Flex, ParentElement as _};
         use warpui::prelude::CrossAxisAlignment;
 
-        let appearance = crate::appearance::Appearance::as_ref(app);
+        let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
         let font_size = inline_styles::font_size(appearance);
@@ -584,7 +584,7 @@ impl SearchItem for ModelSearchItem {
     fn item_background(
         &self,
         highlight_state: ItemHighlightState,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
     ) -> Option<Fill> {
         inline_styles::item_background(highlight_state, appearance)
     }
@@ -592,7 +592,7 @@ impl SearchItem for ModelSearchItem {
     fn render_details(&self, app: &AppContext) -> Option<Box<dyn Element>> {
         use warpui::elements::{Flex, ParentElement as _};
 
-        let appearance = crate::appearance::Appearance::as_ref(app);
+        let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
         // Custom auto models get an informational blurb instead of spec bars.

@@ -23,11 +23,11 @@ use warpui::ui_components::components::UiComponent;
 use warpui::{Action, View, ViewContext};
 
 use crate::ai::blocklist::agent_view::toolbar_item::AgentToolbarItemKind;
-use crate::appearance::Appearance;
 use crate::context_chips::display_chip::{chip_container, udi_font_size};
 use crate::context_chips::renderer::{ChipDragState, Renderer as ContextChipRenderer};
 use crate::context_chips::{ChipAvailability, ContextChipKind, spacing};
 use crate::ui_components::icons;
+use warp_core::ui::appearance::Appearance;
 
 const USED_CHIPS_POSITION_ID: &str = "chip_cfg_used";
 const LEFT_CHIPS_POSITION_ID: &str = "chip_cfg_left";

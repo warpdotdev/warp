@@ -10,7 +10,6 @@ use warpui::{AppContext, Element, Entity, EntityId, ModelHandle, View, ViewConte
 
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
-use crate::features::FeatureFlag;
 use crate::search::data_source::{Query, QueryFilter};
 use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::settings_view::SettingsSection;
@@ -30,6 +29,7 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspace::WorkspaceAction;
+use warp_features::FeatureFlag;
 
 #[derive(Debug, Clone)]
 pub enum InlineHistoryMenuEvent {

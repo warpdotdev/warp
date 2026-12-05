@@ -2,9 +2,9 @@
 use ::local_control::{ActionKind, ControlError, ErrorCode, PROTOCOL_VERSION};
 use warpui::{ModelContext, SingletonEntity};
 
-use crate::features::FeatureFlag;
 use crate::local_control::LocalControlBridge;
 use crate::settings::LocalControlSettings;
+use warp_features::FeatureFlag;
 
 pub(super) fn warp_control_cli_enabled() -> bool {
     FeatureFlag::WarpControlCli.is_enabled()

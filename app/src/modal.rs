@@ -13,9 +13,9 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::themes::theme::Fill;
 use crate::ui_components::{blended_colors, icons};
+use warp_core::ui::appearance::Appearance;
 
 pub const MODAL_CORNER_RADIUS: Radius = Radius::Pixels(8.);
 pub const MODAL_WIDTH: f32 = 440.;

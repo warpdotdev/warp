@@ -23,11 +23,11 @@ use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent, GetRelevantFilesControllerResult,
     GetRelevantFilesError, GetRelevantFilesRequestTarget,
 };
-use crate::features::FeatureFlag;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 
 pub struct SearchCodebaseExecutor {
     active_session: ModelHandle<ActiveSession>,

@@ -1,12 +1,12 @@
 use warpui::{EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{CLIAgentEvent, CLIAgentSessionsModel};
-use crate::features::FeatureFlag;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::{
     CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event,
 };
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
+use warp_features::FeatureFlag;
 
 /// Per-agent handler that filters and transforms parsed CLI agent events.
 /// Each CLI agent can have a different implementation depending on which events

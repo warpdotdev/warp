@@ -6,8 +6,8 @@ use warpui::elements::{
 use warpui::platform::Cursor;
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
 use crate::search::QueryFilter;
+use warp_core::ui::appearance::Appearance;
 
 /// Trait to render a filter chip.
 pub trait FilterChipRenderer {

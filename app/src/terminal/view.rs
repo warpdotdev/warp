@@ -297,7 +297,6 @@ use crate::ai::predict::prompt_suggestions::{
 };
 use crate::ai_assistant::{ASK_AI_ASSISTANT_TEXT, AskAIType};
 use crate::antivirus::AntivirusInfo;
-use crate::appearance::{Appearance, AppearanceEvent};
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::AuthViewVariant;
@@ -339,7 +338,6 @@ use crate::env_vars::env_var_collection_block::{
     EnvVarCollectionBlock, EnvVarCollectionBlockEvent,
 };
 use crate::env_vars::{CloudEnvVarCollection, EnvVar, EnvVarExt};
-use crate::features::FeatureFlag;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::{
@@ -566,6 +564,8 @@ use crate::{
 use warp_core::safe_error;
 use warp_core::safe_warn;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_features::FeatureFlag;
 
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.

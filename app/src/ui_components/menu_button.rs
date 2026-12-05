@@ -9,7 +9,7 @@ use warpui::{AppContext, Element, EventContext, View, ViewHandle};
 
 use super::buttons::{highlight, icon_button};
 use super::icons::Icon;
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy)]
 pub enum MenuDirection {

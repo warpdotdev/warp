@@ -4,9 +4,9 @@ use std::sync::Arc;
 use dunce::canonicalize;
 use itertools::Itertools;
 use pathfinder_color::ColorU;
-use warp_features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{
     ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, DragBarSide,
@@ -24,7 +24,6 @@ use warpui::{
 };
 
 use crate::ai::agent::AgentReviewCommentBatch;
-use crate::appearance::{Appearance, AppearanceEvent};
 use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code_review::code_review_header::HEADER_BUTTON_PADDING;
 #[cfg(feature = "local_fs")]
@@ -59,6 +58,7 @@ use crate::view_components::action_button::{NakedTheme, TooltipAlignment};
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 
 /// Describes which agent destination is available for sending review comments.
 #[derive(Clone, Debug, PartialEq)]

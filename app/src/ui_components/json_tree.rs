@@ -16,7 +16,7 @@ use warpui::elements::{
 };
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 // ---------------------------------------------------------------------------
 // Callback type aliases

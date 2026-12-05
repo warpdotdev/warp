@@ -17,7 +17,6 @@ use warpui::{
 };
 
 use crate::ai::mcp::{Author, MCPServerUpdate};
-use crate::appearance::Appearance;
 use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_BUTTON_GAP, INSTALLATION_MODAL_PADDING,
 };
@@ -27,6 +26,7 @@ use crate::util::time_format::format_approx_duration_from_now;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
+use warp_core::ui::appearance::Appearance;
 
 pub enum UpdateModalBodyEvent {
     Cancel,

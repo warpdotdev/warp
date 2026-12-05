@@ -18,14 +18,14 @@ use super::settings_page::{
     SettingsWidget, render_body_item,
 };
 use super::{SettingsSection, ToggleState};
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
 use crate::settings::{LocalControlMode, LocalControlModeSetting, LocalControlSettings};
 #[cfg(target_os = "macos")]
 use crate::view_components::DismissibleToast;
 use crate::view_components::{Dropdown, DropdownItem};
 #[cfg(target_os = "macos")]
 use crate::workspace::{ToastStack, cli_install};
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptingSettingsPageAction {

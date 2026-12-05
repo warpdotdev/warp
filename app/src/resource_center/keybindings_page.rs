@@ -22,7 +22,6 @@ use super::utils::{
     BLOCKS_KEYBINDINGS, FUNDAMENTALS_KEYBINDINGS, INPUT_EDITOR_KEYBINDINGS, TERMINAL_KEYBINDINGS,
     get_additional_keybindings,
 };
-use crate::appearance::Appearance;
 use crate::command_palette::PRIORITIZED_KEYBINDINGS;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
@@ -34,6 +33,7 @@ use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChange
 use crate::util::bindings::{CommandBinding, filter_bindings_including_keystroke};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::TabSettings;
+use warp_core::ui::appearance::Appearance;
 
 const KEYBINDINGS_PAGE_SHORTCUT: &str = "workspace:toggle_keybindings_page";
 const LINK_WIDTH: f32 = 30.;

@@ -15,13 +15,13 @@ use warpui::elements::{
 use warpui::{Element, ViewHandle};
 
 use super::CodeReviewHeader;
-use crate::appearance::Appearance;
 use crate::code_review::code_review_view::{
     CodeReviewAction, CodeReviewHeaderFields, PrimaryGitActionMode,
 };
 use crate::code_review::diff_selector::DiffSelector;
 use crate::menu::Menu;
 use crate::view_components::action_button::ActionButton;
+use warp_core::ui::appearance::Appearance;
 
 impl CodeReviewHeader {
     /// Entry-point for the new header layout (feature-flagged behind

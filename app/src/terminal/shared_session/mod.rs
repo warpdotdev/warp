@@ -9,9 +9,9 @@ use warpui::{AppContext, WindowId, id};
 use super::model::block::SerializedBlock;
 use super::model::terminal_model::BlockIndex;
 use super::{GridType, TerminalModel};
-use crate::channel::{Channel, ChannelState};
 use crate::editor::{InteractionState, ReplicaId};
-use crate::features::FeatureFlag;
+use warp_core::channel::{Channel, ChannelState};
+use warp_features::FeatureFlag;
 
 pub mod ai_agent;
 pub mod manager;

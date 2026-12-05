@@ -27,7 +27,6 @@ use super::notebook_command::{
 };
 use super::view::EditorViewAction;
 use super::{NotebookWorkflow, rich_text_styles};
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::completer::SessionAgnosticContext;
@@ -42,6 +41,7 @@ use crate::themes::theme::AnsiColorIdentifier;
 use crate::ui_components::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::workflows::{CloudWorkflow, WorkflowId};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Default)]
 struct MouseStateHandles {

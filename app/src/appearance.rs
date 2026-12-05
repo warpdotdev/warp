@@ -1,4 +1,7 @@
 use settings::Setting as _;
+#[cfg(target_os = "macos")]
+use warp_core::channel::{Channel, ChannelState};
+use warp_core::ui::appearance::Appearance;
 use warpui::fonts::FamilyId;
 use warpui::{AddSingletonModel, AppContext, AssetProvider, Entity, ModelContext, SingletonEntity};
 
@@ -8,14 +11,12 @@ mod macos_app_icon {
     pub use objc2::{AnyThread, MainThreadMarker};
     pub use objc2_app_kit::{NSApplication, NSImage, NSWorkspace, NSWorkspaceIconCreationOptions};
     pub use objc2_foundation::{NSBundle, NSString, ns_string};
-    pub use warp_core::channel::{Channel, ChannelState};
 
     pub use crate::settings::app_icon::{AppIcon, AppIconSettings, AppIconSettingsChangedEvent};
 }
 use anyhow::anyhow;
 #[cfg(target_os = "macos")]
 use macos_app_icon::*;
-pub use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 
 use crate::ASSETS;
 use crate::settings::{

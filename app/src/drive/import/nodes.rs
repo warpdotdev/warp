@@ -17,7 +17,6 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 
 use super::modal_body::{BASE_INDENT, IMPORT_FONT_SIZE, INDENT_MARGIN, ImportModalBodyAction};
-use crate::appearance::Appearance;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::notebooks::file::is_markdown_file;
@@ -27,6 +26,7 @@ use crate::ui_components::icons::Icon;
 use crate::workflows::export_workflow::export_deserialize;
 use crate::workflows::workflow::Workflow;
 use crate::workflows::workflow_enum::WorkflowEnum;
+use warp_core::ui::appearance::Appearance;
 
 #[cfg(test)]
 #[path = "node_tests.rs"]

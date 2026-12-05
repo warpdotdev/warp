@@ -26,11 +26,11 @@ use warpui::{
 use super::BlockType;
 use super::model::{NotebooksEditorModel, RichTextEditorModelEvent};
 use super::view::EditorViewAction;
-use crate::appearance::Appearance;
 use crate::menu::MenuVariant;
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::icons::Icon;
 use crate::view_components::{CompactDropdown, CompactDropdownEvent, CompactDropdownItem};
+use warp_core::ui::appearance::Appearance;
 
 const OMNIBAR_HEIGHT: f32 = 32.;
 const OMNIBAR_PADDING: f32 = 4.;

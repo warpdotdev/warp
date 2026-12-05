@@ -30,7 +30,6 @@ use crate::ai::document::ai_document_model::{
     AIDocumentUpdateSource, AIDocumentUserEditStatus, AIDocumentVersion,
 };
 use crate::ai::document::orchestration_config_block::OrchestrationConfigBlockView;
-use crate::appearance::Appearance;
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::ShareableObject;
@@ -61,6 +60,7 @@ use crate::view_components::action_button::{
 };
 use crate::workspace::ToastStack;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(

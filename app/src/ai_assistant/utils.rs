@@ -13,8 +13,8 @@ use warpui::{AppContext, Element, ModelHandle};
 use super::panel::AIAssistantAction;
 use super::requests::Requests;
 use super::transcript::CodeBlockMouseStateHandles;
-use crate::appearance::Appearance;
 use crate::ui_components::blended_colors;
+use warp_core::ui::appearance::Appearance;
 
 const PREPARED_RESPONSE_FONT_SIZE: f32 = 11.;
 const REQUEST_LIMIT_INFO_FONT_SIZE: f32 = 11.;

@@ -16,13 +16,13 @@ use warpui::{
 use crate::ai::blocklist::code_block::{
     CodeBlockOptions, CodeSnippetButtonHandles, render_code_block_plain,
 };
-use crate::appearance::Appearance;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginInstructions;
 use crate::ui_components::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::workspace::{ToastStack, WorkspaceAction};
+use warp_core::ui::appearance::Appearance;
 
 pub(crate) struct PluginInstructionsBlock {
     instructions: &'static PluginInstructions,
@@ -314,10 +314,7 @@ pub(crate) enum PluginInstructionsBlockEvent {
     Close,
 }
 
-fn render_step_number(
-    number: usize,
-    appearance: &crate::appearance::Appearance,
-) -> Box<dyn Element> {
+fn render_step_number(number: usize, appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
 
     let number_text = Text::new(

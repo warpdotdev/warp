@@ -14,10 +14,10 @@ use warpui::{
     AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::appearance::Appearance;
 use crate::pane_group::PaneId;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::workspace::TabMovement;
+use warp_core::ui::appearance::Appearance;
 
 #[allow(clippy::enum_variant_names)]
 #[derive(Copy, Clone)]

@@ -15,8 +15,8 @@ use warpui::{Action, Element};
 use super::context_chip::ContextChip;
 use super::display_chip::{chip_container, udi_font_size};
 use super::{ChipAvailability, ChipValue, ContextChipKind, spacing};
-use crate::appearance::Appearance;
 use crate::ui_components::icons;
+use warp_core::ui::appearance::Appearance;
 
 /// Styling consts.
 const CORNER_RADIUS_PIXELS: f32 = 4.;

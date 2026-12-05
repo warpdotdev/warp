@@ -20,7 +20,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
@@ -32,6 +31,7 @@ use crate::tab_configs::{PickerStyle, TabConfig, TabConfigParam, TabConfigParamT
 use crate::view_components::action_button::{
     ActionButton, DisabledTheme, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
+use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     app.register_fixed_bindings(vec![

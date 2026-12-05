@@ -15,7 +15,6 @@ use warpui::{AppContext, Element, SingletonEntity, ViewContext, ViewHandle};
 use super::BlockType;
 use super::embedded_item::EmbeddedWorkflow;
 use super::view::{EditorViewAction, EditorViewEvent, RichTextEditorView};
-use crate::appearance::Appearance;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{ObjectIdType, Space};
 use crate::drive::CloudObjectTypeAndId;
@@ -27,6 +26,7 @@ use crate::server::ids::SyncId;
 use crate::themes::theme::Fill;
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 /// The saved position ID for the block insertion button.
 const BLOCK_INSERT_BUTTON_ID: &str = "notebook_block_insertion_button";

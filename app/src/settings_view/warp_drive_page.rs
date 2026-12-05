@@ -1,6 +1,6 @@
 use ::settings::ToggleableSetting as _;
-use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Container, Element, Flex, MouseStateHandle, ParentElement, Shrinkable, Text,
 };
@@ -21,10 +21,10 @@ use super::{
     LocalOnlyIconState, SettingActionPairContexts, SettingActionPairDescriptions, SettingsAction,
     SettingsSection, ToggleSettingActionPair, ToggleState, flags,
 };
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::drive::settings::WarpDriveSettings;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub enum WarpDriveSettingsPageAction {

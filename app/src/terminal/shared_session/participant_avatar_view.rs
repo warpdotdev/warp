@@ -18,12 +18,12 @@ use warpui::{
 };
 
 use super::render_util::non_hoverable_participant_avatar;
-use crate::appearance::Appearance;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::{PaneHeaderAction, PaneHeaderCustomAction};
 use crate::terminal::view::TerminalAction;
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub enum HoveredElement {

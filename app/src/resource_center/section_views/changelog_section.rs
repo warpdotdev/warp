@@ -15,7 +15,6 @@ use warpui::{
 
 use super::feature_section::FeatureSection;
 use super::{SectionAction, SectionView};
-use crate::appearance::Appearance;
 use crate::changelog_model::{
     ChangelogHeader, ChangelogModel, ChangelogState, Event as ChangelogEvent,
 };
@@ -23,6 +22,7 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::themes::theme::Fill;
 use crate::ui_components::icons;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Default)]
 struct ChangelogMouseStateHandles {

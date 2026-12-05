@@ -7,7 +7,6 @@ use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObject;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
@@ -19,6 +18,7 @@ use crate::search::notebook_embedding::view::styles;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::themes::theme::Fill;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 /// The size of the object type icons, in pixels.
 const ICON_SIZE: f32 = 16.;

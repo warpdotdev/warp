@@ -17,9 +17,9 @@ use warpui::{
 };
 
 use crate::ai::llms::CHATGPT_USAGE_URL;
-use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
+use warp_core::ui::appearance::Appearance;
 
 const MODAL_WIDTH: f32 = 420.;
 const LOGO_SIZE: f32 = 32.;

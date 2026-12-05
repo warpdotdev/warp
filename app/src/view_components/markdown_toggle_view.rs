@@ -8,8 +8,8 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::notebooks::file::MarkdownDisplayMode;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub enum MarkdownToggleEvent {

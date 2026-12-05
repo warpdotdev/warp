@@ -18,8 +18,8 @@ use warpui::{
     ViewContext,
 };
 
-use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 const CLOSE_BUTTON_DIAMETER: f32 = 20.;
 const INNER_MARGIN: f32 = 12.;

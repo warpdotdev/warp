@@ -23,7 +23,6 @@ use warpui::{
 };
 
 use super::should_intercept_mouse;
-use crate::appearance::Appearance;
 use crate::pane_group::SplitPaneState;
 use crate::settings::EnforceMinimumContrast;
 use crate::terminal::blockgrid_renderer::GridRenderParams;
@@ -50,6 +49,7 @@ use crate::terminal::view::{
 use crate::terminal::{
     SizeInfo, TerminalModel, grid_renderer, heights_approx_eq, should_right_click_paste,
 };
+use warp_core::ui::appearance::Appearance;
 
 const CLI_SUBAGENT_HORIZONTAL_MARGIN: f32 = 8.;
 const CLI_SUBAGENT_VERTICAL_MARGIN: f32 = 8.;

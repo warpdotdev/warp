@@ -15,13 +15,13 @@ use crate::ai::agent::request_metadata::{
     LegacyCharges, RequestMetadataRecord, TurnPanelData, TurnSummary, summarize_turn,
 };
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
-use crate::appearance::Appearance;
 use crate::settings::UsageDisplayUnit;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
+use warp_core::ui::appearance::Appearance;
 
 /// A single label/value pair rendered as a row in the panel's shared label/value columns.
 type LabelValueRow = (Box<dyn Element>, Box<dyn Element>);

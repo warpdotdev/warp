@@ -25,10 +25,10 @@ const SIDECAR_HORIZONTAL_GAP: f32 = 8.;
 const SIDECAR_POSITION_ID: &str = "model_sidecar_panel";
 
 use warp_cli::agent::Harness;
-use warp_features::FeatureFlag;
 use warp_core::ui::color::{Opacity, coloru_with_opacity};
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 
 use crate::ai::blocklist::prompt::PromptIconButtonTheme;
 use crate::ai::blocklist::{
@@ -52,7 +52,6 @@ use crate::ai::llms::{
     byo_key_source_for_model, dedupe_model_display_names, is_model_allowed_for_scope,
     is_using_chatgpt_subscription_for_model, should_show_key_icon_for_model,
 };
-use crate::appearance::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::context_chips::display_chip::{udi_font_size, udi_icon_size};
 use crate::context_chips::spacing;
@@ -68,6 +67,7 @@ use crate::view_components::action_button::{
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspaces};
+use warp_core::ui::appearance::Appearance;
 
 const MENU_WIDTH: f32 = 280.;
 const NEW_MODEL_CHOICES_POPUP_DELAY: Duration = Duration::from_millis(500);

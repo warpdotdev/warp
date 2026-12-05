@@ -16,7 +16,6 @@ use warpui::{AppContext, Element, SingletonEntity, ViewContext, ViewHandle, elem
 
 use super::{EditorAction, EditorView, VoiceTranscriber, VoiceTranscriptionOptions};
 use crate::ai::blocklist::InputType;
-use crate::appearance::Appearance;
 use crate::editor::EditorElement;
 use crate::server::server_api::TranscribeError;
 use crate::server::team_scope::RequestTeamScope;
@@ -28,6 +27,7 @@ use crate::ui_components::icons;
 use crate::view_components::{FeaturePopup, NewFeaturePopupLabel};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::appearance::Appearance;
 
 const MICROPHONE_ACCESS_ERROR_ID: &str = "MICROPHONE_ACCESS_ERROR";
 const NUM_TIMES_TO_SHOW_VOICE_NEW_FEATURE_POPUP: usize = 4;
@@ -546,7 +546,7 @@ impl EditorView {
 
     fn render_voice_transcription_button_tooltip(
         &self,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
         app: &AppContext,
     ) -> Box<dyn FnOnce() -> Box<dyn Element>> {
         let tooltip_background = appearance.theme().surface_1().into_solid();
@@ -593,7 +593,7 @@ impl EditorView {
     pub(super) fn render_voice_transcription_button(
         &self,
         icon_size: f32,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
         app: &AppContext,
     ) -> Box<dyn Element> {
         let mut button = if voice_input::VoiceInput::handle(app)

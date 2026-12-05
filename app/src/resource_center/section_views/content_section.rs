@@ -9,9 +9,9 @@ use super::{
     CHEVRON_ICON_SIZE, DESCRIPTION_FONT_SIZE, ICON_PADDING, ITEM_PADDING_BOTTOM, SECTION_SPACING,
     SectionAction, SectionView,
 };
-use crate::appearance::Appearance;
 use crate::resource_center::{ContentItem, ContentSectionData};
 use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Default)]
 struct ContentMouseStateHandles {

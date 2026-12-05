@@ -24,12 +24,12 @@ use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, Setu
 use crate::ai::blocklist::code_block::{
     CodeBlockOptions, CodeSnippetButtonHandles, render_code_block_plain,
 };
-use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use crate::workflows::WorkflowType;
 use crate::workflows::workflow::{Argument, ArgumentType, Workflow};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const DOCS_URL: &str = "https://docs.warp.dev/platform/";
 const ENV_DOCS_URL: &str =

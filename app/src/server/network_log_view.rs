@@ -20,7 +20,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::code::editor::scroll::{ScrollPosition, ScrollTrigger};
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
 use crate::editor::InteractionState;
@@ -29,6 +28,7 @@ use crate::pane_group::pane::view::{self, HeaderContent, StandardHeader, Standar
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent, PaneHeaderAction};
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::{blended_colors, icons};
+use warp_core::ui::appearance::Appearance;
 
 /// Header text for the network log pane.
 pub const NETWORK_LOG_HEADER_TEXT: &str = "Network log";

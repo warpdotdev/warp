@@ -10,7 +10,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::ai::blocklist::AIQueryHistoryOutputStatus;
-use crate::appearance::Appearance;
 use crate::search::ai_queries::fuzzy_match::FuzzyMatchAIQueryResults;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::search::item::SearchItem;
@@ -20,6 +19,7 @@ use crate::terminal::rich_history::{
 };
 use crate::ui_components::icons::Icon as UiIcon;
 use crate::util::time_format::format_approx_duration_from_now;
+use warp_core::ui::appearance::Appearance;
 
 /// Stores data needed to display an AI query search result item in Command Search.
 #[derive(Clone, Debug)]

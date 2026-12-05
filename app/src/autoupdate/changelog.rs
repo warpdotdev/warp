@@ -9,8 +9,8 @@ use warp_errors::report_error;
 
 use super::channel_versions::fetch_channel_versions;
 use super::release_assets_directory_url;
-use crate::channel::{Channel, ChannelState};
 use crate::server::server_api::ServerApi;
+use warp_core::channel::{Channel, ChannelState};
 
 pub async fn get_current_changelog(server_api: Arc<ServerApi>) -> Result<Option<Changelog>> {
     let rand: String = {

@@ -10,9 +10,9 @@ use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use smallvec::SmallVec;
 use vim::vim::{MotionType, VimMode};
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::DEFAULT_UI_FONT_SIZE;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::user_input::UserInput;
 use warpui::elements::{
     AfterLayoutContext, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -41,7 +41,6 @@ use super::{
     CursorColors, DisplayPoint, DrawableSelection, EditorAction, LocalDrawableSelectionData,
     ReplicaId, ScrollState, SelectAction, position_id_for_cached_point, position_id_for_cursor,
 };
-use crate::appearance::Appearance;
 use crate::editor::accept_autosuggestion_keybinding_view::{
     AUTOSUGGESTION_HINT_MINIMUM_HEIGHT, AcceptAutosuggestionKeybinding,
 };
@@ -52,6 +51,7 @@ use crate::settings::CursorDisplayType;
 use crate::themes::theme::Fill;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 // Similar to the terminal::model::ansi::CursorShape, this Editor Element has different cursor
 // shapes. However, this element doesn't implement all the same variants, so we don't share that

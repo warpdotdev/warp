@@ -16,7 +16,6 @@ use warpui::{
 };
 
 use crate::ai::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
-use crate::appearance::Appearance;
 use crate::ui_components::icons;
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use crate::view_components::{DropdownItem, FilterableDropdown};
@@ -24,6 +23,7 @@ use crate::workspace::tab_settings::{
     DirectoryTabColor, DirectoryTabColors, TabSettings, TabSettingsChangedEvent,
     canonical_directory_key,
 };
+use warp_core::ui::appearance::Appearance;
 
 const ADD_DIRECTORY_LABEL: &str = "+ Add directory…";
 const BUTTON_LABEL: &str = "Add directory color";

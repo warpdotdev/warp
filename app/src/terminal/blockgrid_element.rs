@@ -7,13 +7,13 @@ use warpui::event::DispatchedEvent;
 use warpui::geometry::rect::RectF;
 
 use super::blockgrid_renderer::{BlockGridRenderer, GridRenderParams};
-use crate::appearance::Appearance;
 use crate::settings::EnforceMinimumContrast;
 use crate::terminal::blockgrid_renderer::BlockGridParams;
 use crate::terminal::model::ObfuscateSecrets;
 use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::grid::Dimensions;
 use crate::terminal::{SizeInfo, color};
+use warp_core::ui::appearance::Appearance;
 
 pub struct BlockGridElement {
     block_grid: BlockGrid,

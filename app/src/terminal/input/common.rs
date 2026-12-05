@@ -18,7 +18,6 @@ use warpui::{AppContext, EntityId, SingletonEntity, ViewHandle};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::llms::{LLMPreferences, should_show_key_icon_for_model};
 use crate::ai::{AIRequestUsageModel, BuyCreditsBannerDisplayState};
-use crate::appearance::Appearance;
 use crate::settings::{AISettings, InputSettings};
 use crate::terminal::buy_credits_banner::BuyCreditsBanner;
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
@@ -26,6 +25,7 @@ use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
 use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
+use warp_core::ui::appearance::Appearance;
 
 /// Whether the terminal input message bar should be shown.
 ///

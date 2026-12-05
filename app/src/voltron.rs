@@ -36,7 +36,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PlainTextEditorViewAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
@@ -46,6 +45,7 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{DEFAULT_VOLTRON_WIDTH, ModalType, ResizableData};
 use crate::util::bindings::{self, CustomAction};
 use crate::workflows::categories::CategoriesView;
+use warp_core::ui::appearance::Appearance;
 
 const DROPDOWN_BUTTON_WIDTH: f32 = 200.;
 const DROPDOWN_PADDING: f32 = 6.;

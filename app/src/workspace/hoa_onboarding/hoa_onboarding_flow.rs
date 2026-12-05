@@ -24,7 +24,6 @@ use warpui::{
 };
 
 use super::{tab_config_step, welcome_banner};
-use crate::appearance::Appearance;
 use crate::settings::AISettings;
 use crate::tab_configs::session_config::{SessionConfigSelection, SessionType, is_git_repo};
 use crate::tab_configs::session_config_rendering;
@@ -37,6 +36,7 @@ use crate::view_components::callout_bubble::{
     callout_checkbox, callout_label_color, callout_title_color, render_callout_bubble,
 };
 use crate::workspace::tab_settings::TabSettings;
+use warp_core::ui::appearance::Appearance;
 
 const CALLOUT_WIDTH: f32 = 480.;
 

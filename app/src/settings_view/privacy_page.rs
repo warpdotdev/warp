@@ -38,9 +38,7 @@ use super::settings_page::{
     render_body_item, render_sub_header,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
-use crate::appearance::Appearance;
 use crate::auth::auth_manager::AuthManager;
-use crate::channel::ChannelState;
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::{AISettings, CustomSecretRegex, PrivacySettings, RegexDisplayInfo};
@@ -60,6 +58,8 @@ use crate::workspaces::workspace::{
     AdminEnablementSetting, CustomerType, UgcCollectionEnablementSetting,
 };
 use warp_core::send_telemetry_from_ctx;
+use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
 
 const FONT_SIZE: f32 = 12.;
 

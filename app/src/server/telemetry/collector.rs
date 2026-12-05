@@ -11,10 +11,10 @@ use warpui::{App, Entity, ModelContext, SingletonEntity};
 
 use super::{RUDDER_TELEMETRY_EVENTS_FILE_NAME, clear_event_queue, rudder_event_file_path};
 use crate::auth::AuthStateProvider;
-use crate::channel::ChannelState;
-use crate::features::FeatureFlag;
 use crate::server::server_api::ServerApi;
 use crate::settings::{PrivacySettings, PrivacySettingsChangedEvent};
+use warp_core::channel::ChannelState;
+use warp_features::FeatureFlag;
 
 // How often we send Active Usage signals.
 const ACTIVE_USAGE_DURATION: Duration = Duration::from_secs(60);

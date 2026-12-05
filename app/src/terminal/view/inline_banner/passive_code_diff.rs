@@ -3,8 +3,8 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, View, ViewHandle};
 
 use crate::ai::blocklist::inline_action::code_diff_view::CodeDiffView;
 use crate::ai::blocklist::inline_action::inline_action_header::INLINE_ACTION_HORIZONTAL_PADDING;
-use crate::appearance::Appearance;
 use crate::ui_components::blended_colors;
+use warp_core::ui::appearance::Appearance;
 
 /// A lightweight wrapper view that renders a [`CodeDiffView`] with the same
 /// container styling (border, padding, background) that the AI block applies

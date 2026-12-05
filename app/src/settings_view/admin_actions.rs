@@ -1,7 +1,7 @@
 use warpui::AppContext;
 
-use crate::channel::ChannelState;
 use crate::server::ids::ServerId;
+use warp_core::channel::ChannelState;
 
 /// Shared admin panel actions and utilities for settings views
 pub struct AdminActions;

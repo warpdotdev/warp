@@ -30,7 +30,6 @@ use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 use crate::ai::blocklist::usage::colors::chart_color;
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
 use crate::ai::llms::LLMPreferences;
-use crate::appearance::Appearance;
 use crate::persistence::model::{
     ChargedUsageTotals, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage, PRIMARY_AGENT_CATEGORY,
 };
@@ -39,6 +38,7 @@ use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::SettingsSection;
 use crate::ui_components::blended_colors;
 use crate::workspace::WorkspaceAction;
+use warp_core::ui::appearance::Appearance;
 
 /// Fixed popover width: the Figma reference (`336px`) widened by 15% so long
 /// model names and their values fit on one row.

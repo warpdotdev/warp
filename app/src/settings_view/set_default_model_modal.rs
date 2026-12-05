@@ -8,9 +8,9 @@ use warpui::{
 };
 
 use crate::ai::llms::LLMId;
-use crate::appearance::Appearance;
 use crate::view_components::action_button::{ActionButton, NakedTheme, PrimaryTheme};
 use crate::view_components::{DropdownItem, FilterableDropdown, FilterableDropdownEvent};
+use warp_core::ui::appearance::Appearance;
 
 /// Width shared by the model dropdown's top bar and open menu so long model
 /// names stay readable inside the modal.

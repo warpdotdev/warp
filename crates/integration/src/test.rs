@@ -99,8 +99,6 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 pub use typeahead::*;
 use version_compare::Cmp;
 pub use video_recording::*;
-use warp::appearance::Appearance;
-use warp::features::FeatureFlag;
 use warp::integration_testing::assertions::{
     assert_binding_display_string, go_offline, go_online, join_a_workspace,
 };
@@ -195,6 +193,8 @@ use warp::workspace::{
     NEW_SESSION_MENU_BUTTON_POSITION_ID, NEW_TAB_BUTTON_POSITION_ID, Workspace, WorkspaceAction,
 };
 use warp::{AgentModeEntrypoint, cmd_or_ctrl_shift};
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui_core::event::KeyState;
 use warpui_core::integration::{AssertionOutcome, StepData, TestStep};
 use warpui_core::keymap::{Keystroke, PerPlatformKeystroke, Trigger};

@@ -155,12 +155,12 @@ fn new_command_executor_for_local_tty_session(
     use wsl_command_executor::WslCommandExecutor;
 
     use super::IsSSHWrapperSession;
-    use crate::features::FeatureFlag;
     use crate::remote_server::manager::RemoteServerManager;
     use crate::settings::DebugSettings;
     use crate::terminal::available_shells::AvailableShells;
     use crate::terminal::model::session::{BootstrapSessionType, ShellLaunchData};
     use crate::terminal::shell::ShellType;
+    use warp_features::FeatureFlag;
 
     // When the remote server feature flag is enabled and the session is an
     // SSH wrapper session, use the remote server executor *if* the manager

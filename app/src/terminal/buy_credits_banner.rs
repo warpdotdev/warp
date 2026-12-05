@@ -29,7 +29,6 @@ use crate::ai::request_usage_model::{
     AIRequestUsageModel, AIRequestUsageModelEvent, BuyCreditsBannerDisplayState,
 };
 use crate::auth::AuthStateProvider;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::pricing::addon_pack::{PackAmount, pack_menu_label};
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
@@ -40,6 +39,7 @@ use crate::settings_view::create_discount_badge;
 use crate::view_components::{Dropdown, DropdownAction};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 
 #[derive(Default)]
 struct MouseStates {

@@ -29,7 +29,6 @@ use crate::ai::execution_profiles::model_menu_items::{
     CollapsedModelVariants, available_model_menu_items,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::editor::{EditorView, SingleLineEditorOptions, TextOptions};
 use crate::pane_group::focus_state::PaneFocusHandle;
@@ -45,6 +44,7 @@ use crate::view_components::action_button::{
 };
 use crate::view_components::dropdown::DropdownAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::appearance::Appearance;
 
 pub const HEADER_TEXT: &str = "Router Editor";
 

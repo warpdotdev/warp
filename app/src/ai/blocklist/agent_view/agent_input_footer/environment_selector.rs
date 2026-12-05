@@ -19,7 +19,6 @@ use crate::ai::ambient_agents::telemetry::CloudAgentTelemetryEvent;
 use crate::ai::cloud_environments::{
     CloudAmbientAgentEnvironment, CloudEnvironmentCatalog, environment_matches_scope,
 };
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::context_chips::display_menu::{
     ChipMenuType, DisplayChipMenu, FixedFooter, GenericMenuItem, PromptDisplayMenuEvent,
@@ -32,6 +31,7 @@ use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use warp_core::ui::appearance::Appearance;
 
 /// Normalizes ambient-agent and handoff environment selection state behind one API.
 #[derive(Clone)]

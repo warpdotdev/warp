@@ -166,7 +166,7 @@ mod package_manager {
     use warpui::{Element, SingletonEntity as _};
 
     use super::*;
-    use crate::appearance::Appearance;
+    use warp_core::ui::appearance::Appearance;
 
     pub struct AutoupdateContextBlock {
         package_manager: PackageManager,

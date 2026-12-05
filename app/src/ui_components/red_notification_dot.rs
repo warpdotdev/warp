@@ -7,7 +7,7 @@ use warpui::elements::{
 };
 use warpui::ui_components::components::UiComponentStyles;
 
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 pub struct RedNotificationDot {}
 

@@ -23,12 +23,12 @@ use super::{
     flags,
 };
 use crate::TelemetryEvent;
-use crate::appearance::Appearance;
 use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, CodeSettings};
 use crate::terminal::general_settings::GeneralSettings;
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::tab_settings::TabSettings;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const PAGE_TITLE: &str = "Editor and Code Review";
 

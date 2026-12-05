@@ -8,9 +8,9 @@ use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 
 use crate::code_review::diff_state::{BackendOrigin, DiffMode, DiffOperation};
-use crate::features::FeatureFlag;
 use crate::terminal::CLIAgent;
 use crate::view_components::find::FindDirection;
+use warp_features::FeatureFlag;
 
 /// Identifies which git button the user clicked in the code review header.
 /// Each variant maps to one of the primary action button / dropdown items.

@@ -8,12 +8,12 @@ use warpui::elements::{
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::{safe_truncate, styles};
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
+use warp_core::ui::appearance::Appearance;
 
 const MAX_COMBINED_LENGTH: usize = 55;
 

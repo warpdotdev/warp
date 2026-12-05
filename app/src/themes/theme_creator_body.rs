@@ -22,7 +22,7 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::{Appearance, AppearanceManager};
+use crate::appearance::AppearanceManager;
 use crate::editor::{EditorView, Event as EditorEvent};
 use crate::themes::theme::{InMemoryThemeOptions, ThemeKind};
 use crate::user_config;
@@ -30,6 +30,7 @@ use crate::user_config;
 use crate::{server::telemetry::TelemetryEvent, themes::theme::CustomTheme};
 #[cfg(feature = "local_fs")]
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 
 const BUTTON_PADDING: f32 = 12.;
 const BUTTON_FONT_SIZE: f32 = 14.;

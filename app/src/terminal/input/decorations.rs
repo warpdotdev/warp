@@ -13,11 +13,11 @@ use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity, ViewContext};
 
 use super::Input;
-use crate::appearance::Appearance;
 use crate::completer::{EmptyCompletionContext, SessionContext};
 use crate::editor::TextStyleOperation;
 use crate::settings::InputSettings;
 use crate::themes::theme::{AnsiColorIdentifier, AnsiColors};
+use warp_core::ui::appearance::Appearance;
 
 /// Options to enable/disable command decoration and/or AI input background tasks spawned on input
 /// edits.

@@ -10,12 +10,12 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
 use crate::modal::{Modal, ModalViewState};
+use warp_core::ui::appearance::Appearance;
 
 const LABEL_FONT_SIZE: f32 = 12.;
 

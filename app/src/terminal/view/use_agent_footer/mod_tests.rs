@@ -17,7 +17,6 @@ use crate::ai::blocklist::model::{
 };
 use crate::ai::blocklist::{AIBlock, ClientIdentifiers};
 use crate::ai::llms::LLMId;
-use crate::features::FeatureFlag;
 use crate::settings::AISettings;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
@@ -28,6 +27,7 @@ use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::{CLIAgent, Event};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use warp_features::FeatureFlag;
 
 struct PendingAIBlockModel {
     conversation_id: AIConversationId,

@@ -7,7 +7,6 @@ use cloud_objects::cloud_object::CloudObjectUpsertParams;
 pub use cloud_objects::cloud_object::{GenericStringModel, Serializer};
 pub use cloud_objects::ids::GenericStringObjectId;
 
-use crate::appearance::Appearance;
 use crate::cloud_object::{
     CloudModelType, CloudObject, CloudObjectEventEntrypoint, CreateCloudObjectResult,
     CreateObjectRequest, GenericCloudObject, GenericServerObject, GenericStringObjectFormat,
@@ -20,6 +19,7 @@ use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::object::ObjectClient;
 use crate::server::sync_queue::{QueueItem, SerializedModel};
+use warp_core::ui::appearance::Appearance;
 
 /// A trait that generic string-based objects should implement.
 pub trait CloudStringObject: CloudObject + Send + Sync {

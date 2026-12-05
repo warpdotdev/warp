@@ -8,7 +8,6 @@ pub use cloud_objects::ids::FolderId;
 use super::CloudObjectTypeAndId;
 use super::items::WarpDriveItem;
 use super::items::folder::WarpDriveFolder;
-use crate::appearance::Appearance;
 use crate::cloud_object::{
     CloudModelType, CloudObjectEventEntrypoint, CloudObjectUpsertParams, CreateCloudObjectResult,
     CreateObjectRequest, GenericServerObject, ObjectType, Revision, Space, UpdateCloudObjectResult,
@@ -18,6 +17,7 @@ use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::object::ObjectClient;
 use crate::server::sync_queue::{QueueItem, SerializedModel};
+use warp_core::ui::appearance::Appearance;
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

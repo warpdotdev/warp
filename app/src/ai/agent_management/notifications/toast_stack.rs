@@ -23,11 +23,11 @@ use crate::ai::agent_management::notifications::item_rendering::{
 use crate::ai::agent_management::notifications::{NotificationId, NotificationItem};
 use crate::ai::agent_management::{AgentManagementEvent, AgentNotificationsModel};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
-use crate::appearance::Appearance;
 use crate::terminal::session_settings::SessionSettings;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::JUMP_TO_LATEST_TOAST_BINDING_NAME;
+use warp_core::ui::appearance::Appearance;
 
 const CLOSE_BUTTON_SIZE: f32 = 20.;
 

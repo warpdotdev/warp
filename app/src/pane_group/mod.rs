@@ -78,12 +78,10 @@ use crate::app_state::{
     LeafSnapshot, NotebookPaneSnapshot, PaneNodeSnapshot, PaneUuid, SettingsPaneSnapshot,
     TerminalPaneSnapshot, WorkflowPaneSnapshot,
 };
-use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::banner::{Banner, BannerEvent, BannerState, BannerTextContent, DismissalType};
-use crate::channel::{Channel, ChannelState};
 use crate::cloud_object::Space;
 use crate::cmd_or_ctrl_shift;
 use crate::code::active_file::ActiveFileModel;
@@ -96,7 +94,6 @@ use crate::code_review::diff_state::DiffMode;
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::{CloudObjectTypeAndId, OpenWarpDriveObjectArgs};
 use crate::env_vars::EnvVarCollectionType;
-use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::{self, PaneMode, PaneTemplateType};
 use crate::notebooks::file::FileNotebookView;
 use crate::palette::PaletteMode;
@@ -177,6 +174,9 @@ use crate::workspace::{
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::channel::{Channel, ChannelState};
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;

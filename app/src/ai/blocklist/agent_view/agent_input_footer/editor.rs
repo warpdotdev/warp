@@ -10,7 +10,6 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 
 use super::toolbar_item::AgentToolbarItemKind;
 use crate::Appearance;
-use crate::appearance::AppearanceEvent;
 use crate::chip_configurator::{
     ChipConfigurator, ChipConfiguratorAction, ChipConfiguratorLayout, ChipEditorModalConfig,
     ChipEditorMouseHandles, ChipEditorSectionsConfig, render_chip_editor_modal,
@@ -20,6 +19,7 @@ use crate::terminal::session_settings::{
     AgentToolbarChipSelection, CLIAgentToolbarChipSelection, SessionSettings,
     SessionSettingsChangedEvent, ToolbarChipSelection,
 };
+use warp_core::ui::appearance::AppearanceEvent;
 
 const AGENT_MODAL_TITLE: &str = "Edit agent toolbelt";
 const CLI_MODAL_TITLE: &str = "Edit CLI agent toolbelt";

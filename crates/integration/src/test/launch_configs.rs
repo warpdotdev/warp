@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use warp::features::FeatureFlag;
 use warp::integration_testing::pane_group::assert_focused_pane_index;
 use warp::integration_testing::settings::set_window_custom_size;
 use warp::integration_testing::step::new_step_with_default_assertions;
@@ -16,6 +15,7 @@ use warp::search::SyncDataSource;
 use warp::search::command_palette::launch_config;
 use warp::search::data_source::Query;
 use warp::workspace::NEW_TAB_BUTTON_POSITION_ID;
+use warp_features::FeatureFlag;
 use warpui_core::integration::{AssertionOutcome, TestStep};
 use warpui_core::{ModelHandle, async_assert};
 

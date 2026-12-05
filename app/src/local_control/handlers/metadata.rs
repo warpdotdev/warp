@@ -16,13 +16,13 @@ use warp_core::channel::ChannelState;
 use warpui::{AppContext, ModelContext, SingletonEntity, ViewHandle, WindowId};
 
 use crate::drive::settings::WarpDriveSettings;
-use crate::features::FeatureFlag;
 use crate::local_control::LocalControlBridge;
 use crate::local_control::resolver::{reject_target_families, require_active_window_id_for_action};
 use crate::pane_group::{PaneGroup, PaneId};
 use crate::settings::{AISettings, CodeSettings};
 use crate::workspace::Workspace;
 use crate::workspace::tab_settings::TabSettings;
+use warp_features::FeatureFlag;
 
 #[derive(Serialize)]
 struct InstanceResponse<'a> {

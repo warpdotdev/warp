@@ -3,7 +3,6 @@ use warpui::elements::MouseStateHandle;
 use warpui::{AppContext, EntityId, SingletonEntity, ViewContext, ViewHandle, WindowId};
 
 use super::OneTimeModalModel;
-use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::pane_group::PaneId;
 use crate::server::ids::ServerId;
@@ -13,6 +12,7 @@ use crate::window_settings::WindowSettings;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspace::{Workspace, WorkspaceAction};
 use crate::workspaces::team::Team;
+use warp_core::ui::appearance::Appearance;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 /// What composes a pane (i.e. the pane group and the pane itself).

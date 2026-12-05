@@ -15,7 +15,7 @@ use warpui::AppContext;
 #[cfg(test)]
 use warpui::SingletonEntity;
 
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 mod convert;
 mod model;

@@ -74,9 +74,9 @@ use super::cloud_agent_auth::{
     self, AssignmentCredential, AuthContext, CLOUD_AGENT_OTLP_TOKEN,
     CLOUD_AGENT_OTLP_TOKEN_EXPIRES_AT,
 };
-use crate::channel::ChannelState;
 use crate::server::server_api::managed_secrets::AppManagedSecretsClient;
 use crate::tracing::install_no_subscriber;
+use warp_core::channel::ChannelState;
 
 /// The tag used to mark spans related to cloud agents, which we use to filter out
 /// spans we don't care about (e.g.: ones from dependencies).

@@ -14,11 +14,11 @@ use warpui::{
 };
 
 use super::model::NotebooksEditorModel;
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
+use warp_core::ui::appearance::Appearance;
 
 const EDITOR_WIDTH: f32 = 368.;
 const EDITOR_VERTICAL_PADDING: f32 = 12.;

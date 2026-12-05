@@ -4,7 +4,7 @@ use warpui::elements::Text;
 use super::{
     InlineBannerContent, InlineBannerIcon, InlineBannerStyle, render_inline_block_list_banner,
 };
-use crate::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 
 pub fn render_shell_process_terminated_banner(
     appearance: &Appearance,

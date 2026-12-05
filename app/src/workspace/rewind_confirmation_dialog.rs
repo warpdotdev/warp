@@ -18,9 +18,9 @@ use warpui::{
 
 use crate::ai::agent::AIAgentExchangeId;
 use crate::ai::agent::conversation::AIConversationId;
-use crate::appearance::Appearance;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::ui_components::icons::Icon;
+use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

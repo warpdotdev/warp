@@ -93,12 +93,12 @@ use crate::ai::skills::{
 };
 use crate::auth::auth_state::{AuthState, AuthStateProvider};
 use crate::code_review::git_actions;
-use crate::features::FeatureFlag;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::model::session::command_executor::{
     ExecuteCommandOptions, LocalCommandExecutor,
 };
 use crate::util::git;
+use warp_features::FeatureFlag;
 
 /// Resolves the global bundled resources directory populated by the install
 /// script (see [`remote_server::setup::remote_server_bundled_resources_dir`]),

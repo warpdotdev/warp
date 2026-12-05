@@ -6,7 +6,7 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::agent::{AIAgentActionType, UseComputerResult};
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 pub struct UseComputerExecutor;
 

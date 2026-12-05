@@ -22,7 +22,6 @@ use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationProvenance,
 };
 use crate::ai::conversation_status_ui::STATUS_ELEMENT_PADDING;
-use crate::appearance::Appearance;
 use crate::drive::sharing::dialog::SharingDialog;
 use crate::editor::EditorView;
 use crate::menu::Menu;
@@ -33,6 +32,7 @@ use crate::ui_components::menu_button::{MenuDirection, icon_button_with_context_
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::util::truncation::truncate_from_end;
 use crate::workspace::view::conversation_list::view::ConversationListViewAction;
+use warp_core::ui::appearance::Appearance;
 
 /// Maximum length for tooltip text before truncation
 const MAX_TOOLTIP_LENGTH: usize = 80;
