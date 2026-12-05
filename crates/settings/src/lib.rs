@@ -18,7 +18,6 @@ pub use manager::SettingsManager;
 pub use schemars as _schemars;
 #[doc(hidden)]
 pub use settings_value as _settings_value;
-pub use settings_value::SettingsValue;
 // Re-export warpui_core for use by macros.
 pub use warpui_core;
 
@@ -63,6 +62,7 @@ pub const fn toml_path_hierarchy(path: &str) -> Option<&str> {
 use anyhow::{Context, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use settings_value::SettingsValue;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warpui_core::{AppContext, Entity, ModelContext};

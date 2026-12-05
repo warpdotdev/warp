@@ -5,13 +5,14 @@ use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
 use warpui::fonts::FamilyId;
 use warpui::{AppContext, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
 
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::FuzzyMatchWorkflowResult;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::{BoxFuture, DataSourceRunErrorWrapper};
+use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::server::ids::SyncId;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{AcceptSlashCommandOrSavedPrompt, InlineItem};

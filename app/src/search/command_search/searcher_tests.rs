@@ -10,6 +10,7 @@ use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
 use warpui::{App, AppContext, Element, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
 
 use super::*;
 use crate::ai::blocklist::AIQueryHistoryOutputStatus;
@@ -25,9 +26,7 @@ use crate::search::command_search::searcher::CommandSearchMixer;
 use crate::search::command_search::workflows::{WorkflowIdentity, WorkflowSearchItem};
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::item::SearchItem;
-use crate::search::mixer::{
-    AddAsyncSourceOptions, AsyncDataSource, BoxFuture, DataSourceRunErrorWrapper,
-};
+use crate::search::mixer::{AddAsyncSourceOptions, AsyncDataSource, DataSourceRunErrorWrapper};
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::search::{QueryFilter, SyncDataSource};

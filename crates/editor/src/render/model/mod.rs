@@ -9,7 +9,7 @@ use std::{fmt, mem};
 
 use float_cmp::ApproxEq;
 use itertools::Itertools;
-use markdown_parser::TableAlignment;
+use markdown_parser::{FormattedTable, TableAlignment};
 use num_traits::SaturatingSub;
 use ordered_float::OrderedFloat;
 use parking_lot::Mutex;
@@ -62,7 +62,7 @@ use crate::content::edit::{
 };
 use crate::content::hidden_lines_model::HiddenLinesModel;
 use crate::content::markdown::MarkdownStyle;
-use crate::content::text::{BlockHeaderSize, BufferBlockStyle, CodeBlockType, FormattedTable};
+use crate::content::text::{BlockHeaderSize, BufferBlockStyle, CodeBlockType};
 use crate::content::version::BufferVersion;
 use crate::editor::EmbeddedItemModel;
 use crate::render::model::debug::Describe;

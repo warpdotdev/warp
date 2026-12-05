@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use vec1::Vec1;
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretConfig, ManagedSecretType};
-pub use warp_graphql::queries::task_secrets::ManagedSecretValue;
+use warp_graphql::queries::task_secrets::ManagedSecretValue;
 
 /// An OIDC identity token issued for a task workload.
 #[derive(Debug, Clone)]

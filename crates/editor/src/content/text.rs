@@ -8,17 +8,13 @@ use std::sync::{Arc, OnceLock};
 use arrayvec::ArrayString;
 use enum_iterator::Sequence;
 use lazy_static::lazy_static;
-pub use markdown_parser::markdown_parser::TABLE_BLOCK_MARKDOWN_LANG;
 use markdown_parser::markdown_parser::{
     CODE_BLOCK_DEFAULT_MARKDOWN_LANG, EMBED_BLOCK_MARKDOWN_LANG, RUNNABLE_BLOCK_MARKDOWN_LANG,
 };
 use markdown_parser::weight::CustomWeight;
 use markdown_parser::{
-    CodeBlockText, FormattedImage, FormattedTextLine, FormattedTextStyles, Hyperlink,
-    parse_markdown,
-};
-pub use markdown_parser::{
-    FormattedTable, FormattedTableAlignment, FormattedTextFragment, FormattedTextInline,
+    CodeBlockText, FormattedImage, FormattedTable, FormattedTableAlignment, FormattedTextFragment,
+    FormattedTextInline, FormattedTextLine, FormattedTextStyles, Hyperlink, parse_markdown,
 };
 use pathfinder_color::ColorU;
 use rand::Rng;

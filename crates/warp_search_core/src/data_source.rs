@@ -11,10 +11,11 @@ use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warpui_core::r#async::BoxFuture;
 use warpui_core::{Action, AppContext, Element, Entity, ModelHandle};
 
 use super::item::SearchItem;
-use super::mixer::{AsyncDataSource, BoxFuture, DataSourceRunErrorWrapper};
+use super::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 use crate::item::IconLocation;
 use crate::mixer::{DataSourceRunError, SyncDataSource};
 use crate::result_renderer::ItemHighlightState;

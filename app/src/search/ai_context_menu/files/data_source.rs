@@ -9,6 +9,7 @@ use itertools::Itertools;
 #[cfg(feature = "local_fs")]
 use repo_metadata::repositories::DetectedRepositories;
 use warpui::{AppContext, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
 
 use super::search_item::FileSearchItem;
 #[cfg(feature = "local_fs")]
@@ -18,7 +19,7 @@ use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
-use crate::search::mixer::{BoxFuture, DataSourceRunErrorWrapper};
+use crate::search::mixer::DataSourceRunErrorWrapper;
 #[cfg(feature = "local_fs")]
 use crate::workspace::ActiveSession;
 
