@@ -19,7 +19,7 @@ use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
 use warp_features::FeatureFlag;
 use warp_core::platform::SessionPlatform;
-use warp_core::settings::ToggleableSetting;
+use ::settings::ToggleableSetting;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::CLAUDE_ORANGE;
 use warp_core::ui::theme::Fill;

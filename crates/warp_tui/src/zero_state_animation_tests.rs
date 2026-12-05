@@ -13,7 +13,7 @@ use warp::settings::{
     TuiZeroStateShowAnimationSetting, TuiZeroStateShowChangelogSetting, TuiZeroStateShowMcpSetting,
     TuiZeroStateShowProjectInfoSetting, TuiZeroStateShowSignedInUserSetting,
 };
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warpui::{EntityIdMap, SingletonEntity as _};
 use warpui_core::elements::animation::AnimationClock;
 use warpui_core::elements::tui::{

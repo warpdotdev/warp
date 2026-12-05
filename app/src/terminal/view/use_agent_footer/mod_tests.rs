@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START};
 use warpui::{App, AppContext, SingletonEntity, ViewContext};
 

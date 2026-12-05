@@ -8,7 +8,7 @@ use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use tempfile::TempDir;
-use warp_core::HostId;
+use warp_util::host_id::HostId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
 use warp_util::local_or_remote_path::LocalOrRemotePath;

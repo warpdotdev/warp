@@ -7,7 +7,7 @@ use warp::tui_export::{
     ParsedSlashCommandInput, SlashCommandId, SlashCommandMixer,
     register_tui_session_view_test_singletons, slash_commands,
 };
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warp_search_core::inline_menu::InlineMenuSelection;
 use warpui::SingletonEntity;
 use warpui_core::elements::tui::{

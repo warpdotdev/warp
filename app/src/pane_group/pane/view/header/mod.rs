@@ -3,8 +3,8 @@ use std::fmt::Debug;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use sharing::SharedPaneContent;
+use ::settings::Setting;
 use warp_features::FeatureFlag;
-use warp_core::settings::Setting;
 use warp_errors::report_error;
 use warpui::elements::{
     AcceptedByDropTarget, Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container,

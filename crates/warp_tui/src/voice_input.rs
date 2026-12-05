@@ -9,7 +9,7 @@ use warp::tui_export::{
     TeamContextResolver, TelemetryEvent, TranscribeError, UserWorkspaces, VoiceInput,
     VoiceInputToggledFrom, VoiceSessionResult, VoiceTranscriber,
 };
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warp_errors::report_error;
 use warpui::event::KeyState;
 use warpui_core::r#async::SpawnedFutureHandle;

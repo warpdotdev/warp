@@ -1,6 +1,6 @@
 //! The "Editor and Code Review" settings page, shown under the Code umbrella.
 
-use warp_core::settings::{Setting as _, ToggleableSetting as _};
+use ::settings::{Setting as _, ToggleableSetting as _};
 use warp_errors::report_if_error;
 use warpui::elements::Element;
 #[cfg(feature = "local_fs")]

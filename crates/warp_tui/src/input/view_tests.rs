@@ -4375,7 +4375,7 @@ fn submit_accepts_highlighted_command_history_entry() {
 
 fn enable_vim_mode(app: &mut warpui::App) {
     use warp::settings::AppEditorSettings;
-    use warp_core::settings::Setting as _;
+    use ::settings::Setting as _;
     use warpui::SingletonEntity as _;
     register_tui_session_view_test_singletons(app);
     // `register_tui_session_view_test_singletons` does not register

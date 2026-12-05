@@ -1,5 +1,5 @@
 use itertools::Itertools;
-use warp_core::settings::Setting;
+use ::settings::Setting;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
 use warpui::elements::{

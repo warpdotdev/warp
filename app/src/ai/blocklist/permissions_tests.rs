@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use uuid::Uuid;
 use warp_core::execution_mode::ExecutionMode;
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 

@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use string_offset::CharOffset;
+use ::settings::Setting;
 use warp_features::FeatureFlag;
-use warp_core::settings::Setting;
 use warp_errors::report_error;
 use warpui::color::ColorU;
 use warpui::elements::{

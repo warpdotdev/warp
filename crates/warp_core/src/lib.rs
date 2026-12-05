@@ -15,11 +15,6 @@ pub mod paths;
 pub mod platform;
 pub mod safe_log;
 pub mod semantic_selection;
-pub use settings;
-// Re-export settings macros for backward compatibility
-pub use settings::{
-    define_setting, define_settings_group, implement_setting_for_enum, maybe_define_setting,
-};
 pub mod session_id;
 pub mod sync_queue;
 pub mod telemetry;
@@ -32,7 +27,6 @@ pub use app_id::AppId;
 pub use session_id::SessionId;
 #[doc(hidden)]
 pub use warp_errors as __warp_errors;
-pub use warp_util::host_id::HostId;
 // Re-export warpui_core so that it can be referenced safely from the
 // telemetry macros.
 pub use warpui_core;

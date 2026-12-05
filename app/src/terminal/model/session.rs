@@ -27,6 +27,7 @@ use warp_completer::completer::{
     CommandExitStatus, CommandOutput, PathSeparators, TopLevelCommandCaseSensitivity,
 };
 use warp_errors::{ErrorExt, register_error};
+use warp_util::host_id::HostId;
 use warp_util::path::{
     ShellFamily, convert_msys2_to_windows_native_path, convert_wsl_to_windows_host_path,
     msys2_exe_to_root,
@@ -915,7 +916,7 @@ pub enum SessionType {
     /// `RemoteServerManager` has completed the connection handshake. It is
     /// `None` when the feature flag is off or the connection hasn't been
     /// established yet.
-    WarpifiedRemote { host_id: Option<warp_core::HostId> },
+    WarpifiedRemote { host_id: Option<HostId> },
 }
 
 impl From<BootstrapSessionType> for SessionType {
@@ -1001,7 +1002,7 @@ impl Session {
 
     /// Updates the `host_id` on a `WarpifiedRemote` session type after the
     /// remote server handshake completes (or clears it on disconnect).
-    pub fn set_remote_host_id(&self, host_id: Option<warp_core::HostId>) {
+    pub fn set_remote_host_id(&self, host_id: Option<HostId>) {
         let mut st = self.session_type.lock();
         if let SessionType::WarpifiedRemote { host_id: ref mut h } = *st {
             *h = host_id;

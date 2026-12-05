@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use ::settings::ToggleableSetting as _;
 use warp_features::FeatureFlag;
-use warp_core::settings::ToggleableSetting as _;
 use warpui::elements::{
     Container, Element, Flex, FormattedTextElement, HighlightedHyperlink, HyperlinkUrl,
     MouseStateHandle, ParentElement,

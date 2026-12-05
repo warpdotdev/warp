@@ -1,5 +1,5 @@
 use warp_cli::agent::Harness;
-use warp_core::settings::Setting;
+use ::settings::Setting;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Align, AnchorPair, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,

@@ -3,8 +3,8 @@ use warp::tui_export::{
     ImageContext, ParsedSlashCommandInput, PendingAttachment, SlashCommandDataSource as _,
     register_tui_session_view_test_singletons, slash_commands,
 };
+use ::settings::Setting as _;
 use warp_features::FeatureFlag;
-use warp_core::settings::Setting as _;
 use warp_editor::model::CoreEditorModel;
 use warpui::platform::WindowStyle;
 use warpui::{

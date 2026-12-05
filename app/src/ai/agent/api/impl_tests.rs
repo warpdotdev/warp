@@ -1,4 +1,4 @@
-use warp_core::HostId;
+use warp_util::host_id::HostId;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 

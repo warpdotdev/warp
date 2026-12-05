@@ -26,7 +26,7 @@ use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use warp_features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
-use warp_core::settings::Setting;
+use ::settings::Setting;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::contrast::{
     MinimumAllowedContrast, high_enough_contrast, pick_best_foreground_color,

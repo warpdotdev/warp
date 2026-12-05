@@ -8,7 +8,7 @@ use lazy_static::lazy_static;
 use settings::{Setting as _, SyncToCloud};
 use warp_core::r#async::debounce;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::settings::ChangeEventReason;
+use ::settings::ChangeEventReason;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_if_error;
 use warpui::r#async::Timer;

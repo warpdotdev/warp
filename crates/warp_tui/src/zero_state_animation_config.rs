@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use warp::settings::{TuiZeroStateObject, TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent};
 use warp_core::safe_warn;
-use warp_core::settings::Setting;
+use ::settings::Setting;
 use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity};
 

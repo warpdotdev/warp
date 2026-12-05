@@ -20,7 +20,7 @@ use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_features::FeatureFlag;
 use warp_core::safe_error;
-use warp_core::settings::Setting as _;
+use ::settings::Setting as _;
 use warp_errors::report_error;
 use warp_server_client::auth::AuthEvent;
 use warpui::windowing::WindowManager;

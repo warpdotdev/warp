@@ -1,4 +1,4 @@
-use warp_core::settings::Setting;
+use ::settings::Setting;
 use warpui::elements::{
     Border, Clipped, Container, DropTarget, Element, Flex, Hoverable, ParentElement, SavePosition,
     Stack,
