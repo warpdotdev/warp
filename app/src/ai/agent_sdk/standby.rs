@@ -37,9 +37,9 @@ use crate::ai::agent_sdk::driver::git_credentials::restricted::{
     self, CredentialStoreGuard, ManagedStoreOwner,
 };
 use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
-use crate::ai::agent_sdk::driver::standby_renewal;
 use crate::ai::agent_sdk::driver::{
     AgentDriver, AgentDriverError, AgentDriverOptions, Task, cloud_provider, git_credentials,
+    standby_renewal,
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::agent_sdk::{AgentDriverRunner, config_file, execution_config, mcp_config};
