@@ -3311,6 +3311,7 @@ dependencies = [
  "anyhow",
  "ashpd",
  "async-trait",
+ "cc",
  "cfg-if",
  "cfg_aliases 0.2.1",
  "clap",

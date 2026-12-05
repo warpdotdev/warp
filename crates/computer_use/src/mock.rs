@@ -47,6 +47,7 @@ impl crate::Recorder for Recorder {
             path: PathBuf::new(),
             started_at: Instant::now(),
             process: None,
+            native: None,
             cleanup_on_drop: false,
         })
     }
