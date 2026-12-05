@@ -8,9 +8,49 @@ use crate::queries::task_secrets::ManagedSecretValue;
 use crate::request_context::{ClientContext, OsContext};
 
 #[test]
+fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
+    let variables = |renewal: bool| PrewarmedSandboxConfigVariables {
+        input: PrewarmedSandboxConfigInput {
+            standby_credential_renewal_contract_version: renewal.then_some(1),
+            sandbox_id: "sandbox".into(),
+            github_credential_contract_version: Some(1),
+            runner_preparation_contract_version: Some(1),
+            supports_deferred_repositories: Some(true),
+            supports_agent_hooks: Some(true),
+            supports_deferred_agent_hooks: Some(true),
+        },
+        request_context: get_request_context(),
+    };
+    let current = PrewarmedSandboxConfig::build_with_renewal(variables(true), true).unwrap();
+    assert!(
+        current
+            .query
+            .contains("standbyCredentialRenewalContractVersion")
+    );
+    assert!(current.query.contains("standbyAssignmentMarginSeconds"));
+    assert_eq!(
+        serde_json::to_value(current).unwrap()["variables"]["input"]["standbyCredentialRenewalContractVersion"],
+        1
+    );
+    let legacy = PrewarmedSandboxConfig::build_with_renewal(variables(false), false).unwrap();
+    assert!(
+        !legacy
+            .query
+            .contains("standbyCredentialRenewalContractVersion")
+    );
+    assert!(!legacy.query.contains("standbyAssignmentMarginSeconds"));
+    assert!(
+        serde_json::to_value(legacy).unwrap()["variables"]["input"]
+            .get("standbyCredentialRenewalContractVersion")
+            .is_none()
+    );
+}
+
+#[test]
 fn serializes_configuration_mutation_without_workload_token_input() {
     let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
         input: PrewarmedSandboxConfigInput {
+            standby_credential_renewal_contract_version: None,
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(1),
             runner_preparation_contract_version: Some(1),
@@ -196,6 +236,7 @@ fn rejects_invalid_workload_token_headers() {
     ] {
         let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
             input: PrewarmedSandboxConfigInput {
+                standby_credential_renewal_contract_version: None,
                 sandbox_id: "sandbox".into(),
                 github_credential_contract_version: Some(1),
                 runner_preparation_contract_version: Some(1),

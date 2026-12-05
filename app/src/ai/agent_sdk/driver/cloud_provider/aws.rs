@@ -1,10 +1,14 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use chrono::{DateTime, Utc};
+use futures::FutureExt as _;
 use tempfile::{Builder, NamedTempFile};
 use vec1::Vec1;
 use warp_core::safe_info;
@@ -16,9 +20,7 @@ use crate::ai::aws_credentials::aws_role_session_name;
 use crate::ai::cloud_environments::AwsProviderConfig;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 
-/// Default duration for OIDC identity tokens issued for cloud provider auth.
-/// The AWS CLI doesn't offer a mechanism for refreshing web identity tokens, so we
-/// set this to the current maximum task duration.
+/// Maximum duration for cloud provider OIDC tokens.
 const IDENTITY_TOKEN_DURATION: Duration = Duration::from_hours(3);
 
 /// AWS STS audience for Warp Oz OIDC federation.
@@ -30,7 +32,45 @@ pub(crate) struct AwsCloudProvider {
     role_arn: String,
     session_name: String,
     /// File containing the OIDC token that the AWS CLI will use to assume the role.
-    token_file: NamedTempFile,
+    token_file: Arc<NamedTempFile>,
+    expires_at: Option<DateTime<Utc>>,
+}
+
+async fn issue_identity_token(
+    spawner: ModelSpawner<TerminalDriver>,
+) -> anyhow::Result<warp_managed_secrets::client::TaskIdentityToken> {
+    let token = spawner
+        .spawn(move |_, ctx| {
+            ManagedSecretManager::handle(ctx)
+                .as_ref(ctx)
+                .issue_task_identity_token(
+                    None,
+                    warp_managed_secrets::client::IdentityTokenOptions {
+                        audience: AWS_AUDIENCE.to_owned(),
+                        requested_duration: IDENTITY_TOKEN_DURATION,
+                        // AWS trust policies match the scoped principal rather than a team claim.
+                        subject_template: Vec1::new("scoped_principal".into()),
+                    },
+                )
+        })
+        .await?
+        .await?;
+    anyhow::ensure!(
+        token.expires_at > Utc::now(),
+        "AWS OIDC token is already expired"
+    );
+    Ok(token)
+}
+
+fn replace_token_file(path: &Path, token: &str) -> anyhow::Result<()> {
+    use std::io::Write as _;
+
+    let parent = path.parent().context("AWS token path has no parent")?;
+    let mut replacement = Builder::new().prefix(".oz-aws-").tempfile_in(parent)?;
+    replacement.write_all(token.as_bytes())?;
+    replacement.as_file().sync_all()?;
+    replacement.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 impl AwsCloudProvider {
@@ -50,12 +90,38 @@ impl AwsCloudProvider {
             session_name: run_id
                 .map(aws_role_session_name)
                 .unwrap_or_else(|| "Oz_Standby".into()),
-            token_file,
+            token_file: Arc::new(token_file),
+            expires_at: None,
         })
     }
 }
 
 impl CloudProvider for AwsCloudProvider {
+    #[cfg(not(target_family = "wasm"))]
+    fn standby_renewal(
+        &self,
+        spawner: ModelSpawner<TerminalDriver>,
+        registration: super::super::standby_renewal::Registration,
+    ) -> Option<futures::future::BoxFuture<'static, anyhow::Result<()>>> {
+        let expires_at = self.expires_at?;
+        let token_file = self.token_file.clone();
+        Some(
+            async move {
+                super::super::standby_renewal::renew(
+                    super::super::standby_renewal::CredentialFamily::Aws,
+                    expires_at,
+                    &registration,
+                    &super::super::standby_renewal::Clock::default(),
+                    move || issue_identity_token(spawner.clone()).boxed(),
+                    |token| Ok(token.expires_at),
+                    move |token| replace_token_file(token_file.path(), &token.token),
+                    super::super::git_credentials::restricted::is_transient_request_error,
+                )
+                .await
+            }
+            .boxed(),
+        )
+    }
     fn env_vars(&self) -> Result<HashMap<OsString, OsString>> {
         // Set variables that the AWS CLI and SDKs check for assuming a role with web identity:
         // https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html#cli-configure-role-oidc
@@ -86,35 +152,12 @@ impl CloudProvider for AwsCloudProvider {
                 full: ("Setting up AWS cloud provider: role_arn={}, session={}", self.role_arn, self.session_name)
             );
 
-            // 1. Issue an OIDC identity token.
-            let audience = AWS_AUDIENCE.to_string();
-            let duration = IDENTITY_TOKEN_DURATION;
-
-            // Use the scoped principal as the subject, since AWS can't match directly
-            // on the team claim.
-            let subject_template = Vec1::new("scoped_principal".into());
-            let token = spawner
-                .spawn(move |_, ctx| {
-                    ManagedSecretManager::handle(ctx)
-                        .as_ref(ctx)
-                        .issue_task_identity_token(
-                            None,
-                            warp_managed_secrets::client::IdentityTokenOptions {
-                                audience,
-                                requested_duration: duration,
-                                subject_template,
-                            },
-                        )
-                })
-                .await
-                .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))?
+            let token = issue_identity_token(spawner)
                 .await
                 .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))?;
-
-            // 2. Write the token to the pre-created temporary file.
-            async_fs::write(&token_file_path, token.token.as_bytes())
-                .await
+            replace_token_file(token_file_path, &token.token)
                 .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))?;
+            self.expires_at = Some(token.expires_at);
 
             safe_info!(
                 safe: ("AWS cloud provider setup complete"),
@@ -127,10 +170,20 @@ impl CloudProvider for AwsCloudProvider {
     fn cleanup(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
         Box::pin(async move {
             let Self { token_file, .. } = *self;
-            token_file
+            Arc::try_unwrap(token_file)
+                .map_err(|_| {
+                    CloudProviderSetupError::new(
+                        Self::PROVIDER_NAME,
+                        anyhow::anyhow!("AWS credential renewal is still active"),
+                    )
+                })?
                 .close()
                 .context("Failed to remove AWS OIDC token file")
                 .map_err(|err| CloudProviderSetupError::new(Self::PROVIDER_NAME, err))
         })
     }
 }
+
+#[cfg(test)]
+#[path = "aws_tests.rs"]
+mod tests;

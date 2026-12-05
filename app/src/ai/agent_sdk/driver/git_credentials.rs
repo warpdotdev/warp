@@ -94,6 +94,48 @@ pub(crate) fn ensure_workload_token_available() -> Result<(), TaskGitCredentials
     Ok(())
 }
 
+fn replace_secret_file(path: &Path, content: &str) -> Result<()> {
+    use std::io::Write as _;
+
+    let mut replacement = tempfile::Builder::new()
+        .prefix(".oz-credential-")
+        .tempfile_in(path.parent().context("Credential file has no parent")?)?;
+    replacement.write_all(content.as_bytes())?;
+    replacement.as_file().sync_all()?;
+    replacement.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+fn read_cli_configuration(path: &Path) -> Result<serde_yaml::Mapping> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    if content.trim().is_empty() {
+        return Ok(serde_yaml::Mapping::new());
+    }
+    serde_yaml::from_str(&content)
+        .map_err(|_| anyhow::anyhow!("Invalid CLI credential configuration"))
+}
+
+fn update_cli_host(
+    configuration: &mut serde_yaml::Mapping,
+    host: &str,
+    fields: impl IntoIterator<Item = (&'static str, String)>,
+) -> Result<()> {
+    let entry = configuration
+        .entry(host.into())
+        .or_insert_with(|| serde_yaml::Mapping::new().into());
+    let entry = entry
+        .as_mapping_mut()
+        .context("Invalid CLI host configuration")?;
+    for (key, value) in fields {
+        entry.insert(key.into(), value.into());
+    }
+    Ok(())
+}
+
 fn home_dir() -> Result<PathBuf> {
     let home = if cfg!(windows) {
         git_home_dir(|key| std::env::var_os(key))
@@ -412,19 +454,13 @@ fn write_git_credentials_file(credentials: &[GitCredential]) -> Result<()> {
 
     let home = home_dir()?;
     let path = home.join(".git-credentials");
-    let tmp_path = home.join(".git-credentials.tmp");
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
     let content = merge_git_credentials_file_content(&existing, credentials);
-    write_secret_file(&tmp_path, &content)?;
-    std::fs::rename(&tmp_path, &path).with_context(|| {
-        format!(
-            "Failed to rename {} to {}",
-            tmp_path.display(),
-            path.display()
-        )
-    })?;
-
-    Ok(())
+    replace_secret_file(&path, &content)
 }
 
 /// The directory `gh` reads its config from, in `gh`'s own precedence order. On Windows `gh`
@@ -477,28 +513,18 @@ fn write_gh_hosts_yml(credentials: &[GitCredential], gh_config_dir: &Path) -> Re
     std::fs::create_dir_all(gh_config_dir)
         .with_context(|| format!("Failed to create {}", gh_config_dir.display()))?;
     let path = gh_config_dir.join(GH_HOSTS_FILENAME);
-    let tmp_path = gh_config_dir.join(format!("{GH_HOSTS_FILENAME}.tmp"));
-
-    let mut yaml = String::new();
+    let mut configuration = read_cli_configuration(&path)?;
     for cred in github_credentials {
-        yaml.push_str(&format!("{}:\n", cred.host));
-        yaml.push_str(&format!("    oauth_token: {}\n", cred.token));
-        yaml.push_str("    git_protocol: https\n");
+        let mut fields = vec![
+            ("oauth_token", cred.token.clone()),
+            ("git_protocol", "https".to_owned()),
+        ];
         if let Some(username) = &cred.username {
-            yaml.push_str(&format!("    user: {username}\n"));
+            fields.push(("user", username.clone()));
         }
+        update_cli_host(&mut configuration, &cred.host, fields)?;
     }
-
-    write_secret_file(&tmp_path, &yaml)?;
-    std::fs::rename(&tmp_path, &path).with_context(|| {
-        format!(
-            "Failed to rename {} to {}",
-            tmp_path.display(),
-            path.display()
-        )
-    })?;
-
-    Ok(())
+    replace_secret_file(&path, &serde_yaml::to_string(&configuration)?)
 }
 
 /// Write `~/.config/glab-cli/config.yml` so the `glab` CLI is authenticated.
@@ -525,27 +551,25 @@ fn write_glab_config(credentials: &[GitCredential], home: &std::path::Path) -> R
     std::fs::create_dir_all(&glab_config_dir)
         .with_context(|| format!("Failed to create {}", glab_config_dir.display()))?;
     let path = glab_config_dir.join(GLAB_CONFIG_FILENAME);
-    let tmp_path = glab_config_dir.join(format!("{GLAB_CONFIG_FILENAME}.tmp"));
-
-    let mut yaml = String::new();
-    yaml.push_str("hosts:\n");
+    let mut configuration = read_cli_configuration(&path)?;
+    let hosts = configuration
+        .entry("hosts".into())
+        .or_insert_with(|| serde_yaml::Mapping::new().into())
+        .as_mapping_mut()
+        .context("Invalid glab hosts configuration")?;
     for cred in gitlab_credentials {
-        yaml.push_str(&format!("    {}:\n", cred.host));
-        yaml.push_str(&format!("        token: {}\n", cred.token));
-        yaml.push_str("        git_protocol: https\n");
-        yaml.push_str("        api_protocol: https\n");
+        update_cli_host(
+            hosts,
+            &cred.host,
+            [
+                ("token", cred.token.clone()),
+                ("git_protocol", "https".to_owned()),
+                ("api_protocol", "https".to_owned()),
+            ],
+        )?;
     }
 
-    write_secret_file(&tmp_path, &yaml)?;
-    std::fs::rename(&tmp_path, &path).with_context(|| {
-        format!(
-            "Failed to rename {} to {}",
-            tmp_path.display(),
-            path.display()
-        )
-    })?;
-
-    Ok(())
+    replace_secret_file(&path, &serde_yaml::to_string(&configuration)?)
 }
 
 /// Formats non-sensitive metadata for verifying local credential injection.
@@ -631,20 +655,13 @@ pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result
 pub(crate) fn clear_standby_credentials() -> Result<()> {
     clear_standby_provider_credentials()?;
     let home = home_dir()?;
-    for path in [
-        home.join(".git-credentials"),
-        gh_config_dir(&home).join(GH_HOSTS_FILENAME),
-    ] {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("Failed to remove standby credentials at {}", path.display())
-                });
-            }
-        }
-    }
+    clear_git_credential_hosts(&home.join(".git-credentials"), &[GITHUB_HOST.to_owned()])?;
+    clear_cli_host_auth(
+        &gh_config_dir(&home).join(GH_HOSTS_FILENAME),
+        None,
+        GITHUB_HOST,
+        "oauth_token",
+    )?;
     Ok(())
 }
 
@@ -703,6 +720,64 @@ fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &
     ensure_git_identity_if_unset(replacement);
 }
 
+fn clear_git_credential_hosts(path: &Path, hosts: &[String]) -> Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let content = existing
+        .lines()
+        .filter(|line| {
+            host_of_credentials_line(line)
+                .is_none_or(|host| !hosts.iter().any(|managed| managed == host))
+        })
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    if content.is_empty() {
+        std::fs::remove_file(path)?;
+        return Ok(());
+    }
+    replace_secret_file(path, &content)
+}
+
+fn clear_cli_host_auth(
+    path: &Path,
+    hosts_key: Option<&str>,
+    host: &str,
+    token_key: &str,
+) -> Result<()> {
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let mut configuration = read_cli_configuration(path)?;
+    let hosts = if let Some(key) = hosts_key {
+        let Some(hosts) = configuration.get_mut(&serde_yaml::Value::String(key.to_owned())) else {
+            return Ok(());
+        };
+        hosts
+            .as_mapping_mut()
+            .context("Invalid CLI hosts configuration")?
+    } else {
+        &mut configuration
+    };
+    let host_key = serde_yaml::Value::String(host.to_owned());
+    if let Some(entry) = hosts.get_mut(&host_key) {
+        let entry = entry
+            .as_mapping_mut()
+            .context("Invalid CLI host configuration")?;
+        entry.remove(&serde_yaml::Value::String(token_key.to_owned()));
+        if entry.is_empty() {
+            hosts.remove(&host_key);
+        }
+    }
+    if configuration.is_empty() {
+        std::fs::remove_file(path)?;
+        return Ok(());
+    }
+    replace_secret_file(path, &serde_yaml::to_string(&configuration)?)
+}
+
 pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
     let hosts = HOST_IDENTITIES
         .read()
@@ -716,33 +791,21 @@ pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
     }
     let home = home_dir()?;
     let path = home.join(".git-credentials");
-    if path.exists() {
-        let content = std::fs::read_to_string(&path)?
-            .lines()
-            .filter(|line| {
-                host_of_credentials_line(line)
-                    .is_none_or(|host| !hosts.iter().any(|managed| managed == host))
-            })
-            .map(|line| format!("{line}\n"))
-            .collect::<String>();
-        write_secret_file(&path, &content)?;
-    }
-    for (host, path) in [
-        (
+    clear_git_credential_hosts(&path, &hosts)?;
+    if hosts.iter().any(|host| host == GLAB_HOST) {
+        clear_cli_host_auth(
+            &home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
+            Some("hosts"),
             GLAB_HOST,
-            home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
-        ),
-        (
-            AZURE_DEVOPS_HOST,
-            azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME),
-        ),
-    ] {
-        if hosts.iter().any(|managed| managed == host) {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
+            "token",
+        )?;
+    }
+    if hosts.iter().any(|managed| managed == AZURE_DEVOPS_HOST) {
+        let path = azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME);
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(())

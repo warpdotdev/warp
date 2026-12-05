@@ -70,6 +70,19 @@ fn assignment_harness_transport(
 }
 
 impl AgentDriver {
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn set_standby_renewal(
+        &mut self,
+        registration: super::standby_renewal::Registration,
+    ) {
+        self.standby_renewal = Some(registration);
+    }
+
+    pub(crate) async fn cleanup_prewarmed_resources(spawner: &ModelSpawner<Self>) {
+        let _ = Self::stop_prewarmed_mcp_servers(spawner, HashMap::new()).await;
+        Self::cleanup(spawner.clone()).await;
+    }
+
     pub(crate) async fn report_prewarmed_lifecycle_failure(
         spawner: &ModelSpawner<Self>,
         message: String,
@@ -125,6 +138,8 @@ impl AgentDriver {
             .inner()
             .parse::<AmbientAgentTaskId>()
             .map_err(|error| AgentDriverError::ConfigBuildFailed(anyhow!(error)))?;
+        #[cfg(not(target_family = "wasm"))]
+        spawner.spawn(|me, _| me.standby_renewal = None).await?;
         let run_key = api_key.clone();
         let ai_client = spawner
             .spawn(move |_, ctx| {

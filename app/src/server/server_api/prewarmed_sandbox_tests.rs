@@ -16,6 +16,41 @@ const CONFIGURATION_JSON: &str = include_str!(
 );
 
 #[test]
+fn renewal_contract_requires_known_provider_margin() {
+    let legacy = parse_configuration();
+    assert!(!legacy.standby_renewal);
+    assert_eq!(legacy.assignment_margin, Duration::from_secs(300));
+    for (version, margin, valid) in [
+        (Some(1), Some(120), true),
+        (Some(1), Some(300), true),
+        (Some(1), None, false),
+        (Some(2), Some(300), false),
+        (Some(1), Some(0), false),
+    ] {
+        let mut wire = wire_configuration();
+        wire.standby_credential_renewal_contract_version = version;
+        wire.standby_assignment_margin_seconds = margin;
+        assert_eq!(PrewarmedSandboxConfiguration::try_from(wire).is_ok(), valid);
+    }
+}
+
+#[test]
+fn renewal_fallback_only_accepts_named_unknown_schema_fields() {
+    assert!(unknown_standby_renewal_schema(&anyhow!(
+        "Cannot query field \"standbyAssignmentMarginSeconds\" on type \"PrewarmedSandboxConfiguration\"."
+    )));
+    assert!(unknown_standby_renewal_schema(&anyhow!(
+        "Field \"standbyCredentialRenewalContractVersion\" is not defined by type \"PrewarmedSandboxConfigInput\"."
+    )));
+    assert!(!unknown_standby_renewal_schema(&anyhow!(
+        "Cannot query field \"standbyAssignmentMarginSeconds\" on type \"OtherType\"."
+    )));
+    assert!(!unknown_standby_renewal_schema(&anyhow!(
+        "standbyCredentialRenewalContractVersion: forbidden"
+    )));
+}
+
+#[test]
 #[cfg(not(target_family = "wasm"))]
 fn control_unavailable_recognizes_native_handshake_410() {
     for status in [410, 403, 503] {
@@ -307,6 +342,7 @@ fn configuration_uses_default_graphql_timeout_and_authentication() {
                 "sandboxId": "11111111-2222-3333-4444-555555555555",
                 "githubCredentialContractVersion": 1,
                 "runnerPreparationContractVersion": 1,
+                "standbyCredentialRenewalContractVersion": 1,
                 "supportsDeferredRepositories": true,
                 "supportsAgentHooks": true,
                 "supportsDeferredAgentHooks": true
@@ -425,6 +461,7 @@ fn configuration_debug_redacts_credentials_and_raw_preparation_values() {
 fn ready_status_sends_the_fingerprint_as_the_manifest_hash() {
     let ready = PrewarmedSandboxStatusInput {
         runner_preparation_contract_version: 1,
+        standby_credential_renewal_contract_version: 1,
         fingerprint: "abc123".to_string(),
         state: PrewarmedSandboxState::Ready.as_wire_value(),
         manifest_hash: Some("abc123".to_string()),
@@ -436,18 +473,20 @@ fn ready_status_sends_the_fingerprint_as_the_manifest_hash() {
             "state": "ready",
             "manifest_hash": "abc123",
             "runner_preparation_contract_version": 1,
+            "standby_credential_renewal_contract_version": 1,
         })
     );
 
     let failed = PrewarmedSandboxStatusInput {
         runner_preparation_contract_version: 1,
+        standby_credential_renewal_contract_version: 1,
         fingerprint: "abc123".to_string(),
         state: PrewarmedSandboxState::Failed.as_wire_value(),
         manifest_hash: None,
     };
     assert_eq!(
         serde_json::to_value(&failed).unwrap(),
-        serde_json::json!({ "fingerprint": "abc123", "state": "failed", "runner_preparation_contract_version": 1 })
+        serde_json::json!({ "fingerprint": "abc123", "state": "failed", "runner_preparation_contract_version": 1, "standby_credential_renewal_contract_version": 1 })
     );
 }
 
@@ -694,6 +733,7 @@ fn all_endpoints_use_cached_credentials_and_expected_payloads() {
         .match_body(Matcher::Json(serde_json::json!({
             "fingerprint": "abc123", "state": "ready", "manifest_hash": "abc123",
             "runner_preparation_contract_version": 1,
+            "standby_credential_renewal_contract_version": 1,
         })))
         .with_status(204)
         .create();
