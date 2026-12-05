@@ -555,6 +555,14 @@ impl PrewarmedSandboxClient for ServerApi {
                     let message = "Pre-warmed sandbox configuration is unavailable".to_owned();
                     Err(match error.error {
                         UserFacingErrorInterface::PlatformError(error) => {
+                            let message = if error.info.metadata.iter().any(|entry| {
+                                entry.key == "reason"
+                                    && entry.value == "standby_credential_renewal_unsupported"
+                            }) {
+                                "prewarmedPool.maxAge requires standby credential renewal contract version 1; upgrade the sandbox runtime image".to_owned()
+                            } else {
+                                message
+                            };
                             TaskGitCredentialsError::Platform {
                                 message,
                                 detail: None,

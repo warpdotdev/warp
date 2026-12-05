@@ -867,6 +867,39 @@ fn restricted_configuration_without_tokens_keeps_its_mode() {
 
 #[test]
 #[cfg(not(feature = "skip_login"))]
+fn unsupported_renewal_contract_preserves_a_safe_upgrade_diagnostic() {
+    let response = serde_json::json!({"data": {
+        "prewarmedSandboxConfig": {
+            "__typename": "UserFacingError", "responseContext": {"serverVersion": null},
+            "error": {"__typename": "PlatformError", "message": "private-server-detail",
+                "detail": "private-server-detail",
+                "info": {"errorMessage": "unavailable", "code": "OPERATION_NOT_SUPPORTED",
+                    "httpStatus": 400, "userFacingMessages": [], "detail": null, "retryable": false,
+                    "isUserError": true,
+                    "metadata": [{"key": "reason", "value": "standby_credential_renewal_unsupported"}],
+                    "debug": null, "metricsCategory": "prewarmed", "traceId": null}
+            }
+        }
+    }});
+    let mut server = ChannelState::mock_server();
+    let request = server
+        .mock("POST", "/graphql/v2?op=PrewarmedSandboxConfig")
+        .with_body(response.to_string())
+        .create();
+    drop(server);
+
+    let error = block_on(authenticated_client().fetch_configuration("sandbox", true)).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "prewarmedPool.maxAge requires standby credential renewal contract version 1; upgrade the sandbox runtime image"
+    );
+    assert!(!format!("{error:#}").contains("private-server-detail"));
+    request.assert();
+}
+
+#[test]
+#[cfg(not(feature = "skip_login"))]
 fn config_gone_requires_the_structured_lifecycle_marker() {
     let api = authenticated_client();
     for (code, status, retryable, reason, expected) in [

@@ -13,6 +13,58 @@ struct ClockState {
     sleeps: Vec<(DateTime<Utc>, oneshot::Sender<()>)>,
 }
 
+#[test]
+fn repeated_renewal_keeps_credentials_usable_for_twelve_hours_on_both_hosts() {
+    for margin in [Duration::from_secs(120), Duration::from_secs(300)] {
+        let clock = TestClock::new();
+        let mut pool = LocalPool::new();
+        let deadline = clock.now() + TimeDelta::hours(12);
+        let initial_expiry = clock.now() + TimeDelta::minutes(10);
+        let (registration, _supervisor) = registry(deadline, margin);
+        let installed_expiry = Arc::new(Mutex::new(initial_expiry));
+        let recorded_expiry = installed_expiry.clone();
+        let replacements = Arc::new(AtomicUsize::new(0));
+        let counted = replacements.clone();
+        let test_clock = clock.clone();
+        pool.spawner()
+            .spawn_local(async move {
+                let issuer_clock = test_clock.clone();
+                renew(
+                    CredentialFamily::Git,
+                    initial_expiry,
+                    &registration,
+                    &test_clock.clock(),
+                    move || {
+                        futures::future::ready(Ok(issuer_clock.now() + TimeDelta::minutes(10)))
+                            .boxed()
+                    },
+                    |expiry| Ok(*expiry),
+                    move |expiry| {
+                        *recorded_expiry.lock().unwrap() = expiry;
+                        counted.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    },
+                    |_| false,
+                )
+                .await
+                .unwrap();
+            })
+            .unwrap();
+        pool.run_until_stalled();
+
+        while clock.now() < deadline - margin - Duration::from_secs(15) {
+            clock.advance(5);
+            pool.run_until_stalled();
+            assert!(
+                *installed_expiry.lock().unwrap() >= clock.now() + margin + Duration::from_secs(15)
+            );
+        }
+
+        assert!(replacements.load(Ordering::SeqCst) > 1);
+        assert!(*installed_expiry.lock().unwrap() >= deadline);
+    }
+}
+
 #[derive(Clone)]
 struct TestClock(Arc<Mutex<ClockState>>);
 
