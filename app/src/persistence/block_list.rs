@@ -9,12 +9,12 @@ use diesel::result::Error;
 use diesel::sqlite::SqliteConnection;
 use itertools::Itertools;
 
-use super::model::Block;
-use super::{model, schema};
 use crate::ai::blocklist::{PersistedAIInput, PersistedAIInputType, SerializedBlockListItem};
 use crate::app_state::PaneUuid;
-use crate::persistence::schema::ai_queries;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
+use ::persistence::model::{self, Block};
+use ::persistence::schema;
+use ::persistence::schema::ai_queries;
 
 const MAX_TERMINAL_BLOCKS_TO_PERSIST_PER_SESSION: i64 = 100;
 

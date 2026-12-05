@@ -24,12 +24,10 @@ use crate::ai::agent::conversation::{
 };
 #[cfg(feature = "local_fs")]
 use crate::persistence::agent::read_agent_conversation_by_id;
-use crate::persistence::model::{
-    AgentConversation, AgentConversationData, AgentConversationSummary,
-};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::terminal::model::block::SerializedBlock;
+use persistence::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
 
 /// A conversation transcript from a CLI agent harness (e.g. Claude Code).
 #[derive(Debug, Clone)]

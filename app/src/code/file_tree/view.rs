@@ -40,7 +40,6 @@ use warpui::{
 };
 
 use crate::code::active_file::{ActiveFileEvent, ActiveFileModel};
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::coding_panel_enablement_state::CodingPanelEnablementState;
 use crate::editor::{EditorOptions, EditorView, TextOptions};
 use crate::menu::{Menu, MenuItem, MenuItemFields};
@@ -53,14 +52,14 @@ use crate::ui_components::icons::Icon;
 use crate::ui_components::item_highlight::{ImageOrIcon, ItemHighlightState};
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::EditorSettings;
-use crate::util::openable_file_type::{
-    EditorLayout, FileTarget, is_file_content_binary, is_jupyter_notebook_file, is_markdown_file,
-};
+use crate::util::openable_file_type::{EditorLayout, FileTarget};
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{
     resolve_file_target_to_open_in_warp, resolve_file_target_with_editor_choice,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_util::file_type::{is_file_content_binary, is_jupyter_notebook_file, is_markdown_file};
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 mod editing;
 mod render;
@@ -756,13 +755,13 @@ impl FileTreeView {
         match event {
             ActiveFileEvent::ActiveFileChanged { location } => {
                 let file_std = match location {
-                    crate::code::buffer_location::LocalOrRemotePath::Local(path) => {
+                    warp_util::local_or_remote_path::LocalOrRemotePath::Local(path) => {
                         match StandardizedPath::try_from_local(path) {
                             Ok(std_path) => std_path,
                             Err(_) => return,
                         }
                     }
-                    crate::code::buffer_location::LocalOrRemotePath::Remote(remote) => {
+                    warp_util::local_or_remote_path::LocalOrRemotePath::Remote(remote) => {
                         remote.path.clone()
                     }
                 };

@@ -341,8 +341,8 @@ impl From<&Block> for SerializedBlock {
     }
 }
 
-impl From<crate::persistence::model::Block> for SerializedBlock {
-    fn from(block: crate::persistence::model::Block) -> Self {
+impl From<persistence::model::Block> for SerializedBlock {
+    fn from(block: persistence::model::Block) -> Self {
         let exit_code = ExitCode::from(block.exit_code);
         Self {
             shell_host: ShellHost::try_from_persisted_block(&block),

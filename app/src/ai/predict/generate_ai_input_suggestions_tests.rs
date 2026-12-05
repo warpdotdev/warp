@@ -1,8 +1,8 @@
 use super::*;
-use crate::persistence::model::Command;
 use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model::test_utils::create_test_block_with_grids;
 use crate::test_util::mock_blockgrid;
+use persistence::model::Command;
 
 #[test]
 fn test_merge_history_contexts_to_string_basic() {

@@ -9,10 +9,6 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use persistence::model;
-#[cfg_attr(not(feature = "local_fs"), expect(unused_imports))]
-pub use persistence::schema;
-
 #[cfg(feature = "integration_tests")]
 pub mod testing;
 
@@ -43,7 +39,6 @@ use warp_graphql::scalars::time::ServerTimestamp;
 use warp_multi_agent_api as api;
 use warpui::{AppContext, Entity, SingletonEntity};
 
-use self::model::{AgentConversation, AgentConversationData, Project};
 use crate::ai::blocklist::PersistedAIInput;
 use crate::ai::mcp::TemplatableMCPServerInstallation;
 use crate::ai::persisted_workspace::EnablementState;
@@ -65,6 +60,7 @@ use crate::terminal::model::session::SessionId;
 use crate::workflows::CloudWorkflow;
 use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
+use persistence::model::{AgentConversation, AgentConversationData, Project};
 
 #[derive(Clone)]
 pub enum PersistenceScope {

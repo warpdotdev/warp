@@ -24,7 +24,7 @@ use warpui::{
 };
 
 use crate::ai::agent::AgentReviewCommentBatch;
-use crate::code::buffer_location::LocalOrRemotePath;
+use crate::appearance::{Appearance, AppearanceEvent};
 use crate::code_review::code_review_header::HEADER_BUTTON_PADDING;
 #[cfg(feature = "local_fs")]
 use crate::code_review::code_review_view::CodeReviewAction;
@@ -59,6 +59,7 @@ use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Describes which agent destination is available for sending review comments.
 #[derive(Clone, Debug, PartialEq)]

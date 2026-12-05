@@ -629,7 +629,7 @@ pub mod json {
         SearchCodebaseResult, SubagentCall, TodoOperation, UploadArtifactResult,
         WriteToLongRunningShellCommandResult,
     };
-    use crate::code::buffer_location::LocalOrRemotePath;
+    use warp_util::local_or_remote_path::LocalOrRemotePath;
 
     /// JSON representation of messages in an agent conversation. This is intentionally not 1:1 with our internal `AIAgent*` types - it's
     /// a stable interface for callers.

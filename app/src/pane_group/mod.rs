@@ -85,7 +85,6 @@ use crate::banner::{Banner, BannerEvent, BannerState, BannerTextContent, Dismiss
 use crate::cloud_object::Space;
 use crate::cmd_or_ctrl_shift;
 use crate::code::active_file::ActiveFileModel;
-use crate::code::buffer_location::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::code::view::{CodeView, CodeViewAction};
@@ -177,6 +176,7 @@ use warp_core::send_telemetry_from_ctx;
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;

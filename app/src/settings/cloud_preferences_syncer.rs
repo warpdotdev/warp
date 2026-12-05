@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::ChangeEventReason;
 use cloud_object_models::JsonSerializer;
 use lazy_static::lazy_static;
 use settings::{Setting as _, SyncToCloud};
 use warp_core::r#async::debounce;
 use warp_core::execution_mode::AppExecutionMode;
-use ::settings::ChangeEventReason;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_if_error;
 use warpui::r#async::Timer;
@@ -18,7 +18,6 @@ use warpui_extras::user_preferences::toml_backed::TomlBackedUserPreferences;
 use super::PrivacySettings;
 use super::ai::{CustomEndpoints, ExecutionProfiles};
 use super::cloud_preferences::{CloudPreferencesSettings, CloudPreferencesSettingsChangedEvent};
-use super::manager::SettingsEvent;
 use crate::auth::auth_state::AuthState;
 use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
@@ -32,8 +31,9 @@ use crate::server::sync_queue::{SyncQueue, SyncQueueEvent};
 use crate::settings::cloud_preferences::{
     CloudPreference, CloudPreferenceModel, Platform, Preference,
 };
-use crate::settings::manager::SettingsManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ::settings::manager::SettingsEvent;
+use settings::manager::SettingsManager;
 
 /// Provides client ids for creating cloud preferences.
 /// We define this as a trait so tests can track what client ids are created and use

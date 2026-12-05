@@ -40,7 +40,7 @@ use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
 use crate::terminal::model::block::{BlockId, SerializedBlock};
-use crate::util::path::resolve_executable;
+use warp_util::path::resolve_executable;
 
 pub(crate) mod acp;
 pub(crate) mod claude_code;

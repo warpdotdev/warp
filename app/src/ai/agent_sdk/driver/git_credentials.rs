@@ -27,7 +27,7 @@ use warp_isolation_platform::IsolationPlatformError;
 use crate::server::server_api::ai::{
     AIClient, GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
 };
-use crate::util::path::resolve_executable;
+use warp_util::path::resolve_executable;
 
 pub(crate) mod restricted;
 pub(crate) use restricted::{

@@ -20,9 +20,9 @@ use crate::ai::agent::{
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::{RequestInput, ResponseStreamId};
 use crate::ai::llms::LLMId;
-use crate::persistence::model::ChargedUsageTotals;
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
+use persistence::model::ChargedUsageTotals;
 
 fn timestamp(seconds: i64) -> prost_types::Timestamp {
     prost_types::Timestamp { seconds, nanos: 0 }

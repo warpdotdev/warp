@@ -112,9 +112,7 @@ fn participant_for_restored_child_run_id_resolves_to_agent_name() {
     use chrono::Utc;
     use uuid::Uuid;
 
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();

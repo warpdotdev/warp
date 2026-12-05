@@ -24,7 +24,6 @@ use crate::auth::UserUid;
 use crate::cloud_object::{CloudObjectPermissions, Owner};
 use crate::code::editor_management::CodeSource;
 use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-use crate::persistence::model::ObjectPermissions;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
@@ -38,6 +37,7 @@ use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::Workspace;
+use persistence::model::ObjectPermissions;
 
 #[test]
 fn app_scope_database_path_matches_app_database_path() {
@@ -584,7 +584,7 @@ fn test_sqlite_round_trips_code_pane_with_multiple_tabs() {
                         ],
                         active_tab_index: 1,
                         source: Some(CodeSource::FileTree {
-                            location: crate::code::buffer_location::LocalOrRemotePath::Local(
+                            location: warp_util::local_or_remote_path::LocalOrRemotePath::Local(
                                 PathBuf::from("/tmp/main.rs"),
                             ),
                         }),
@@ -1018,7 +1018,7 @@ fn test_deserialize_corrupted_guests() {
 fn test_sqlite_drops_too_small_bounds_on_save() {
     use diesel::prelude::*;
 
-    use crate::persistence::schema::windows;
+    use persistence::schema::windows;
 
     let tempdir = tempfile::tempdir().expect("tempdir should be created");
     let database_path = tempdir.path().join("warp.sqlite");

@@ -24,10 +24,10 @@ use crate::cloud_object::{
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItem;
 use crate::drive::items::mcp_server::WarpDriveMCPServer;
-#[cfg(not(target_family = "wasm"))]
-use crate::persistence::model::MCPEnvironmentVariables;
 use crate::server::ids::SyncId;
 use crate::server::sync_queue::QueueItem;
+#[cfg(not(target_family = "wasm"))]
+use persistence::model::MCPEnvironmentVariables;
 
 cfg_if::cfg_if! {
     if #[cfg(not(feature = "local_fs"))] {
@@ -453,7 +453,7 @@ impl MCPServerExt for MCPServer {
     fn fill_environment_variables(&mut self, conn: &mut SqliteConnection) {
         if let TransportType::CLIServer(ref mut cli_server) = self.transport_type {
             let uuid = self.uuid.as_bytes().to_vec();
-            match crate::persistence::schema::mcp_environment_variables::dsl::mcp_environment_variables
+            match persistence::schema::mcp_environment_variables::dsl::mcp_environment_variables
                 .find(uuid)
                 .first::<MCPEnvironmentVariables>(conn)
             {
@@ -463,8 +463,10 @@ impl MCPServerExt for MCPServer {
                     apply_values(&mut cli_server.static_env_vars, &env_vars);
                 }
                 Err(error) => {
-                    report_error!(anyhow::Error::new(error)
-                        .context("Could not read MCP server environment variables from sqlite"));
+                    report_error!(
+                        anyhow::Error::new(error)
+                            .context("Could not read MCP server environment variables from sqlite")
+                    );
                 }
             }
         }

@@ -29,12 +29,12 @@ use crate::ai::blocklist::view_util::{
     UsageLabelKind, effective_usage_unit, format_credits, format_usage, usage_label,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::persistence::model::{
+use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
+use crate::ui_components::blended_colors;
+use persistence::model::{
     ContextWindowSegment, ContextWindowSegmentType, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage,
     PRIMARY_AGENT_CATEGORY, token_usage_category_display_name,
 };
-use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
-use crate::ui_components::blended_colors;
 use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

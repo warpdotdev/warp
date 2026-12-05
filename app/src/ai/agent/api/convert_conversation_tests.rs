@@ -11,8 +11,8 @@ use crate::ai::agent::conversation::{
 use crate::ai::agent::{AIAgentInput, UserQueryMode};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
-use crate::persistence::model::ConversationUsageMetadata;
 use crate::server::ids::ServerId;
+use persistence::model::ConversationUsageMetadata;
 
 #[test]
 fn terminal_busy_restores_as_recoverable_error() {

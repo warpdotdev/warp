@@ -3,8 +3,8 @@ use warpui::{App, EntityId};
 use super::*;
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::persistence::model::ChargedUsageTotals;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
+use persistence::model::ChargedUsageTotals;
 
 fn set_credits(
     app: &mut App,

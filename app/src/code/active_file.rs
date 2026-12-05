@@ -3,7 +3,7 @@
 
 use warpui::{Entity, ModelContext};
 
-use super::buffer_location::LocalOrRemotePath;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Events emitted by the ActiveFileModel.
 #[derive(Debug, Clone)]

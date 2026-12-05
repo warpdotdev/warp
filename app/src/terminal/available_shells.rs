@@ -16,7 +16,7 @@ use super::ShellLaunchData;
 use super::session_settings::{NewSessionShell, StartupShell};
 use super::shell::ShellType;
 #[cfg(feature = "local_tty")]
-use crate::util::path::file_exists_and_is_executable;
+use warp_util::path::file_exists_and_is_executable;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct LocalConfig {

@@ -139,9 +139,7 @@ fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
 
     use crate::ai::blocklist::BlocklistAIHistoryModel;
     use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in_spawn_order;
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();
@@ -498,9 +496,7 @@ fn breadcrumbs_resolve_token_only_parent_linkage_after_restore() {
     use warpui::App;
 
     use crate::ai::blocklist::BlocklistAIHistoryModel;
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
 
     fn user_query_task(
         conversation_id: AIConversationId,

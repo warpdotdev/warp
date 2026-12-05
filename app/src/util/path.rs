@@ -1,5 +1,4 @@
 use warp_util::local_or_remote_path::LocalOrRemotePath;
-pub use warp_util::path::*;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::remote_server::manager::RemoteServerManager;

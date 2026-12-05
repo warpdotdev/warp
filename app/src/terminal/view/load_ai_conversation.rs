@@ -8,8 +8,8 @@ use itertools::Itertools;
 use prost::Message;
 use vec1::Vec1;
 use warp_core::channel::ChannelState;
-use warp_features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 use warpui::units::IntoPixels;
 use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext};
@@ -36,7 +36,6 @@ use crate::ai::blocklist::{
 };
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-use crate::persistence::model::AgentConversationData;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::conversation_restoration::{
     command_block_indices_for_exchanges, prepare_conversation_block_restoration,
@@ -54,6 +53,7 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
+use persistence::model::AgentConversationData;
 
 /// Describes restore-context setup state for directory reconciliation and hinting.
 #[derive(Clone, Debug, PartialEq, Eq)]

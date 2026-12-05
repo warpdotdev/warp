@@ -1,5 +1,5 @@
 use super::*;
-use crate::persistence::model::{AgentConversation, AgentConversationRecord};
+use persistence::model::{AgentConversation, AgentConversationRecord};
 
 fn persisted_conversation(conversation_id: AIConversationId) -> AgentConversation {
     let task_id = format!("task-{conversation_id}");

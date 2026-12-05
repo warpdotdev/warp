@@ -41,8 +41,8 @@ pub struct PersistedCommand {
     pub is_agent_executed: bool,
 }
 
-impl From<crate::persistence::model::Command> for PersistedCommand {
-    fn from(command: crate::persistence::model::Command) -> Self {
+impl From<persistence::model::Command> for PersistedCommand {
+    fn from(command: persistence::model::Command) -> Self {
         PersistedCommand {
             id: command.id,
             command: command.command,
@@ -114,7 +114,7 @@ impl ShellHost {
         }
     }
 
-    pub fn try_from_persisted_block(block: &crate::persistence::model::Block) -> Option<Self> {
+    pub fn try_from_persisted_block(block: &persistence::model::Block) -> Option<Self> {
         block
             .shell
             .as_ref()

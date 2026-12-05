@@ -69,7 +69,6 @@ use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::code::ShowCommentEditorProvider;
 #[cfg(not(target_family = "wasm"))]
 use crate::code::ShowFindReferencesCard;
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::comment_editor::DEFAULT_COMMENT_MAX_WIDTH;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -151,6 +150,7 @@ use crate::workspace::view::right_panel::{ReviewDestination, ReviewSubmissionRes
 use crate::workspace::{ToastStack, Workspace, WorkspaceAction};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub struct CodeReviewHeaderFields {
     pub is_in_split_pane: bool,

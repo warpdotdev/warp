@@ -598,8 +598,8 @@ impl SerializedBlockListItem {
     }
 }
 
-impl From<crate::persistence::model::Block> for SerializedBlockListItem {
-    fn from(value: crate::persistence::model::Block) -> Self {
+impl From<persistence::model::Block> for SerializedBlockListItem {
+    fn from(value: persistence::model::Block) -> Self {
         Self::Command {
             block: Box::new(SerializedBlock::from(value)),
         }

@@ -31,7 +31,6 @@ use warpui::{
     ViewHandle, WindowId, id,
 };
 
-use super::buffer_location::LocalOrRemotePath;
 use super::diff_viewer::DiffViewer;
 use super::editor::view::{CodeEditorEvent, CodeEditorView};
 use super::editor_management::{CodeManager, CodeSource};
@@ -79,6 +78,7 @@ use crate::view_components::{DismissibleToast, MarkdownToggleEvent, MarkdownTogg
 use crate::workspace::util::get_context_target_terminal_view;
 use crate::workspace::{ActiveSession, TabBarDropTargetData, ToastStack, WorkspaceAction};
 use warp_core::send_telemetry_from_ctx;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 type SaveCallback =
     Box<dyn FnOnce(SaveOutcome, &mut CodeView, &mut ViewContext<CodeView>) + Send + Sync + 'static>;
@@ -140,7 +140,7 @@ pub fn init(app: &mut AppContext) {
 
 const PADDING: f32 = 4.;
 
-pub use crate::util::openable_file_type::is_binary_file;
+pub use warp_util::file_type::is_binary_file;
 /// Determines the `SavePosition` ID for a draggable tab based on its index.
 pub fn tab_position_id(index: usize) -> String {
     format!("file_tab_position_{index}")

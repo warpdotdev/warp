@@ -9,7 +9,7 @@ pub enum UserProfilesEvent {}
 
 #[cfg(not(target_family = "wasm"))]
 pub fn user_profile_from_persistence(
-    user_profile: crate::persistence::model::UserProfile,
+    user_profile: persistence::model::UserProfile,
 ) -> UserProfileWithUID {
     UserProfileWithUID {
         firebase_uid: UserUid::new(&user_profile.firebase_uid),

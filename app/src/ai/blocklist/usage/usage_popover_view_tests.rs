@@ -10,15 +10,13 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions};
-use crate::persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata,
-};
 use crate::server::ids::ServerId;
 use crate::settings::UsageDisplayUnit;
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::workspace::ChargeUnit;
+use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
 
 fn identity_labels(config_key: &str) -> String {
     config_key.to_string()

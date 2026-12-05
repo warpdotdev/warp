@@ -116,9 +116,9 @@ use crate::terminal::{ShellLaunchData, TerminalModel};
 use crate::util::image::{
     ProcessImageResult, is_supported_image_mime_type, process_image_for_agent,
 };
-#[cfg(feature = "local_fs")]
-use crate::util::openable_file_type::is_binary_file;
 use crate::workspaces::user_workspaces::TeamContextResolver;
+#[cfg(feature = "local_fs")]
+use warp_util::file_type::is_binary_file;
 
 /// Types of actions that can be executed in parallel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -22,8 +22,8 @@ use crate::ai::agent::conversation::{AIConversation, ConversationDriver, Convers
 use crate::ai::agent::{AIAgentActionId, AIAgentInput, CancellationReason};
 use crate::ai::blocklist::controller::ParticipantId;
 use crate::ai::blocklist::{CancellationRoute, QueuedQueryModel};
-use crate::persistence::model::AgentConversationData;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+use persistence::model::AgentConversationData;
 
 fn done() -> ResponseEvent {
     ResponseEvent {

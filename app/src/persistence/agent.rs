@@ -10,9 +10,9 @@ use warp_errors::report_error;
 use warp_multi_agent_api as api;
 
 use super::ConversationSummaryBackfill;
-use super::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
-use crate::persistence::model::{AgentConversationRecord, AgentTaskRecord};
-use crate::persistence::schema::{self, agent_conversations, agent_tasks};
+use persistence::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
+use persistence::model::{AgentConversationRecord, AgentTaskRecord};
+use persistence::schema::{self, agent_conversations, agent_tasks};
 
 #[derive(Debug, Insertable, AsChangeset)]
 #[diesel(table_name = agent_conversations)]

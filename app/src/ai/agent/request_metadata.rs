@@ -8,7 +8,7 @@ use chrono::{DateTime, Local};
 use warp_multi_agent_api as api;
 
 use super::api::convert_conversation::proto_timestamp_to_local_datetime;
-use crate::persistence::model::ChargedUsageTotals;
+use persistence::model::ChargedUsageTotals;
 
 /// How a model's inference was paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

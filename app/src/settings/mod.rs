@@ -22,8 +22,6 @@ mod input_mode;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 mod local_control;
-pub mod macros;
-pub mod manager;
 pub mod native_preference;
 mod onboarding;
 mod pane;

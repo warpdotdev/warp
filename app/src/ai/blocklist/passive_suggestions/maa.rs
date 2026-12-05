@@ -40,7 +40,7 @@ cfg_if::cfg_if! {
         use crate::workspaces::user_workspaces::TeamScope;
         use warp_terminal::shell::ShellLaunchData;
         use crate::util::link_detection::{detect_file_paths, DetectedLinkType};
-        use crate::util::openable_file_type::is_binary_file;
+        use warp_util::file_type::is_binary_file;
         use ai::agent::FileLocations;
         use warpui::AppContext;
         use warpui::r#async::FutureExt as AsyncFutureExt;

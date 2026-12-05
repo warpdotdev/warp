@@ -12,7 +12,7 @@ pub enum ObjectActionsEvent {}
 
 #[cfg(not(target_family = "wasm"))]
 pub fn object_action_from_persisted(
-    other: crate::persistence::model::PersistedObjectAction,
+    other: persistence::model::PersistedObjectAction,
 ) -> Result<ObjectAction, ()> {
     // Each persisted object action is either a single action or a bundled action.
     // If there's any inconsistencies from the SQL row, we return an error.

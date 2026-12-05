@@ -255,7 +255,6 @@ use crate::cloud_object::toast_message::CloudObjectToastMessage;
 use crate::cloud_object::{
     CloudObject, GenericStringObjectFormat, JsonObjectType, ObjectType, Owner, Space,
 };
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::{add_color, remove_color};
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeManager;
@@ -554,6 +553,7 @@ use crate::{
 use warp_core::send_telemetry_from_ctx;
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// The padding that should be applied to the workspace as a whole.
 ///

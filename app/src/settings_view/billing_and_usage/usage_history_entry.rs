@@ -13,10 +13,10 @@ use crate::ai::blocklist::usage::conversation_usage_view::{
     ConversationUsageInfo, ConversationUsageView, DisplayMode,
 };
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_usage};
-use crate::persistence::model::ConversationUsageMetadata;
 use crate::settings_view::billing_and_usage_page::BillingAndUsagePageAction;
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
+use persistence::model::ConversationUsageMetadata;
 
 pub struct UsageHistoryEntry {
     // If no entry is provided, we will assume that this is a placeholder entry
