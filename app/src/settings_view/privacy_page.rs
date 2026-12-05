@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use pathfinder_geometry::vector::vec2f;
 use regex::Regex;
+use secret_redaction::regexes;
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warp_features::FeatureFlag;
@@ -539,11 +540,10 @@ impl TypedActionView for PrivacyPageView {
                         )
                         .collect();
 
-                    let recommended_regexes: Vec<_> =
-                        crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES
-                            .iter()
-                            .filter(|r| !current_patterns.contains(&r.pattern))
-                            .collect();
+                    let recommended_regexes: Vec<_> = regexes::DEFAULT_REGEXES_WITH_NAMES
+                        .iter()
+                        .filter(|r| !current_patterns.contains(&r.pattern))
+                        .collect();
 
                     if let Some(regex) = recommended_regexes.get(*idx)
                         && let Ok(pattern) = Regex::new(regex.pattern)
@@ -994,11 +994,10 @@ impl SecretRedactionWidget {
             )
             .collect();
 
-        let recommended_regexes: Vec<_> =
-            crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES
-                .iter()
-                .filter(|r| !current_patterns.contains(&r.pattern))
-                .collect();
+        let recommended_regexes: Vec<_> = regexes::DEFAULT_REGEXES_WITH_NAMES
+            .iter()
+            .filter(|r| !current_patterns.contains(&r.pattern))
+            .collect();
 
         if !recommended_regexes.is_empty() {
             column.add_child(self.horizontal_divider(appearance));

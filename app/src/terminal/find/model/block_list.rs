@@ -4,6 +4,7 @@ use std::iter;
 use std::ops::RangeInclusive;
 
 use itertools::Itertools;
+use regex_dfas::{FindConfig, RegexDFAs};
 use warpui::units::Lines;
 use warpui::{AppContext, EntityId};
 
@@ -14,7 +15,6 @@ use crate::terminal::model::block::Block;
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, RichContentItem, TotalIndex,
 };
-use crate::terminal::model::find::{FindConfig, RegexDFAs};
 use crate::terminal::model::index::Point;
 use crate::terminal::model::terminal_model::{BlockIndex, BlockSortDirection};
 use crate::view_components::find::FindDirection;

@@ -1,4 +1,5 @@
 use pathfinder_geometry::vector::{Vector2F, vec2f};
+use secret_redaction::SecretLevel;
 use warp_features::FeatureFlag;
 use warp_errors::report_error;
 use warpui::clipboard::ClipboardContent;
@@ -44,7 +45,6 @@ use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::search::external_secrets::view::ExternalSecretsMenu;
 use crate::server::cloud_objects::update_manager::{FetchSingleObjectOption, UpdateManager};
 use crate::server::ids::{ServerId, SyncId};
-use crate::terminal::model::secrets::SecretLevel;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::icon_button;

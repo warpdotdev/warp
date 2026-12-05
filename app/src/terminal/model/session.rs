@@ -26,7 +26,8 @@ use version_compare::Version;
 use warp_completer::completer::{
     CommandExitStatus, CommandOutput, PathSeparators, TopLevelCommandCaseSensitivity,
 };
-use warp_errors::{ErrorExt, register_error};
+pub use warp_core::SessionId;
+use warp_errors::{ErrorExt, register_error, report_error};
 use warp_util::host_id::HostId;
 use warp_util::path::{
     ShellFamily, convert_msys2_to_windows_native_path, convert_wsl_to_windows_host_path,
@@ -101,9 +102,7 @@ fn escape_powershell_single_quotes(path: &OsStr) -> OsString {
     OsString::from_wide(&escaped)
 }
 
-// SessionId is defined in warp_core and re-exported here for backward compatibility.
-use warp_errors::report_error;
-pub use warp_terminal::model::session::{SessionId, get_local_hostname};
+pub use warp_terminal::model::session::get_local_hostname;
 
 /// Information about the sessions within a given terminal pane/top-level
 /// shell.

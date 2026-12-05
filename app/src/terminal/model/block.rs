@@ -17,6 +17,7 @@ use instant::Instant;
 pub use interaction_mode::*;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
+use regex_dfas::RegexDFAs;
 pub use serialized_block::*;
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
@@ -31,7 +32,6 @@ use warpui::units::{IntoLines, Lines};
 
 pub use super::BlockId;
 use super::bootstrap::BootstrapStage;
-use super::find::RegexDFAs;
 use super::grid::grid_handler::{GridHandler, PerformResetGridChecks};
 use super::grid::{Cursor, RespectDisplayedOutput};
 use super::header_grid::{HeaderGrid, PromptEndPoint};

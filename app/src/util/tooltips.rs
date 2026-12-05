@@ -3,6 +3,7 @@
 #[cfg(feature = "local_fs")]
 use std::path::Path;
 
+use secret_redaction::SecretLevel;
 use warpui::elements::{
     Border, Container, CornerRadius, Flex, MouseStateHandle, ParentElement, Radius, Text,
 };
@@ -11,7 +12,6 @@ use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use crate::appearance::Appearance;
 use crate::settings::PrivacySettings;
-use crate::terminal::model::secrets::SecretLevel;
 use crate::ui_components::blended_colors;
 
 /// A link to be shown in a tooltip

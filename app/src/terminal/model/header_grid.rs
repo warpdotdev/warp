@@ -6,6 +6,7 @@ use std::io;
 
 use instant::Instant;
 use pathfinder_color::ColorU;
+use regex_dfas::RegexDFAs;
 use warp_errors::report_error;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::units::{IntoLines as _, Lines};
@@ -14,7 +15,6 @@ use super::ansi::{self, Attr, Handler, PrecmdValue, PreexecValue, Processor, Pro
 use super::block::{BlockGridPoint, BlockSize};
 use super::blockgrid::BlockGrid;
 use super::bootstrap::BootstrapStage;
-use super::find::RegexDFAs;
 use super::grid::grid_handler::{PerformResetGridChecks, RegexIter};
 use super::grid::{Cursor, Dimensions as _, RespectDisplayedOutput};
 use super::index::{Point, VisibleRow};

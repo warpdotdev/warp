@@ -172,6 +172,7 @@ rand.workspace = true
 rangemap.workspace = true
 rayon.workspace = true
 regex-automata.workspace = true
+regex_dfas.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true

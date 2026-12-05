@@ -3,13 +3,14 @@
 
 use std::ops::BitOrAssign;
 
+use secret_redaction::SecretLevel;
 use warp_util::path::LineAndColumnArg;
 use warpui_core::text::words::is_default_word_boundary;
 
 use super::*;
 use crate::model::blockgrid::BlockGrid;
 use crate::model::char_or_str::CharOrStr;
-use crate::model::secrets::{IsObfuscated, ObfuscateSecrets, SecretLevel};
+use crate::model::secrets::{IsObfuscated, ObfuscateSecrets};
 use crate::test_util::mock_blockgrid;
 
 const MAX_SCROLL_LIMIT: usize = 1000;

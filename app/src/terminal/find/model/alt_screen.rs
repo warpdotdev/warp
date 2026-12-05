@@ -1,9 +1,10 @@
 //! This module implements terminal find functionality for the alt screen.
 use std::ops::RangeInclusive;
 
+use regex_dfas::{FindConfig, RegexDFAs};
+
 use super::FindOptions;
 use crate::terminal::model::alt_screen::AltScreen;
-use crate::terminal::model::find::{FindConfig, RegexDFAs};
 use crate::terminal::model::index::Point;
 use crate::view_components::find::FindDirection;
 
