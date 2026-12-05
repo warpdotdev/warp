@@ -12,11 +12,11 @@ use warpui::{Entity, ModelContext, SingletonEntity, ViewHandle};
 
 use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
-use crate::debounce;
 use crate::editor::{EditorView, TextStyleOperation};
 use crate::terminal::input::decorations::{
     ParsedTokenData, ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
+use warp_core::r#async::debounce;
 
 /// Debounce for syntax highlighting workflow
 pub const DEBOUNCE_INPUT_DECORATION_PERIOD: Duration = Duration::from_millis(500);

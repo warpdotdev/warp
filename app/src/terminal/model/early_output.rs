@@ -14,10 +14,10 @@ use super::iterm_image::ITermImage;
 use super::kitty::{KittyAction, KittyResponse};
 use super::selection::ScrollDelta;
 use super::session::SessionInfo;
-use crate::safe_debug;
 use crate::terminal::event::Event as TerminalEvent;
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::view::CONTROL_MASTER_ERROR_REGEX;
+use warp_core::safe_debug;
 
 #[cfg(test)]
 #[path = "early_output_tests.rs"]

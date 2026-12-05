@@ -9,10 +9,12 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 #[cfg(target_os = "macos")]
 use super::config::HotkeyError;
 use super::config::{SettingType, ThemeType};
-use crate::interval_timer::IntervalTimer;
-use crate::settings::import::config::{Config, ConfigError};
 #[cfg(target_os = "macos")]
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+use crate::TelemetryEvent;
+use crate::settings::import::config::{Config, ConfigError};
+use warp_core::interval_timer::IntervalTimer;
+#[cfg(target_os = "macos")]
+use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Copy, Debug, EnumDiscriminants, Eq, Hash, PartialEq)]
 #[strum_discriminants(derive(EnumIter, Hash, Serialize))]

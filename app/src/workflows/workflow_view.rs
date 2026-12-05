@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ::settings::Setting;
 use alias_bar::{AliasBar, AliasBarEvent};
 use argument_editor::{ArgumentEditorRow, DEFAULT_ARGUMENT_PREFIX};
 use env_var_selector::{EnvVarSelector, EnvVarSelectorEvent};
@@ -11,7 +12,6 @@ use string_offset::CharOffset;
 use syntax_highlightable::SyntaxHighlightable;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
-use ::settings::Setting;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_error;
@@ -97,7 +97,8 @@ use crate::view_components::{DismissibleToast, ToastLink, ToastType};
 use crate::workflows::CloudWorkflow;
 use crate::workflows::workflow::{Argument, Workflow};
 use crate::workspace::{ToastStack, WorkspaceAction};
-use crate::{FeatureFlag, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{FeatureFlag, UserWorkspaces};
+use warp_core::send_telemetry_from_ctx;
 
 mod alias_argument_selector;
 mod alias_bar;

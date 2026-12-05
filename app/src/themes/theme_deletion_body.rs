@@ -17,8 +17,9 @@ use crate::appearance::Appearance;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::{ThemeSettings, active_theme_kind};
 use crate::themes::theme::{ThemeKind, WarpTheme};
+use crate::user_config;
 use crate::user_config::util::from_yaml;
-use crate::{send_telemetry_from_ctx, user_config};
+use warp_core::send_telemetry_from_ctx;
 
 const BUTTON_PADDING: f32 = 12.;
 const BUTTON_FONT_SIZE: f32 = 14.;

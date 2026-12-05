@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ::settings::Setting as _;
 use async_compat::CompatExt as _;
 use futures::channel::oneshot;
 use http_client::is_warp_server_origin;
@@ -18,10 +19,9 @@ use url::Url;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_features::FeatureFlag;
 use warp_core::safe_error;
-use ::settings::Setting as _;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_server_client::auth::AuthEvent;
 use warpui::windowing::WindowManager;
 use warpui::{AppContext, ModelContext, SingletonEntity};
@@ -30,6 +30,7 @@ use super::{
     MCPServerState, SpawnedServerInfo, TemplatableMCPServerInfo, TemplatableMCPServerManager,
     TemplatableMCPServerManagerEvent,
 };
+use crate::GlobalResourceHandlesProvider;
 use crate::ai::mcp::file_based_manager::FileBasedMCPManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::templatable::{CloudTemplatableMCPServer, GalleryData};
@@ -61,7 +62,7 @@ use crate::settings::AISettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{GlobalResourceHandlesProvider, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {

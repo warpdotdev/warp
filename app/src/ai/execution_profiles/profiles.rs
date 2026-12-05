@@ -8,9 +8,9 @@ use indexmap::IndexMap;
 use settings::Setting as _;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
-use warp_features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::{
@@ -39,7 +39,8 @@ use crate::settings::{
     AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate, ExecutionProfiles,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{CloudModel, LaunchMode, TelemetryEvent, send_telemetry_from_ctx};
+use crate::{CloudModel, LaunchMode, TelemetryEvent};
+use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]
 pub struct AIExecutionProfileInfo {

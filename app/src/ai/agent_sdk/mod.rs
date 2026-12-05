@@ -40,8 +40,8 @@ use warp_cli::share::ShareRequest;
 use warp_cli::skill::SkillSpec;
 use warp_cli::task::{MessageCommand, TaskCommand};
 use warp_cli::{CliCommand, GlobalOptions, OZ_HARNESS_ENV};
-use warp_features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::OwnerType;
 use warp_graphql::queries::execution_config::ExecutionConfiguration;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
@@ -2104,7 +2104,7 @@ impl AgentDriverRunner {
                     harness: harness_name,
                     reason: reason.as_str(),
                 };
-                crate::send_telemetry_from_app_ctx!(event, ctx);
+                warp_core::send_telemetry_from_app_ctx!(event, ctx);
             })
             .await;
     }

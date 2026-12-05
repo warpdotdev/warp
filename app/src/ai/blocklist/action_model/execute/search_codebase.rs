@@ -12,6 +12,7 @@ use super::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
     describe_failed_files, read_local_file_context,
 };
+use crate::TelemetryEvent;
 use crate::ai::agent::{
     AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
     SearchCodebaseFailureReason, SearchCodebaseRequest, SearchCodebaseResult,
@@ -26,7 +27,7 @@ use crate::features::FeatureFlag;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 pub struct SearchCodebaseExecutor {
     active_session: ModelHandle<ActiveSession>,

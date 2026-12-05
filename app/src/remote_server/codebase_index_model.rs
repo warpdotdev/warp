@@ -13,6 +13,7 @@ use super::manager::{
     RemoteCodebaseIndexStatusWithPath, RemoteCodebaseIndexUpdateOperation, RemoteServerManager,
     RemoteServerManagerEvent,
 };
+use crate::TelemetryEvent;
 use crate::ai::blocklist::SessionContext;
 use crate::ai::codebase_auto_indexing::{
     CodebaseAutoIndexingSurface, auto_index_candidate_roots, should_auto_index_codebase,
@@ -22,7 +23,7 @@ use crate::server::telemetry::{
     RemoteCodebaseAutoIndexTrigger, RemoteCodebaseIndexStatusTelemetrySource,
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]
 pub struct RemoteCodebaseSearchContext {

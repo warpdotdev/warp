@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::ToggleableSetting;
 use ai::diff_validation::{
     DiffDelta, DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs,
     fuzzy_match_v4a_preview, parse_line_numbers,
@@ -17,9 +18,7 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
-use warp_features::FeatureFlag;
 use warp_core::platform::SessionPlatform;
-use ::settings::ToggleableSetting;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::CLAUDE_ORANGE;
 use warp_core::ui::theme::Fill;
@@ -27,6 +26,7 @@ use warp_core::ui::theme::color::internal_colors::{fg_overlay_6, neutral_1, neut
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::file::FileSaveError;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
@@ -107,7 +107,8 @@ use crate::view_components::compactible_action_button::{
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
-use crate::{TelemetryEvent, cmd_or_ctrl_shift, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, cmd_or_ctrl_shift};
+use warp_core::send_telemetry_from_ctx;
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";
@@ -553,7 +554,7 @@ impl CodeDiffView {
                 if me.revert_in_progress {
                     return;
                 }
-                crate::safe_error!(
+                warp_core::safe_error!(
                     safe: ("Failed to save file for accepted AgentMode diffs"),
                     full: ("Failed to save file for accepted AgentMode diffs for {}: {}", file_path_clone, error)
                 );

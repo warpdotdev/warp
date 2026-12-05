@@ -427,7 +427,7 @@ impl Sessions {
             .map(|info| info.was_triggered_by_rc_file_snippet)
             .unwrap_or(false);
 
-        crate::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             TelemetryEvent::BootstrappingSucceeded(BootstrappingInfo {
                 shell: session.shell().shell_type().name(),
                 shell_version: session.shell().version().clone(),

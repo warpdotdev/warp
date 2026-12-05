@@ -8,10 +8,10 @@ use onboarding::{OnboardingEvent, OnboardingIntention, WARP_DRIVE_FEATURES};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use ui_components::{Component as _, Options as _, button};
-use warp_features::FeatureFlag;
 use warp_core::safe_error;
 use warp_core::ui::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::actions::StandardAction;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -37,11 +37,12 @@ use crate::auth::auth_view_shared_helpers::{
 };
 use crate::auth::login_failure_notification::{self, LoginFailureReason};
 use crate::editor::{EditorView, SingleLineEditorOptions, TextColors, TextOptions};
+use crate::send_telemetry_sync_from_ctx;
 use crate::server::telemetry::{LoginEventSource, TelemetryEvent};
 use crate::settings::PrivacySettings;
 use crate::themes::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
-use crate::{send_telemetry_from_ctx, send_telemetry_sync_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

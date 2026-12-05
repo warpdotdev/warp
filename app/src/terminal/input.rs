@@ -366,7 +366,9 @@ use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, UserWorkspaces, UserWorkspacesEvent,
 };
 #[allow(unused_imports)]
-use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift, send_telemetry_from_ctx};
+use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
+#[allow(unused_imports)]
+use warp_core::send_telemetry_from_ctx;
 
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]

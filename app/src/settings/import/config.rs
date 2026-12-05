@@ -16,13 +16,13 @@ use super::alacritty_parser::AlacrittyConfig;
 #[cfg(target_os = "macos")]
 use super::iterm_parser::ITermProfile;
 use super::model::TerminalType;
-use crate::interval_timer::IntervalTimer;
 use crate::root_view::QuakeModePinPosition;
 use crate::settings::ExtraMetaKeys;
 use crate::terminal::session_settings::{StartupShell, WorkingDirectoryConfig};
 use crate::themes::theme_creator::pick_accent_color_from_options;
 #[cfg(feature = "local_fs")]
 use crate::{themes::theme_creator_body::ThemeCreatorBody, user_config};
+use warp_core::interval_timer::IntervalTimer;
 
 #[derive(Debug)]
 pub enum ThemeType {

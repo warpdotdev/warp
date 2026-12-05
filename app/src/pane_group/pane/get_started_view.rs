@@ -15,6 +15,7 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
+use crate::TelemetryEvent;
 use crate::coding_entrypoints::clone_repo_view::{CloneRepoEvent, CloneRepoView};
 use crate::coding_entrypoints::create_project_view::{CreateProjectEvent, CreateProjectView};
 use crate::coding_entrypoints::project_buttons::{ProjectButtons, ProjectButtonsEvent};
@@ -25,7 +26,7 @@ use crate::terminal::TerminalView;
 use crate::util::bindings::{BindingGroup, CustomAction, keybinding_name_to_display_string};
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ToastStack, Workspace, WorkspaceAction};
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

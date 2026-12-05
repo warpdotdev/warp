@@ -428,7 +428,7 @@ impl TuiSlashCommandModel {
                 };
                 if !self.opened_telemetry_emitted {
                     self.opened_telemetry_emitted = true;
-                    warp::send_telemetry_from_ctx!(
+                    warp_core::send_telemetry_from_ctx!(
                         TelemetryEvent::OpenSlashMenu {
                             source: SlashMenuSource::UserTyped,
                             is_inline_ui_enabled: true,

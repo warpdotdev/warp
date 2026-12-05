@@ -28,10 +28,10 @@ use strum::IntoEnumIterator;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::context_flag::ContextFlag;
-use warp_features::FeatureFlag;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -113,7 +113,8 @@ use crate::view_components::action_button::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::workspaces::workspace::{AdminEnablementSetting, CustomerType};
-use crate::{TelemetryEvent, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, UserWorkspaces};
+use warp_core::send_telemetry_from_ctx;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;
@@ -989,8 +990,8 @@ impl WarpAgentPageView {
         });
         #[cfg(feature = "local_fs")]
         {
-            let is_enabled = warp_features::FeatureFlag::CustomModelRouters.is_enabled()
-                && is_any_ai_enabled;
+            let is_enabled =
+                warp_features::FeatureFlag::CustomModelRouters.is_enabled() && is_any_ai_enabled;
             add_router_button.update(ctx, |button, ctx| {
                 button.set_disabled(!is_enabled, ctx);
             });

@@ -50,6 +50,7 @@ use crate::cloud_object::grab_edit_access_modal::{GrabEditAccessModal, GrabEditA
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{Editor, EditorState};
 use crate::cloud_object::{CloudObject, CloudObjectEventEntrypoint, ObjectType, Owner, Space};
+use crate::cmd_or_ctrl_shift;
 use crate::drive::drive_helpers::has_feature_gated_anonymous_user_reached_notebook_limit;
 use crate::drive::export::ExportManager;
 use crate::drive::items::WarpDriveItemId;
@@ -91,7 +92,8 @@ use crate::view_components::{DismissibleToast, ToastType};
 use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{cmd_or_ctrl_shift, safe_info, send_telemetry_from_ctx};
+use warp_core::safe_info;
+use warp_core::send_telemetry_from_ctx;
 
 mod details_bar;
 

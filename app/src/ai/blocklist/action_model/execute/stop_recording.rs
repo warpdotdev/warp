@@ -22,7 +22,7 @@ use crate::ai::{
     },
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::send_telemetry_from_ctx;
+use warp_core::send_telemetry_from_ctx;
 
 pub struct StopRecordingExecutor;
 

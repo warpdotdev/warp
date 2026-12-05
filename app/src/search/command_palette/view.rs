@@ -22,6 +22,7 @@ use warpui::{
 
 use super::super::palette_styles as styles;
 use super::CommandPaletteMixer;
+use crate::ToastStack;
 use crate::appearance::Appearance;
 use crate::drive::CloudObjectTypeAndId;
 use crate::features::FeatureFlag;
@@ -47,7 +48,7 @@ use crate::terminal::keys_settings::KeysSettings;
 use crate::themes::theme::WarpTheme;
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ForkedConversationDestination, WorkspaceAction, active_terminal_in_window};
-use crate::{ToastStack, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 lazy_static! {
     /// Set of hardcoded action names that we want to show in the command palette zero state.

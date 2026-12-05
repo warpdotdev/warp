@@ -21,7 +21,8 @@ use warpui::SingletonEntity;
 use warpui::r#async::executor;
 
 use super::server_model::{ConnectionId, ServerModel};
-use crate::{TelemetryEvent, send_telemetry_from_app_ctx};
+use crate::TelemetryEvent;
+use warp_core::send_telemetry_from_app_ctx;
 
 /// Run the `remote-server-daemon` subcommand.
 ///

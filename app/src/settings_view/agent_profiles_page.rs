@@ -15,8 +15,8 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use regex::Regex;
 use settings::{Setting, ToggleableSetting};
 use strum::IntoEnumIterator;
-use warp_features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CrossAxisAlignment, Dismiss, Element, Flex,
     FormattedTextElement, HighlightedHyperlink, HyperlinkLens, HyperlinkUrl, MainAxisAlignment,
@@ -85,7 +85,8 @@ use crate::view_components::{
     WarningBoxConfig, render_warning_box,
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
-use crate::{TelemetryEvent, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, UserWorkspaces};
+use warp_core::send_telemetry_from_ctx;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

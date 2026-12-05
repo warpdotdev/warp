@@ -30,6 +30,7 @@ use warpui::{
     ViewHandle,
 };
 
+use crate::Appearance;
 use crate::ai::blocklist::block::keyboard_navigable_buttons::{
     KeyboardNavigableButtons, rich_navigation_button,
 };
@@ -40,7 +41,7 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::terminal::model::session::SessionId;
 use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySettings};
 use crate::ui_components::blended_colors;
-use crate::{Appearance, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 const PROMPT_BORDER_RADIUS: f32 = 8.;
 

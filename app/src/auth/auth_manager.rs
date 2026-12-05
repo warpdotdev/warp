@@ -11,8 +11,8 @@ use settings::Setting as _;
 use url::Url;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
-use warp_features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_anonymous_user::{
     AnonymousUserType, CreateAnonymousUserResult,
 };
@@ -50,9 +50,9 @@ use crate::terminal::shared_session::manager::Manager as SharedSessionManager;
 use crate::uri::browser_url_handler::{parse_current_url, update_browser_url};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::{
-    GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_from_ctx,
-    send_telemetry_sync_from_ctx,
+    GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_sync_from_ctx,
 };
+use warp_core::send_telemetry_from_ctx;
 
 #[derive(Debug)]
 pub enum AuthManagerEvent {

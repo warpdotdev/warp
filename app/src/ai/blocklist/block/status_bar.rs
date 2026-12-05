@@ -6,10 +6,10 @@ use instant::Instant;
 use markdown_parser::FormattedTextFragment;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
-use warp_features::FeatureFlag;
 use warp_core::ui::Icon as CoreIcon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::shimmering_text::ShimmeringTextStateHandle;
 use warpui::elements::{Border, Container, Empty, Flex, MouseStateHandle, ParentElement, Text};
@@ -28,6 +28,7 @@ use super::view_impl::common::{
     WarpingIndicatorProps, WarpingProps, render_switch_control_to_user_button,
     render_warping_indicator, render_warping_indicator_base, status_message_naming_model,
 };
+use crate::BlocklistAIHistoryModel;
 use crate::ai::AgentTip;
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
@@ -68,7 +69,7 @@ use crate::terminal::{
     TOGGLE_HIDE_CLI_RESPONSES_KEYBINDING, TOGGLE_QUEUE_NEXT_PROMPT_KEYBINDING, TerminalModel,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
-use crate::{BlocklistAIHistoryModel, send_telemetry_from_app_ctx};
+use warp_core::send_telemetry_from_app_ctx;
 
 pub fn init(app: &mut AppContext) {
     summarization_cancel_dialog::init(app);

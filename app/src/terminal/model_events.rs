@@ -291,7 +291,7 @@ impl ModelEventDispatcher {
             }
             Event::ExitShell { session_id } => ModelEvent::ExitShell { session_id },
             Event::LifecycleRecovery(record) => {
-                crate::send_telemetry_from_ctx!(LifecycleTelemetryEvent::Recovery(record), ctx);
+                warp_core::send_telemetry_from_ctx!(LifecycleTelemetryEvent::Recovery(record), ctx);
                 return;
             }
             _ => return,

@@ -31,7 +31,6 @@ use crate::referral_theme_status::ReferralThemeStatus;
 use crate::resource_center::{
     Tip, TipAction, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::{ThemeSettings, respect_system_theme};
 use crate::themes::theme::{
@@ -44,6 +43,7 @@ use crate::user_config::{WarpConfig, WarpConfigUpdateEvent, load_theme_configs, 
 use crate::util::traffic_lights::{TrafficLightData, TrafficLightSide, traffic_light_data};
 use crate::window_settings::WindowSettings;
 use crate::workspace::PANEL_HEADER_HEIGHT;
+use warp_core::send_telemetry_from_ctx;
 
 // All units in px
 const THEME_CHOOSER_TITLE: &str = "Themes";

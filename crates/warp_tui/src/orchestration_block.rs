@@ -476,7 +476,7 @@ impl TuiOrchestrationBlock {
             return;
         }
         self.entered_event_emitted = true;
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             BlocklistOrchestrationTelemetryEvent::OrchestrationEntered(OrchestrationEnteredEvent {
                 conversation_id: self.conversation_id,
                 plan_id: (!self.request_fields.plan_id.is_empty())
@@ -501,7 +501,7 @@ impl TuiOrchestrationBlock {
             &self.request_fields,
             self.active_config.as_ref(),
         );
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             BlocklistOrchestrationTelemetryEvent::RunAgentsCardDecision(event),
             ctx
         );

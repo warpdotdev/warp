@@ -102,7 +102,7 @@ impl PtySpawnHooks for AppPtySpawnHooks {
             PtySpawnMode::FallbackToDirect => TelemetryPtySpawnMode::FallbackToDirect,
             PtySpawnMode::Direct => TelemetryPtySpawnMode::Direct,
         };
-        crate::send_telemetry_from_app_ctx!(TelemetryEvent::PtySpawned { mode }, ctx);
+        warp_core::send_telemetry_from_app_ctx!(TelemetryEvent::PtySpawned { mode }, ctx);
     }
 }
 

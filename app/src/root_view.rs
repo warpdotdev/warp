@@ -68,7 +68,6 @@ use crate::drive::items::WarpDriveItemId;
 use crate::drive::{CloudObjectTypeAndId, OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
 use crate::experiments::{BlockOnboarding, Experiment};
 use crate::features::FeatureFlag;
-use crate::interval_timer::IntervalTimer;
 use crate::launch_configs::launch_config;
 use crate::linear::LinearIssueWork;
 use crate::notebooks::manager::NotebookSource;
@@ -113,8 +112,10 @@ use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces, User
 use crate::workspaces::workspace::FtueAccountClass;
 use crate::{
     ChannelState, GlobalResourceHandles, GlobalResourceHandlesProvider, UpdateQuakeModeEventArg,
-    send_telemetry_from_app_ctx, send_telemetry_from_ctx,
 };
+use warp_core::interval_timer::IntervalTimer;
+use warp_core::send_telemetry_from_app_ctx;
+use warp_core::send_telemetry_from_ctx;
 
 const WINDOW_TITLE: &str = "Warp";
 

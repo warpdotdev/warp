@@ -14,10 +14,10 @@ use repo_metadata::file_tree_store::{
 use repo_metadata::local_model::IndexedRepoState;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::{FileTreeEntry, RepoMetadataModel};
-use warp_features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 use warp_util::host_id::HostId;
 use warp_util::path::LineAndColumnArg;
 use warp_util::standardized_path::StandardizedPath;

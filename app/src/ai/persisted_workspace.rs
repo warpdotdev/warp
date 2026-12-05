@@ -24,8 +24,8 @@ use repo_metadata::repositories::{DetectedRepositories, DetectedRepositoriesEven
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "local_fs")]
 use warp_core::channel::ChannelState;
-use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_util::{local_or_remote_path::LocalOrRemotePath, standardized_path::StandardizedPath};
 #[cfg(feature = "local_fs")]
@@ -45,8 +45,6 @@ use crate::code::language_server_shutdown_manager::LanguageServerShutdownManager
 use crate::code::lsp_telemetry::LspTelemetryEvent;
 use crate::persistence::ModelEvent;
 #[cfg(feature = "local_fs")]
-use crate::send_telemetry_from_ctx;
-#[cfg(feature = "local_fs")]
 use crate::server::server_api::ServerApiProvider;
 use crate::settings::CodeSettings;
 use crate::terminal::TerminalView;
@@ -55,6 +53,8 @@ use crate::terminal::local_shell::LocalShellState;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 #[cfg(feature = "local_fs")]
 use crate::{view_components::DismissibleToast, workspace::ToastStack};
+#[cfg(feature = "local_fs")]
+use warp_core::send_telemetry_from_ctx;
 
 /// Represents whether an LSP server is enabled or disabled for a workspace.
 ///

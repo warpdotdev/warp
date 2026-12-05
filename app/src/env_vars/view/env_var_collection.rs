@@ -1,7 +1,7 @@
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use secret_redaction::SecretLevel;
-use warp_features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, AnchorPair, ChildAnchor, Clipped, ClippedScrollStateHandle, ClippedScrollable,
@@ -56,7 +56,8 @@ use crate::util::bindings::CustomAction;
 use crate::view_components::alert::AlertConfig;
 use crate::view_components::{Alert, DismissibleToast, ToastType};
 use crate::workspace::ToastStack;
-use crate::{Appearance, CloudObjectTypeAndId, TelemetryEvent, send_telemetry_from_ctx};
+use crate::{Appearance, CloudObjectTypeAndId, TelemetryEvent};
+use warp_core::send_telemetry_from_ctx;
 
 // Universal
 pub(super) const CORE_HORIZONATAL_MARGIN: f32 = 24.;

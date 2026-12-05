@@ -40,7 +40,6 @@ mod font_fallback;
 mod global_resource_handles;
 mod gpu_state;
 mod input_classifier;
-mod interval_timer;
 mod linear;
 #[cfg(feature = "local_fs")]
 mod local_control;
@@ -210,7 +209,6 @@ use anyhow::Context;
 use anyhow::{Result, anyhow};
 use appearance::{Appearance, AppearanceManager};
 use channel::ChannelState;
-use interval_timer::IntervalTimer;
 use itertools::Itertools;
 #[cfg(feature = "integration_tests")]
 pub use persistence::testing as sqlite_testing;
@@ -222,14 +220,9 @@ use shellexpand::tilde;
 use terminal::input;
 use terminal::session_settings::SessionSettings;
 use url::Url;
-// Re-export the debounce function to simplify imports.
-pub use warp_core::r#async::debounce;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-// Re-export the send_telemetry_from_ctx macro at the crate root level
-pub use warp_core::send_telemetry_from_app_ctx;
-pub use warp_core::send_telemetry_from_ctx;
-// Re-export the safe logging macros at the crate root level for backwards compatibility
-pub use warp_core::{safe_debug, safe_error, safe_info, safe_warn};
+use warp_core::interval_timer::IntervalTimer;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_errors::{report_error, report_if_error};
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;

@@ -21,7 +21,8 @@ use crate::server::cloud_objects::update_manager::{
 };
 use crate::server::ids::SyncId;
 use crate::workspace::PaneViewLocator;
-use crate::{safe_debug, safe_warn};
+use warp_core::safe_debug;
+use warp_core::safe_warn;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

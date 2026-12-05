@@ -16,8 +16,8 @@ use warpui::elements::MouseStateHandle;
 use super::{FileTreeIdentifier, FileTreeItem, FileTreeView};
 use crate::code::file_tree::FileTreeEvent;
 use crate::code::file_tree::view::{PendingEdit, PendingEditKind};
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
+use warp_core::send_telemetry_from_ctx;
 
 /// Custom ordering function for items in the file tree.
 ///

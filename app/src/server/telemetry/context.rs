@@ -10,7 +10,7 @@ use warp_errors::report_error;
 use warpui::platform::wasm;
 
 use super::rudder_message::Message as RudderMessage;
-use crate::server::OperatingSystemInfo;
+use warp_core::operating_system_info::OperatingSystemInfo;
 
 static TELEMETRY_CONTEXT: OnceLock<TelemetryContext> = OnceLock::new();
 

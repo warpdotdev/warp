@@ -15,13 +15,13 @@ use warp_util::on_cancel::OnCancelFutureExt;
 use warpui::r#async::block_on;
 
 use super::ExecuteCommandOptions;
-use crate::safe_info;
 use crate::terminal::SizeInfo;
 use crate::terminal::event::ExecutedExecutorCommandEvent;
 use crate::terminal::model::session::command_executor::{
     CommandExecutor, ExecutorCommandEvent, shared,
 };
 use crate::terminal::shell::{Shell, ShellType};
+use warp_core::safe_info;
 
 #[derive(Clone, Debug)]
 pub struct InBandCommand {

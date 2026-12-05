@@ -111,7 +111,8 @@ use crate::util::bindings::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::{NewTabPlacement, TabSettings, TabSettingsChangedEvent};
-use crate::{GlobalResourceHandles, send_telemetry_from_ctx, themes};
+use crate::{GlobalResourceHandles, themes};
+use warp_core::send_telemetry_from_ctx;
 
 cfg_if::cfg_if! {
     if #[cfg(target_os = "macos")] {

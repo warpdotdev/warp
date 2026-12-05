@@ -15,7 +15,7 @@ use crate::ai::blocklist::action_model::recording_controller::{
 };
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::blocklist::action_model::recording_finalize::spawn_recording_exit_watcher;
-use crate::send_telemetry_from_ctx;
+use warp_core::send_telemetry_from_ctx;
 
 pub struct StartRecordingExecutor;
 

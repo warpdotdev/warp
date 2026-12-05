@@ -55,6 +55,7 @@ use self::execute::{
 #[cfg(not(target_family = "wasm"))]
 use self::recording_finalize::{FinalizeReason, finalize_recording_for_conversation};
 use super::BlocklistAIHistoryModel;
+use crate::TelemetryEvent;
 use crate::ai::agent::conversation::{
     AIConversation, AIConversationId, ConversationStatus, RecordingSpanInfo,
 };
@@ -73,7 +74,7 @@ use crate::terminal::TerminalModel;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::workspaces::user_workspaces::TeamContextResolver;
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
+use warp_core::send_telemetry_from_ctx;
 
 /// The status of an action from an AI output.
 #[derive(Clone, Debug)]

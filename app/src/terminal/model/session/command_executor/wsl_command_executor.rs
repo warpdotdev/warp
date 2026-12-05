@@ -9,8 +9,8 @@ use itertools::Itertools as _;
 
 use super::{CommandExecutor, CommandOutput, ExecuteCommandOptions};
 use crate::env_vars::{EnvVarValue, serialize_variables_for_shell};
-use crate::safe_warn;
 use crate::terminal::shell::{Shell, ShellType};
+use warp_core::safe_warn;
 
 /// `CommandExecutor` implementation that executes the given `command` in a WSL instance via the
 /// `wsl.exe` executable.

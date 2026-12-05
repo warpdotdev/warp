@@ -628,7 +628,7 @@ impl TuiHandoffModel {
                     ctx.notify();
                 }
                 HandoffCommitOutcome::Failed(failure) => {
-                    warp::send_telemetry_from_ctx!(
+                    warp_core::send_telemetry_from_ctx!(
                         CloudAgentTelemetryEvent::DispatchFailed {
                             error: handoff_dispatch_error(&failure.issue),
                         },
@@ -637,7 +637,7 @@ impl TuiHandoffModel {
                     if let Some(derived_workspace_had_content) =
                         failure.derived_workspace_had_content
                     {
-                        warp::send_telemetry_from_ctx!(
+                        warp_core::send_telemetry_from_ctx!(
                             CloudAgentTelemetryEvent::HandoffSnapshotPrepared {
                                 derived_workspace_had_content,
                             },
@@ -659,7 +659,7 @@ impl TuiHandoffModel {
                     ctx.notify();
                 }
                 HandoffCommitOutcome::Created(created) => {
-                    warp::send_telemetry_from_ctx!(
+                    warp_core::send_telemetry_from_ctx!(
                         CloudAgentTelemetryEvent::HandoffSnapshotPrepared {
                             derived_workspace_had_content: created
                                 .derived_workspace_had_content,

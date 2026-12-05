@@ -654,7 +654,7 @@ impl TuiAIBlock {
             AIBlockOutputStatus::Failed { .. } => (true, false),
         };
         self.terminal_telemetry_emitted = true;
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             TelemetryEvent::AgentModeCreatedAIBlock {
                 client_exchange_id: self.exchange_id.to_string(),
                 server_output_id: self.block_model.server_output_id(ctx),

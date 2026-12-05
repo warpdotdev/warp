@@ -54,10 +54,9 @@ use crate::workspace::{
     AutoCloudHandoffTrigger, ToastStack, Workspace, WorkspaceAction, WorkspaceRegistry,
     active_terminal_in_window,
 };
-use crate::{
-    ChannelState, OpenPath, quake_mode_window_id, quake_mode_window_is_open, safe_info,
-    send_telemetry_from_app_ctx,
-};
+use crate::{ChannelState, OpenPath, quake_mode_window_id, quake_mode_window_is_open};
+use warp_core::safe_info;
+use warp_core::send_telemetry_from_app_ctx;
 
 const DESKTOP_REDIRECT_URI_PATH: &str = "/desktop_redirect";
 

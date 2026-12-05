@@ -20,8 +20,9 @@ use crate::{
         blocklist::{BlocklistAIPermissions, action_model::AIAgentActionType},
         mcp::TemplatableMCPServerManager,
     },
-    send_telemetry_from_app_ctx,
 };
+#[cfg(not(target_family = "wasm"))]
+use warp_core::send_telemetry_from_app_ctx;
 
 pub struct CallMCPToolExecutor {
     _active_session: ModelHandle<ActiveSession>,
