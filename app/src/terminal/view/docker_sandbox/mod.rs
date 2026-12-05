@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 
 #[cfg(not(target_family = "wasm"))]
+use cloud_objects::ids::{ServerId, SyncId};
+#[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
 #[cfg(any(feature = "local_tty", not(target_family = "wasm")))]
 use warp_errors::report_error;
@@ -40,8 +42,6 @@ use crate::pane_group::TerminalViewResources;
 use crate::persistence::ModelEvent;
 #[cfg(not(target_family = "wasm"))]
 use crate::server::cloud_objects::update_manager::UpdateManager;
-#[cfg(not(target_family = "wasm"))]
-use crate::server::ids::{ServerId, SyncId};
 #[cfg(any(feature = "local_tty", not(target_family = "wasm")))]
 use crate::server::server_api::ServerApiProvider;
 #[cfg(feature = "local_tty")]

@@ -6,8 +6,12 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 #[cfg(test)]
-pub use cloud_object_client::GetCloudObjectResponse;
-pub use cloud_object_client::InitialLoadResponse;
+use cloud_object_client::GetCloudObjectResponse;
+use cloud_object_client::{
+    GuestIdentifier, InitialLoadResponse, ObjectAction, ObjectActionHistory, ObjectActionType,
+    ObjectClient, ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
+    ObjectUpdateMessage,
+};
 use cloud_object_models::{
     CloudEnvVarCollectionModel, CloudFolderModel, CloudNotebookModel, CloudWorkflowEnum,
     CloudWorkflowEnumModel, CloudWorkflowModel, EnvVarCollection, NotebookId, Preference,
@@ -15,6 +19,19 @@ use cloud_object_models::{
     ServerCloudObject, ServerEnvVarCollection, ServerMCPServer, ServerPreference,
     ServerScheduledAmbientAgent, ServerTemplatableMCPServer, ServerWorkflowEnum,
     UserProfileWithUID, Workflow, WorkflowEnum, WorkflowId,
+};
+use cloud_objects::cloud_object::{
+    CloudLinkSharing, CloudObjectEventEntrypoint, CloudObjectSyncStatus, CreateCloudObjectResult,
+    CreateObjectRequest, GenericCloudObject, GenericServerObject, GenericStringModel,
+    GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectIdType, ObjectType,
+    Owner, Revision, RevisionAndLastEditor, Serializer, ServerLinkSharing, ServerMetadata,
+    ServerPermissions, UpdateCloudObjectResult,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::drive::sharing::SharingAccessLevel;
+use cloud_objects::ids::{
+    ClientId, FolderId, GenericStringObjectId, HashableId, HashedSqliteId, ObjectUid, ServerId,
+    SyncId, ToServerId, parse_sqlite_id_to_uid,
 };
 use futures::channel::oneshot::{self, Receiver};
 use futures::stream::AbortHandle;
@@ -33,7 +50,6 @@ use warpui::{
     duration_with_jitter,
 };
 
-use super::listener::ObjectUpdateMessage;
 use crate::ai::ambient_agents::scheduled::{
     CloudScheduledAmbientAgentModel, ScheduledAmbientAgent,
 };
@@ -46,40 +62,23 @@ use crate::ai::facts::{AIFact, CloudAIFactModel};
 use crate::ai::mcp::templatable::{CloudTemplatableMCPServerModel, TemplatableMCPServer};
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionHistory, ObjectActionType, ObjectActions,
-};
-use crate::cloud_object::model::generic_string_model::{
-    GenericStringModel, GenericStringObjectId, Serializer, StringModel,
-};
+use crate::cloud_object::model::actions::ObjectActions;
+use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
 use crate::cloud_object::{
-    CloudLinkSharing, CloudModelType, CloudObject, CloudObjectEventEntrypoint, CloudObjectLocation,
-    CloudObjectSyncStatus, CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject,
-    GenericServerObject, GenericStringObjectFormat, JsonObjectType, NumInFlightRequests,
-    ObjectDeleteResult, ObjectIdType, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
-    ObjectType, Owner, Revision, RevisionAndLastEditor, ServerMetadata, ServerPermissions, Space,
-    UpdateCloudObjectResult,
+    CloudModelType, CloudObject, CloudObjectLocation, Space,
 };
-use crate::drive::CloudObjectTypeAndId;
 use crate::drive::drive_helpers::{
     is_feature_gated_anonymous_user_past_env_var_limit,
     is_feature_gated_anonymous_user_past_notebook_limit,
     is_feature_gated_anonymous_user_past_workflow_limit,
 };
-use crate::drive::folders::FolderId;
-use crate::drive::sharing::SharingAccessLevel;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::persistence::ModelEvent;
-use crate::server::ids::{
-    ClientId, HashableId, HashedSqliteId, ObjectUid, ServerId, SyncId, ToServerId,
-    parse_sqlite_id_to_uid,
-};
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY,
 };
-use crate::server::server_api::object::{GuestIdentifier, ObjectClient};
 use crate::server::sync_queue::{
     CreationFailureReason, GenericStringObjectToCreate, QueueItem, SyncQueue, SyncQueueEvent,
 };
@@ -2683,11 +2682,10 @@ impl UpdateManager {
                 let mut permissions = BlocklistAIHistoryModel::as_ref(ctx)
                     .get_server_conversation_metadata(&conversation_id)
                     .map(|metadata| metadata.permissions.clone())?;
-                permissions.anyone_link_sharing =
-                    access_level.map(|level| crate::cloud_object::ServerLinkSharing {
-                        access_level: level.into(),
-                        source: None,
-                    });
+                permissions.anyone_link_sharing = access_level.map(|level| ServerLinkSharing {
+                    access_level: level.into(),
+                    source: None,
+                });
                 Some(permissions)
             },
             ctx,

@@ -1,7 +1,11 @@
 use std::path::PathBuf;
 
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::ids::{ClientId, SyncId};
 use futures_util::stream::AbortHandle;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
 use warpui::elements::{
     Align, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, MainAxisAlignment,
@@ -20,13 +24,9 @@ use super::nodes::{
     FileContent, FileId, FileUploadState, FolderId, UploadResult, expand_dirs, parse_file,
 };
 use super::queue::{ImportQueue, ImportQueueArgs, ImportQueueEvent, ParentId, RequestContent};
-use crate::cloud_object::Owner;
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::SyncQueue;
-use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
-use warp_core::ui::appearance::Appearance;
 
 const FILE_PICKER_BUTTON_WIDTH: f32 = 250.;
 const BUTTON_FONT_SIZE: f32 = 14.;

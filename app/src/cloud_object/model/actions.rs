@@ -1,12 +1,9 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
-pub use cloud_object_client::{
-    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
-};
+use cloud_object_client::{ObjectAction, ObjectActionSubtype, ObjectActionType};
+use cloud_objects::ids::{HashedSqliteId, ObjectUid};
 use warpui::{Entity, ModelContext, SingletonEntity};
-
-use crate::server::ids::{HashedSqliteId, ObjectUid};
 
 pub enum ObjectActionsEvent {}
 
@@ -73,7 +70,7 @@ pub fn object_action_from_persisted(
 
     // NOTE: This is needed since we only store the sqlite hash, but we need the uid (the second part of the hash)
     // to index into CloudModel and store the object actions in memory.
-    let uid = crate::server::ids::parse_sqlite_id_to_uid(hashed_object_id.clone())?;
+    let uid = cloud_objects::ids::parse_sqlite_id_to_uid(hashed_object_id.clone())?;
 
     Ok(ObjectAction {
         uid: uid.to_string(),

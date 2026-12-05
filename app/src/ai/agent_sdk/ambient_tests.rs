@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use chrono::{TimeZone, Utc};
+use cloud_objects::ids::ServerId;
 use warp_cli::SortOrderArg;
 use warp_cli::json_filter::{JsonOutput, parse_jq_filter};
 use warp_cli::scope::TeamSelection;
@@ -15,7 +16,6 @@ use warpui::App;
 use super::*;
 use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ai::{
     ArtifactType, ExecutionLocation, MockAIClient, RunSortBy, RunSortOrder,
 };

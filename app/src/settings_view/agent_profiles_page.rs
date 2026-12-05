@@ -10,11 +10,17 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ::ai::api_keys::ApiKeyManager;
+use cloud_objects::cloud_object::GenericStringObjectFormat::Json;
+use cloud_objects::cloud_object::{JsonObjectType, ObjectType};
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use regex::Regex;
 use settings::{Setting, ToggleableSetting};
 use strum::IntoEnumIterator;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warpui::elements::{
@@ -63,9 +69,7 @@ use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::cloud_object::GenericStringObjectFormat::Json;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{JsonObjectType, ObjectType};
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::server::telemetry::AutonomySettingToggleSource;
 use crate::settings::{
@@ -74,8 +78,6 @@ use crate::settings::{
     CodebaseContextEnabled, UsageDisplayUnit,
 };
 use crate::terminal::session_settings::{SessionSettings, SessionSettingsChangedEvent};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 use crate::view_components::dropdown::DropdownAction;
@@ -85,8 +87,6 @@ use crate::view_components::{
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::{TelemetryEvent, UserWorkspaces};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

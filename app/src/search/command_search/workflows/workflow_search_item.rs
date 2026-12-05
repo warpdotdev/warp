@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use cloud_object_models::{CloudWorkflowModel, Workflow};
+use cloud_objects::ids::SyncId;
 use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
@@ -16,8 +17,8 @@ use crate::search::command_search::searcher::{AcceptedWorkflow, CommandSearchIte
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::server::ids::SyncId;
 use crate::workflows::{WorkflowSource, WorkflowType};
+use crate::workflows::{CloudWorkflowModel, WorkflowSource, WorkflowType};
 
 /// Holds workflow data for a `WorkflowSearchItem`, used to read workflow fields
 /// during rendering and to produce an `AcceptedWorkflow` payload on selection.

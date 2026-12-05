@@ -22,6 +22,11 @@ use ai::project_context::model::ProjectRulePath;
 use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local, Utc};
 use cloud_object_models::{CloudFolder, CloudNotebook, CloudWorkflow, UserProfileWithUID};
+use cloud_object_client::ObjectAction;
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
+};
+use cloud_objects::ids::SyncId;
 use instant::Instant;
 use lsp::supported_servers::LSPServerType;
 use persistence::model::{AgentConversation, AgentConversationData, Project};
@@ -46,13 +51,12 @@ use crate::ai::mcp::TemplatableMCPServerInstallation;
 use crate::ai::persisted_workspace::EnablementState;
 use crate::app_state::AppState;
 use crate::auth::auth_manager::PersistedCurrentUserInformation;
-use crate::cloud_object::model::actions::ObjectAction;
+use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::generic_string_model::CloudStringObject;
 use crate::cloud_object::{
     CloudObject, CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
 };
 use crate::server::experiments::ServerExperiment;
-use crate::server::ids::SyncId;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};

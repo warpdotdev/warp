@@ -10,6 +10,19 @@ use cloud_object_models::{
 };
 // Re-exported from cloud_objects.
 pub use cloud_objects::cloud_object::SerializedModel;
+use cloud_object_client::{
+    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType, ObjectClient,
+};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudObjectEventEntrypoint,
+    CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject, GenericStringObjectFormat,
+    GenericStringObjectUniqueKey, JsonObjectType, ObjectType, Owner, Revision,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{
+    ClientId, GenericStringObjectId, HashableId, ObjectUid, ServerId, SyncId, ToServerId,
+};
 use derivative::Derivative;
 use http::StatusCode;
 use lazy_static::lazy_static;
@@ -20,9 +33,7 @@ use warpui::r#async::FutureId;
 use warpui::{Entity, ModelContext, RequestState, RetryOption, SingletonEntity};
 
 use super::graphql::GraphQLError;
-use super::ids::{ClientId, HashableId, ObjectUid, ServerId, SyncId, ToServerId};
 use super::server_api::auth::UserAuthenticationError;
-use super::server_api::object::ObjectClient;
 use crate::ai::ambient_agents::scheduled::CloudScheduledAmbientAgentModel;
 use crate::ai::cloud_agent_config::CloudAgentConfigModel;
 use crate::ai::cloud_environments::CloudAmbientAgentEnvironmentModel;
@@ -30,10 +41,6 @@ use crate::ai::execution_profiles::CloudAIExecutionProfileModel;
 use crate::ai::facts::CloudAIFactModel;
 use crate::ai::mcp::CloudMCPServerModel;
 use crate::ai::mcp::templatable::CloudTemplatableMCPServerModel;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
-};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::{
     BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudModelType,
     CloudObject, CloudObjectEventEntrypoint, CreateCloudObjectResult, CreateObjectRequest,
@@ -41,7 +48,8 @@ use crate::cloud_object::{
     ObjectType, Owner, Revision, RevisionAndLastEditor, ServerCreationInfo,
     UpdateCloudObjectResult,
 };
-use crate::drive::CloudObjectTypeAndId;
+use crate::cloud_object::{CloudModelType, CloudObject, ServerCloudObject};
+use crate::env_vars::CloudEnvVarCollectionModel;
 use crate::server::cloud_objects::update_manager::InitiatedBy;
 
 lazy_static! {

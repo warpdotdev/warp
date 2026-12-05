@@ -6,6 +6,8 @@ use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
 use cloud_object_models::{CloudNotebook, CloudNotebookModel, UserProfileWithUID};
 use cloud_object_persistence::to_cloud_object_permissions;
+use cloud_objects::cloud_object::{CloudObjectPermissions, Owner};
+use cloud_objects::ids::{ClientId, ServerId};
 use diesel::connection::SimpleConnection;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
@@ -24,12 +26,10 @@ use crate::app_state::{
     TabGroupSnapshot, TabSnapshot, TerminalPaneSnapshot, WindowSnapshot,
 };
 use crate::auth::UserUid;
-use crate::cloud_object::{CloudObjectPermissions, Owner};
 use crate::code::editor_management::CodeSource;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
-use crate::server::ids::{ClientId, ServerId};
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::SerializedBlock;
@@ -1000,7 +1000,7 @@ fn test_deserialize_corrupted_guests() {
         cloud_permissions,
         Some(CloudObjectPermissions {
             owner: Owner::Team {
-                team_uid: crate::server::ids::ServerId::from_string_lossy("team_uid12345678912345"),
+                team_uid: cloud_objects::ids::ServerId::from_string_lossy("team_uid12345678912345"),
             },
             permissions_last_updated_ts: Some(permissions_ts),
             anyone_with_link: None,

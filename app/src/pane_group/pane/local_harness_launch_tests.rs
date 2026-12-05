@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::sync::Arc;
 
+use cloud_objects::ids::ServerId;
 use tempfile::TempDir;
 use warp_cli::agent::Harness;
 use warp_features::FeatureFlag;
@@ -16,7 +17,6 @@ use super::{
 use crate::ai::agent_sdk::driver::OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV;
 use crate::ai::ambient_agents::task::{HarnessConfig, normalize_orchestrator_agent_name};
 use crate::ai::local_harness_setup::LOCAL_CODEX_HARNESS_DISABLED_MESSAGE;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::shell::ShellType;

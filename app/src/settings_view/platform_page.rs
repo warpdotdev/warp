@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use cloud_objects::ids::ApiKeyUid;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::OwnerType;
 use warp_graphql::queries::api_keys::ApiKeyProperties as GqlApiKeyProperties;
@@ -33,11 +36,8 @@ use crate::editor::{
 };
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::search_bar::SearchBar;
-use crate::server::ids::ApiKeyUid;
-use warp_core::ui::icons::Icon;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use warp_core::ui::appearance::Appearance;
 
 const MODAL_WIDTH: f32 = 460.;
 const MODAL_HEIGHT: f32 = 320.;

@@ -3,6 +3,10 @@ use std::sync::Arc;
 
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use chrono::Local;
+use cloud_objects::cloud_object::{
+    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectType,
+};
+use cloud_objects::ids::GenericStringObjectId;
 use lazy_static::lazy_static;
 use regex::Regex;
 use warp_features::FeatureFlag;
@@ -17,11 +21,8 @@ use crate::ai::blocklist::{BlocklistAIContextModel, SessionContext};
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel};
 use crate::ai::facts::CloudAIFactModel;
 use crate::ai::skills::list_skills_if_changed;
-use crate::cloud_object::model::generic_string_model::{CloudStringObject, GenericStringObjectId};
+use crate::cloud_object::model::generic_string_model::CloudStringObject;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{
-    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectType,
-};
 #[cfg(not(target_family = "wasm"))]
 use crate::remote_server::codebase_index_model::RemoteCodebaseIndexModel;
 use crate::terminal::TerminalView;

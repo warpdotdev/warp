@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use chrono::{OutOfRangeError, Utc};
+use cloud_objects::ids::ServerId;
 use futures::stream::AbortHandle;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
@@ -12,7 +14,6 @@ use super::utils::{FormattedTranscriptMessage, TranscriptPart, markdown_segments
 use crate::ai::{RequestLimitInfo, RequestUsageInfo};
 use crate::ai_assistant::utils::{AssistantTranscriptPart, TranscriptPartSubType};
 use crate::auth::AuthStateProvider;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::AIClient;
 use crate::server::telemetry::{TelemetryEvent, WarpAIRequestResult};

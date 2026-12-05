@@ -1,4 +1,7 @@
 use cloud_object_models::{CloudEnvVarCollection, EnvVarValue};
+use cloud_object_client::ObjectActionType;
+use cloud_objects::cloud_object::CloudObjectMetadata;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use itertools::Itertools;
 use warp_core::context_flag::ContextFlag;
 use warp_core::ui::appearance::Appearance;
@@ -9,10 +12,11 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
 use super::{WarpDriveItem, WarpDriveItemId};
-use crate::cloud_object::CloudObjectMetadata;
-use crate::cloud_object::model::actions::{ObjectActionType, ObjectActions};
+use crate::cloud_object::model::actions::ObjectActions;
+use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
+use crate::env_vars::{CloudEnvVarCollection, EnvVarValue};
 
 #[derive(Clone)]
 pub struct WarpDriveEnvVarCollection {

@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use cloud_objects::cloud_object::{
+    Owner, Revision, ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::ServerId;
 use persistence::model::ConversationUsageMetadata;
 use warp_cli::agent::Harness;
 use warp_graphql::object_permissions::AccessLevel;
@@ -19,10 +23,6 @@ use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskS
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::auth::user::TEST_USER_UID;
 use crate::auth::{AuthStateProvider, UserUid};
-use crate::cloud_object::{
-    Owner, Revision, ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions,
-};
-use crate::server::ids::ServerId;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::terminal::TerminalModel;

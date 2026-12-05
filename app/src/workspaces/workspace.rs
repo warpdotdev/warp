@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 
 use chrono::Utc;
+use cloud_objects::ids::ServerId;
 use ordered_float::OrderedFloat;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,6 @@ use crate::ai::execution_profiles::{
 };
 use crate::ai::llms::{LLMModelHost, LLMProvider, ModelsByFeature};
 use crate::auth::UserUid;
-use crate::server::ids::ServerId;
 use crate::settings::AgentModeCommandExecutionPredicate;
 
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]

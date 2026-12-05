@@ -1,19 +1,19 @@
 use std::fmt::Debug;
 
+use cloud_objects::cloud_object::ObjectType;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, Highlight, Icon, ParentElement, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::cloud_object::ObjectType;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::{safe_truncate, styles};
 use crate::search::item::SearchItem;
 use crate::search::result_renderer::ItemHighlightState;
-use warp_core::ui::appearance::Appearance;
 
 const MAX_COMBINED_LENGTH: usize = 55;
 

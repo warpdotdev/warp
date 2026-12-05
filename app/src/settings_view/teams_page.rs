@@ -3,6 +3,8 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
+use cloud_objects::ids::ServerId;
 use email_address::EmailAddress;
 use itertools::Itertools;
 use lazy_static::lazy_static;
@@ -11,6 +13,10 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
@@ -50,8 +56,8 @@ use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
 use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::auth::{AuthStateProvider, UserUid};
+use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectEventEntrypoint, Space};
 use crate::drive::cloud_action_confirmation_dialog::{
     CloudActionConfirmationDialog, CloudActionConfirmationDialogEvent,
     CloudActionConfirmationDialogVariant,
@@ -64,11 +70,8 @@ use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::network::NetworkStatus;
 use crate::pricing::PricingInfoModel;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
-use warp_core::ui::color::blend::Blend;
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::view_components::{
     ClickableTextInput, ClickableTextInputAction, ClickableTextInputEvent, ToastFlavor,
 };
@@ -83,8 +86,6 @@ use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{
     BillingMetadata, CustomerType, DelinquencyStatus, Workspace, WorkspaceSizePolicy, WorkspaceUid,
 };
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 const TEAM_MEMBERS_HEADER_POSITION_ID: &str = "team_settings:team_members_header";
 // Styling for team create page
@@ -4361,9 +4362,11 @@ impl TeamsWidget {
                                 appearance,
                                 "EXPIRED".into(),
                                 appearance.theme().ui_error_color(),
-                                warp_core::ui::theme::Fill::from(appearance.theme().ui_error_color())
-                                    .with_opacity(30)
-                                    .into(),
+                                warp_core::ui::theme::Fill::from(
+                                    appearance.theme().ui_error_color(),
+                                )
+                                .with_opacity(30)
+                                .into(),
                                 appearance.ui_font_size() - 1.,
                                 Weight::Normal,
                                 item.is_disabled,

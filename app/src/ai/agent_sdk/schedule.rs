@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use cloud_objects::ids::{ServerId, SyncId};
 use comfy_table::Cell;
 use futures::future;
 use serde::Serialize;
@@ -19,7 +20,6 @@ use crate::ai::ambient_agents::scheduled::{
     CloudScheduledAmbientAgent, ScheduledAgentManager, ScheduledAmbientAgent, UpdateScheduleParams,
 };
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
-use crate::server::ids::{ServerId, SyncId};
 use crate::util::time_format::format_approx_duration_from_now_utc;
 
 /// Run a scheduled agent command.

@@ -8,6 +8,15 @@ use cloud_object_models::{
     CloudWorkflowEnumModel, CloudWorkflowModel, EnvVarCollection, ServerCloudObject, ServerFolder,
     ServerNotebook, ServerWorkflow, Workflow, WorkflowEnum,
 };
+use cloud_objects::cloud_object::{
+    CloudObjectPermissions, GenericCloudObject, GenericServerObject, GenericStringObjectFormat,
+    JsonObjectType, ObjectIdType, ObjectType, ObjectsToUpdate, Owner, Revision,
+    RevisionAndLastEditor, ServerCreationInfo, ServerMetadata, ServerPermissions,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{
+    ClientId, GenericStringObjectId, HashableId, ObjectUid, ServerId, SyncId, ToServerId,
+};
 use itertools::Itertools;
 use rand::Rng;
 use warp_errors::report_error;
@@ -15,21 +24,16 @@ use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use super::generic_string_model::GenericStringObjectId;
 use crate::ai::execution_profiles::CloudAIExecutionProfile;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::{
-    CloudModelType, CloudObject, CloudObjectLocation, CloudObjectPermissions, GenericCloudObject,
-    GenericServerObject, GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType,
-    ObjectsToUpdate, Owner, Revision, RevisionAndLastEditor, ServerCreationInfo, ServerMetadata,
-    ServerPermissions, Space,
+    CloudModelType, CloudObject, CloudObjectLocation, Space,
 };
 use crate::drive::{
-    CloudObjectTypeAndId, DriveIndexVariant, should_auto_open_welcome_folder,
+    DriveIndexVariant, should_auto_open_welcome_folder,
     write_has_auto_opened_welcome_folder_to_user_defaults,
 };
 use crate::persistence::ModelEvent;
-use crate::server::ids::{ClientId, HashableId, ObjectUid, ServerId, SyncId, ToServerId};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 // Equivalent to 24 hours

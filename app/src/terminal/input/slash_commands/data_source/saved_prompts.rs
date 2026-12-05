@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use cloud_object_models::CloudWorkflowModel;
+use cloud_objects::ids::SyncId;
 use futures_lite::future::yield_now;
 use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
@@ -14,7 +15,6 @@ use crate::search::FuzzyMatchWorkflowResult;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::server::ids::SyncId;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{AcceptSlashCommandOrSavedPrompt, InlineItem};
 

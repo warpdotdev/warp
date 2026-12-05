@@ -1,3 +1,6 @@
+use cloud_objects::ids::SyncId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, Clipped, Container, CornerRadius, Dismiss, Empty, Flex, MainAxisSize, MouseStateHandle,
     ParentElement, Radius, Shrinkable, Text,
@@ -13,9 +16,6 @@ use super::DriveObjectType;
 use super::index::DriveIndexAction;
 use crate::cloud_object::Space;
 use crate::editor::EditorView;
-use crate::server::ids::SyncId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 const DIALOG_PADDING: f32 = 24.;
 const INPUT_MARGIN_TOP: f32 = 16.;

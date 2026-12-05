@@ -4,10 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
+use cloud_objects::ids::ServerId;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
@@ -44,7 +47,6 @@ use crate::search::command_search::searcher::{CommandSearchItemAction, CommandSe
 use crate::search::mixer::AddAsyncSourceOptions;
 use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
-use crate::server::ids::ServerId;
 use crate::server::server_api::ai::AIClient;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::AISettings;
@@ -1095,10 +1097,9 @@ impl CommandSearchView {
 pub mod styles {
     use lazy_static::lazy_static;
     use pathfinder_color::ColorU;
-    use warpui::elements::{Border, DropShadow, ScrollbarWidth};
-
     use warp_core::ui::appearance::Appearance;
     use warp_core::ui::theme::Fill;
+    use warpui::elements::{Border, DropShadow, ScrollbarWidth};
 
     pub const CORNER_RADIUS: f32 = 8.;
     pub const VIEW_WIDTH: f32 = 700.;

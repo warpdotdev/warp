@@ -3,7 +3,10 @@
 //! This view is displayed as an overlay when users first try to use cloud agent mode
 //! and need to create an environment.
 
+use cloud_objects::ids::ClientId;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{AnsiColorIdentifier, Fill};
 use warp_errors::report_error;
 use warpui::elements::new_scrollable::SingleAxisConfig;
@@ -20,13 +23,10 @@ use crate::ai::blocklist::view_util::{format_dollars, usage_display_unit};
 use crate::ai::request_usage_model::AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD;
 use crate::ai::{AIRequestUsageModel, cloud_environments};
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ClientId;
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::settings_view::update_environment_form::{
     EnvironmentFormInitArgs, UpdateEnvironmentForm, UpdateEnvironmentFormEvent,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Max width for the content area (matches Figma: 592px)
 const CONTENT_MAX_WIDTH: f32 = 592.;

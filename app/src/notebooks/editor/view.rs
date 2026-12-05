@@ -3,9 +3,12 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use cloud_objects::ids::SyncId;
 use markdown_parser::{FormattedText, parse_html, parse_markdown};
 use pathfinder_geometry::vector::vec2f;
 use string_offset::CharOffset;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::ICON_DIMENSIONS;
 use warp_editor::content::anchor::Anchor;
 use warp_editor::content::text::{BufferTextStyle, CodeBlockType, TextStyles};
 use warp_editor::content::version::BufferVersion;
@@ -16,6 +19,7 @@ use warp_editor::render::element::{
 };
 use warp_editor::render::model::{BlockItem, HitTestBlockType, Location, RenderState};
 use warp_editor::selection::{TextDirection, TextUnit};
+use warp_features::FeatureFlag;
 use warp_util::path::LineAndColumnArg;
 use warp_util::user_input::UserInput;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
@@ -61,11 +65,9 @@ use crate::notebooks::editor::model::word_unit;
 use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::link::{LinkTarget, NotebookLinks, ResolveError};
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo, EmbeddedObjectInfo, SelectionMode};
-use crate::server::ids::SyncId;
 use crate::settings::{AppEditorSettings, FontSettings, SelectionSettings};
 use crate::terminal::grid_renderer::URL_COLOR;
 use crate::terminal::links::directly_open_link_keybinding_string;
-use warp_core::ui::icons::ICON_DIMENSIONS;
 use crate::util::bindings::CustomAction;
 #[cfg(feature = "local_fs")]
 use crate::util::link_detection::{DetectedLinkType, detect_file_paths, get_word_range_at_offset};
@@ -74,8 +76,6 @@ use crate::util::tooltips::{
 };
 use crate::view_components::DismissibleToast;
 use crate::workspace::WorkspaceAction;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 #[cfg(test)]
 #[path = "view_tests.rs"]

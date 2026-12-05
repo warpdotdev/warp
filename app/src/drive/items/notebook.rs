@@ -1,4 +1,6 @@
 use cloud_object_models::CloudNotebook;
+use cloud_objects::cloud_object::CloudObjectMetadata;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{Flex, MouseStateHandle, ParentElement};
@@ -7,7 +9,7 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element};
 
 use super::{WarpDriveItem, WarpDriveItemId};
-use crate::cloud_object::CloudObjectMetadata;
+use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
 

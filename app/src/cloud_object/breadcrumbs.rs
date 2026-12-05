@@ -2,7 +2,7 @@ use cloud_object_models::CloudFolder;
 use warpui::AppContext;
 
 use super::{CloudObject, Space};
-use crate::drive::CloudObjectTypeAndId;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItemId;
 use crate::ui_components::breadcrumb::Breadcrumb;
 

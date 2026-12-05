@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 
+use cloud_objects::ids::ServerId;
 use serde::{Deserialize, Serialize};
 
 use super::workspace::{
@@ -7,7 +8,6 @@ use super::workspace::{
 };
 use crate::ai::llms::ModelsByFeature;
 use crate::auth::UserUid;
-use crate::server::ids::ServerId;
 
 #[derive(Clone, Copy, Eq, PartialEq, Debug, Serialize, Deserialize)]
 pub enum MembershipRole {

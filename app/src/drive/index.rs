@@ -4,6 +4,12 @@ use std::sync::Arc;
 
 use ::settings::Setting;
 use cloud_object_models::{CloudEnvVarCollection, CloudFolder, CloudNotebookModel, CloudWorkflow};
+use cloud_objects::cloud_object::{
+    CloudObjectEventEntrypoint, CloudObjectSyncStatus, GenericCloudObject,
+    GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectType,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ObjectUid, ServerId, SyncId};
 use futures::Future;
 use itertools::Itertools;
 use pathfinder_color::ColorU;
@@ -55,7 +61,7 @@ use super::items::mcp_server_collection::WarpDriveMCPServerCollection;
 use super::settings::WarpDriveSettings;
 use super::sharing::dialog::{SharingDialog, SharingDialogEvent};
 use super::sharing::{ContentEditability, ShareableObject};
-use super::{CloudObjectTypeAndId, DriveObjectType, DriveSortOrder};
+use super::{DriveObjectType, DriveSortOrder};
 use crate::ObjectActions;
 use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::ai::facts::{AIFact, AIMemory};
@@ -66,11 +72,7 @@ use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::banner::BannerState;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::{CloudViewModel, CloudViewModelEvent, UpdateTimestamp};
-use crate::cloud_object::{
-    CloudObject, CloudObjectEventEntrypoint, CloudObjectLocation, CloudObjectSyncStatus,
-    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectType,
-    Space,
-};
+use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
 use crate::drive::panel::DrivePanelAction;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
 use crate::menu::{Event, Menu, MenuItem, MenuItemFields};
@@ -78,7 +80,6 @@ use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::{
     FetchSingleObjectOption, InitiatedBy, UpdateManager,
 };
-use crate::server::ids::{ClientId, ObjectUid, ServerId, SyncId};
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::{
     AnonymousUserSignupEntrypoint, SharingDialogSource, TelemetryEvent,

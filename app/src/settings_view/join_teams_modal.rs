@@ -1,3 +1,5 @@
+use cloud_objects::ids::ServerId;
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Border, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Expanded, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -9,9 +11,7 @@ use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::server::ids::ServerId;
 use crate::workspaces::team::DiscoverableTeam;
-use warp_core::ui::appearance::Appearance;
 const SUBTITLE: &str = "You can join any open team in your Warp workspace.";
 const MAX_VISIBLE_TEAMS: usize = 4;
 const TEAM_LIST_MAX_HEIGHT: f32 = 264.;

@@ -3,6 +3,9 @@ pub use cloud_object_models::{
     CloudAIExecutionProfileModel, ComputerUsePermission, PROFILE_NAME_MAX_LENGTH,
     RunAgentsPermission, WriteToPtyPermission,
 };
+use cloud_objects::cloud_object::{
+    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision, UniquePer,
+};
 use markdown_parser::{FormattedTextFragment, FormattedTextInline};
 use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
@@ -10,9 +13,6 @@ use warpui::{AppContext, SingletonEntity};
 use super::llms::{LLMContextWindow, LLMInfo, LLMPreferences, LLMProvider};
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
-use crate::cloud_object::{
-    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision, UniquePer,
-};
 use crate::server::sync_queue::QueueItem;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};

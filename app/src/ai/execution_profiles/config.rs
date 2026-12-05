@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use cloud_objects::ids::ServerId;
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -17,7 +18,6 @@ use super::{
     RunAgentsPermission, WriteToPtyPermission,
 };
 use crate::ai::llms::LLMId;
-use crate::server::ids::ServerId;
 use crate::settings::AgentModeCommandExecutionPredicate;
 
 /// Reserved key for the one required default profile.

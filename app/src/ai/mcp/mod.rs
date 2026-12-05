@@ -5,8 +5,15 @@ pub mod templatable_manager;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use cloud_objects::cloud_object::{
+    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::SyncId;
 #[cfg(not(target_family = "wasm"))]
 use diesel::{QueryDsl, RunQueryDsl, SqliteConnection};
+#[cfg(not(target_family = "wasm"))]
+use persistence::model::MCPEnvironmentVariables;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 #[cfg(not(target_family = "wasm"))]
@@ -15,19 +22,12 @@ pub use templatable_manager::TemplatableMCPServerManager;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 
+use crate::cloud_object::CloudObjectUuid;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
-use crate::cloud_object::{
-    CloudObjectUuid, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
-    Revision,
-};
-use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItem;
 use crate::drive::items::mcp_server::WarpDriveMCPServer;
-use crate::server::ids::SyncId;
 use crate::server::sync_queue::QueueItem;
-#[cfg(not(target_family = "wasm"))]
-use persistence::model::MCPEnvironmentVariables;
 
 cfg_if::cfg_if! {
     if #[cfg(not(feature = "local_fs"))] {

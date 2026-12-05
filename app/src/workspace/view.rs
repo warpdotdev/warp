@@ -53,6 +53,9 @@ use autoupdate::AutoupdateStage;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use cloud_object_models::CloudEnvVarCollection;
 use cloud_object_models::{CloudNotebook, CloudWorkflow, Workflow};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType, Owner};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ObjectUid, ServerId, SyncId};
 #[cfg(target_os = "macos")]
 use command::blocking::Command;
 use futures::Future;
@@ -256,9 +259,7 @@ use crate::billing::shared_objects_creation_denied_modal::{
 use crate::changelog_model::{ChangelogModel, ChangelogRequestType, Event as ChangelogEvent};
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::toast_message::CloudObjectToastMessage;
-use crate::cloud_object::{
-    CloudObject, GenericStringObjectFormat, JsonObjectType, ObjectType, Owner, Space,
-};
+use crate::cloud_object::{CloudObject, Space};
 use crate::code::editor::{add_color, remove_color};
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeManager;
@@ -277,9 +278,7 @@ use crate::drive::items::WarpDriveItemId;
 use crate::drive::settings::{WarpDriveSettings, WarpDriveSettingsChangedEvent};
 use crate::drive::workflows::arguments::ArgumentsState;
 use crate::drive::workflows::modal::{WorkflowModal, WorkflowModalEvent};
-use crate::drive::{
-    CloudObjectTypeAndId, DriveObjectType, DrivePanel, DrivePanelEvent, OpenWarpDriveObjectSettings,
-};
+use crate::drive::{DriveObjectType, DrivePanel, DrivePanelEvent, OpenWarpDriveObjectSettings};
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
@@ -335,7 +334,6 @@ use crate::search::{self, QueryFilter};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ObjectUid, ServerId, SyncId};
 use crate::server::network_log_pane_manager::NetworkLogPaneManager;
 use crate::server::server_api::ai::AIClient;
 use crate::server::server_api::{ServerApi, ServerApiProvider, ServerTime};
@@ -8768,7 +8766,7 @@ impl Workspace {
                 Some(WarpDriveItemId::Object(
                     CloudObjectTypeAndId::from_generic_string_object(
                         GenericStringObjectFormat::Json(
-                            crate::cloud_object::JsonObjectType::EnvVarCollection,
+                            cloud_objects::cloud_object::JsonObjectType::EnvVarCollection,
                         ),
                         *env_var_collection_id,
                     ),
@@ -16776,7 +16774,7 @@ impl Workspace {
                             Some(WarpDriveItemId::Object(
                                 CloudObjectTypeAndId::from_generic_string_object(
                                     GenericStringObjectFormat::Json(
-                                        crate::cloud_object::JsonObjectType::EnvVarCollection,
+                                        cloud_objects::cloud_object::JsonObjectType::EnvVarCollection,
                                     ),
                                     env_var_collection_id,
                                 ),

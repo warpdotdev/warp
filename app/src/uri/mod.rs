@@ -12,11 +12,16 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Result, anyhow, ensure};
+use cloud_objects::cloud_object::ObjectType;
+use cloud_objects::ids::ServerId;
 use itertools::Itertools;
 use session_sharing_protocol::common::SessionId;
 use url::Url;
+use warp_core::channel::ChannelState;
+use warp_core::{safe_info, send_telemetry_from_app_ctx};
 #[cfg(not(target_family = "wasm"))]
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::file_type::is_markdown_file;
 use warp_util::path::LineAndColumnArg;
 use warpui::notification::UserNotification;
@@ -28,7 +33,6 @@ use crate::ai::active_agent_views_model::{ActiveAgentViewsModel, ConversationOrT
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
 use crate::ai::chatgpt_subscription::{CHATGPT_LINK_URI_HOST, ChatGPTSubscriptionModel};
-use crate::cloud_object::ObjectType;
 use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::linear::{LinearAction, LinearIssueWork};
@@ -36,7 +40,6 @@ use crate::root_view::{
     NewWorkspaceSource, OpenLaunchConfigArg, open_new_window_get_handles,
     open_new_with_workspace_source,
 };
-use crate::server::ids::ServerId;
 use crate::server::telemetry::{LaunchConfigUiLocation, TelemetryEvent};
 use crate::settings_view::{
     OpenTeamsSettingsModalArgs, SettingsSection, settings_widget_deeplink_target,
@@ -55,10 +58,6 @@ use crate::workspace::{
     active_terminal_in_window,
 };
 use crate::{OpenPath, quake_mode_window_id, quake_mode_window_is_open};
-use warp_core::channel::ChannelState;
-use warp_core::safe_info;
-use warp_core::send_telemetry_from_app_ctx;
-use warp_features::FeatureFlag;
 
 const DESKTOP_REDIRECT_URI_PATH: &str = "/desktop_redirect";
 

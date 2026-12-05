@@ -41,8 +41,8 @@ use session_sharing_protocol::sharer::{
     SessionTerminatedReason, TeamAccessLevelUpdateResponse, UpdatePendingUserRoleResponse,
     UpstreamMessage,
 };
-use warp_features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::r#async::{FutureExt as _, Spawnable, SpawnableOutput, Timer};
 use warpui::{Entity, ModelContext, RetryOption, SingletonEntity};
 use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
@@ -257,7 +257,7 @@ struct StartupConfig {
     universal_developer_input_context: UniversalDeveloperInputContext,
     lifetime: Lifetime,
     selected_model_id: String,
-    share_with_team_uid: Option<crate::server::ids::ServerId>,
+    share_with_team_uid: Option<cloud_objects::ids::ServerId>,
 }
 
 #[derive(Debug)]
@@ -498,7 +498,7 @@ impl Network {
         selection: Selection,
         input_replica_id: ReplicaId,
         terminal_view_id: warpui::EntityId,
-        team_uid: Option<crate::server::ids::ServerId>,
+        team_uid: Option<cloud_objects::ids::ServerId>,
         universal_developer_input_context: UniversalDeveloperInputContext,
         lifetime: Lifetime,
         source: SharedSessionSource,

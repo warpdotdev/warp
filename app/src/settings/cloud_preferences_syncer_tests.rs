@@ -7,6 +7,14 @@ use ::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToClou
 use chrono::{DateTime, Utc};
 use cloud_object_client::MockObjectClient;
 use cloud_object_models::{CloudPreferenceModel, Platform, ServerPreference};
+use cloud_object_client::{InitialLoadResponse, MockObjectClient, ObjectDeleteResult};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
+    GenericStringObjectUniqueKey, JsonObjectType, ObjectIdType, Owner, Revision,
+    RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions, UniquePer,
+    UpdateCloudObjectResult,
+};
+use cloud_objects::ids::{ClientId, GenericStringObjectId, ServerId, ServerIdAndType, SyncId};
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{App, SingletonEntity};
 
@@ -16,19 +24,18 @@ use super::{
 };
 use crate::ASSETS;
 use crate::auth::auth_state::AuthState;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::{
     BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectDeleteResult, ObjectIdType, Owner,
     Revision, RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions, UniquePer,
     UpdateCloudObjectResult,
 };
+use crate::cloud_object::ServerPreference;
 use crate::server::cloud_objects::fake_object_client::FakeObjectClient;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app,
 };
-use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
-use crate::server::ids::{ClientId, ServerId, ServerIdAndType, SyncId};
+use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::test_util::assert_eventually;

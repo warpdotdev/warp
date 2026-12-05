@@ -7,6 +7,7 @@ use ai::api_keys::{
     GeapCredentialsState,
 };
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use uuid::Uuid;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
@@ -28,7 +29,6 @@ use crate::ai::blocklist::{
 };
 use crate::ai::geap_credentials::{GeapPolicy, current_geap_policy_for_any_team};
 use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider};
-use crate::server::ids::ServerId;
 use crate::server::server_api::AIApiError;
 use crate::terminal::TerminalView;
 use crate::test_util::terminal::{

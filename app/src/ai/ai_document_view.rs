@@ -3,9 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons;
-use warp_core::ui::icons::ICON_DIMENSIONS;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::Fill as ThemeFill;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -29,7 +32,6 @@ use crate::ai::document::ai_document_model::{
     AIDocumentUpdateSource, AIDocumentUserEditStatus, AIDocumentVersion,
 };
 use crate::ai::document::orchestration_config_block::OrchestrationConfigBlockView;
-use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::ShareableObject;
 use crate::editor::InteractionState;

@@ -3,13 +3,30 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use cloud_object_client::MockObjectClient;
+use cloud_object_client::{
+    MockObjectClient, ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
+    ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
+    ObjectUpdateMessage,
+};
 use cloud_object_models::{
     Argument, ArgumentType, CloudFolder, CloudFolderModel, CloudNotebook, CloudNotebookModel,
     CloudPreferenceModel, CloudWorkflow, CloudWorkflowEnum, CloudWorkflowEnumModel,
     CloudWorkflowModel, EnumVariants, JsonSerializer, NotebookId, Preference, ServerCloudObject,
     ServerFolder, ServerNotebook, ServerPreference, ServerWorkflow, ServerWorkflowEnum,
     UserProfileWithUID, Workflow, WorkflowEnum, WorkflowId,
+};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, CloudObjectEventEntrypoint, CloudObjectGuest, CloudObjectMetadata,
+    CloudObjectPermissions, ConflictStatus, CreateCloudObjectResult, CreatedCloudObject,
+    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner,
+    Revision, RevisionAndLastEditor, ServerGuestSubject, ServerMetadata, ServerObject,
+    ServerObjectGuest, ServerPermissions, UpdateCloudObjectResult,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, UserKind};
+use cloud_objects::ids::{
+    ClientId, FolderId, GenericStringObjectId, HashableId, ObjectUid, ServerId, ServerIdAndType,
+    SyncId, ToServerId,
 };
 use futures_lite::future;
 use settings::{RespectUserSyncSetting, SyncToCloud};
@@ -25,33 +42,17 @@ use crate::ai::cloud_environments::{
 };
 use crate::auth::UserUid;
 use crate::auth::user::TEST_USER_UID;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType, ObjectActions,
-};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::{
-    BulkCreateCloudObjectResult, CloudModelType, CloudObjectEventEntrypoint, CloudObjectGuest,
-    CloudObjectLocation, ConflictStatus, CreateCloudObjectResult, CreatedCloudObject,
-    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectDeleteResult,
-    ObjectIdType, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData, ObjectType, Owner,
-    Revision, RevisionAndLastEditor, ServerGuestSubject, ServerObject, ServerObjectGuest, Space,
-    UpdateCloudObjectResult,
+    CloudModelType, CloudObjectLocation, Space,
 };
-use crate::drive::CloudObjectTypeAndId;
-use crate::drive::folders::FolderId;
-use crate::drive::sharing::{SharingAccessLevel, Subject, UserKind};
 use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::listener::ObjectUpdateMessage;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app, mock_server_api,
 };
 use crate::server::cloud_objects::update_manager::{
-    FetchSingleObjectOption, GenericStringObjectInput, InitiatedBy, ServerMetadata,
-    ServerPermissions, get_duplicate_object_name,
-};
-use crate::server::ids::{
-    ClientId, HashableId, ObjectUid, ServerId, ServerIdAndType, SyncId, ToServerId,
+    FetchSingleObjectOption, GenericStringObjectInput, InitiatedBy, get_duplicate_object_name,
 };
 use crate::server::sync_queue::SyncQueue;
 use crate::workspaces::user_profiles::UserProfiles;
@@ -5808,14 +5809,14 @@ fn test_move_cloud_environment_personal_to_team_success() {
             vec![],
         );
 
-        let mut metadata = crate::cloud_object::CloudObjectMetadata::mock();
+        let mut metadata = CloudObjectMetadata::mock();
         metadata.folder_id = Some(folder_id.into());
 
         let object = CloudAmbientAgentEnvironment::new(
             sync_id,
             CloudAmbientAgentEnvironmentModel::new(environment),
             metadata,
-            crate::cloud_object::CloudObjectPermissions::mock_personal(),
+            CloudObjectPermissions::mock_personal(),
         );
 
         CloudModel::handle(&app).update(&mut app, |cloud_model, _| {

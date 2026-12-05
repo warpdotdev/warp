@@ -1,5 +1,8 @@
 use std::collections::HashSet;
 
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, ServerId, SyncId};
 use comfy_table::Cell;
 use cynic::QueryBuilder;
 use futures::future;
@@ -19,7 +22,6 @@ use warp_graphql::queries::user_repo_auth_status::UserRepoAuthStatusEnum;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use crate::CloudObjectTypeAndId;
 use crate::ai::agent_sdk::driver::WARP_DRIVE_SYNC_TIMEOUT;
 use crate::ai::agent_sdk::oauth_flow::poll_oauth_until_terminal;
 use crate::ai::agent_sdk::output::{self, TableFormat};
@@ -28,12 +30,10 @@ use crate::ai::cloud_environments::{
     CloudAmbientAgentEnvironmentModel, GithubRepo, environment_matches_scope,
 };
 use crate::auth::UserUid;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{CloudObject, CloudObjectLookup as _, Owner};
+use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::factory::FactoryClient;
 use crate::util::time_format::format_approx_duration_from_now_utc;

@@ -8,6 +8,12 @@ use ::settings::manager::SettingsEvent;
 use cloud_object_models::{
     CloudPreference, CloudPreferenceModel, JsonSerializer, Platform, Preference,
 };
+use cloud_object_models::JsonSerializer;
+use cloud_objects::cloud_object::{
+    CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, SyncId};
 use lazy_static::lazy_static;
 use settings::manager::SettingsManager;
 use settings::{Setting as _, SyncToCloud};
@@ -23,14 +29,10 @@ use super::PrivacySettings;
 use super::ai::{CustomEndpoints, ExecutionProfiles};
 use super::cloud_preferences::{CloudPreferencesSettings, CloudPreferencesSettingsChangedEvent};
 use crate::auth::auth_state::AuthState;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType};
-use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::{
     GenericStringObjectInput, InitiatedBy, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::{SyncQueue, SyncQueueEvent};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 

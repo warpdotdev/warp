@@ -5498,6 +5498,9 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
 #[cfg(target_family = "wasm")]
 mod simplified_wasm_tab_bar {
     use chrono::Utc;
+    use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+    use cloud_objects::ids::ServerId;
+    use persistence::model::ConversationUsageMetadata;
     use uuid::Uuid;
     use warpui::{AppContext, View, ViewContext};
 
@@ -5511,7 +5514,6 @@ mod simplified_wasm_tab_bar {
     use crate::ai::blocklist::history_model::CloudConversationData;
     use crate::auth::user::TEST_USER_UID;
     use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
-    use crate::server::ids::ServerId;
     use ai_types::AmbientAgentTaskId;
     use persistence::model::ConversationUsageMetadata;
 

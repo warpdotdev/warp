@@ -10,6 +10,7 @@ use ::persistence::schema;
 use ai::project_context::model::ProjectRulePath;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
+use cloud_object_client::{ObjectAction, ObjectActionSubtype};
 use cloud_object_models::folder::persistence as folder_persistence;
 use cloud_object_models::folder::persistence::upsert_folders;
 use cloud_object_models::json_model::persistence::{
@@ -27,6 +28,8 @@ use cloud_object_persistence::{
     update_object_after_server_creation, update_object_metadata,
     upsert_generic_string_objects as upsert_generic_string_object_rows,
 };
+use cloud_objects::cloud_object::ObjectIdType;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, HashableId, ServerId, SyncId};
 use diesel::connection::{DefaultLoadingMode, SimpleConnection};
 use diesel::result::Error;
 use diesel::sqlite::SqliteConnection;
@@ -85,11 +88,9 @@ use crate::app_state::{
 use crate::auth::UserUid;
 use crate::auth::auth_manager::PersistedCurrentUserInformation;
 use crate::auth::auth_state::AuthStateProvider;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionSubtype, object_action_from_persisted,
-};
-use crate::cloud_object::model::generic_string_model::{CloudStringObject, GenericStringObjectId};
-use crate::cloud_object::{CloudObject, ObjectIdType};
+use crate::cloud_object::CloudObject;
+use crate::cloud_object::model::actions::object_action_from_persisted;
+use crate::cloud_object::model::generic_string_model::CloudStringObject;
 use crate::code::editor_management::CodeSource;
 use crate::drive::OpenWarpDriveObjectSettings;
 use crate::persistence::block_list::{
@@ -97,7 +98,6 @@ use crate::persistence::block_list::{
     process_ai_queries_for_uparrow_prompt, read_recent_ai_queries,
 };
 use crate::server::experiments::ServerExperiment;
-use crate::server::ids::{ClientId, HashableId, ServerId, SyncId};
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings_view::SettingsSection;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;

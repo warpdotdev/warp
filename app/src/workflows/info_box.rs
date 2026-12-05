@@ -3,6 +3,8 @@ use std::ops::Range;
 
 use ::settings::Setting;
 use cloud_object_models::Argument;
+use cloud_object_client::ObjectActionType;
+use cloud_objects::ids::SyncId;
 use string_offset::CharOffset;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
@@ -35,8 +37,7 @@ use super::workflow_view::env_var_selector::{EnvVarSelector, EnvVarSelectorEvent
 use super::{AIWorkflowOrigin, CloudWorkflow};
 use crate::ai::blocklist::ai_brand_color;
 use crate::cloud_object::CloudObjectMetadataExt;
-use crate::cloud_object::model::actions::{ObjectActionType, ObjectActions};
-use crate::server::ids::SyncId;
+use crate::cloud_object::model::actions::ObjectActions;
 use crate::settings::InputModeSettings;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::input::InputAction;

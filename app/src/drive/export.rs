@@ -8,15 +8,16 @@ use std::path::{Path, PathBuf};
 use aho_corasick::{AhoCorasick, MatchKind};
 #[cfg(feature = "local_fs")]
 use anyhow::{Context, anyhow};
+use cloud_objects::drive::CloudObjectTypeAndId;
 #[cfg(feature = "local_fs")]
 use futures::AsyncWriteExt;
+use warp_core::safe_warn;
 use warp_util::path::ShellFamily;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::platform::file_picker::FilePickerError;
 use warpui::platform::{FilePickerConfiguration, OperatingSystem};
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
 
-use super::CloudObjectTypeAndId;
 use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::view_components::DismissibleToast;
@@ -27,7 +28,6 @@ use crate::{
     view_components::ToastLink, workflows::export_workflow::export_serialize,
     workspace::WorkspaceAction,
 };
-use warp_core::safe_warn;
 
 /// Singleton model for exporting from Warp Drive.
 pub struct ExportManager {

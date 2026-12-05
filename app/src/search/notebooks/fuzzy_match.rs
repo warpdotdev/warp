@@ -1,4 +1,5 @@
 use cloud_object_models::CloudNotebook;
+use cloud_objects::ids::SyncId;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
@@ -9,7 +10,7 @@ use warpui::{AppContext, SingletonEntity};
 use crate::cloud_object::CloudObject;
 use crate::notebooks::manager::NotebookManager;
 use crate::search::result_renderer::ItemHighlightState;
-use crate::server::ids::SyncId;
+
 
 #[derive(Clone, Debug)]
 /// Result of fuzzy matching a [`Notebook`].

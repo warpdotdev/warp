@@ -14,10 +14,13 @@ use base64::Engine;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use cloud_object_models::CodeForge;
+#[cfg(not(feature = "agent_mode_evals"))]
+use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
 use itertools::Itertools;
 #[cfg(test)]
 use mockall::automock;
+use persistence::model::ConversationUsageMetadata;
 use prost::Message;
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
@@ -194,6 +197,8 @@ use crate::{
 };
 use ai_types::WarpAiExecutionContext;
 use persistence::model::ConversationUsageMetadata;
+use crate::workspaces::gql_convert::PLACEHOLDER_WORKSPACE_UID;
+use crate::workspaces::workspace::WorkspaceUid;
 
 const AI_ASSISTANT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 

@@ -1,3 +1,4 @@
+use cloud_objects::ids::{ClientId, SyncId};
 use url::Url;
 use warp_core::ui::appearance::Appearance;
 use warpui::elements::{Empty, MouseStateHandle};
@@ -18,7 +19,6 @@ use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::PrivacySettings;

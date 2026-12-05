@@ -1,4 +1,5 @@
 use cloud_object_models::CloudNotebook;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
@@ -7,6 +8,7 @@ use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::cloud_object::CloudObject;
+use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
 use crate::search::command_palette::mixer::CommandPaletteItemAction;

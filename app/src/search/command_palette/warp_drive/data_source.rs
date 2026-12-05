@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use cloud_object_models::{CloudEnvVarCollection, CloudFolder, CloudNotebook, CloudWorkflow};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
+use cloud_objects::ids::{ObjectUid, ServerId, SyncId};
 use warp_errors::report_error;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
@@ -11,6 +13,8 @@ use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
     CloudObject, CloudObjectLocation, GenericStringObjectFormat, JsonObjectType, ObjectType, Space,
 };
+use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
+use crate::env_vars::CloudEnvVarCollection;
 use crate::search::QueryFilter;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
@@ -18,7 +22,6 @@ use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionR
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::server::ids::{ObjectUid, ServerId, SyncId};
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 
@@ -659,6 +662,8 @@ mod full_text_searcher {
     use std::sync::Arc;
 
     use cloud_object_models::{CloudEnvVarCollection, CloudFolder, CloudNotebook, CloudWorkflow};
+    use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
+    use cloud_objects::ids::ObjectUid;
     use fuzzy_match::FuzzyMatchResult;
     use itertools::Itertools;
     use warp_search_core::define_search_schema;
@@ -669,6 +674,8 @@ mod full_text_searcher {
     use crate::cloud_object::{
         CloudObject, CloudObjectLocation, GenericStringObjectFormat, JsonObjectType, ObjectType,
     };
+    use crate::cloud_object::{CloudObject, CloudObjectLocation};
+    use crate::env_vars::CloudEnvVarCollection;
     use crate::notebooks::manager::NotebookManager;
     use crate::search::command_palette::warp_drive::data_source::{WarpDriveSearcher, WindowScope};
     use crate::search::command_palette::warp_drive::env_var_collection_search_item::{
@@ -680,7 +687,7 @@ mod full_text_searcher {
     use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
     use crate::search::searcher::{AsyncSearcher, DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR};
     use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-    use crate::server::ids::ObjectUid;
+
 
     /// Memory budget for the search index of warp drive.
     /// Warp could potentially have a lot of objects, so we increase it from the default of 50MB to 100MB

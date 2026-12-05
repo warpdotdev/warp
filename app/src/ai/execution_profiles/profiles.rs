@@ -2,12 +2,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, SyncId};
 // Only the legacy import, which eval builds compile out, materializes an ordered collection.
 #[cfg(not(feature = "agent_mode_evals"))]
 use indexmap::IndexMap;
 use settings::Setting as _;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
@@ -24,12 +28,9 @@ use crate::auth::AuthStateProvider;
 // The auth-completion trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::cloud_object::CloudObject as _;
 use crate::cloud_object::model::persistence::{CloudModelEvent, UpdateSource};
-use crate::cloud_object::{CloudObject as _, GenericStringObjectFormat, JsonObjectType};
-use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, SyncId};
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
 // The syncer's initial-load trigger for the legacy import is compiled out for eval builds.
@@ -40,7 +41,6 @@ use crate::settings::{
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{CloudModel, LaunchMode, TelemetryEvent};
-use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]
 pub struct AIExecutionProfileInfo {

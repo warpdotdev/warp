@@ -1,6 +1,9 @@
 use std::time::Duration;
 
 use cloud_object_models::{NotebookId, WorkflowId};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, ObjectType};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{GenericStringObjectId, ObjectUid, ServerId};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::{ParticipantId, Role, SessionId as SharedSessionId};
@@ -32,11 +35,10 @@ use crate::ai::blocklist::{
 use crate::ai::execution_profiles::AskUserQuestionPermission;
 use crate::ai::mcp::TemplateVariable;
 use crate::auth::auth_manager::LoginGatedFeature;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{GenericStringObjectFormat, ObjectType, Space};
+use crate::cloud_object::Space;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
-use crate::drive::{CloudObjectTypeAndId, DriveSortOrder};
+use crate::drive::DriveSortOrder;
 use crate::launch_configs::save_modal::SaveState;
 use crate::notebooks::NotebookLocation;
 use crate::notebooks::telemetry::NotebookTelemetryAction;
@@ -46,7 +48,6 @@ use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::search::QueryFilter;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::server::block::DisplaySetting;
-use crate::server::ids::{ObjectUid, ServerId};
 use crate::settings::AgentModeCodingPermissionsType;
 use crate::settings::import::config::ParsedTerminalSetting;
 use crate::settings::import::model::TerminalType;

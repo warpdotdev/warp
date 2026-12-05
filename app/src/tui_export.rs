@@ -11,6 +11,8 @@ pub use ::ai::agent::{
 pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
 pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 pub use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
+pub use cloud_objects::ids::{ServerId, SyncId};
+pub use persistence::model::ChargedUsageTotals;
 pub use repo_metadata::repositories::RepoDetectionSource;
 #[cfg(feature = "voice_input")]
 pub use voice_input::{
@@ -21,6 +23,7 @@ pub use warp_cli::agent::Harness;
 use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensitivity};
 use warp_completer::signatures::CommandRegistry;
 pub use warp_core::SessionId;
+pub use warp_core::ui::appearance::Appearance;
 use warpui::SingletonEntity as _;
 
 pub use self::history::{TuiUpArrowHistoryItem, TuiUpArrowHistoryItemKind, tui_up_arrow_history};
@@ -184,7 +187,6 @@ pub use crate::search::slash_command_menu::static_commands::{
     SlashCommandKind, SlashCommandSurfaces,
 };
 pub use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
-pub use crate::server::ids::{ServerId, SyncId};
 pub use crate::server::server_api::ServerApiProvider;
 #[cfg(feature = "voice_input")]
 pub use crate::server::server_api::TranscribeError;
@@ -287,8 +289,6 @@ pub use crate::workspaces::user_workspaces::{
 pub use crate::workspaces::workspace::{
     AiCreditsUsageAndCostType, ChargeUnit, UsageVisibilityGranularity,
 };
-pub use persistence::model::ChargedUsageTotals;
-pub use warp_core::ui::appearance::Appearance;
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

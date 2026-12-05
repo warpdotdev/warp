@@ -1,10 +1,13 @@
 #[cfg(not(target_family = "wasm"))]
 use std::collections::HashMap;
 
+use cloud_objects::ids::SyncId;
 use instant::{Duration, Instant};
 use log::debug;
 use url::Url;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
 use warp_graphql::queries::user_github_info::UserGithubInfoResult;
 use warpui::elements::{
@@ -37,10 +40,8 @@ use crate::editor::{
     EditorOptions, EditorView, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::root_view::CreateEnvironmentArg;
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, DangerSecondaryTheme, PrimaryTheme, SecondaryTheme,
 };
@@ -49,7 +50,6 @@ use crate::view_components::{
     render_warning_box,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::ui::appearance::Appearance;
 
 const SUBMIT_BUTTON_FOCUSED: &str = "SubmitButtonFocused";
 

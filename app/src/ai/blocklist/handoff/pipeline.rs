@@ -24,6 +24,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use cloud_objects::ids::{ServerId, SyncId};
 use futures::channel::oneshot;
 use futures::future::{Either, select};
 use warp_core::send_telemetry_from_ctx;
@@ -52,7 +53,6 @@ use crate::ai::orchestration::{
     resolve_default_host_slug, should_disable_snapshot,
 };
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ai::{
     AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
 };

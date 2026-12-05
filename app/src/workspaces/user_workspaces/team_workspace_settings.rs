@@ -15,6 +15,7 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use cloud_objects::ids::ServerId;
 use regex::Regex;
 use settings::Setting;
 #[cfg(not(target_family = "wasm"))]
@@ -31,7 +32,6 @@ use crate::ai::ambient_agents::task::TaskScope;
 use crate::ai::llms::LLMInfo;
 use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider, ModelsByFeature};
 use crate::auth::AuthStateProvider;
-use crate::server::ids::ServerId;
 use crate::settings::{AISettings, AgentModeCommandExecutionPredicate};
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;

@@ -4,9 +4,11 @@ use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgen
 use ai::agent::orchestration_config::{
     OrchestrationConfig, OrchestrationConfigStatus, OrchestrationExecutionMode,
 };
+use cloud_objects::ids::{ServerId, SyncId};
 use settings::Setting;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::ExecutionMode;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::{App, Entity, EntityId, ModelHandle};
 
@@ -26,7 +28,6 @@ use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::PrivacySettings;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;

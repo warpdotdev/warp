@@ -7,6 +7,7 @@ use ai_types::AIConversationId;
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
 use cloud_object_models::{NotebookId, UserProfileWithUID};
+use cloud_objects::ids::ServerId;
 use indexmap::IndexMap;
 use itertools::Itertools as _;
 use persistence::model::{
@@ -73,7 +74,6 @@ use crate::ai::llms::LLMPreferences;
 use crate::ai::skills::SkillDescriptor;
 use crate::code_review::CodeReviewTelemetryEvent;
 use crate::persistence::ModelEvent;
-use crate::server::ids::ServerId;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, AgentViewVisibility, BlockId, SerializedAIMetadata, SerializedBlock,
@@ -5009,12 +5009,12 @@ pub struct ServerAIConversationMetadata {
     pub usage: ConversationUsageMetadata,
 
     /// Server metadata (revision, timestamps, creator info, etc.).
-    pub metadata: crate::cloud_object::ServerMetadata,
+    pub metadata: cloud_objects::cloud_object::ServerMetadata,
     /// Public profile for the conversation's creator, when available.
     pub creator: Option<UserProfileWithUID>,
 
     /// Permissions for this conversation (space, guests, link sharing).
-    pub permissions: crate::cloud_object::ServerPermissions,
+    pub permissions: cloud_objects::cloud_object::ServerPermissions,
 
     /// The ID of the associated ambient agent task, if any.
     pub ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,

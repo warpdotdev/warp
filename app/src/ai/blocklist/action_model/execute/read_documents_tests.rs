@@ -1,4 +1,8 @@
 use cloud_object_models::{CloudNotebook, CloudNotebookModel};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
+};
+use cloud_objects::ids::SyncId;
 use warp_core::ui::appearance::Appearance;
 use warpui::{App, EntityId};
 
@@ -13,12 +17,12 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{
     CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
 };
-use crate::server::ids::SyncId;
 use crate::test_util::settings::initialize_settings_for_tests;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
 use warp_core::ui::appearance::Appearance;
+use crate::notebooks::{CloudNotebook, CloudNotebookModel};
 
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);

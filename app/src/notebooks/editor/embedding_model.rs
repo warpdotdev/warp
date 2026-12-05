@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cloud_object_models::{CloudWorkflow, WorkflowId};
+use cloud_objects::ids::{HashableId, ToServerId};
 use string_offset::{ByteOffset, CharOffset};
 use warp_completer::signatures::CommandRegistry;
 use warp_core::ui::appearance::Appearance;
@@ -36,12 +37,12 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::completer::SessionAgnosticContext;
 use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
-use crate::server::ids::{HashableId, ToServerId};
 use crate::settings::FontSettings;
 use crate::terminal::input::decorations::{
     ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
 use crate::util::bindings::CustomAction;
+use crate::workflows::{CloudWorkflow, WorkflowId};
 
 #[derive(Default)]
 struct MouseStateHandles {

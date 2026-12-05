@@ -943,6 +943,8 @@ fn ai_conversation_new_restored_preserves_last_event_sequence() {
     use ai_types::AIConversationId;
     use persistence::model::AgentConversationData;
 
+    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+
     let task = api::Task {
         id: "root".to_string(),
         messages: vec![api::Message {
@@ -1044,11 +1046,11 @@ fn make_server_metadata_with_harness(
     harness: AIAgentHarness,
 ) -> crate::ai::agent::conversation::ServerAIConversationMetadata {
     use chrono::Utc;
+    use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
+    use cloud_objects::ids::ServerId;
+    use persistence::model::ConversationUsageMetadata;
 
     use crate::ai::agent::api::ServerConversationToken;
-    use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
-    use crate::server::ids::ServerId;
-    use persistence::model::ConversationUsageMetadata;
 
     crate::ai::agent::conversation::ServerAIConversationMetadata {
         title: "test".to_string(),

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use ::settings::Setting as _;
+use cloud_objects::ids::ServerId;
 use uuid::Uuid;
 use warp_core::execution_mode::ExecutionMode;
 use warp_util::path::EscapeChar;
@@ -23,7 +24,6 @@ use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;

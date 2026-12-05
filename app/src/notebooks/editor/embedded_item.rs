@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cloud_object_models::{CloudWorkflow, Workflow, WorkflowId};
+use cloud_objects::ids::{HashableId, ToServerId};
 use itertools::Itertools;
 use markdown_parser::html_parser::WARP_EMBED_ATTRIBUTE_NAME;
 use pathfinder_color::ColorU;
@@ -33,7 +34,7 @@ use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
-use crate::server::ids::{HashableId, ToServerId};
+use crate::workflows::{CloudWorkflow, WorkflowId};
 
 // Spacing for the embedded workflow card.
 const EMBED_WORKFLOW_SPACING: BlockSpacing = BlockSpacing {

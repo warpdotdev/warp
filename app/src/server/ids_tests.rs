@@ -1,6 +1,7 @@
 use cloud_object_models::{NotebookId, WorkflowId};
 
 use super::{ClientId, ServerId, SyncId};
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 
 #[test]
 pub fn test_client_sync_id_serialization() {

@@ -7,15 +7,27 @@ use chrono::{DateTime, Utc};
 // #[cfg(any(test, feature = "test-util"))]
 // pub use cloud_object_client::MockObjectClient;
 use cloud_object_client::{
-    GetCloudObjectResponse, InitialLoadResponse, ObjectActionHistory, ObjectActionType,
-    ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionUpdateResult,
-    ObjectPermissionsUpdateData, ObjectUpdateMessage,
+    GetCloudObjectResponse, GuestIdentifier, InitialLoadResponse, ObjectActionHistory,
+    ObjectActionType, ObjectClient, ObjectDeleteResult, ObjectMetadataUpdateResult,
+    ObjectPermissionUpdateResult, ObjectPermissionsUpdateData, ObjectUpdateMessage,
 };
-pub use cloud_object_client::{GuestIdentifier, ObjectClient};
 use cloud_object_models::{
     EnvVarCollection, JsonSerializer, NotebookId, Preference, SerializedNotebook,
     ServerCloudObject, ServerFolder, ServerNotebook, ServerWorkflow, TryFromGql as _,
     UserProfileWithUID, WorkflowEnum, WorkflowId,
+};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CreateCloudObjectResult,
+    CreateObjectRequest, CreatedCloudObject, GenericCloudObject, GenericServerObject,
+    GenericStringModel, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
+    ObjectIdType, ObjectType, ObjectsToUpdate, Owner, Revision, RevisionAndLastEditor,
+    SerializedModel, Serializer, ServerMetadata, ServerObject, ServerPermissions,
+    UpdateCloudObjectResult,
+};
+use cloud_objects::drive::sharing::SharingAccessLevel;
+use cloud_objects::ids::{
+    ClientId, FolderId, GenericStringObjectId, HashableId, ServerId, ServerIdAndType, SyncId,
+    ToServerId,
 };
 use cynic::{MutationBuilder, QueryBuilder, SubscriptionBuilder};
 use warp_core::channel::ChannelState;
@@ -133,26 +145,13 @@ use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::ai::execution_profiles::AIExecutionProfile;
 use crate::ai::facts::AIFact;
 use crate::ai::mcp::{MCPServer, TemplatableMCPServer};
-use crate::cloud_object::model::generic_string_model::{
-    GenericStringModel, GenericStringObjectId, Serializer, StringModel,
-};
-use crate::cloud_object::{
-    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CreateCloudObjectResult,
-    CreateObjectRequest, CreatedCloudObject, GenericCloudObject, GenericServerObject,
-    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, ObjectIdType,
-    ObjectType, ObjectsToUpdate, Owner, Revision, RevisionAndLastEditor, ServerMetadata,
-    ServerObject, ServerPermissions, UpdateCloudObjectResult,
-};
-use crate::drive::folders::FolderId;
-use crate::drive::sharing::SharingAccessLevel;
+use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::server::graphql::schema::{
     action_type_to_gql_action_type, object_action_history_from_gql,
     object_update_success_to_update_result, update_generic_string_object_result_to_update_result,
 };
 use crate::server::graphql::{get_request_context, get_user_facing_error_message};
-use crate::server::ids::{ClientId, HashableId, ServerId, ServerIdAndType, SyncId, ToServerId};
 use crate::server::server_api::ServerApi;
-use crate::server::sync_queue::SerializedModel;
 use crate::workspaces::gql_convert::object_update_message_from_gql;
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]

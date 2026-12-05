@@ -5,6 +5,10 @@ use cloud_object_models::{
     CloudNotebook, CloudNotebookModel, ServerCloudObject, ServerNotebook, UserProfileWithUID,
     Workflow,
 };
+use cloud_object_client::InitialLoadResponse;
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ClientId;
+use cloud_objects::ids::SyncId::ServerId;
 use futures_util::future::BoxFuture;
 use itertools::Itertools;
 use warp_core::ui::appearance::Appearance;
@@ -26,6 +30,7 @@ use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
 use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use crate::cloud_object::{ServerCloudObject, ServerNotebook};
 use crate::drive::OpenWarpDriveObjectSettings;
 use crate::editor::{DisplayPoint, EditorAction, InteractionState, SelectAction};
 use crate::network::NetworkStatus;
@@ -37,9 +42,7 @@ use crate::notebooks::editor::view::EditorViewAction;
 use crate::notebooks::notebook::FocusedComponent;
 use crate::pane_group::PaneEvent;
 use crate::search::files::model::FileSearchModel;
-use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
-use crate::server::ids::ClientId;
-use crate::server::ids::SyncId::ServerId;
+use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::{QueueItem, SyncQueue, SyncQueueEvent};
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;

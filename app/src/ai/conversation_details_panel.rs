@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Local};
 use cloud_object_models::{NotebookId, UserProfileWithUID};
+use cloud_objects::ids::{ServerId, SyncId};
 use instant::Instant;
 use parking_lot::RwLock;
 use pathfinder_color::ColorU;
@@ -61,7 +62,7 @@ use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
 use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::server::ids::{ServerId, SyncId};
+
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
 use crate::server::team_scope::RequestTeamScope;

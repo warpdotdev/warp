@@ -1,5 +1,11 @@
 use chrono::{DateTime, Utc};
 use cloud_object_models::{CloudPreferenceModel, ServerAIExecutionProfile, ServerPreference};
+use cloud_object_client::InitialLoadResponse;
+use cloud_objects::cloud_object::{
+    ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
+    ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::{GenericStringObjectId, ServerId, ServerIdAndType, SyncId};
 use settings::Setting as _;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
@@ -24,9 +30,9 @@ use crate::cloud_object::{
     ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
     ServerObjectGuest, ServerPermissions,
 };
+use crate::cloud_object::{ServerAIExecutionProfile, ServerPreference};
 use crate::network::NetworkStatus;
-use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
-use crate::server::ids::{ServerId, ServerIdAndType, SyncId};
+use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
@@ -413,7 +419,7 @@ fn migration_retries_after_pending_legacy_profile_receives_server_id() {
 
     App::test((), |mut app| async move {
         install_singletons(&mut app, AuthStateProvider::new_for_test());
-        let client_id = crate::server::ids::ClientId::new();
+        let client_id = cloud_objects::ids::ClientId::new();
         let server_id = ServerId::from(503);
         let pending_profile = owned_legacy_profile(
             SyncId::ClientId(client_id),
@@ -499,7 +505,7 @@ fn materialized_pending_profile_is_rekeyed_after_server_id_arrives() {
 
     App::test((), |mut app| async move {
         install_singletons(&mut app, AuthStateProvider::new_for_test());
-        let client_id = crate::server::ids::ClientId::new();
+        let client_id = cloud_objects::ids::ClientId::new();
         let server_id = ServerId::from(517);
         let pending_profile = owned_legacy_profile(
             SyncId::ClientId(client_id),
@@ -798,10 +804,8 @@ fn migration_imports_owned_legacy_profiles_with_deterministic_keys() {
             );
             assert_eq!(
                 CloudModel::as_ref(ctx)
-                    .get_all_objects_of_type::<
-                        crate::cloud_object::model::generic_string_model::GenericStringObjectId,
-                        CloudAIExecutionProfileModel,
-                    >()
+                    .get_all_objects_of_type::<GenericStringObjectId, CloudAIExecutionProfileModel>(
+                    )
                     .count(),
                 2
             );

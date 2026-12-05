@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use cloud_object_models::EnumVariants;
+use cloud_objects::cloud_object::Revision;
+use cloud_objects::ids::{ClientId, SyncId};
 use strum::IntoEnumIterator;
 use strum_macros::{EnumIter, IntoStaticStr};
 use warp_core::ui::appearance::Appearance;
@@ -20,14 +22,13 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::cloud_object::Revision;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::editor::{
     EditorOptions, EditorView, Event, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
-use crate::server::ids::{ClientId, SyncId};
 use crate::ui_components::buttons::icon_button;
+
 
 const CONTAINER_PADDING: f32 = 16.;
 const CORE_WIDTH: f32 = 400.;
