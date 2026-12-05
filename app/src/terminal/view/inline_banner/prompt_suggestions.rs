@@ -38,9 +38,6 @@ use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon as WarpUIIcon;
-use warp_core::ui::theme::color::internal_colors;
 
 const INLINE_BANNER_SPACING: f32 = 8.;
 const INLINE_BANNER_BUTTON_PADDING: f32 = 8.;

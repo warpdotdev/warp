@@ -26,7 +26,6 @@ use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent::conversation::AIAgentHarness;
 use crate::ai::blocklist::PendingAttachment;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::auth::auth_manager::LoginGatedFeature;
 use crate::drive::items::WarpDriveItemId;
 use crate::palette::PaletteMode;
@@ -47,7 +46,8 @@ use crate::workspace::PaneViewLocator;
 use crate::workspace::tab_group::TabGroupId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use warp_core::ui::theme::AnsiColorIdentifier;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 
 /// This enum determines how the search query is initialized when opening command search.
 #[derive(Clone, Default, Debug)]

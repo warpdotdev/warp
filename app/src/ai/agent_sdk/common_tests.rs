@@ -15,8 +15,7 @@ use crate::LaunchMode;
 use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::{
-    AvailableLLMs, LLMContextWindow, LLMId, LLMInfo, LLMPreferences, LLMProvider, LLMUsageMetadata,
-    ModelsByFeature,
+    AvailableLLMs, LLMContextWindow, LLMInfo, LLMPreferences, LLMUsageMetadata, ModelsByFeature,
 };
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
@@ -38,6 +37,8 @@ use crate::workspaces::workspace::{Workspace, WorkspaceUid};
 use cloud_object_models::{
     AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 fn environment_with_owner(
     sync_id: SyncId,
     name: &str,

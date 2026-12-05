@@ -18,24 +18,17 @@ use crate::ai::execution_profiles::{
     ExecutionProfileId, create_default_for_tui_from_legacy_settings,
     create_default_from_legacy_settings,
 };
-use crate::ai::llms::LLMId;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::user::{TEST_USER_UID, User};
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{
-    ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
-    ServerObjectGuest, ServerPermissions,
-};
-use crate::cloud_object::{ServerAIExecutionProfile, ServerPreference};
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
 use crate::settings::{AISettings, PrivacySettings};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
@@ -47,6 +40,7 @@ use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::{
     AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, WriteToPtyPermission,
 };
+use ai::llm_id::LLMId;
 
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.

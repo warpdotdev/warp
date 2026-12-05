@@ -20,7 +20,6 @@ use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
-use warp_core::ui::icons::Icon;
 
 pub mod dialog;
 mod qr_code;

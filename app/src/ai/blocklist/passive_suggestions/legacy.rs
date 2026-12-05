@@ -23,7 +23,6 @@ use crate::ai::blocklist::controller::{BlocklistAIController, BlocklistAIControl
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, BlocklistAIPermissions, read_local_file_context,
 };
-use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::generate_am_query_suggestions::{
     GenerateAMQuerySuggestionsRequest, GenerateAMQuerySuggestionsResponse, Suggestion,
 };
@@ -41,6 +40,7 @@ use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::{AgentModePromptSuggestion, PromptSuggestion};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::WarpAiExecutionContext;
+use ai::paths::host_native_absolute_path;
 use warp_core::safe_warn;
 
 const NUM_TOP_BLOCK_LINES: usize = 100;

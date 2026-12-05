@@ -72,10 +72,10 @@ use crate::ai::blocklist::orchestration_event_streamer::{
 use crate::ai::blocklist::suggested_agent_mode_workflow_modal::SuggestedAgentModeWorkflowAndId;
 use crate::ai::blocklist::suggested_rule_modal::SuggestedRuleAndId;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, InputConfig, SerializedBlockListItem};
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai_assistant::AskAIType;
 #[cfg(feature = "local_fs")]
@@ -179,12 +179,9 @@ use crate::workspace::{
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use warp_core::channel::{Channel, ChannelState};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
-
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
+use ai::llm_id::LLMId;
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;
 pub(crate) use child_agent::materialization::{

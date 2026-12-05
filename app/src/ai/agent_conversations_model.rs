@@ -63,7 +63,6 @@ use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use warp_core::ui::icons::Icon;
 
 const POLLING_INTERVAL: Duration = Duration::from_secs(30);
 const RTC_TASK_REFRESH_THROTTLE: Duration = Duration::from_secs(5);

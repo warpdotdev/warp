@@ -8,16 +8,25 @@ pub mod text {
     use ai::agent::action_result::{FetchConversationResult, ReadSkillResult, UseComputerResult};
     use itertools::Itertools;
 
-    use crate::AIAgentActionResultType;
     use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo,
-        ArtifactCreatedData, CallMCPToolResult, FileGlobResult, FileGlobV2Result, GrepResult,
-        ReadFilesResult, ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SuggestNewConversationResult, SuggestPromptResult, TodoOperation,
-        UploadArtifactResult, WebFetchStatus, WebSearchStatus,
-        WriteToLongRunningShellCommandResult,
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData,
+        TodoOperation, WebFetchStatus, WebSearchStatus,
     };
-
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::AIAgentActionResultType;
+    use ai::agent::action_result::CallMCPToolResult;
+    use ai::agent::action_result::FileGlobResult;
+    use ai::agent::action_result::FileGlobV2Result;
+    use ai::agent::action_result::GrepResult;
+    use ai::agent::action_result::ReadFilesResult;
+    use ai::agent::action_result::ReadMCPResourceResult;
+    use ai::agent::action_result::RequestCommandOutputResult;
+    use ai::agent::action_result::RequestFileEditsResult;
+    use ai::agent::action_result::SearchCodebaseResult;
+    use ai::agent::action_result::SuggestNewConversationResult;
+    use ai::agent::action_result::SuggestPromptResult;
+    use ai::agent::action_result::UploadArtifactResult;
+    use ai::agent::action_result::WriteToLongRunningShellCommandResult;
     /// Format an agent input as a human-readable string. For action results, it's assumed that
     /// the action is shown immediately before this result.
     ///
@@ -619,16 +628,26 @@ pub mod json {
 
     use serde::Serialize;
 
-    use crate::AIAgentActionResultType;
     use crate::ai::agent::comment::ReviewComment;
     use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
-        AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData, CallMCPToolResult, FileContext,
-        FileGlobResult, FileGlobV2Result, GrepResult, ReadFilesFailedFile, ReadFilesResult,
-        ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SubagentCall, TodoOperation, UploadArtifactResult,
-        WriteToLongRunningShellCommandResult,
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo,
+        ArtifactCreatedData, SubagentCall, TodoOperation,
     };
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::AIAgentActionResultType;
+    use ai::agent::action_result::CallMCPToolResult;
+    use ai::agent::action_result::FileContext;
+    use ai::agent::action_result::FileGlobResult;
+    use ai::agent::action_result::FileGlobV2Result;
+    use ai::agent::action_result::GrepResult;
+    use ai::agent::action_result::ReadFilesFailedFile;
+    use ai::agent::action_result::ReadFilesResult;
+    use ai::agent::action_result::ReadMCPResourceResult;
+    use ai::agent::action_result::RequestCommandOutputResult;
+    use ai::agent::action_result::RequestFileEditsResult;
+    use ai::agent::action_result::SearchCodebaseResult;
+    use ai::agent::action_result::UploadArtifactResult;
+    use ai::agent::action_result::WriteToLongRunningShellCommandResult;
     use warp_util::local_or_remote_path::LocalOrRemotePath;
 
     /// JSON representation of messages in an agent conversation. This is intentionally not 1:1 with our internal `AIAgent*` types - it's
@@ -1019,7 +1038,7 @@ pub mod json {
                 },
                 AIAgentActionResultType::Grep(result) => match result {
                     GrepResult::Success { matched_files } => {
-                        use crate::ai::agent::GrepFileMatch;
+                        use ai::agent::action_result::GrepFileMatch;
                         let files: Vec<JsonFile> = matched_files
                             .iter()
                             .map(|m: &GrepFileMatch| JsonFile {

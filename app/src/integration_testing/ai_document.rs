@@ -4,11 +4,13 @@ use warpui::{App, SingletonEntity, TypedActionView, ViewHandle, WindowId, async_
 
 use crate::ai::ai_document_view::{AIDocumentAction, AIDocumentView};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::integration_testing::view_getters::{
     pane_group_view, single_terminal_view_for_tab, workspace_view,
 };
 use crate::workspace::WorkspaceAction;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 
 pub fn create_and_open_ai_document(title: &'static str, markdown: &'static str) -> TestStep {
     TestStep::new("Create and open AI document").with_action(move |app, window_id, _| {

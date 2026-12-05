@@ -11,8 +11,7 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 use super::super::controller::{BlocklistAIController, BlocklistAIControllerEvent};
 use crate::ai::agent::api::generate_multi_agent_output;
 use crate::ai::agent::{
-    AIIdentifiers, FileContext, PassiveCodeDiffEntry, PassiveSuggestionTrigger,
-    ShellCommandCompletedTrigger,
+    AIIdentifiers, PassiveCodeDiffEntry, PassiveSuggestionTrigger, ShellCommandCompletedTrigger,
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::diff_types::FileDiff;
@@ -20,7 +19,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryModel, FileReadResult, RequestFileEditsFormatKind, SessionContext,
     apply_edits,
 };
-use crate::ai::paths::host_native_absolute_path;
 use crate::auth::auth_state::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
@@ -32,6 +30,8 @@ use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
+use ai::agent::action_result::FileContext;
+use ai::paths::host_native_absolute_path;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

@@ -59,7 +59,7 @@ use super::{
     AIBlock, AIBlockAction, DISPATCHED_REQUESTED_EDIT_KEYMAP_CONTEXT, HAS_PENDING_ACTION,
     RICH_CONTENT_SECRET_FIRST_CHAR_POSITION_ID, TextLocation, attachment_names,
 };
-use crate::ai::agent::{AIAgentCitation, AIAgentInput};
+use crate::ai::agent::AIAgentInput;
 use crate::ai::blocklist::block::DetectedLinksState;
 use crate::ai::blocklist::block::view_impl::comments::address_comment_chips;
 use crate::ai::blocklist::block::view_impl::header::{
@@ -86,6 +86,7 @@ use crate::util::link_detection::DetectedLinkType;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::dropdown::DropdownItemAction;
 use crate::workspace::WorkspaceAction;
+use ai::agent::AIAgentCitation;
 use warp_core::ui::appearance::Appearance;
 
 /// Helper function to create gray strikethrough highlight for secrets

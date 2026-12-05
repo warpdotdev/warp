@@ -11,8 +11,6 @@ use warpui::{AppContext, Element};
 use super::{WarpDriveItem, WarpDriveItemId};
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
-use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
-
 #[derive(Clone)]
 pub struct WarpDriveNotebook {
     id: CloudObjectTypeAndId,

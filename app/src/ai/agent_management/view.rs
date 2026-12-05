@@ -96,8 +96,6 @@ use crate::workspace::{
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use ai_types::AIConversationId;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 lazy_static! {
     static ref HASHER: SipHasher = SipHasher::new_with_keys(0, 0);

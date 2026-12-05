@@ -12,12 +12,13 @@ use warpui::{Action, AppContext, Element, SingletonEntity as _};
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::custom_model_routers::is_custom_router_id;
 use crate::ai::llms::{
-    DisableReason, LLMId, LLMInfo, LLMPreferences, ModelIconFlags, is_model_allowed_for_scope,
+    DisableReason, LLMInfo, LLMPreferences, ModelIconFlags, is_model_allowed_for_scope,
     model_leading_icon, should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
 use crate::menu::{MenuItem, MenuItemFields, MenuTooltipPosition};
 use crate::workspaces::user_workspaces::TeamScope;
+use ai::llm_id::LLMId;
 
 pub fn is_auto(llm: &LLMInfo) -> bool {
     llm.display_name.to_lowercase().contains("auto")

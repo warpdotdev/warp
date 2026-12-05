@@ -71,7 +71,6 @@ use crate::ai::blocklist::{
     SerializedBlockListItem,
 };
 use crate::ai::llms::LLMPreferences;
-use crate::ai::skills::SkillDescriptor;
 use crate::code_review::CodeReviewTelemetryEvent;
 use crate::persistence::ModelEvent;
 use crate::terminal::general_settings::GeneralSettings;
@@ -82,12 +81,7 @@ use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
-use persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
-    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
-};
-use warp_core::ui::icons::Icon;
-
+use ai::skills::SkillDescriptor;
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

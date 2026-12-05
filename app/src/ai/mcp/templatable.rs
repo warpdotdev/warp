@@ -6,7 +6,6 @@ use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision, UniquePer,
 };
 use cloud_objects::ids::SyncId;
-use cloud_object_models::{CloudTemplatableMCPServer, TemplatableMCPServer};
 use warp_core::ui::appearance::Appearance;
 
 use crate::cloud_object::CloudObjectUuid;

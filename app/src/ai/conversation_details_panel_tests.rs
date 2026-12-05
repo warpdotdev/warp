@@ -18,7 +18,6 @@ use crate::ai::ambient_agents::task::{RequestUsage, TaskPrincipalInfo};
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::auth::UserUid;
-use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use ai_types::AIConversationId;
 use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
 

@@ -21,14 +21,13 @@ use warpui::{
 
 use super::HookRuntime;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::{AIAgentAction, AIAgentActionType, ReadFilesRequest};
+use crate::ai::agent::{AIAgentAction};
 use crate::ai::blocklist::history_model::ConversationStatusUpdate;
 use crate::ai::blocklist::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryEvent,
     BlocklistAIHistoryModel, RecordingController, RequestInput, ResponseStream, ResponseStreamId,
 };
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-use crate::ai::llms::LLMId;
 use crate::terminal::TerminalView;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
@@ -41,6 +40,9 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::ReadFilesRequest;
+use ai::llm_id::LLMId;
 
 /// A terminal view in a window with the hook doubles installed, for tests that drive the
 /// controller the way a person or a response stream would.

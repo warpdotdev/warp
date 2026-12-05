@@ -16,13 +16,9 @@ use super::{
     get_server_output_id, is_file_path, is_git_repository,
 };
 use crate::ai::agent::redaction::redact_secrets;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, GrepFileMatch, GrepLineMatch,
-    GrepResult, ServerOutputId,
-};
+use crate::ai::agent::{AIAgentAction, ServerOutputId};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
-use crate::ai::paths::{host_native_absolute_path, shell_native_absolute_path};
 use crate::terminal::ShellLaunchData;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session, shell_quote_arg};
@@ -30,6 +26,12 @@ use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
 use crate::{PrivacySettings, TelemetryEvent};
 use ai_types::AIConversationId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::GrepFileMatch;
+use ai::agent::action_result::GrepLineMatch;
+use ai::agent::action_result::GrepResult;
+use ai::paths::{host_native_absolute_path, shell_native_absolute_path};
 use warp_core::send_telemetry_from_app_ctx;
 
 const GREP_TIMEOUT: Duration = Duration::from_secs(10);

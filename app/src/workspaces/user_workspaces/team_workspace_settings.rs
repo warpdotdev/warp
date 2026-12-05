@@ -30,10 +30,9 @@ use super::UserWorkspaces;
 use crate::ai::ambient_agents::task::TaskScope;
 #[cfg(any(test, feature = "test-util"))]
 use crate::ai::llms::LLMInfo;
-use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider, ModelsByFeature};
+use crate::ai::llms::{LLMModelHost, ModelsByFeature};
 use crate::auth::AuthStateProvider;
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate};
-use crate::settings::AISettings;
+use crate::settings::{AISettings};
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;
 use crate::workspaces::workspace::{
@@ -41,6 +40,8 @@ use crate::workspaces::workspace::{
     LlmSettings, TeamByoSettings, Workspace,
 };
 use cloud_object_models::AgentModeCommandExecutionPredicate;
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 
 mod sealed {
     pub trait Sealed {}

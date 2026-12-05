@@ -97,14 +97,7 @@ use super::{
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::telemetry::ForTelemetry as _;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentAttachment, AIAgentCitation,
-    AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
-    AIAgentOutputMessageType, AIAgentTextSection, AIIdentifiers, CancellationReason,
-    CreateDocumentsRequest, CreateDocumentsResult, DocumentToCreate, EditDocumentsResult,
-    MessageId, PassiveSuggestionTrigger, ProgrammingLanguage, RenderableAIError,
-    RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource, SearchCodebaseResult,
-    ServerOutputId, SubagentCall, SubagentType, SuggestPromptRequest, SuggestPromptResult,
-    SummarizationType, TodoOperation,
+    AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection, AIIdentifiers, CancellationReason, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage, RenderableAIError, ServerOutputId, SubagentCall, SubagentType, SummarizationType, TodoOperation,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::blocklist::action_model::NewConversationDecision;
@@ -148,7 +141,7 @@ use crate::ai::blocklist::suggestion_chip_view::{SuggestedChipViewEvent, Suggest
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, SuggestionDismissButtonTheme,
 };
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent,
@@ -210,14 +203,29 @@ use crate::view_components::find::FindEvent;
 use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, WorkspaceAction};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{AIAgentTodoList, Appearance, FileEdit, LLMPreferences, PrivacySettings, ToastStack};
+use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
+use ai::agent::AIAgentCitation;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::CreateDocumentsRequest;
+use ai::agent::action::DocumentToCreate;
+use ai::agent::action::FileEdit;
+use ai::agent::action::SuggestPromptRequest;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::CreateDocumentsResult;
+use ai::agent::action_result::EditDocumentsResult;
+use ai::agent::action_result::RequestCommandOutputResult;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::agent::action_result::ScreenshotSource;
+use ai::agent::action_result::SearchCodebaseResult;
+use ai::agent::action_result::SuggestPromptResult;
+use ai::agent::action_result::UseComputerResult;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::SuggestedLoggingId;
 use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::icons::Icon;
 
 /// The default display name used for the user if they have no associated display name.
 const DEFAULT_USER_DISPLAY_NAME: &str = "User";
@@ -3456,7 +3464,7 @@ impl AIBlock {
     pub fn set_restored_file_edits(
         &mut self,
         action_id: &AIAgentActionId,
-        file_edits: Vec<crate::ai::agent::FileEdit>,
+        file_edits: Vec<FileEdit>,
         ctx: &mut ViewContext<Self>,
     ) {
         let current_working_directory = self
@@ -7211,9 +7219,10 @@ impl TypedActionView for AIBlock {
                     else {
                         continue;
                     };
-                    let AIAgentActionResultType::UseComputer(
-                        crate::ai::agent::UseComputerResult::Success { screenshot, .. },
-                    ) = &result.result
+                    let AIAgentActionResultType::UseComputer(UseComputerResult::Success {
+                        screenshot,
+                        ..
+                    }) = &result.result
                     else {
                         continue;
                     };

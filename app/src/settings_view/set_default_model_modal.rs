@@ -7,9 +7,9 @@ use warpui::{
     WeakViewHandle,
 };
 
-use crate::ai::llms::LLMId;
 use crate::view_components::action_button::{ActionButton, NakedTheme, PrimaryTheme};
 use crate::view_components::{DropdownItem, FilterableDropdown, FilterableDropdownEvent};
+use ai::llm_id::LLMId;
 use warp_core::ui::appearance::Appearance;
 
 /// Width shared by the model dropdown's top bar and open menu so long model

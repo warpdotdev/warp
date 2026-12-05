@@ -67,9 +67,6 @@ use crate::view_components::{
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::Fill as ThemeFill;
 
 mod new_environment_button;
 use new_environment_button::NewEnvironmentButtonView;

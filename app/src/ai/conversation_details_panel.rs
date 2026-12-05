@@ -83,10 +83,6 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 const FIELD_SPACING: f32 = 16.0;
 const HEADER_SPACING: f32 = 12.0;

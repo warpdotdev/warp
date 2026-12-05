@@ -19,9 +19,6 @@ use remote_server::proto::{
 use string_offset::ByteOffset;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use crate::ai::agent::{
-    AnyFileContent, FileContext, SearchCodebaseFailureReason, SearchCodebaseResult,
-};
 use crate::ai::blocklist::SessionContext;
 use crate::ai::codebase_auto_indexing::{
     CodebaseAutoIndexingSurface, should_use_codebase_indexing,
@@ -31,6 +28,10 @@ use crate::remote_server::codebase_index_model::{
     RemoteCodebaseIndexModel, RemoteCodebaseSearchAvailability, RemoteCodebaseSearchContext,
 };
 use crate::server::server_api::{ServerApi, ServerApiProvider};
+use ai::agent::action_result::AnyFileContent;
+use ai::agent::action_result::FileContext;
+use ai::agent::action_result::SearchCodebaseFailureReason;
+use ai::agent::action_result::SearchCodebaseResult;
 
 pub(super) enum RemoteSearchRequest {
     Pending(futures_util::stream::AbortHandle),

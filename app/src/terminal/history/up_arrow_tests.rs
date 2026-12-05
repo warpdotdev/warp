@@ -9,7 +9,6 @@ use super::{UpArrowHistoryConfig, prompt_history_for_terminal_surface};
 use crate::ai::agent::AIAgentExchangeId;
 use crate::ai::blocklist::history_model::AIQueryHistoryOutputStatus;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, PersistedAIInput, PersistedAIInputType};
-use crate::ai::llms::LLMId;
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::settings::AISettings;
 use crate::suggestions::ignored_suggestions_model::{IgnoredSuggestionsModel, SuggestionType};
@@ -18,6 +17,7 @@ use crate::terminal::model::session::{Session, SessionInfo};
 use crate::terminal::{History, HistoryEntry, LinkedWorkflowData};
 use crate::test_util::settings::initialize_settings_for_tests;
 use ai_types::AIConversationId;
+use ai::llm_id::LLMId;
 
 #[derive(Debug, PartialEq, Eq)]
 enum TestHistoryItem {

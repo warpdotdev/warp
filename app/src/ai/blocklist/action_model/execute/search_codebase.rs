@@ -14,9 +14,7 @@ use super::{
 };
 use crate::TelemetryEvent;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, SearchCodebaseFailureReason,
-    SearchCodebaseRequest, SearchCodebaseResult,
-};
+    AIAgentAction, };
 use crate::ai::blocklist::action_model::execute::get_server_output_id;
 use crate::ai::blocklist::{BlocklistAIPermissions, SessionContext};
 use crate::ai::get_relevant_files::controller::{
@@ -27,6 +25,11 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
 use ai_types::AIAgentActionId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::SearchCodebaseRequest;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::SearchCodebaseFailureReason;
+use ai::agent::action_result::SearchCodebaseResult;
 use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 

@@ -17,10 +17,11 @@ use super::{
     read_skill_display_text, should_decorate_recorded_use_computer, start_recording_card_text,
     stop_recording_card_text, usage_pill_text,
 };
-use crate::ai::agent::{
+use ai::agent::action_result::{
     RecordingStarted, RecordingStopped, StartRecordingResult, StopRecordingResult,
     UploadArtifactResult,
 };
+
 use crate::ai::skills::SkillManager;
 use crate::settings::{AISettings, UsageDisplayUnit};
 use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};

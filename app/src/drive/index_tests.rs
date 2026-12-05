@@ -3,8 +3,7 @@ use cloud_object_models::{
 };
 use cloud_objects::cloud_object::ServerPermissions;
 use cloud_objects::cloud_object::{
-    CloudObjectSyncStatus, ObjectIdType, ObjectType, Owner, ServerCreationInfo, ServerPermissions,
-};
+    CloudObjectSyncStatus, ObjectIdType, ObjectType, Owner, ServerCreationInfo, };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, ServerIdAndType, SyncId};
 use warp_core::ui::appearance::Appearance;

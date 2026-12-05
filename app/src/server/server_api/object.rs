@@ -139,7 +139,6 @@ use warp_graphql::queries::get_updated_cloud_objects::{
 use warp_graphql::subscriptions::get_warp_drive_updates::GetWarpDriveUpdates;
 use warp_graphql::subscriptions::start_graphql_streaming_operation;
 
-use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::server::graphql::schema::{
     action_type_to_gql_action_type, object_action_history_from_gql,
@@ -153,6 +152,7 @@ use cloud_object_models::AIFact;
 use cloud_object_models::AmbientAgentEnvironment;
 use cloud_object_models::ScheduledAmbientAgent;
 use cloud_object_models::{MCPServer, TemplatableMCPServer};
+use ai::document::AIDocumentId;
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

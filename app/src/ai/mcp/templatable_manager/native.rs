@@ -65,7 +65,6 @@ use cloud_object_models::{
     CloudMCPServer, JsonTemplate, MCPServer, StaticEnvVar, TemplatableMCPServer, TransportType,
 };
 use cloud_object_models::{CloudTemplatableMCPServer, GalleryData};
-use warp_core::send_telemetry_from_ctx;
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {

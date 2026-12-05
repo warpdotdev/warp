@@ -51,7 +51,7 @@ use warpui::{
 
 use super::malformed_line_heuristics::has_malformed_terminal_correction_signal;
 use crate::ai::agent::icons::{self, yellow_stop_icon};
-use crate::ai::agent::{AIIdentifiers, FileEdit, RequestFileEditsResult, ServerOutputId};
+use crate::ai::agent::{AIIdentifiers, ServerOutputId};
 use crate::ai::blocklist::RequestedEditResolution;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
@@ -71,11 +71,10 @@ use crate::ai::blocklist::inline_action::inline_action_icons::{
 use crate::ai::blocklist::model::{AIBlockModel, AIBlockModelHelper};
 use crate::ai::blocklist::view_util::render_provider_icon_button;
 use crate::ai::mcp::{MCPProvider, mcp_provider_from_file_path};
-use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::prompt_suggestions::ACCEPT_PROMPT_SUGGESTION_KEYBINDING;
 use crate::ai::skills::{
-    SkillManager, SkillOpenOrigin, SkillReference, SkillTelemetryEvent,
-    icon_override_for_skill_name, render_skill_button, skill_path_from_location,
+    SkillManager, SkillOpenOrigin, SkillTelemetryEvent, icon_override_for_skill_name,
+    render_skill_button, skill_path_from_location,
 };
 use crate::code::diff_viewer::{DiffViewer, DisplayMode};
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -94,6 +93,8 @@ use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::DismissibleToast;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, NakedTheme,
 };
@@ -105,9 +106,11 @@ use crate::view_components::compactible_split_action_button::CompactibleSplitAct
 use crate::workspace::ToastStack;
 use crate::{TelemetryEvent, cmd_or_ctrl_shift};
 use ai_types::AIAgentActionId;
+use ai::agent::action::FileEdit;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::paths::host_native_absolute_path;
+use ai::skills::SkillReference;
 use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";

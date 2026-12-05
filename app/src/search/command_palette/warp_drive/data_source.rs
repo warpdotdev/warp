@@ -11,10 +11,8 @@ use super::notebook_search_item::NotebookSearchItem;
 use super::workflow_search_item::WorkflowSearchItem;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
-    CloudObject, CloudObjectLocation, GenericStringObjectFormat, JsonObjectType, ObjectType, Space,
+    CloudObject, CloudObjectLocation, Space,
 };
-use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
-use crate::env_vars::CloudEnvVarCollection;
 use crate::search::QueryFilter;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
@@ -672,10 +670,7 @@ mod full_text_searcher {
 
     use crate::cloud_object::model::persistence::CloudModel;
     use crate::cloud_object::{
-        CloudObject, CloudObjectLocation, GenericStringObjectFormat, JsonObjectType, ObjectType,
-    };
-    use crate::cloud_object::{CloudObject, CloudObjectLocation};
-    use crate::env_vars::CloudEnvVarCollection;
+        CloudObject, CloudObjectLocation, };
     use crate::notebooks::manager::NotebookManager;
     use crate::search::command_palette::warp_drive::data_source::{WarpDriveSearcher, WindowScope};
     use crate::search::command_palette::warp_drive::env_var_collection_search_item::{

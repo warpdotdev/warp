@@ -145,7 +145,6 @@ use ::ai::index::full_source_code_embedding::manager::{
 };
 use ::ai::project_context::model::ProjectContextModel;
 pub use ai::agent::todos::AIAgentTodoList;
-pub use ai::agent::{AIAgentActionResultType, FileEdit, TodoOperation};
 use ai::agent_conversations_model::AgentConversationsModel;
 use ai::agent_management::AgentNotificationsModel;
 use ai::ambient_agents::scheduled::ScheduledAgentManager;
@@ -328,12 +327,9 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use ::persistence::model::AgentConversationData;
-use ::settings::manager::SettingsManager;
 use ai_types::AIConversationId;
 #[cfg(not(target_family = "wasm"))]
 use ai_types::AmbientAgentTaskId;
-use warp_features::FeatureFlag;
 
 /// Our embedded application assets.
 pub static ASSETS: warp_assets::Assets = warp_assets::Assets;

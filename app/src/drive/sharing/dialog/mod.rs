@@ -64,8 +64,6 @@ use crate::word_block_editor::{
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces, UserWorkspacesEvent};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::icons::Icon;
 
 mod inheritance;
 

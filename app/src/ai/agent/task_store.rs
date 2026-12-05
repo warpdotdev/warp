@@ -9,9 +9,8 @@ use super::task::Task;
 use super::task::helper::{MessageExt, ToolCallExt};
 use super::{AIAgentExchange, AIAgentExchangeId, AIAgentOutputMessageType, MessageId};
 use crate::ai::agent::{AIAgentContext, AIAgentInput};
-use crate::ai::skills::SkillDescriptor;
 use ai_types::TaskId;
-
+use ai::skills::SkillDescriptor;
 #[derive(Debug, Clone)]
 struct ExchangeRef {
     task_id: TaskId,

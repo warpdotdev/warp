@@ -51,11 +51,11 @@ use super::{add_highlights_to_rich_text, add_highlights_to_text};
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::icons::red_stop_icon;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionType, AIAgentInput, AIAgentOutputMessageType, AIAgentTextSection,
-    AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable,
-    AgentOutputTableRendering, ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind,
-    MessageId, ProgrammingLanguage, RenderableAIError, ShellCommandDelay, SummarizationType,
-    UserQueryMode, WebSearchStatus, icons,
+    AIAgentAction, AIAgentInput, AIAgentOutputMessageType, AIAgentTextSection, AgentOutputImage,
+    AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable, AgentOutputTableRendering,
+    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, MessageId,
+    ProgrammingLanguage, RenderableAIError, SummarizationType, UserQueryMode, WebSearchStatus,
+    icons,
 };
 use crate::ai::blocklist::block::find::FindState;
 use crate::ai::blocklist::block::status_bar::BlocklistAIStatusBarAction;
@@ -99,12 +99,14 @@ use crate::terminal::view::TerminalAction;
 use crate::terminal::{self, ShellLaunchData, TerminalModel};
 use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::util::link_detection::{DetectedLinksState, add_link_detection_mouse_interactions};
 use crate::util::time_format::format_elapsed_seconds;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::CustomerType;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::ShellCommandDelay;
+use warp_core::ui::icons::Icon;
 
 pub const STATUS_ICON_SIZE_DELTA: f32 = 4.;
 pub const STATUS_FOOTER_VERTICAL_PADDING: f32 = 4.;

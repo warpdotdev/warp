@@ -17,13 +17,18 @@ use crate::workspaces::user_workspaces::TeamContext;
 #[cfg(not(target_family = "wasm"))]
 use crate::{
     ai::{
-        agent::{AIAgentAction, AIAgentActionResultType, AIAgentActionType, UploadArtifactResult},
+        agent::AIAgentAction,
         agent_sdk::artifact_upload::{FileArtifactUploadRequest, FileArtifactUploader},
         blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions},
-        paths::host_native_absolute_path,
     },
     server::server_api::ServerApiProvider,
 };
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
+#[cfg(not(target_family = "wasm"))]
+use ai::paths::host_native_absolute_path;
 
 #[cfg(not(target_family = "wasm"))]
 fn format_upload_artifact_error(err: &anyhow::Error) -> String {

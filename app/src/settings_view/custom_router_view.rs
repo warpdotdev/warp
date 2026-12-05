@@ -9,12 +9,13 @@ use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, Entity, SingletonEntity, View, ViewContext, ViewHandle};
 
 use crate::ai::custom_model_routers::{CustomModelRouter, CustomModelRouting};
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::settings::AISettings;
 use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 #[cfg(feature = "local_fs")]
 use crate::view_components::action_button::{ButtonSize, DangerSecondaryTheme, SecondaryTheme};
+use ai::llm_id::LLMId;
 use warp_core::ui::appearance::Appearance;
 #[cfg(feature = "local_fs")]
 const HEADER_BUTTON_HEIGHT: f32 = 28.;

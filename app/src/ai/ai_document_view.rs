@@ -28,8 +28,8 @@ use warpui::{
 use crate::BlocklistAIHistoryModel;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::document::ai_document_model::{
-    AIDocumentId, AIDocumentInstance, AIDocumentModel, AIDocumentModelEvent, AIDocumentSaveStatus,
-    AIDocumentUpdateSource, AIDocumentUserEditStatus, AIDocumentVersion,
+    AIDocumentInstance, AIDocumentModel, AIDocumentModelEvent, AIDocumentSaveStatus,
+    AIDocumentUpdateSource, AIDocumentUserEditStatus,
 };
 use crate::ai::document::orchestration_config_block::OrchestrationConfigBlockView;
 use crate::drive::items::WarpDriveItemId;
@@ -60,9 +60,8 @@ use crate::view_components::action_button::{
 };
 use crate::workspace::ToastStack;
 use ai_types::AIConversationId;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 
 pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(

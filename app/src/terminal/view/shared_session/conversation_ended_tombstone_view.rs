@@ -31,8 +31,6 @@ use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspace::WorkspaceAction;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Metadata collected for display in the tombstone.
 #[derive(Default)]

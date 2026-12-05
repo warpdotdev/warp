@@ -81,7 +81,7 @@ use crate::ai::chatgpt_subscription::{ChatGPTSubscriptionEvent, ChatGPTSubscript
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::geap_credentials::force_refresh_geap_credentials;
-use crate::ai::llms::{LLMId, LLMPreferences, LLMProvider, is_using_api_key_for_provider};
+use crate::ai::llms::{LLMPreferences, is_using_api_key_for_provider};
 use crate::auth::AuthStateProvider;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
@@ -112,6 +112,8 @@ use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::workspaces::workspace::{AdminEnablementSetting, CustomerType};
 use crate::{TelemetryEvent, UserWorkspaces};
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 

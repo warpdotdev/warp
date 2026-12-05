@@ -23,7 +23,6 @@ use crate::workspace::tab_group::TabGroupId;
 use crate::workspace::view::left_panel::ToolPanelView;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use warp_core::ui::theme::AnsiColorIdentifier;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppState {

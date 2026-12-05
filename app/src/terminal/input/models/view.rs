@@ -15,7 +15,7 @@ use warpui::{
 use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::ai::blocklist::block::cli_controller::{CLISubagentController, CLISubagentEvent};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::llms::{LLMId, LLMPreferences, LLMPreferencesEvent};
+use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::search::data_source::{Query, QueryFilter};
 use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::settings_view::SettingsSection;
@@ -34,6 +34,7 @@ use crate::view_components::action_button::{ActionButton, ActionButtonTheme, But
 use crate::view_components::alert::{Alert, AlertConfig};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
+use ai::llm_id::LLMId;
 use warp_features::FeatureFlag;
 
 struct ManageDefaultsTheme;

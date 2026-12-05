@@ -10,13 +10,12 @@ use cloud_object_models::{
 };
 use cloud_objects::cloud_object::ServerPermissions;
 use cloud_object_client::{
-    MockObjectClient, ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
+    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
 };
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, CreateCloudObjectResult, CreatedCloudObject,
     GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, ServerPermissions,
-    UpdateCloudObjectResult,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
@@ -29,12 +28,7 @@ use warpui::{App, Entity, ModelHandle, SingletonEntity};
 use super::QueueDependency;
 use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::cloud_object::{
-    CloudModelType, CloudObjectEventEntrypoint, CreateCloudObjectResult, CreatedCloudObject,
-    GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, ServerCreationInfo, UpdateCloudObjectResult,
-};
-use crate::cloud_object::CloudModelType;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
+    CloudModelType, };
 use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::auth::UserAuthenticationError;
@@ -44,8 +38,6 @@ use crate::server::sync_queue::{
 use crate::system::SystemStats;
 use crate::test_util::assert_eventually;
 use crate::{NetworkStatus, QueueItem, SyncQueue};
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
-
 #[derive(Default)]
 struct Events(Vec<SyncQueueEvent>);
 

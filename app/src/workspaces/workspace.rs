@@ -18,7 +18,6 @@ use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
 use crate::ai::llms::{LLMModelHost, LLMProvider, ModelsByFeature};
 use crate::auth::UserUid;
-use crate::settings::AgentModeCommandExecutionPredicate;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
 

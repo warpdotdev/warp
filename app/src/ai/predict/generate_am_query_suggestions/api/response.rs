@@ -7,8 +7,7 @@
 //! see the go schema for the source-of-truth.
 use serde::{Deserialize, Serialize};
 
-use crate::ai::agent::FileLocations;
-
+use ai::agent::FileLocations;
 /// Top-level response type for the `GenerateAMQuerySuggestions` API endpoint.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GenerateAMQuerySuggestionsResponse {

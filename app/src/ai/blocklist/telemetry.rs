@@ -12,9 +12,10 @@ use warp_core::send_telemetry_from_app_ctx;
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warpui::AppContext;
 
-use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType};
 use crate::ai::orchestration::OrchestrationConfigState;
 use ai_types::AIConversationId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::AIAgentActionResultType;
 
 #[derive(Debug, EnumDiscriminants)]
 #[strum_discriminants(derive(EnumIter))]

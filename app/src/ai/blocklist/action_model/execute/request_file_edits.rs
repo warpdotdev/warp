@@ -27,18 +27,20 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentOutputMessage,
-    AIAgentOutputMessageType, AIIdentifiers, RequestFileEditsResult,
+    AIAgentAction, AIAgentOutputMessage, AIAgentOutputMessageType, AIIdentifiers,
 };
 use crate::ai::blocklist::diff_storage::RegisteredDiffStorage;
 use crate::ai::blocklist::diff_types::{DiffSessionType, FileDiff};
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestedEditResolution};
-use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::paths::host_native_absolute_path;
 use warp_core::safe_warn;
 
 pub struct RequestFileEditsExecutor {

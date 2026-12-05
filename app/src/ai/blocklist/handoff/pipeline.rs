@@ -45,7 +45,7 @@ use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
     classify_cloud_agent_startup_error, oz_run_url, resolve_default_environment_id,
@@ -61,6 +61,7 @@ use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::CloudAmbientAgentEnvironment;
+use ai::llm_id::LLMId;
 
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";

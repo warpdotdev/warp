@@ -15,9 +15,6 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
-use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
-use crate::env_vars::{CloudEnvVarCollection, EnvVarValue};
-
 #[derive(Clone)]
 pub struct WarpDriveEnvVarCollection {
     id: CloudObjectTypeAndId,

@@ -13,16 +13,20 @@ use super::*;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::request_metadata::summarize_turn;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentInput, CancellationReason, UserQueryMode,
+    AIAgentActionResult, AIAgentInput, CancellationReason, UserQueryMode,
 };
+use ai::agent::{
+    action_result::{AIAgentActionResultType},
+};
+
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::{RequestInput, ResponseStreamId};
-use crate::ai::llms::LLMId;
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use ai::llm_id::LLMId;
 use persistence::model::ChargedUsageTotals;
 
 fn timestamp(seconds: i64) -> prost_types::Timestamp {

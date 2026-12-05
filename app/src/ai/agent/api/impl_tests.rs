@@ -8,8 +8,8 @@ use super::{
 };
 use crate::ai::agent::api::RequestParams;
 use crate::ai::blocklist::SessionContext;
-use crate::ai::llms::LLMId;
 use crate::terminal::model::session::SessionType;
+use ai::llm_id::LLMId;
 
 fn request_params_with_ask_user_question_enabled(ask_user_question_enabled: bool) -> RequestParams {
     let model = LLMId::from("test-model");

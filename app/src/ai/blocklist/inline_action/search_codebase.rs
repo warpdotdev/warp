@@ -14,7 +14,6 @@ use warpui::{
 use super::search_results_common::{
     CollapsibleSearchResultsState, render_collapsible_search_results,
 };
-use crate::ai::agent::FileContext;
 use crate::ai::agent::icons::yellow_running_icon;
 use crate::ai::blocklist::TextLocation;
 use crate::ai::blocklist::action_model::AIActionStatus;
@@ -34,6 +33,7 @@ use crate::terminal::view::RichContentLink;
 use crate::util::link_detection::{
     DetectedLinkType, DetectedLinksState, LinkLocation, detect_links,
 };
+use ai::agent::action_result::FileContext;
 
 pub enum SearchCodebaseViewEvent {
     OpenLinkTooltip {

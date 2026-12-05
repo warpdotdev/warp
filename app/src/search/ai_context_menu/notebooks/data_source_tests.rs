@@ -10,10 +10,8 @@ use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
 use crate::auth::AuthStateProvider;
-use crate::cloud_object::ServerNotebook;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::notebooks::manager::NotebookManager;
 use crate::search::ai_context_menu::notebooks::data_source::NotebookDataSource;
 use crate::search::data_source::Query;

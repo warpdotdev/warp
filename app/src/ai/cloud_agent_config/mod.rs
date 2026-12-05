@@ -2,8 +2,6 @@ pub use cloud_object_models::{AgentConfig, CloudAgentConfig, CloudAgentConfigMod
 use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision,
 };
-use cloud_object_models::{AgentConfig, CloudAgentConfig};
-
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
 use crate::server::sync_queue::QueueItem;

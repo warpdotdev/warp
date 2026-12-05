@@ -197,7 +197,6 @@ use crate::ai::connected_self_hosted_workers::{
 };
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::conversation_export::export_conversation_markdown;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::harness_availability::{
     CloudAgentStartBlocker, HarnessAvailabilityModel, cloud_agent_start_blocker,
@@ -367,13 +366,9 @@ use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::EntrypointType;
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use warp_core::channel::{Channel, ChannelState};
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 #[allow(unused_imports)]
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::{Appearance, AppearanceEvent};
-use warp_core::ui::icons::Icon;
-use warp_features::FeatureFlag;
-
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]
 pub struct InputDropTargetData {

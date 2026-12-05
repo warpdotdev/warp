@@ -17,9 +17,8 @@ use super::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
     RunAgentsPermission, WriteToPtyPermission,
 };
-use crate::ai::llms::LLMId;
-use crate::settings::AgentModeCommandExecutionPredicate;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
+use ai::llm_id::LLMId;
 
 /// Reserved key for the one required default profile.
 const DEFAULT_PROFILE_KEY: &str = "default";

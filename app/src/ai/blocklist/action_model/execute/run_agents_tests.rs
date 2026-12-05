@@ -40,7 +40,6 @@ use crate::{
 };
 use ai_types::TaskId;
 use cloud_object_models::RunAgentsPermission;
-use warp_core::ui::appearance::Appearance;
 
 struct RunAgentsTestState {
     conversation_id: AIConversationId,

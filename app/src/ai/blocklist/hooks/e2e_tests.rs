@@ -49,7 +49,7 @@ use super::test_utils::{
 use super::{HookRuntime, RunIdentity, RunSurface};
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, CancellationReason,
+    AIAgentAction, AIAgentActionResult, CancellationReason,
 };
 use crate::ai::agent_sdk::driver::hooks::{
     ConfiguredHookLocation, ConfiguredHookSource, RunHooks, write_diagnostic, write_notice,
@@ -70,6 +70,7 @@ use ai_types::AIConversationId;
 use cloud_object_models::ActionPermission;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::SourceRepo;
+use ai::agent::action_result::AIAgentActionResultType;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

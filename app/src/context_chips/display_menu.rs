@@ -45,7 +45,6 @@ use crate::view_components::copyable_text_field::{
     render_copyable_text_field,
 };
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use warp_core::ui::icons::Icon;
 
 /// Trait for items that can be displayed in a generic menu
 pub trait GenericMenuItem: Debug + 'static {

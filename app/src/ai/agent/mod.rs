@@ -23,11 +23,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cloud_object_models::SuggestedLoggingId;
-// Re-export types that were moved to the ai and ai_types crates.
-pub use ai::agent::action::*;
-pub use ai::agent::action_result::*;
+use ai::agent::action::*;
+use ai::agent::action_result::*;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-pub use ai::agent::{AIAgentCitation, FileLocations};
+use ai::agent::AIAgentCitation;
 use ai::skills::ParsedSkill;
 use ai_types::TaskId;
 use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
@@ -47,11 +46,9 @@ use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
 
 pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
 pub use self::base_user_query::BaseUserQuery;
-use super::llms::LLMId;
 use crate::TelemetryEvent;
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
-use crate::ai::skills::SkillDescriptor;
 use crate::code::editor_management::CodeSource;
 use crate::code_review::comments::{
     AttachedReviewComment as CodeReviewComment, ReviewCommentBatch,
@@ -60,6 +57,8 @@ use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::{AIApiError, DeserializationError};
 use crate::terminal::model::block::BlockId;
 use crate::terminal::shell::ShellType;
+use ai::llm_id::LLMId;
+use ai::skills::SkillDescriptor;
 use ai_types::WarpAiExecutionContext;
 
 /// A server supplied ID for a specific AI generated output.

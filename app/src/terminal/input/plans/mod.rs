@@ -7,12 +7,12 @@ use ai::document::AIDocumentId;
 pub use view::{InlinePlanMenuEvent, InlinePlanMenuView};
 use warpui::keymap::Keystroke;
 
-use crate::ai::document::ai_document_model::AIDocumentVersion;
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuRowAction, InlineMenuType,
     default_navigation_message_items,
 };
 use crate::terminal::input::message_bar::{Message, MessageItem};
+use ai::document::AIDocumentVersion;
 
 /// Action emitted when a plan is selected from the inline plan menu.
 #[derive(Clone, Debug)]

@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::*;
-use crate::ai::agent::AIAgentActionResultType;
 use ai_types::TaskId;
+use ai::agent::action_result::AIAgentActionResultType;
 
 fn make_action_result(id: &str) -> Arc<AIAgentActionResult> {
     Arc::new(AIAgentActionResult {
@@ -109,7 +109,7 @@ mod hooks {
     use warpui::App;
 
     use crate::ai::agent::{
-        AIAgentAction, AIAgentActionResultType, AIAgentActionType, CancellationReason,
+        AIAgentAction, CancellationReason,
     };
     use crate::ai::blocklist::hooks::pre_tool::{PreToolHookState, cached_state};
     use crate::ai::blocklist::hooks::test_utils::{
@@ -117,6 +117,8 @@ mod hooks {
     };
     use ai_types::AIAgentActionId;
     use ai_types::TaskId;
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::AIAgentActionResultType;
 
     fn install_hook(
         harness: &HookTestApp,

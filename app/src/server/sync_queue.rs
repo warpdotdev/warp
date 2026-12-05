@@ -17,7 +17,7 @@ use cloud_objects::cloud_object::{
     BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudObjectEventEntrypoint,
     CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
+    RevisionAndLastEditor, ServerCreationInfo, UpdateCloudObjectResult,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
@@ -34,16 +34,9 @@ use warpui::{Entity, ModelContext, RequestState, RetryOption, SingletonEntity};
 
 use super::graphql::GraphQLError;
 use super::server_api::auth::UserAuthenticationError;
-use super::server_api::object::ObjectClient;
 use crate::cloud_object::{
-    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudModelType,
-    CloudObject, CloudObjectEventEntrypoint, CreateCloudObjectResult, CreateObjectRequest,
-    GenericCloudObject, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
-    ObjectType, Owner, Revision, RevisionAndLastEditor, ServerCreationInfo,
-    UpdateCloudObjectResult,
-};
-use crate::cloud_object::{CloudModelType, CloudObject, ServerCloudObject};
-use crate::env_vars::CloudEnvVarCollectionModel;
+    CloudModelType,
+    CloudObject, };
 use crate::server::cloud_objects::update_manager::InitiatedBy;
 use cloud_object_models::CloudAIExecutionProfileModel;
 use cloud_object_models::CloudAIFactModel;

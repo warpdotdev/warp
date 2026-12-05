@@ -19,11 +19,12 @@ use super::telemetry::{
     DiffInvalidFileEvent, DiffMatchFailedEvent, MissingLineNumbersEvent,
     RequestFileEditsTelemetryEvent, V4AMatchFinishedEvent, V4AMatchOutcomes,
 };
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
-use crate::ai::paths::host_native_absolute_path;
 use crate::auth::auth_state::AuthState;
 use crate::send_telemetry_on_executor;
+use ai::agent::action::FileEdit;
+use ai::paths::host_native_absolute_path;
 use warp_core::safe_debug;
 use warp_core::safe_warn;
 

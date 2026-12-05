@@ -8,8 +8,10 @@ use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessA
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType, conversation_yaml};
+use crate::ai::agent::conversation_yaml;
 use crate::ai::blocklist::history_model::CloudConversationData;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::AIAgentActionResultType;
 
 pub struct FetchConversationExecutor;
 

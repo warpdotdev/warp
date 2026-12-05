@@ -9,7 +9,6 @@ use cloud_objects::cloud_object::{
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, SyncId};
-use cloud_object_models::{CloudScheduledAmbientAgent, ScheduledAmbientAgent};
 use futures::FutureExt;
 use futures::channel::oneshot;
 use serde_json::{Map, Value};

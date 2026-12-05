@@ -28,12 +28,14 @@ use warp_editor::multiline::AnyMultilineString;
 use warp_util::file::FileSaveError;
 use warpui::AppContext;
 
-use crate::ai::agent::{
-    AnyFileContent, FileContext, FileLocations, RequestFileEditsResult, UpdatedFileContext,
-};
 use crate::ai::blocklist::diff_types::{DiffSessionType, FileDiff};
 use crate::code::DiffResult;
 use crate::code::editor::compute_unified_diff;
+use ai::agent::FileLocations;
+use ai::agent::action_result::AnyFileContent;
+use ai::agent::action_result::FileContext;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::agent::action_result::UpdatedFileContext;
 
 const APPLY_DIFF_RESULT_CONTEXT_LINES: usize = 10;
 

@@ -11,11 +11,12 @@ use warpui::prelude::{Align, CrossAxisAlignment, Flex, MainAxisAlignment, MainAx
 use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::ai::document::ai_document_model::{AIDocument, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocument;
 use crate::search::{ItemHighlightState, SearchItem};
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::terminal::input::plans::AcceptPlan;
 use crate::util::time_format::format_approx_duration_from_now_utc;
+use ai::document::AIDocumentVersion;
 use warp_core::ui::appearance::Appearance;
 
 const ICON_SIZE: f32 = 14.;

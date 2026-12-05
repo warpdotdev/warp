@@ -43,7 +43,9 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig, InputType,
     ResponseStream, ResponseStreamId,
 };
-use crate::ai::llms::LLMId;
+use crate::ai::cloud_environments::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
 use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code_review::comments::{
@@ -101,10 +103,7 @@ use crate::workspaces::workspace::ChargeUnit;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
-use cloud_object_models::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
-use warp_features::FeatureFlag;
+use ai::llm_id::LLMId;
 
 fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView> {
     let tips_model = app.add_model(|_| Default::default());

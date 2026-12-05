@@ -36,7 +36,6 @@ use crate::ai::ambient_agents::{
 };
 use crate::ai::blocklist::ResponseStreamId;
 use crate::ai::blocklist::controller::RequestInput;
-use crate::ai::llms::LLMId;
 use crate::auth::AuthStateProvider;
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::persistence::ModelEvent;
@@ -51,12 +50,7 @@ use crate::test_util::settings::{
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use persistence::model::{
-    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
-    PersistedAutoexecuteMode,
-};
-use warp_features::FeatureFlag;
-
+use ai::llm_id::LLMId;
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
     query_text: &str,
@@ -4343,7 +4337,6 @@ fn hydrate_remote_child_placeholder_with_cloud_transcript_preserves_placeholder_
     use crate::ai::agent::conversation::AIConversation;
     use crate::test_util::ai_agent_tasks::create_api_task;
     use ai_types::AmbientAgentTaskId;
-    use persistence::model::AgentConversationData;
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);

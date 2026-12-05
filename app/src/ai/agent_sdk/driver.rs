@@ -39,9 +39,8 @@ use warpui::{
 
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
-    AIAgentActionResultType, AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
-    BaseUserQuery, CancellationReason, FinishedAIAgentOutput, RenderableAIError,
-    RequestFileEditsResult, TransientNetworkErrorKind,
+    AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, BaseUserQuery,
+    CancellationReason, FinishedAIAgentOutput, RenderableAIError, TransientNetworkErrorKind,
 };
 use crate::ai::agent_sdk::driver::harness::exit_escalation::{
     ExitEscalation, ExitEscalationAction, ExitEscalationEvent, driver_result_after_harness_run,
@@ -79,7 +78,7 @@ use crate::ai::blocklist::{
 };
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::auth::AuthStateProvider;
 use crate::auth::credentials::Credentials;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
@@ -106,7 +105,9 @@ use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_object_models::HarnessModelConfig;
-use warp_core::send_telemetry_from_app_ctx;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::llm_id::LLMId;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

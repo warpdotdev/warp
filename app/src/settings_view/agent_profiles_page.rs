@@ -61,9 +61,8 @@ use crate::ai::execution_profiles::profiles::{
 use crate::ai::execution_profiles::{
     AIExecutionProfileAppExt, ExecutionProfileId, long_context_pricing_warning_title,
 };
-use crate::ai::llms::{LLMContextWindow, LLMId, LLMPreferences, LLMPreferencesEvent};
+use crate::ai::llms::{LLMContextWindow, LLMPreferences, LLMPreferencesEvent};
 use crate::ai::mcp::TemplatableMCPServerManager;
-use crate::ai::paths::host_native_absolute_path;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
@@ -87,10 +86,8 @@ use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWor
 use crate::{TelemetryEvent, UserWorkspaces};
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::{AIExecutionProfile, ActionPermission, WriteToPtyPermission};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
+use ai::llm_id::LLMId;
+use ai::paths::host_native_absolute_path;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

@@ -12,7 +12,6 @@ use crate::integration_testing::terminal::util::ExpectedOutput;
 use crate::integration_testing::view_getters::{notebook_view, terminal_view};
 use crate::notebooks::notebook::NotebookView;
 use crate::pane_group::PaneGroup;
-use crate::settings::{CloudPreferenceModel, Preference};
 
 /// Asserts that the notebook in the given pane has the expected Markdown content.
 pub fn assert_notebook_contents(

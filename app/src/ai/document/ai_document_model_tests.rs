@@ -12,14 +12,8 @@ use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{
-    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
-};
 use crate::test_util::settings::initialize_settings_for_tests;
 use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-
 fn initialize_app_for_ai_document_tests(app: &mut App) {
     initialize_settings_for_tests(app);
     app.add_singleton_model(|_| Appearance::mock());

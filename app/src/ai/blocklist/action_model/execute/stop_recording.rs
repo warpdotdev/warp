@@ -7,21 +7,18 @@ use warpui::SingletonEntity;
 use warpui::{Entity, ModelContext};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::AIAgentActionType;
 use crate::ai::blocklist::action_model::recording_controller::video_recording_enabled;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::{
-    agent::AIAgentActionResultType,
-    blocklist::{
-        BlocklistAIHistoryModel,
-        action_model::{
-            RecordingTelemetryEvent,
-            recording_controller::{RecordingController, StopRecordingControllerError},
-            recording_finalize::{FinalizeReason, finalize_recording_by_id},
-        },
+use crate::ai::blocklist::{
+    BlocklistAIHistoryModel,
+    action_model::{
+        RecordingTelemetryEvent,
+        recording_controller::{RecordingController, StopRecordingControllerError},
+        recording_finalize::{FinalizeReason, finalize_recording_by_id},
     },
 };
+use ai::agent::action::AIAgentActionType;
 #[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::AIAgentActionResultType;
 use warp_core::send_telemetry_from_ctx;
 
 pub struct StopRecordingExecutor;

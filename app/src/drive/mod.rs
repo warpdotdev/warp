@@ -29,8 +29,6 @@ use warpui::AppContext;
 
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::view::{CloudViewModel, UpdateTimestamp};
-use crate::cloud_object::{CloudObject, ObjectType};
-
 type SortByComparator<'a> = dyn FnMut(&&dyn CloudObject, &&dyn CloudObject) -> Ordering + 'a;
 
 #[derive(Debug, Clone, Eq, PartialEq, Default)]

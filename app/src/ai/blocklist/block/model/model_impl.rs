@@ -14,9 +14,9 @@ use crate::ai::agent::{
 };
 use crate::ai::blocklist::history_model;
 use crate::ai::blocklist::model::{AIRequestType, PassiveRequestType};
-use crate::ai::llms::LLMId;
 use crate::util::time_format::is_trustworthy_message_timestamp;
 use ai_types::AIConversationId;
+use ai::llm_id::LLMId;
 
 /// Standard [`AIBlock`] impl for live outputs corresponding to an `OutputStream`.
 pub struct AIBlockModelImpl<V> {

@@ -21,10 +21,11 @@ use super::{
     AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, ExecutionProfileId,
     ExecutionProfilesConfig, WriteToPtyPermission,
 };
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::auth::AuthStateProvider;
+use ai::llm_id::LLMId;
 // The auth-completion trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -40,7 +41,6 @@ use crate::settings::{AISettings, AISettingsChangedEvent, ExecutionProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{CloudModel, LaunchMode, TelemetryEvent};
 use cloud_object_models::AgentModeCommandExecutionPredicate;
-use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]
 pub struct AIExecutionProfileInfo {

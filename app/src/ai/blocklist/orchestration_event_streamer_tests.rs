@@ -22,12 +22,12 @@ use crate::ai::agent_events::{
     AgentEventConsumerControlFlow, DEFAULT_AGENT_EVENT_RECONNECT_BACKOFF_STEPS,
     agent_event_backoff, agent_event_failures_exceeded_threshold,
 };
-use crate::ai::llms::LLMId;
 use crate::persistence::ModelEvent;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::MockAIClient;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use ai::llm_id::LLMId;
 
 #[test]
 fn sse_backoff_escalates_then_caps() {
@@ -942,8 +942,6 @@ fn ai_conversation_new_restored_preserves_last_event_sequence() {
     use crate::ai::agent::conversation::AIConversation;
     use ai_types::AIConversationId;
     use persistence::model::AgentConversationData;
-
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
 
     let task = api::Task {
         id: "root".to_string(),

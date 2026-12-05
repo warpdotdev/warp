@@ -18,7 +18,7 @@ use crate::ai::agent::{
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::{BlocklistAIContextModel, SessionContext};
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel};
+use crate::ai::document::ai_document_model::{AIDocumentModel};
 use crate::ai::skills::list_skills_if_changed;
 use crate::cloud_object::model::generic_string_model::CloudStringObject;
 use crate::cloud_object::model::persistence::CloudModel;
@@ -29,6 +29,7 @@ use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::active_session::ActiveSession;
 use ai_types::AIConversationId;
 use cloud_object_models::CloudAIFactModel;
+use ai::document::AIDocumentId;
 
 lazy_static! {
     // Regex to match <block:[block_id]> patterns

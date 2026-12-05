@@ -15,10 +15,11 @@ use warpui::r#async::BoxFuture;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::diff_application::{DiffApplicationError, FileReadResult, apply_edits};
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
 use crate::auth::AuthStateProvider;
 use crate::terminal::model::session::active_session::ActiveSession;
+use ai::agent::action::FileEdit;
 
 /// Entity submodel that encapsulates filesystem access for diff application.
 ///

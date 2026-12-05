@@ -13,7 +13,7 @@ use warp_multi_agent_api::response_event;
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_output};
+use crate::ai::agent::api::{self, generate_multi_agent_output};
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
 use crate::network::NetworkStatus;
 use crate::server::retry_strategies::backoff_after_attempts;
@@ -22,6 +22,7 @@ use crate::server::team_scope::RequestTeamScope;
 #[cfg(test)]
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
 use ai_types::AIConversationId;
+use ai::agent::convert::ConvertToAPITypeError;
 use warp_core::send_telemetry_from_ctx;
 
 /// Maximum number of recovery attempts spent on one request before the failure is
@@ -582,8 +583,9 @@ impl ResponseStream {
             use ::ai::api_keys::{ApiKeyManager, GeapRefreshOutcome, GrokRefreshOutcome};
             use warpui::r#async::FutureExt as _;
 
-            use crate::ai::llms::{LLMModelHost, LLMPreferences, LLMProvider};
+            use crate::ai::llms::{LLMModelHost, LLMPreferences};
             use crate::workspaces::user_workspaces::UserWorkspaces;
+            use ai::llm_provider::LLMProvider;
 
             // Only touch the Grok token for requests that actually use the Grok
             // subscription. The subscription is the only client-side source of

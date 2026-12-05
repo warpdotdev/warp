@@ -11,8 +11,6 @@ use lazy_static::lazy_static;
 use regex::Regex;
 use string_offset::{ByteOffset, CharCounter, CharOffset};
 
-use super::workflow::{ArgumentType, Workflow};
-
 lazy_static! {
     /// Regex for escaped arguments in workflow command.
     static ref ESCAPED_ARGUMENTS_PATTERN: Regex = Regex::new(r"\{\{\{([^{}]+)\}\}\}").expect("Escaped argument regex should be valid.");

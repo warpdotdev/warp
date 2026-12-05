@@ -1833,11 +1833,12 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
     use ai::hooks::{HookRegistry, PermissionDecision, PermissionFloors, WarpPermissionResult};
     use warp_multi_agent_api as api;
 
-    use crate::ai::agent::{AIAgentActionResult, AIAgentActionResultType};
+    use crate::ai::agent::AIAgentActionResult;
     use crate::ai::blocklist::hooks::test_utils::{hook_test_app, shell_action};
     use crate::ai::blocklist::hooks::{HookRuntime, pre_tool};
     use crate::process_environment::InitialProcessEnvironment;
     use crate::test_util::terminal::add_window_with_terminal;
+    use ai::agent::action_result::AIAgentActionResultType;
 
     App::test((), |mut app| async move {
         let harness = hook_test_app(&mut app);

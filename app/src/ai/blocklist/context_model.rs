@@ -20,11 +20,8 @@ use crate::ai::agent::conversation::{
     AIConversation, AIConversationAutoexecuteMode, ConversationStatus,
 };
 use crate::ai::agent::todos::AIAgentTodoList;
-use crate::ai::agent::{
-    AIAgentAttachment, AIAgentContext, AnyFileContent, FileContext, ImageContext,
-};
+use crate::ai::agent::{AIAgentAttachment, AIAgentContext, ImageContext};
 use crate::ai::block_context::BlockContext;
-use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::ai::outline::RepoOutlines;
 use crate::code_review::github_repo_model::GitHubRepoModel;
@@ -36,6 +33,9 @@ use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
 use ai_types::AIConversationId;
+use ai::agent::action_result::AnyFileContent;
+use ai::agent::action_result::FileContext;
+use ai::document::AIDocumentId;
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]

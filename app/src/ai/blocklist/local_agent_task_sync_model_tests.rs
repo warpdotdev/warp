@@ -18,7 +18,7 @@ use crate::ai::agent::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutputStatus, FinishedAIAgentOutput,
     RenderableAIError, TransientNetworkErrorKind,
 };
-use crate::ai::llms::LLMId;
+
 use crate::server::server_api::ai::{AIClient, MockAIClient, TaskStatusUpdate};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::parse_event;
@@ -28,6 +28,7 @@ use crate::terminal::cli_agent_sessions::{
 };
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use ai::llm_id::LLMId;
 
 /// Helper to assert a (state, Option<TaskStatusUpdate>) tuple.
 fn assert_update(

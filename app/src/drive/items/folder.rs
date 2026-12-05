@@ -12,8 +12,6 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::drive::index::DriveIndexAction;
-use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
-
 #[derive(Clone)]
 pub struct WarpDriveFolder {
     id: CloudObjectTypeAndId,

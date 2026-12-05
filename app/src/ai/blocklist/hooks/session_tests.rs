@@ -15,8 +15,7 @@ use crate::ai::blocklist::hooks::test_utils::{
     let_background_work_settle, settle,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, RequestInput, ResponseStreamId};
-use crate::ai::llms::LLMId;
-
+use ai::llm_id::LLMId;
 fn session_binding() -> DeclaredBinding {
     test_binding(
         test_source_id("session"),

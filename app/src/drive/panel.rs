@@ -24,14 +24,9 @@ use super::drive_helpers::{
 };
 use super::index::{DriveIndex, DriveIndexAction, DriveIndexEvent};
 use super::items::WarpDriveItemId;
-use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType, Owner, Space,
-};
-use crate::env_vars::CloudEnvVarCollection;
 use crate::env_vars::manager::EnvVarCollectionSource;
 use crate::notebooks::manager::NotebookSource;
 use crate::server::cloud_objects::update_manager::{InitiatedBy, UpdateManager};
@@ -40,6 +35,7 @@ use crate::workflows::WorkflowViewMode;
 use crate::workflows::manager::WorkflowOpenSource;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::CloudAIFactModel;
+use ai::document::AIDocumentId;
 
 pub const MIN_SIDEBAR_WIDTH: f32 = 250.;
 pub const MAX_SIDEBAR_WIDTH_RATIO: f32 = 0.75;

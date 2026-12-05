@@ -48,8 +48,8 @@ use super::view_impl::output::are_all_text_sections_empty;
 use super::{EmbeddedCodeEditorView, SecretRedactionState, TableSectionHandles};
 use crate::ai::agent::icons::yellow_stop_icon;
 use crate::ai::agent::{
-    AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentPtyWriteMode,
-    AIAgentText, AIAgentTextSection, CancellationReason, ProgrammingLanguage, WebSearchStatus,
+    AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentText, AIAgentTextSection,
+    CancellationReason, ProgrammingLanguage, WebSearchStatus,
 };
 use crate::ai::blocklist::block::TextLocation;
 use crate::ai::blocklist::block::view_impl::common::{
@@ -94,6 +94,8 @@ use crate::workspace::WorkspaceAction;
 use crate::{BlocklistAIHistoryModel, ToastStack};
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentPtyWriteMode;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::icons::Icon;
 const MENU_WIDTH: f32 = 200.0;

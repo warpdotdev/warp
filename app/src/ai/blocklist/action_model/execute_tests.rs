@@ -105,7 +105,8 @@ mod read_file_failures {
     use tempfile::TempDir;
 
     use super::super::{describe_failed_files, read_local_file_context};
-    use crate::ai::agent::{FileLocations, ReadFilesFailedFile};
+    use ai::agent::FileLocations;
+    use ai::agent::action_result::ReadFilesFailedFile;
 
     fn write_file(dir: &TempDir, name: &str, contents: &[u8]) -> String {
         let path = dir.path().join(name);
@@ -244,7 +245,7 @@ mod hooks {
         BlocklistAIActionExecutor, BlocklistAIActionExecutorEvent, NotExecutedReason,
         TryExecuteResult,
     };
-    use crate::ai::agent::{AIAgentAction, AIAgentActionResult, AIAgentActionResultType};
+    use crate::ai::agent::{AIAgentAction, AIAgentActionResult};
     use crate::ai::blocklist::RecordingController;
     use crate::ai::blocklist::hooks::pre_tool::{PreToolHookState, cached_state};
     use crate::ai::blocklist::hooks::test_utils::{
@@ -256,6 +257,7 @@ mod hooks {
     use crate::terminal::model::terminal_model::TerminalModel;
     use crate::workspaces::user_workspaces::UserWorkspaces;
     use ai_types::AIConversationId;
+    use ai::agent::action_result::AIAgentActionResultType;
 
     /// Executor events in the order they were emitted, reduced to strings so sequences can be
     /// compared across runs.

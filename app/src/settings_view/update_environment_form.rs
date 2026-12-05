@@ -50,8 +50,6 @@ use crate::view_components::{
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::{AmbientAgentEnvironment, GithubRepo};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const SUBMIT_BUTTON_FOCUSED: &str = "SubmitButtonFocused";
 

@@ -62,7 +62,7 @@ use warpui_extras::user_preferences;
 use super::*;
 use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
 use crate::ai::llms::{
-    AvailableLLMs, LLMInfo, LLMModelHost, LLMProvider, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
+    AvailableLLMs, LLMInfo, LLMModelHost, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
 };
 use crate::auth::AuthManager;
 use crate::cloud_object::CloudObject;
@@ -90,7 +90,7 @@ use crate::workspaces::workspace::{
 };
 use cloud_object_models::ActionPermission;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
-use warp_features::FeatureFlag;
+use ai::llm_provider::LLMProvider;
 
 #[derive(Default)]
 struct CachedResources {

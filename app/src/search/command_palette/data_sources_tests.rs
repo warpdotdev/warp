@@ -20,10 +20,6 @@ use super::*;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::persistence::{CloudModel, UpdateSource};
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    Owner, Revision, ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions,
-};
-use crate::cloud_object::{ServerNotebook, ServerWorkflow};
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
 use crate::search::data_source::Query;

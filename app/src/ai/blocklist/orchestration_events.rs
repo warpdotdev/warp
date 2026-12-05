@@ -9,12 +9,11 @@ use super::history_model::{
 };
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
-    AIAgentExchangeId, AIAgentInput, AIAgentOutputMessageType, LifecycleEventType,
-    ReceivedMessageInput,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutputMessageType, ReceivedMessageInput,
 };
 use ai_types::AIConversationId;
 use ai_types::TaskId;
-
+use ai::agent::action::LifecycleEventType;
 const MAX_RETRY_ATTEMPTS: i32 = 3;
 const MAX_PENDING_LIFECYCLE_EVENTS_PER_TARGET: usize = 200;
 

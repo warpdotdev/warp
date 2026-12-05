@@ -18,7 +18,7 @@ use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonE
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::blocklist::block::cli_controller::{CLISubagentController, CLISubagentEvent};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::skills::{SkillDescriptor, SkillManager};
+use crate::ai::skills::SkillManager;
 use crate::search::slash_command_menu::fuzzy_match::SlashCommandFuzzyMatchResult;
 use crate::search::slash_command_menu::static_commands::{Availability, commands};
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
@@ -38,6 +38,7 @@ use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessi
 use crate::workspaces::user_workspaces::{
     TeamContext, TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
 };
+use ai::skills::SkillDescriptor;
 
 /// Event emitted when the set of active slash commands changes.
 #[derive(Debug, Clone, Copy)]

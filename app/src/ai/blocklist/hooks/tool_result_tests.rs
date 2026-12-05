@@ -8,8 +8,8 @@ use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::*;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest,
-};
+    AIAgentActionResult, };
+use ai::agent::action::{AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest};
 use crate::ai::blocklist::hooks::test_utils::{
     HookTestApp, action_model, hook_test_app, init_project_action, read_nothing_action, settle,
     shell_action,

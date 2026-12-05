@@ -42,8 +42,6 @@ use crate::terminal::input::decorations::{
     ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
 use crate::util::bindings::CustomAction;
-use crate::workflows::{CloudWorkflow, WorkflowId};
-
 #[derive(Default)]
 struct MouseStateHandles {
     insert_button_state: MouseStateHandle,

@@ -9,9 +9,9 @@ use warp_errors::report_error;
 use warpui::r#async::FutureExt as WarpFutureExt;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentModelEvent};
+use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use ai_types::AIConversationId;
-
+use ai::document::AIDocumentId;
 /// Bounded wait per plan so a failed or slow publication cannot stall callers
 /// indefinitely.
 const PLAN_PUBLICATION_TIMEOUT: Duration = Duration::from_secs(30);

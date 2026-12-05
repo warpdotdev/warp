@@ -19,8 +19,9 @@ use api::request::settings::custom_model_routers as proto;
 use serde::{Deserialize, Serialize};
 use warp_multi_agent_api as api;
 
-use super::llms::{LLMContextWindow, LLMId, LLMInfo, LLMProvider, LLMUsageMetadata};
-
+use super::llms::{LLMContextWindow, LLMInfo, LLMUsageMetadata};
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 /// The shared `config_key` namespace prefix for all custom model routers.
 /// Both local (YAML-authored) and cloud/team (server-synced) routers live under
 /// this prefix: local routers use `custom-router:local:` and cloud/team routers

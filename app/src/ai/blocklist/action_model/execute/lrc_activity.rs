@@ -21,9 +21,11 @@ use instant::Instant;
 use parking_lot::{FairMutex, Mutex};
 
 use self::sampler::Sampler;
-use crate::ai::agent::{LrcActivity, LrcProcessActivity, LrcProcessState};
 use crate::terminal::TerminalModel;
 use crate::terminal::model::block::BlockId;
+use ai::agent::action_result::LrcActivity;
+use ai::agent::action_result::LrcProcessActivity;
+use ai::agent::action_result::LrcProcessState;
 
 /// How often liveness signals are sampled while a monitored command is active.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);

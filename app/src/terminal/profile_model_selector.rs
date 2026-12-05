@@ -48,8 +48,8 @@ use crate::ai::harness_availability::{
     HarnessAvailabilityEvent, HarnessAvailabilityModel, HarnessModelInfo,
 };
 use crate::ai::llms::{
-    ByoKeySource, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, LLMSpec,
-    byo_key_source_for_model, dedupe_model_display_names, is_model_allowed_for_scope,
+    ByoKeySource, LLMInfo, LLMPreferences, LLMPreferencesEvent, LLMSpec, byo_key_source_for_model,
+    dedupe_model_display_names, is_model_allowed_for_scope,
     is_using_chatgpt_subscription_for_model, should_show_key_icon_for_model,
 };
 use crate::cloud_object::model::generic_string_model::StringModel;
@@ -67,6 +67,7 @@ use crate::view_components::action_button::{
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspaces};
+use ai::llm_id::LLMId;
 use warp_core::ui::appearance::Appearance;
 
 const MENU_WIDTH: f32 = 280.;

@@ -1,3 +1,7 @@
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::{AIAgentActionResultType, CallMCPToolResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]
@@ -16,9 +20,7 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::{
     TelemetryEvent,
     ai::{
-        agent::{AIAgentAction, AIAgentActionResultType, CallMCPToolResult},
-        blocklist::{BlocklistAIPermissions, action_model::AIAgentActionType},
-        mcp::TemplatableMCPServerManager,
+        agent::AIAgentAction, blocklist::BlocklistAIPermissions, mcp::TemplatableMCPServerManager,
     },
 };
 #[cfg(not(target_family = "wasm"))]

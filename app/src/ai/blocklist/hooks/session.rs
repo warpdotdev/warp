@@ -20,9 +20,9 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 use super::envelope::{EnvelopeSite, envelope_for_session_start};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::llms::LLMId;
 use crate::terminal::model::session::active_session::ActiveSession;
 use ai_types::AIConversationId;
+use ai::llm_id::LLMId;
 
 /// The variables a conversation's `session.start` hooks set.
 pub(crate) type SessionEnv = Vec<(String, String)>;

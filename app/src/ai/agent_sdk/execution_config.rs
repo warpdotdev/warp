@@ -23,8 +23,6 @@ use crate::ai::cloud_environments::{
     AwsProviderConfig, GcpProviderConfig, ProvidersConfig, SourceRepo,
 };
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
-use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig, SourceRepo};
-
 pub(super) fn team_scope(team_id: Option<&cynic::Id>) -> anyhow::Result<HeadlessTeamScope> {
     match team_id {
         Some(team_id) => Ok(HeadlessTeamScope::Team(

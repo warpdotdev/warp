@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cloud_object_models::{CloudPreference, CloudPreferenceModel, JsonSerializer, Preference};
-use cloud_object_models::JsonSerializer;
 use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
 use cloud_objects::ids::ClientId;
 use settings::{RespectUserSyncSetting, SyncToCloud};

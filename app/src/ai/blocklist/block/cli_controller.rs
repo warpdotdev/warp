@@ -10,10 +10,7 @@ use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonE
 
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::{
-    AIAgentActionResultType, AIAgentContext, CancellationReason, ReadShellCommandOutputResult,
-    RequestCommandOutputResult, TransferShellCommandControlToUserResult,
-    WriteToLongRunningShellCommandResult,
-};
+    AIAgentContext, CancellationReason, };
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewEntryOrigin};
 use crate::ai::blocklist::context_model::block_context_from_terminal_model;
 use crate::ai::blocklist::{
@@ -27,6 +24,11 @@ use crate::workspaces::user_workspaces::TeamContext;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::ReadShellCommandOutputResult;
+use ai::agent::action_result::RequestCommandOutputResult;
+use ai::agent::action_result::TransferShellCommandControlToUserResult;
+use ai::agent::action_result::WriteToLongRunningShellCommandResult;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum UserTakeOverReason {

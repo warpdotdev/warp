@@ -10,9 +10,10 @@ use warp_core::telemetry::TelemetryEvent;
 use warpui::App;
 
 use super::*;
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
 use crate::auth::auth_state::AuthState;
+use ai::agent::action::FileEdit;
 
 fn update_deltas(diff: &AIRequestedCodeDiff) -> &[DiffDelta] {
     match &diff.diff_type {

@@ -28,9 +28,8 @@ use crate::ai::execution_profiles::profiles::{
 };
 use crate::ai::execution_profiles::{AIExecutionProfileAppExt as _, ExecutionProfileId};
 use crate::ai::llms::{
-    DisableReason, LLMContextWindow, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent,
+    DisableReason, LLMContextWindow, LLMInfo, LLMPreferences, LLMPreferencesEvent,
 };
-use crate::ai::paths::host_native_absolute_path;
 use crate::editor::{
     EditorView, Event as EditorEvent, InteractionState, SingleLineEditorOptions, TextOptions,
 };
@@ -53,6 +52,8 @@ use cloud_object_models::{
     AIExecutionProfile, ActionPermission, RunAgentsPermission, WriteToPtyPermission,
 };
 use warp_core::ui::icons::Icon;
+use ai::llm_id::LLMId;
+use ai::paths::host_native_absolute_path;
 
 const MODEL_MENU_WIDTH: f32 = 250.;
 

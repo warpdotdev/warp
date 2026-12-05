@@ -9,15 +9,14 @@ use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::{
-    AIAgentAttachment, AnyFileContent, CancellationReason, FileContext, ImageContext,
-    ResolvedRunPrompt,
-};
+use crate::ai::agent::{AIAgentAttachment, CancellationReason, ImageContext, ResolvedRunPrompt};
 use crate::ai::blocklist::hooks::test_utils::{
     controller_harness, conversation_status, exchange_count, hook_test_app,
     let_background_work_settle, settle,
 };
 use crate::ai::blocklist::{BlocklistAIControllerEvent, BlocklistAIHistoryModel};
+use ai::agent::action_result::AnyFileContent;
+use ai::agent::action_result::FileContext;
 
 fn prompt_binding() -> DeclaredBinding {
     test_binding(

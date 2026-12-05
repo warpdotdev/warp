@@ -34,16 +34,34 @@ pub use crate::ai::agent::conversation::{
 };
 pub use crate::ai::agent::todos::AIAgentTodoList;
 pub use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType, AIAgentContext,
-    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType,
-    AIAgentPtyWriteMode, AIAgentText, AIAgentTextSection, AIAgentTodo, AIAgentTodoId,
-    AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable,
-    AskUserQuestionResult, CancellationReason, ChatGPTSubscriptionErrorAction,
-    ChatGPTSubscriptionErrorActionKind, FileGlobV2Result, GrepResult, ImageContext, MessageId,
-    ReceivedMessageDisplay, RenderableAIError, RequestCommandOutputResult,
-    RunAgentsAgentOutcomeKind, RunAgentsResult, SearchCodebaseFailureReason, SearchCodebaseResult,
-    ServerOutputId, Shared, ShellCommandDelay, StartAgentExecutionMode, StopRecordingResult,
-    SuggestNewConversationResult, SummarizationType, TodoOperation, UserQueryMode,
+    AIAgentAction,
+    AIAgentActionResult,
+    AIAgentContext,
+    AIAgentExchangeId,
+    AIAgentInput,
+    AIAgentOutput,
+    AIAgentOutputMessage,
+    AIAgentOutputMessageType,
+    AIAgentText,
+    AIAgentTextSection,
+    AIAgentTodo,
+    AIAgentTodoId,
+    AgentOutputImage,
+    AgentOutputImageLayout,
+    AgentOutputMermaidDiagram,
+    AgentOutputTable,
+    CancellationReason,
+    ChatGPTSubscriptionErrorAction,
+    ChatGPTSubscriptionErrorActionKind,
+    ImageContext,
+    MessageId,
+    ReceivedMessageDisplay,
+    RenderableAIError,
+    ServerOutputId,
+    Shared,
+    SummarizationType,
+    TodoOperation,
+    UserQueryMode,
 };
 pub use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationListEntryState,
@@ -145,7 +163,7 @@ pub use crate::ai::harness_availability::{
     HarnessAvailabilityModel, HarnessModelInfo,
 };
 pub use crate::ai::llms::{
-    LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, should_show_bedrock_icon_for_model,
+    LLMInfo, LLMPreferences, LLMPreferencesEvent, should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
 pub use crate::ai::orchestration::{
@@ -163,7 +181,7 @@ pub use crate::ai::orchestration::{
     resolve_default_host_slug, should_show_auth_secret_picker,
 };
 pub use crate::ai::request_usage_model::{AIRequestUsageModel, BonusGrantType};
-pub use crate::ai::skills::{SkillManager, SkillManagerEvent, SkillReference};
+pub use crate::ai::skills::{SkillManager, SkillManagerEvent};
 #[cfg(not(target_family = "wasm"))]
 pub use crate::ai::tui_api_keys::notify_tui_api_keys_changed;
 pub use crate::auth::AuthStateProvider;
@@ -290,6 +308,17 @@ pub use crate::workspaces::workspace::{
     AiCreditsUsageAndCostType, ChargeUnit, UsageVisibilityGranularity,
 };
 pub use cloud_object_models::AgentConfigSnapshot;
+pub use ::ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode, ShellCommandDelay};
+pub use ::ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionResult, FileGlobV2Result, GrepResult,
+    RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult, StopRecordingResult,
+    SuggestNewConversationResult,
+};
+pub use ai::agent::action::StartAgentExecutionMode;
+pub use ai::agent::action_result::SearchCodebaseFailureReason;
+pub use ai::agent::action_result::SearchCodebaseResult;
+pub use ai::llm_id::LLMId;
+pub use ai::skills::SkillReference;
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

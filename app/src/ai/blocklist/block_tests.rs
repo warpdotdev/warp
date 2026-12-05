@@ -18,7 +18,6 @@ use super::{
     received_message_collapsible_id, recording_artifact_view_url,
     user_avatar_info_for_conversation_creator,
 };
-use crate::ai::agent::{AIAgentActionType, StartAgentExecutionMode};
 use crate::ai::blocklist::action_model::{
     compose_run_agents_child_prompt, run_agents_to_start_agent_mode,
 };
@@ -27,9 +26,10 @@ use crate::auth::UserUid;
 use crate::code::editor_management::CodeSource;
 use crate::settings::{AISettings, OrchestrationMessageDisplayMode};
 use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::{UserProfiles};
 use ai_types::AmbientAgentTaskId;
-use crate::workspaces::user_profiles::UserProfiles;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::StartAgentExecutionMode;
 
 #[test]
 fn reasoning_auto_collapses_when_user_has_not_manually_toggled() {

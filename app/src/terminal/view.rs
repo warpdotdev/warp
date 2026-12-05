@@ -19,10 +19,13 @@ pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 pub(crate) mod init_environment;
 mod init_project;
 use cloud_object_models::{CloudEnvVarCollection, EnvVar, Workflow};
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestFileEditsResult;
 pub use init_project::{
     InitActionResult, InitProjectModel, InitProjectModelEvent, InitStepBlock, InitStepKind,
     ProjectScopedRulesResult,
 };
+use warp_core::ui::theme::WarpTheme;
 use onboarding::callout::{FinalState, OnboardingCalloutViewEvent, OnboardingQuery};
 use onboarding::{OnboardingCalloutView, OnboardingKeybindings};
 use repo_metadata::CanonicalizedPath;
@@ -150,7 +153,6 @@ use warp_core::semantic_selection::SemanticSelection;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 use warp_core::ui::color::darken;
 use warp_core::ui::icons::{self};
-use warp_core::ui::theme::WarpTheme;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_core::{safe_error, safe_warn, send_telemetry_from_ctx};
 use warp_errors::{report_error, report_if_error};
@@ -226,11 +228,7 @@ use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::todos::popup::{AgentTodosPopupEvent, AgentTodosPopupView};
 use crate::ai::agent::{
-    AIAgentActionType, AIAgentCitation, AIAgentContext, AIAgentExchangeId, AIAgentInput,
-    AIAgentOutputStatus, AIAgentPtyWriteMode, AIAgentTextSection, AgentReviewCommentBatch,
-    CancellationReason, FileLocations, FinishedAIAgentOutput, PassiveCodeDiffEntry,
-    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, ServerOutputId,
-    ShellCommandCompletedTrigger,
+    AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTextSection, AgentReviewCommentBatch, CancellationReason, FinishedAIAgentOutput, PassiveCodeDiffEntry, PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, ServerOutputId, ShellCommandCompletedTrigger,
 };
 #[cfg(feature = "local_fs")]
 use crate::ai::agent::{CurrentHead, DiffBase};
@@ -293,11 +291,11 @@ use crate::ai::blocklist::{
 };
 use crate::ai::conversation_details_panel::ConversationDetailsPanelEvent;
 use crate::ai::conversation_utils;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-use crate::ai::llms::{LLMId, LLMModelHost, LLMPreferences};
+use crate::ai::llms::{LLMModelHost, LLMPreferences};
 use crate::ai::loading::shimmering_warp_loading_text;
 #[cfg(feature = "local_fs")]
 use crate::ai::persisted_workspace::PersistedWorkspace;
@@ -562,21 +560,18 @@ use crate::workspace::{
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{ChargeUnit, CustomerType};
 use crate::{
-    AIAgentActionResultType, AIRequestUsageModel, ActiveSession as WindowActiveSession,
-    send_telemetry_sync_from_ctx,
+    AIRequestUsageModel, ActiveSession as WindowActiveSession, send_telemetry_sync_from_ctx,
 };
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use warp_core::safe_error;
-use warp_core::safe_warn;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::{Appearance, AppearanceEvent};
-use warp_core::ui::color::darken;
-use warp_core::ui::icons::{self};
-use warp_core::ui::theme::WarpTheme;
-use warp_features::FeatureFlag;
-
+use ai::agent::AIAgentCitation;
+use ai::agent::FileLocations;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentPtyWriteMode;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
+use ai::llm_id::LLMId;
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from
@@ -7731,7 +7726,7 @@ impl TerminalView {
                 // Auto-open code review pane on first accepted file edits
                 if let Some(result) = action_result
                     && let AIAgentActionResultType::RequestFileEdits(
-                        crate::ai::agent::RequestFileEditsResult::Success { .. },
+                        RequestFileEditsResult::Success { .. },
                     ) = &result.result
                 {
                     let history_model = BlocklistAIHistoryModel::handle(ctx);
@@ -24046,12 +24041,11 @@ impl TerminalView {
         };
 
         use crate::ai::agent::{
-            AIAgentAction, AIAgentActionType, AIAgentOutput, AIAgentOutputMessage, AIAgentText,
-            AIAgentTextSection, MessageId,
+            AIAgentAction, AIAgentOutput, AIAgentOutputMessage, AIAgentText, AIAgentTextSection, MessageId,
         };
         use ai_types::AIAgentActionId;
         use ai_types::TaskId;
-
+        use ai::agent::action::AIAgentActionType;
         let request = RunAgentsRequest {
             delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),

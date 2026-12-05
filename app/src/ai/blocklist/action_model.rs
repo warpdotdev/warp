@@ -58,9 +58,7 @@ use super::BlocklistAIHistoryModel;
 use crate::TelemetryEvent;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus, RecordingSpanInfo};
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
-    AIAgentActionTypeDiscriminants, AIAgentExchange, AIAgentInput, CancellationOutcome,
-    CancellationReason, CreateDocumentsResult, EditDocumentsResult, RequestCommandOutputResult,
+    AIAgentAction, AIAgentActionResult, AIAgentExchange, AIAgentInput, CancellationOutcome, CancellationReason,
 };
 use crate::ai::blocklist::action_model::execute::suggest_new_conversation::SuggestNewConversationExecutor;
 use crate::ai::blocklist::hooks::{pre_tool, tool_result};
@@ -73,6 +71,12 @@ use crate::terminal::model_events::ModelEventDispatcher;
 use crate::workspaces::user_workspaces::TeamContextResolver;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentActionTypeDiscriminants;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::CreateDocumentsResult;
+use ai::agent::action_result::EditDocumentsResult;
+use ai::agent::action_result::RequestCommandOutputResult;
 use warp_core::send_telemetry_from_ctx;
 
 /// The status of an action from an AI output.

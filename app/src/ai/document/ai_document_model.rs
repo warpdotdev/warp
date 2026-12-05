@@ -8,8 +8,7 @@ use std::time::Duration;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::diff_validation::DiffDelta;
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
-// TODO(vorporeal): Remove this re-export at some point.
-pub use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use chrono::{DateTime, Local, Utc};
 use cloud_object_models::{CloudFolder, CloudNotebookModel, NotebookId};
 use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, Owner};
@@ -30,7 +29,6 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::auth::auth_state::AuthStateProvider;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{CloudObject, CloudObjectEventEntrypoint, Owner};
 use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::notebooks::editor::model::{
     FileLinkResolutionContext, NotebooksEditorModel, RichTextEditorModelEvent,
@@ -49,7 +47,6 @@ use crate::throttle::throttle;
 use crate::workspaces::user_workspaces::{SoleTeamError, UserWorkspaces};
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
 
 /// The frequency at which we check for modifications and save the AI document to the server.
 /// Uses the same 2-second period as notebooks for consistency.

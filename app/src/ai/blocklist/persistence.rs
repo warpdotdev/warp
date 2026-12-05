@@ -14,15 +14,21 @@ use super::history_model::{
     AIQueryHistoryOutputStatus, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
 };
 use crate::ai::agent::{
-    AIAgentActionType, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
-    AIAgentPtyWriteMode, AskUserQuestionItem, FileLocations, PassiveSuggestionResultType,
-    ReadFilesRequest, RequestComputerUseRequest, SearchCodebaseRequest, UseComputerRequest,
-    UserQueryMode,
+    AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    PassiveSuggestionResultType, UserQueryMode,
 };
-use crate::ai::llms::LLMId;
 use crate::persistence::ModelEvent;
 use crate::terminal::model::block::{BlockId, SerializedBlock};
 use ai_types::AIConversationId;
+use ai::agent::FileLocations;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentPtyWriteMode;
+use ai::agent::action::AskUserQuestionItem;
+use ai::agent::action::ReadFilesRequest;
+use ai::agent::action::RequestComputerUseRequest;
+use ai::agent::action::SearchCodebaseRequest;
+use ai::agent::action::UseComputerRequest;
+use ai::llm_id::LLMId;
 
 /// Data we persist for each [`AIAgentExchange`] for use in history. Does not contain output data.
 #[derive(Debug, Deserialize, Clone)]

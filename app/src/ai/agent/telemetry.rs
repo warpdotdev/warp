@@ -3,9 +3,9 @@ use warpui::{AppContext, SingletonEntity};
 
 use super::{AIAgentCitation, AIAgentExchangeId, ServerOutputId};
 use crate::CloudModel;
-use crate::ai::llms::LLMId;
 use crate::server::telemetry::AgentModeCitation as CitationForTelemetry;
 use ai_types::AIConversationId;
+use ai::llm_id::LLMId;
 
 pub trait ForTelemetry {
     type Output;

@@ -31,8 +31,6 @@ use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 /// Normalizes ambient-agent and handoff environment selection state behind one API.
 #[derive(Clone)]

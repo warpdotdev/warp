@@ -8,7 +8,6 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex};
 
-pub use ai::agent::convert::ConvertToAPITypeError;
 use ai::api_keys::ApiKeyManager;
 pub(crate) use convert_from::convert_user_query_mode;
 pub use convert_from::{
@@ -31,7 +30,7 @@ use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
 use crate::ai::execution_profiles::AIExecutionProfileAppExt;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::server::server_api::AIApiError;
 use crate::server::telemetry::TelemetryEvent;
@@ -40,6 +39,7 @@ use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use ai::llm_id::LLMId;
 use warp_core::send_telemetry_from_app_ctx;
 
 /// Unique, server-generated conversation-scoped token to be roundtripped to the API when sending

@@ -7,9 +7,7 @@ use warpui::{App, EntityId, ModelHandle};
 use super::*;
 use crate::LaunchMode;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, UploadArtifactRequest,
-    UploadArtifactResult,
-};
+    AIAgentAction, };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
@@ -32,6 +30,10 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
 use cloud_object_models::ActionPermission;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::UploadArtifactRequest;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::UploadArtifactResult;
 
 fn build_upload_artifact_action(file_path: &str) -> AIAgentAction {
     AIAgentAction {

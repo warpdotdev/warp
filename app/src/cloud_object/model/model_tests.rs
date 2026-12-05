@@ -7,7 +7,7 @@ use cloud_object_models::{
     CloudFolderModel, CloudNotebookModel, CloudWorkflowModel, NotebookId, Preference,
 };
 use cloud_object_client::{
-    InitialLoadResponse, MockObjectClient, ObjectClient, ObjectUpdateMessage,
+    InitialLoadResponse, ObjectClient, ObjectUpdateMessage,
 };
 use cloud_objects::cloud_object::{
     CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus,
@@ -31,7 +31,6 @@ use crate::cloud_object::model::view::{
     CloudViewModel, EDITOR_TIMEOUT_DURATION_MINUTES, EditorState, UpdateTimestamp,
 };
 use crate::drive::DriveIndexVariant;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;

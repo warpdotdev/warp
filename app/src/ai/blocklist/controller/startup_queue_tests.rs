@@ -18,8 +18,7 @@ use super::*;
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentContext, AIAgentInput, CancellationReason,
-    RequestCommandOutputResult,
+    AIAgentActionResult, AIAgentContext, AIAgentInput, CancellationReason,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
@@ -34,6 +33,8 @@ use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_te
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestCommandOutputResult;
 fn start_injection_command(
     controller: &mut BlocklistAIController,
     ctx: &mut ModelContext<BlocklistAIController>,

@@ -8,7 +8,6 @@ use ::settings::manager::SettingsEvent;
 use cloud_object_models::{
     CloudPreference, CloudPreferenceModel, JsonSerializer, Platform, Preference,
 };
-use cloud_object_models::JsonSerializer;
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType,
 };

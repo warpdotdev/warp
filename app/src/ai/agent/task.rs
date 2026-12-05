@@ -28,8 +28,9 @@ use super::{
     Shared,
 };
 use crate::AIAgentTodoList;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::terminal::model::block::BlockId;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateTaskError {

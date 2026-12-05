@@ -14,7 +14,6 @@ use crate::ai::blocklist::model::{
     AIBlockModel, AIBlockOutputStatus, AIRequestType, OutputStatusUpdateCallback,
 };
 use crate::ai::blocklist::{AIBlock, ClientIdentifiers};
-use crate::ai::llms::LLMId;
 use crate::settings::AISettings;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
@@ -27,6 +26,7 @@ use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use ai::llm_id::LLMId;
 use warp_features::FeatureFlag;
 
 struct PendingAIBlockModel {

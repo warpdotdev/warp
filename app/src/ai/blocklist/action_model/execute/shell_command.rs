@@ -21,11 +21,6 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 use super::lrc_activity::{LrcActivityMonitor, SAMPLE_INTERVAL};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::TelemetryEvent;
-use crate::ai::agent::{
-    AIAgentActionResultType, AIAgentActionType, AIAgentPtyWriteMode, LrcActivity,
-    ReadShellCommandOutputResult, RequestCommandOutputResult, ShellCommandDelay, ShellCommandError,
-    TransferShellCommandControlToUserResult, WriteToLongRunningShellCommandResult,
-};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::permissions::CommandExecutionPermission;
@@ -42,6 +37,16 @@ use crate::workspaces::user_workspaces::TeamContext;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use cloud_object_models::WriteToPtyPermission;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentPtyWriteMode;
+use ai::agent::action::ShellCommandDelay;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::LrcActivity;
+use ai::agent::action_result::ReadShellCommandOutputResult;
+use ai::agent::action_result::RequestCommandOutputResult;
+use ai::agent::action_result::ShellCommandError;
+use ai::agent::action_result::TransferShellCommandControlToUserResult;
+use ai::agent::action_result::WriteToLongRunningShellCommandResult;
 use warp_core::send_telemetry_from_ctx;
 
 pub struct ShellCommandExecutor {
