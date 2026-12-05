@@ -2,9 +2,15 @@
 
 use std::sync::Arc;
 
+use cloud_object_models::CloudWorkflow;
 use markdown_parser::markdown_parser::CODE_BLOCK_DEFAULT_MARKDOWN_LANG;
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::CHECK_SVG_PATH;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::text::{
     BlockHeaderSize, BlockType as ContentBlockType, BufferBlockStyle, CodeBlockType,
@@ -20,12 +26,7 @@ use warpui::ui_components::checkbox::HOVER_BACKGROUND_COLOR;
 
 use crate::notebooks::editor::embedded_item::EmbeddedWorkflow;
 use crate::settings::{FontSettings, derived_notebook_font_size};
-use warp_core::ui::theme::Fill;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::color::ContrastingColor;
-use warp_core::ui::color::contrast::MinimumAllowedContrast;
-use crate::workflows::{CloudWorkflow, WorkflowSource, WorkflowType};
-use warp_core::ui::appearance::Appearance;
+use crate::workflows::{WorkflowSource, WorkflowType};
 
 mod block_insertion_menu;
 mod embedded_item;

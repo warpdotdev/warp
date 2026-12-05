@@ -21,8 +21,10 @@ use std::thread::JoinHandle;
 use ai::project_context::model::ProjectRulePath;
 use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local, Utc};
+use cloud_object_models::{CloudFolder, CloudNotebook, CloudWorkflow, UserProfileWithUID};
 use instant::Instant;
 use lsp::supported_servers::LSPServerType;
+use persistence::model::{AgentConversation, AgentConversationData, Project};
 #[cfg(any(feature = "local_fs", feature = "integration_tests"))]
 pub use sqlite::database_file_path_for_current_scope;
 // Only re-exported for integration tests (via `integration_testing::persistence`);
@@ -49,18 +51,13 @@ use crate::cloud_object::model::generic_string_model::CloudStringObject;
 use crate::cloud_object::{
     CloudObject, CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
 };
-use crate::drive::folders::CloudFolder;
-use crate::notebooks::CloudNotebook;
 use crate::server::experiments::ServerExperiment;
 use crate::server::ids::SyncId;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
 use crate::terminal::model::session::SessionId;
-use crate::workflows::CloudWorkflow;
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
-use persistence::model::{AgentConversation, AgentConversationData, Project};
 
 #[derive(Clone)]
 pub enum PersistenceScope {

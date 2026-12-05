@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use cloud_object_models::UserProfileWithUID;
 use session_sharing_protocol::common::SessionId;
 use warp_cli::agent::Harness;
 use warp_features::FeatureFlag;
@@ -24,6 +25,7 @@ use crate::workspace::RestoreConversationLayout;
 use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use crate::workspaces::user_profiles::UserProfiles;
 
 const SESSION_EXPIRATION_TIME: chrono::Duration = chrono::Duration::weeks(1);
 

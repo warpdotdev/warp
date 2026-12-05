@@ -1,13 +1,13 @@
 //! Module to attribute AI-generated requested commands
 //! to known documents (e.g. Warp Drive objects).
 
+use cloud_object_models::{CloudNotebookModel, EnvVarCollection, EnvVarValue};
 use markdown_parser::{FormattedTextLine, parse_markdown};
 use warpui::{AppContext, SingletonEntity};
 
 use crate::ai::agent::AIAgentCitation;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::env_vars::{EnvVarCollection, EnvVarCollectionExt, EnvVarExt, EnvVarValue};
-use crate::notebooks::CloudNotebookModel;
+use crate::env_vars::{EnvVarCollectionExt, EnvVarExt};
 use crate::terminal::shell::ShellType;
 use crate::workflows::command_parser::command_matches_workflow;
 

@@ -3,15 +3,20 @@ use std::time::Duration;
 
 use anyhow::Context;
 use async_channel::Sender;
+use cloud_object_models::CloudNotebook;
 use futures_util::stream::AbortHandle;
 use lazy_static::lazy_static;
 use regex::Regex;
 use settings::Setting as _;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{self, Icon};
+use warp_core::{safe_info, send_telemetry_from_ctx};
 use warp_editor::editor::NavigationKey;
 use warp_editor::model::{CoreEditorModel, RichTextEditorModel};
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::clipboard::ClipboardContent;
@@ -61,7 +66,6 @@ use crate::editor::{
 };
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::network::{NetworkStatus, NetworkStatusEvent};
-use crate::notebooks::CloudNotebook;
 use crate::notebooks::editor::model::NotebooksEditorModel;
 use crate::notebooks::editor::rich_text_styles;
 use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
@@ -82,7 +86,6 @@ use crate::settings::{
 };
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::throttle::throttle;
-use warp_core::ui::icons::{self, Icon};
 #[cfg(target_family = "wasm")]
 use crate::uri::web_intent_parser::open_url_on_desktop;
 use crate::util::bindings::{self, CustomAction};
@@ -90,10 +93,6 @@ use crate::view_components::{DismissibleToast, ToastType};
 use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::safe_info;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 mod details_bar;
 

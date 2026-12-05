@@ -1,5 +1,10 @@
+use cloud_object_models::{
+    CloudEnvVarCollection, CloudEnvVarCollectionModel, EnvVar, EnvVarCollection, EnvVarValue,
+};
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use secret_redaction::SecretLevel;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warpui::clipboard::ClipboardContent;
@@ -28,13 +33,10 @@ use crate::cloud_object::{CloudObjectEventEntrypoint, Owner};
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::{ContentEditability, ShareableObject};
 use crate::editor::EditorView;
+use crate::env_vars::EnvVarCollectionType;
 use crate::env_vars::active_env_var_collection_data::{
     ActiveEnvVarCollection, ActiveEnvVarCollectionData, ActiveEnvVarCollectionDataEvent,
     SavingStatus, TrashStatus,
-};
-use crate::env_vars::{
-    CloudEnvVarCollection, CloudEnvVarCollectionModel, EnvVar, EnvVarCollection,
-    EnvVarCollectionType, EnvVarValue,
 };
 use crate::external_secrets::SecretManager;
 use crate::menu::MenuItem;
@@ -48,7 +50,6 @@ use crate::server::ids::{ServerId, SyncId};
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::ui_components::menu_button::{
     MenuDirection, highlight_icon_button_with_context_menu, icon_button_with_context_menu,
 };
@@ -57,7 +58,6 @@ use crate::view_components::alert::AlertConfig;
 use crate::view_components::{Alert, DismissibleToast, ToastType};
 use crate::workspace::ToastStack;
 use crate::{Appearance, CloudObjectTypeAndId, TelemetryEvent};
-use warp_core::send_telemetry_from_ctx;
 
 // Universal
 pub(super) const CORE_HORIZONATAL_MARGIN: f32 = 24.;

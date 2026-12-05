@@ -22,6 +22,10 @@ use async_channel::Sender;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use cloud_object_client::ObjectPermissionUpdateResult;
+use cloud_object_models::{
+    CloudPreferenceModel, NotebookId, Platform, Preference, ServerFolder, ServerNotebook,
+    ServerPreference, ServerWorkflow, WorkflowId,
+};
 use warp_graphql::object_permissions::AccessLevel;
 
 use crate::cloud_object::model::actions::{ObjectActionHistory, ObjectActionType};
@@ -31,19 +35,16 @@ use crate::cloud_object::{
     CreateObjectRequest, CreatedCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectDeleteResult, ObjectIdType,
     ObjectMetadataUpdateResult, ObjectPermissionsUpdateData, ObjectType, ObjectsToUpdate, Owner,
-    Revision, RevisionAndLastEditor, ServerFolder, ServerMetadata, ServerNotebook, ServerObject,
-    ServerPermissions, ServerPreference, ServerWorkflow, UpdateCloudObjectResult,
+    Revision, RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions,
+    UpdateCloudObjectResult,
 };
 use crate::drive::folders::FolderId;
 use crate::drive::sharing::SharingAccessLevel;
-use crate::notebooks::NotebookId;
 use crate::server::cloud_objects::listener::ObjectUpdateMessage;
 use crate::server::cloud_objects::update_manager::{GetCloudObjectResponse, InitialLoadResponse};
 use crate::server::ids::{ServerId, ServerIdAndType, SyncId};
 use crate::server::server_api::object::{GuestIdentifier, ObjectClient};
 use crate::server::sync_queue::SerializedModel;
-use crate::settings::cloud_preferences::{CloudPreferenceModel, Platform, Preference};
-use crate::workflows::WorkflowId;
 
 /// A stateful fake cloud preferences backend.
 #[derive(Clone, Default)]

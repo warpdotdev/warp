@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use cloud_object_models::JsonSerializer;
+use cloud_object_models::{CloudPreference, CloudPreferenceModel, JsonSerializer, Preference};
 use settings::{RespectUserSyncSetting, SyncToCloud};
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
@@ -16,7 +16,6 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::tui_onboarding::{
     TuiOnboardingClient, TuiOnboardingMarkersSnapshot,
 };
-use crate::settings::cloud_preferences::{CloudPreference, CloudPreferenceModel, Preference};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const FIRST_ZERO_STATE_STORAGE_KEY: &str = "TuiFirstZeroStateShown";

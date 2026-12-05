@@ -1,5 +1,6 @@
 use ai::LLMId;
 use chrono::{DateTime, Utc};
+use cloud_object_models::ServerAIExecutionProfile;
 use onboarding::slides::{AgentAutonomy, AgentDevelopmentSettings};
 use onboarding::{SelectedSettings, UICustomizationSettings};
 use warp_features::FeatureFlag;
@@ -13,7 +14,7 @@ use crate::ai::execution_profiles::{
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{Revision, ServerAIExecutionProfile, ServerMetadata, ServerPermissions};
+use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use crate::drive::settings::WarpDriveSettings;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;

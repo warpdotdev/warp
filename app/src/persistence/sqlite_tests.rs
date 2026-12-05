@@ -4,10 +4,13 @@ use std::sync::Arc;
 
 use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
+use cloud_object_models::{CloudNotebook, CloudNotebookModel, UserProfileWithUID};
 use cloud_object_persistence::to_cloud_object_permissions;
 use diesel::connection::SimpleConnection;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
+use persistence::model::ObjectPermissions;
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 
@@ -23,7 +26,6 @@ use crate::app_state::{
 use crate::auth::UserUid;
 use crate::cloud_object::{CloudObjectPermissions, Owner};
 use crate::code::editor_management::CodeSource;
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
@@ -32,12 +34,9 @@ use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::session::SessionId;
-use warp_core::ui::theme::AnsiColorIdentifier;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::Workspace;
-use persistence::model::ObjectPermissions;
 
 #[test]
 fn app_scope_database_path_matches_app_database_path() {
@@ -1017,7 +1016,6 @@ fn test_deserialize_corrupted_guests() {
 #[test]
 fn test_sqlite_drops_too_small_bounds_on_save() {
     use diesel::prelude::*;
-
     use persistence::schema::windows;
 
     let tempdir = tempfile::tempdir().expect("tempdir should be created");

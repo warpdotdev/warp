@@ -18,6 +18,7 @@ pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 // TODO(advait): if we align on prompt suggestions banner in Input, move code out of inline_banner mod.
 pub(crate) mod init_environment;
 mod init_project;
+use cloud_object_models::{CloudEnvVarCollection, EnvVar, Workflow};
 pub use init_project::{
     InitActionResult, InitProjectModel, InitProjectModelEvent, InitStepBlock, InitStepKind,
     ProjectScopedRulesResult,
@@ -142,8 +143,14 @@ use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
 use warp_core::command::ExitCode;
 use warp_core::context_flag::ContextFlag;
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::color::darken;
+use warp_core::ui::icons::{self};
+use warp_core::ui::theme::WarpTheme;
 use warp_core::user_preferences::GetUserPreferences as _;
+use warp_core::{safe_error, safe_warn, send_telemetry_from_ctx};
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_terminal::event::{ExitReason, ObservedExitStatus};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
@@ -334,10 +341,10 @@ use crate::drive::CloudObjectTypeAndId;
 use crate::drive::settings::WarpDriveSettings;
 use crate::drive::sharing::ShareableObject;
 use crate::editor::{AutosuggestionType, CrdtOperation, EditorAction};
+use crate::env_vars::EnvVarExt;
 use crate::env_vars::env_var_collection_block::{
     EnvVarCollectionBlock, EnvVarCollectionBlockEvent,
 };
-use crate::env_vars::{CloudEnvVarCollection, EnvVar, EnvVarExt};
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::{
@@ -544,7 +551,6 @@ use crate::view_components::action_button::{ActionButton, ButtonSize, KeystrokeS
 use crate::view_components::find::{Event as FindEvent, Find, FindDirection, FindWithinBlockState};
 use crate::view_components::{DismissibleToast, ToastFlavor};
 use crate::workflows::WorkflowSelectionSource;
-use crate::workflows::workflow::Workflow;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspace::view::cloud_agent_capacity_modal::CloudAgentCapacityModalVariant;
 use crate::workspace::{

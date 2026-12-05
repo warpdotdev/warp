@@ -1,11 +1,11 @@
 use std::path::Path;
 
+use cloud_object_models::Workflow;
 use warpui::ModelContext;
 
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::tab_configs::{TabConfig, TabConfigError};
 use crate::themes::theme::WarpThemeConfig;
-use crate::workflows::workflow::Workflow;
 
 impl super::WarpConfig {
     pub fn new(_ctx: &mut ModelContext<Self>) -> Self {

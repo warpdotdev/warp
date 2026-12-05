@@ -1,3 +1,4 @@
+use cloud_object_models::{CloudNotebookModel, CloudPreferenceModel, NotebookId, Preference};
 use itertools::Itertools;
 use string_offset::CharOffset;
 use warp_editor::render::model::BlockItem;
@@ -10,10 +11,8 @@ use crate::integration_testing::cloud_object::assert_metadata_revision;
 use crate::integration_testing::terminal::util::ExpectedOutput;
 use crate::integration_testing::view_getters::{notebook_view, terminal_view};
 use crate::notebooks::notebook::NotebookView;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::pane_group::PaneGroup;
 use crate::server::ids::SyncId;
-use crate::settings::{CloudPreferenceModel, Preference};
 
 /// Asserts that the notebook in the given pane has the expected Markdown content.
 pub fn assert_notebook_contents(

@@ -3,8 +3,12 @@ use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
+use cloud_object_models::{CloudWorkflow, WorkflowId};
 use string_offset::{ByteOffset, CharOffset};
 use warp_completer::signatures::CommandRegistry;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_editor::content::anchor::Anchor;
 use warp_editor::content::buffer::Buffer;
 use warp_editor::content::selection_model::BufferSelectionModel;
@@ -37,11 +41,7 @@ use crate::settings::FontSettings;
 use crate::terminal::input::decorations::{
     ParsedTokensSnapshot, parse_current_commands_and_tokens,
 };
-use warp_core::ui::theme::AnsiColorIdentifier;
-use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
-use crate::workflows::{CloudWorkflow, WorkflowId};
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Default)]
 struct MouseStateHandles {

@@ -3,8 +3,10 @@ use std::path::Path;
 use std::{fs, io};
 
 use anyhow::{Result, anyhow};
+use cloud_object_models::Workflow;
 use itertools::Itertools;
 use repo_metadata::RepositoryUpdate;
+use warp_features::FeatureFlag;
 use warpui::{ModelContext, ModelHandle, SingletonEntity};
 
 use super::util::{
@@ -24,8 +26,6 @@ use crate::warp_managed_paths_watcher::{
     WarpManagedPathsWatcher, WarpManagedPathsWatcherEvent, repository_update_touches_path,
     repository_update_touches_prefix,
 };
-use crate::workflows::workflow::Workflow;
-use warp_features::FeatureFlag;
 
 impl super::WarpConfig {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {

@@ -1,4 +1,7 @@
+use cloud_object_models::CloudNotebook;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{Container, Flex, Highlight, ParentElement, Text};
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
@@ -6,7 +9,6 @@ use warpui::{AppContext, Element, SingletonEntity};
 use crate::cloud_object::CloudObject;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
-use crate::notebooks::CloudNotebook;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::render_search_item_icon;
 use crate::search::command_palette::styles::SEARCH_ITEM_TEXT_PADDING;
@@ -15,8 +17,6 @@ use crate::search::notebooks::fuzzy_match::{
     FuzzyMatchNotebookResult, render_notebook_matched_content_with_highlight,
 };
 use crate::search::result_renderer::ItemHighlightState;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 /// Search item result for a cloud notebook.
 #[derive(Debug)]

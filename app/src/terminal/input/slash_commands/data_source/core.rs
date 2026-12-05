@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use ai::skills::SkillProvider;
+use cloud_object_models::CloudWorkflow;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 #[cfg(not(target_family = "wasm"))]
 use repo_metadata::repositories::DetectedRepositories;
-use warp_features::FeatureFlag;
 use warp_core::ui::Icon as WarpIcon;
 use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 #[cfg(not(target_family = "wasm"))]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::fonts::FamilyId;
@@ -673,10 +674,7 @@ impl InlineItem {
         }
     }
 
-    pub(crate) fn from_saved_prompt(
-        saved_prompt: &crate::workflows::CloudWorkflow,
-        app: &AppContext,
-    ) -> Self {
+    pub(crate) fn from_saved_prompt(saved_prompt: &CloudWorkflow, app: &AppContext) -> Self {
         let appearance = Appearance::as_ref(app);
         Self {
             action: AcceptSlashCommandOrSavedPrompt::SavedPrompt {

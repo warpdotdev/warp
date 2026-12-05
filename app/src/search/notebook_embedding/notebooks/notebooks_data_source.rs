@@ -1,10 +1,10 @@
+use cloud_object_models::CloudNotebook;
 use itertools::Itertools;
 use warpui::{AppContext, SingletonEntity};
 
 use super::notebook_search_item::NotebookSearchItem;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{CloudObject, Space};
-use crate::notebooks::CloudNotebook;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use crate::search::notebook_embedding::embedded_fuzzy_match::FuzzyMatchEmbeddedObjectResult;

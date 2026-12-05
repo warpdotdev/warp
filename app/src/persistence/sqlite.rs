@@ -6,6 +6,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Once};
 use std::{fs, thread};
 
+use ::persistence::schema;
 use ai::project_context::model::ProjectRulePath;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
@@ -18,6 +19,7 @@ use cloud_object_models::notebook::persistence as notebook_persistence;
 use cloud_object_models::notebook::persistence::upsert_notebooks;
 use cloud_object_models::workflow::persistence as workflow_persistence;
 use cloud_object_models::workflow::persistence::upsert_workflows;
+use cloud_object_models::{NotebookId, UserProfileWithUID, WorkflowId};
 use cloud_object_persistence::{
     GenericStringObjectPersistenceData, delete_cloud_object, delete_generic_string_object,
     increment_retry_count, load_cloud_object_read_context, mark_object_as_synced,
@@ -39,8 +41,19 @@ use lsp::supported_servers::LSPServerType;
 use num_traits::FromPrimitive;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use persistence::model::AMBIENT_AGENT_PANE_KIND;
+use persistence::model::{
+    self, AI_DOCUMENT_PANE_KIND, AI_FACT_PANE_KIND, AMBIENT_AGENT_PANE_KIND, ActiveMCPServer,
+    CODE_PANE_KIND, CODE_REVIEW_PANE_KIND, CurrentUserInformation, ENV_VAR_COLLECTION_PANE_KIND,
+    EXECUTION_PROFILE_EDITOR_PANE_KIND, GET_STARTED_PANE_KIND, MCP_SERVER_PANE_KIND,
+    MCPEnvironmentVariables, NOTEBOOK_PANE_KIND, NewActiveMCPServer, NewApp, NewCommand,
+    NewPersistedObjectAction, NewServerExperiment, NewTab, NewTabGroup, NewTeam, NewTeamSettings,
+    NewWindow, NewWorkspace, NewWorkspaceMetadata, NewWorkspaceTeam, Project, ProjectRules,
+    SETTINGS_PANE_KIND, TERMINAL_PANE_KIND, Tab, TabGroup, UserProfile, WORKFLOW_PANE_KIND, Window,
+    WorkspaceMetadata as WorkspaceMetadataModel,
+};
 use uuid::Uuid;
+use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::{safe_info, send_telemetry_from_app_ctx};
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warpui::platform::FullscreenState;
@@ -79,7 +92,6 @@ use crate::cloud_object::model::generic_string_model::{CloudStringObject, Generi
 use crate::cloud_object::{CloudObject, ObjectIdType};
 use crate::code::editor_management::CodeSource;
 use crate::drive::OpenWarpDriveObjectSettings;
-use crate::notebooks::NotebookId;
 use crate::persistence::block_list::{
     get_all_restored_blocks, process_ai_queries_for_nld_history_match,
     process_ai_queries_for_uparrow_prompt, read_recent_ai_queries,
@@ -92,10 +104,9 @@ use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::history::PersistedCommand;
-use crate::workflows::WorkflowId;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::Team as TeamMetadata;
-use crate::workspaces::user_profiles::{UserProfileWithUID, user_profile_from_persistence};
+use crate::workspaces::user_profiles::user_profile_from_persistence;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
 use ::persistence::schema;
 use ai_types::AIConversationId;

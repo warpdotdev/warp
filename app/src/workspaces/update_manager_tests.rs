@@ -1,5 +1,8 @@
 use chrono::Utc;
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{
+    CloudWorkflow, CloudWorkflowModel, ServerWorkflow, Workflow, WorkflowId,
+};
 use itertools::Itertools;
 use settings::{PrivatePreferences, PublicPreferences};
 use warpui::{AddSingletonModel, App};
@@ -11,7 +14,7 @@ use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFea
 use crate::auth::AuthManager;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions, ServerWorkflow};
+use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::server::cloud_objects::update_manager::InitialLoadResponse;
 use crate::server::ids::SyncId;
 use crate::server::server_api::team::MockTeamClient;
@@ -20,8 +23,6 @@ use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings::{AISettings, CodeSettings, PrivacySettings};
 use crate::system::SystemStats;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel, WorkflowId};
 use crate::workspaces::team::Team;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspacesEvent;

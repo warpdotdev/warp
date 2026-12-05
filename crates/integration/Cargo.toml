@@ -16,6 +16,7 @@ anyhow = "1.0"
 backtrace.workspace = true
 cfg-if.workspace = true
 chrono.workspace = true
+cloud_object_models.workspace = true
 clap.workspace = true
 command.workspace = true
 directories.workspace = true

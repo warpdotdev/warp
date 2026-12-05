@@ -4,8 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::settings::ChangeEventReason;
-use cloud_object_models::JsonSerializer;
+use ::settings::manager::SettingsEvent;
+use cloud_object_models::{
+    CloudPreference, CloudPreferenceModel, JsonSerializer, Platform, Preference,
+};
 use lazy_static::lazy_static;
+use settings::manager::SettingsManager;
 use settings::{Setting as _, SyncToCloud};
 use warp_core::r#async::debounce;
 use warp_core::execution_mode::AppExecutionMode;
@@ -28,12 +32,7 @@ use crate::server::cloud_objects::update_manager::{
 };
 use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::{SyncQueue, SyncQueueEvent};
-use crate::settings::cloud_preferences::{
-    CloudPreference, CloudPreferenceModel, Platform, Preference,
-};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ::settings::manager::SettingsEvent;
-use settings::manager::SettingsManager;
 
 /// Provides client ids for creating cloud preferences.
 /// We define this as a trait so tests can track what client ids are created and use

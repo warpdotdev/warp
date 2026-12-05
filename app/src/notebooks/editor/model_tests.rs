@@ -3,6 +3,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use chrono::Utc;
+use cloud_object_models::{
+    CloudWorkflow, CloudWorkflowModel, ServerWorkflow, Workflow, WorkflowId,
+};
 use futures::prelude::*;
 use itertools::Itertools;
 use markdown_parser::markdown_parser::RUNNABLE_BLOCK_MARKDOWN_LANG;
@@ -12,6 +15,7 @@ use markdown_parser::{
 use pathfinder_geometry::vector::Vector2F;
 use string_offset::CharOffset;
 use vec1::vec1;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::{AutoScrollBehavior, BufferSelectAction, SelectionOffsets};
 use warp_editor::content::text::{BlockType, BufferBlockStyle, CodeBlockType, TextStyles};
 use warp_editor::model::{CoreEditorModel, RichTextEditorModel};
@@ -33,7 +37,7 @@ use super::super::rich_text_styles;
 use super::NotebooksEditorModel;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions, ServerWorkflow};
+use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::editor::InteractionState;
 use crate::notebooks::editor::keys::NotebookKeybindings;
 use crate::notebooks::editor::model::DEBOUNCED_RESIZE_PERIOD;
@@ -49,11 +53,8 @@ use crate::settings::FontSettings;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel, WorkflowId};
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
-use warp_core::ui::appearance::Appearance;
 
 /// Container for a [`RichTextEditorView`] in unit tests.
 struct TestView {

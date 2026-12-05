@@ -3,10 +3,14 @@ use std::time::Duration;
 
 use chrono::Utc;
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{
+    CloudFolderModel, CloudNotebookModel, CloudWorkflowModel, NotebookId, Preference,
+};
 use lazy_static::lazy_static;
 use mockall::Sequence;
 use rand::Rng;
 use settings::{RespectUserSyncSetting, SyncToCloud};
+use warp_features::FeatureFlag;
 use warpui::{App, ModelHandle};
 
 use super::*;
@@ -23,8 +27,7 @@ use crate::cloud_object::{
     NumInFlightRequests, ObjectIdType, Owner, ServerMetadata, ServerPermissions,
 };
 use crate::drive::DriveIndexVariant;
-use crate::drive::folders::{CloudFolderModel, FolderId};
-use crate::notebooks::{CloudNotebookModel, NotebookId};
+use crate::drive::folders::FolderId;
 use crate::server::cloud_objects::listener::ObjectUpdateMessage;
 use crate::server::cloud_objects::update_manager::InitialLoadResponse;
 use crate::server::ids::{ServerId, ServerIdAndType};
@@ -34,16 +37,14 @@ use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{Preference, init_and_register_user_preferences};
+use crate::settings::init_and_register_user_preferences;
 use crate::system::SystemStats;
-use crate::workflows::CloudWorkflowModel;
 use crate::workspaces::team::Team;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
 use crate::{NetworkStatus, UpdateManager};
-use warp_features::FeatureFlag;
 
 fn create_cloud_model(
     app: &mut App,

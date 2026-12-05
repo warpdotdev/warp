@@ -5,6 +5,9 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use chrono::{DateTime, Duration, Utc};
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{
+    Argument, ArgumentType, CloudNotebookModel, CloudWorkflowModel, NotebookId, Workflow,
+};
 use cloud_objects::cloud_object::ServerPermissions;
 use firebase::FirebaseError;
 use itertools::Itertools;
@@ -22,7 +25,6 @@ use crate::cloud_object::{
     RevisionAndLastEditor, ServerCreationInfo, UpdateCloudObjectResult,
 };
 use crate::drive::CloudObjectTypeAndId;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::ids::{ClientId, HashableId, ServerId, ServerIdAndType, SyncId};
 use crate::server::server_api::ServerApiProvider;
@@ -33,8 +35,6 @@ use crate::server::sync_queue::{
 };
 use crate::system::SystemStats;
 use crate::test_util::assert_eventually;
-use crate::workflows::CloudWorkflowModel;
-use crate::workflows::workflow::{Argument, ArgumentType, Workflow};
 use crate::{NetworkStatus, QueueItem, SyncQueue};
 
 #[derive(Default)]

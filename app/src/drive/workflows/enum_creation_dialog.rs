@@ -1,10 +1,12 @@
 use std::rc::Rc;
 
+use cloud_object_models::EnumVariants;
 use strum::IntoEnumIterator;
 use strum_macros::{EnumIter, IntoStaticStr};
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Empty, Fill, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -26,8 +28,6 @@ use crate::editor::{
 };
 use crate::server::ids::{ClientId, SyncId};
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
-use crate::workflows::workflow_enum::EnumVariants;
 
 const CONTAINER_PADDING: f32 = 16.;
 const CORE_WIDTH: f32 = 400.;

@@ -5,6 +5,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Local};
+use cloud_object_models::{NotebookId, UserProfileWithUID};
 use instant::Instant;
 use parking_lot::RwLock;
 use pathfinder_color::ColorU;
@@ -12,7 +13,11 @@ use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_cli::skill::SkillSpec;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::queries::get_runners::Runner;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, SingleAxisConfig};
@@ -56,7 +61,6 @@ use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
 use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::notebooks::NotebookId;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
@@ -74,7 +78,7 @@ use crate::view_components::copyable_text_field::{
     COPY_FEEDBACK_DURATION, CopyableTextFieldConfig, render_copyable_text_field,
 };
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;

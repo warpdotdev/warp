@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{CloudWorkflowModel, ServerWorkflow, Workflow, WorkflowId};
 use itertools::Itertools;
 use settings::manager::SettingsManager;
 use warpui::{App, SingletonEntity};
@@ -9,9 +10,7 @@ use warpui::{App, SingletonEntity};
 use super::*;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    Owner, Revision, ServerMetadata, ServerPermissions, ServerWorkflow, Space,
-};
+use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions, Space};
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
 use crate::search::data_source::Query;
@@ -23,8 +22,6 @@ use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::AISettings;
 use crate::system::SystemStats;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflowModel, WorkflowId};
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;

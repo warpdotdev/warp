@@ -1,4 +1,5 @@
 use chrono::Local;
+use cloud_object_models::{CloudWorkflow, CloudWorkflowModel, Workflow};
 use session_sharing_protocol::common::SessionId;
 use warpui::{App, SingletonEntity, TypedActionView, ViewHandle};
 
@@ -16,8 +17,6 @@ use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::{
     add_window_with_id_and_terminal, initialize_app_for_terminal_view,
 };
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel};
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;

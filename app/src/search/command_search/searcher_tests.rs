@@ -3,9 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
+use cloud_object_models::Workflow;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use warp_core::command::ExitCode;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
@@ -35,9 +37,7 @@ use crate::terminal::model::session::command_executor::testing::TestCommandExecu
 use crate::terminal::model::session::{Session, SessionId, SessionInfo};
 use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
-use crate::workflows::workflow::Workflow;
 use crate::workflows::{WorkflowSource, WorkflowType};
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 enum TestItemAction {

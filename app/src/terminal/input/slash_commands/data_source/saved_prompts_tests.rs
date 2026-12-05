@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
+use cloud_object_models::{CloudWorkflowModel, Workflow};
 use ordered_float::OrderedFloat;
 
 use super::{SavedPromptCandidate, SavedPromptsSnapshot, fuzzy_match_saved_prompts};
 use crate::server::ids::{ClientId, SyncId};
-use crate::workflows::CloudWorkflowModel;
-use crate::workflows::workflow::Workflow;
 
 const TEST_FONT_FAMILY: warpui::fonts::FamilyId = warpui::fonts::FamilyId(0);
 

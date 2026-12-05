@@ -1,5 +1,7 @@
+use cloud_object_models::{Argument, Workflow};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
+use warp_core::send_telemetry_from_ctx;
 use warp_graphql::mutations::generate_metadata_for_command::{
     GenerateMetadataForCommandFailureType, GenerateMetadataForCommandSuccess,
 };
@@ -10,9 +12,7 @@ use super::modal::{AiAssistState, WorkflowModal, WorkflowModalEvent};
 use crate::ai::AIRequestUsageModel;
 use crate::auth::AuthStateProvider;
 use crate::server::telemetry::TelemetryEvent;
-use crate::workflows::workflow::{Argument, Workflow};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::send_telemetry_from_ctx;
 
 /// Generated command metadata from server.
 #[derive(Debug)]

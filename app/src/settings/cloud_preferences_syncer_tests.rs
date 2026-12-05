@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-use cloud_object_client::MockObjectClient;
 use ::settings::macros::define_settings_group;
 use ::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
+use chrono::{DateTime, Utc};
+use cloud_object_client::MockObjectClient;
+use cloud_object_models::{CloudPreferenceModel, Platform, ServerPreference};
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{App, SingletonEntity};
 
@@ -19,8 +20,8 @@ use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::{
     BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectDeleteResult, ObjectIdType, Owner,
-    Revision, RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions,
-    ServerPreference, UniquePer, UpdateCloudObjectResult,
+    Revision, RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions, UniquePer,
+    UpdateCloudObjectResult,
 };
 use crate::server::cloud_objects::fake_object_client::FakeObjectClient;
 use crate::server::cloud_objects::test_utils::{
@@ -29,9 +30,7 @@ use crate::server::cloud_objects::test_utils::{
 use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
 use crate::server::ids::{ClientId, ServerId, ServerIdAndType, SyncId};
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::cloud_preferences::{
-    CloudPreferenceModel, CloudPreferencesSettings, Platform,
-};
+use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::test_util::assert_eventually;
 
 define_settings_group!(TestSettings, settings: [

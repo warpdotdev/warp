@@ -1,4 +1,7 @@
+use cloud_object_models::CloudWorkflow;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{Clipped, Container, Flex, Highlight, ParentElement, Shrinkable, Text};
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
@@ -12,9 +15,6 @@ use crate::search::command_palette::styles::SEARCH_ITEM_TEXT_PADDING;
 use crate::search::item::{IconLocation, SearchItem};
 use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use warp_core::ui::icons::Icon;
-use crate::workflows::CloudWorkflow;
-use warp_core::ui::appearance::Appearance;
 
 /// Search item result for a cloud workflow.
 #[derive(Debug)]

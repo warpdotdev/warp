@@ -7120,6 +7120,7 @@ dependencies = [
  "cfg-if",
  "chrono",
  "clap",
+ "cloud_object_models",
  "command",
  "diesel",
  "directories",

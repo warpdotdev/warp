@@ -1,4 +1,4 @@
-pub use cloud_object_models::{CloudPreference, CloudPreferenceModel, Platform, Preference};
+use cloud_object_models::{CloudPreference, Preference};
 use settings::macros::define_settings_group;
 use settings::{RespectUserSyncSetting, SupportedPlatforms, SyncToCloud};
 

@@ -1,5 +1,7 @@
+use cloud_object_models::CloudWorkflow;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warpui::elements::{ConstrainedBox, Container, Highlight, Text};
 use warpui::fonts::{Properties, Weight};
@@ -21,9 +23,7 @@ use crate::terminal::input::inline_menu::{
     styles as inline_styles,
 };
 use crate::terminal::input::message_bar::Message;
-use crate::workflows::CloudWorkflow;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Debug)]
 pub struct AcceptPrompt {

@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+use cloud_object_models::Workflow;
 use command_corrections::Correction;
 pub use onboarding::OnboardingIntention;
 use pathfinder_geometry::vector::Vector2F;
@@ -44,7 +45,6 @@ use crate::terminal::shared_session::SharedSessionActionSource;
 use crate::terminal::view::RichContentSecretTooltipInfo;
 use crate::terminal::view::inline_banner::AgentModeSetupSpeedbumpBannerAction;
 use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
-use crate::workflows::workflow::Workflow;
 use ai_types::AIConversationId;
 
 /// Version of the agent onboarding flow (non-legacy).

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use cloud_object_models::Workflow;
 use itertools::Itertools;
 use warpui::{AppContext, SingletonEntity};
 
@@ -14,7 +15,6 @@ use crate::user_config::WarpConfig;
 use crate::workflows::local_workflows::LocalWorkflows;
 #[cfg(feature = "local_fs")]
 use crate::workflows::local_workflows::UseCache;
-use crate::workflows::workflow::Workflow;
 use crate::workflows::{WorkflowSource, WorkflowType};
 
 pub struct WorkflowsDataSource {

@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use cloud_object_models::{CloudPreferenceModel, ServerAIExecutionProfile, ServerPreference};
 use settings::Setting as _;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
@@ -20,15 +21,15 @@ use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
-    ObjectIdType, Owner, Revision, ServerAIExecutionProfile, ServerCreationInfo,
-    ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions, ServerPreference,
+    ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
+    ServerObjectGuest, ServerPermissions,
 };
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
 use crate::server::ids::{ServerId, ServerIdAndType, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::cloud_preferences::{CloudPreferenceModel, CloudPreferencesSettings};
+use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
