@@ -272,6 +272,8 @@ struct PrewarmedSandboxStatusInput {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PrewarmedSandboxControlEvent {
     Assignment {
+        #[serde(default)]
+        gateway_id: Option<uuid::Uuid>,
         generation: String,
         #[serde(deserialize_with = "assignment_execution_config")]
         execution_config: Box<ExecutionConfiguration>,
@@ -322,6 +324,7 @@ impl fmt::Debug for PrewarmedSandboxControlEvent {
                 runtime_env,
                 api_key: _,
                 expires_at,
+                ..
             } => f
                 .debug_struct("Assignment")
                 .field("generation", generation)

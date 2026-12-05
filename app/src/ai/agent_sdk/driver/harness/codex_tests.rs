@@ -204,6 +204,7 @@ fn prepare_codex_environment_config_honors_codex_home() {
         &HashMap::new(),
         &ResolvedMCPServers::default(),
         Some(&model_config),
+        None,
     );
 
     match prev_codex_home {

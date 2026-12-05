@@ -19,6 +19,7 @@ use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::codex_transcript::{
@@ -143,6 +144,7 @@ impl ThirdPartyHarness for CodexHarness {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_codex_environment_config(
@@ -152,6 +154,7 @@ impl ThirdPartyHarness for CodexHarness {
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,
+            gateway,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -582,6 +585,7 @@ pub(super) fn prepare_codex_environment_config(
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
     resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
+    gateway: Option<&ResolvedGateway>,
 ) -> Result<()> {
     let codex_dir = codex_config_dir()?;
 
@@ -589,9 +593,11 @@ pub(super) fn prepare_codex_environment_config(
         write_codex_agents_override(&codex_dir, prompt)?;
     }
 
-    match resolve_openai_api_key(resolved_env_vars) {
-        Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
-        None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+    if gateway.is_none() {
+        match resolve_openai_api_key(resolved_env_vars) {
+            Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
+            None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+        }
     }
 
     // Resolve the base URL directly from the typed OpenAI secret. This avoids
@@ -1111,6 +1117,29 @@ fn set_codex_mcp_server_fields(
             );
         }
     }
+}
+
+pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<GatewayLaunchConfig> {
+    anyhow::ensure!(
+        matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
+        "Codex gateway requires the Responses protocol"
+    );
+    let key_env = "WARP_CODEX_GATEWAY_API_KEY";
+    let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        env: HashMap::from([
+            (OsString::from(key_env), OsString::from(gateway.api_key())),
+            (
+                OsString::from("MODEL_PROVIDER"),
+                OsString::from("warp-gateway"),
+            ),
+            (
+                OsString::from("CODEX_CONFIG"),
+                OsString::from(config.to_string()),
+            ),
+        ]),
+    })
 }
 
 #[cfg(test)]

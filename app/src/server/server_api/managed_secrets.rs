@@ -37,6 +37,8 @@ pub use warp_managed_secrets::client::{ManagedSecretConfigs, ManagedSecretsClien
 use warp_managed_secrets::client::{SecretOwner, TaskIdentityToken};
 
 use super::ServerApi;
+#[cfg(not(target_family = "wasm"))]
+use super::gateway::ResolvedGateway;
 use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::team_scope::RequestTeamScope;
 
@@ -373,3 +375,24 @@ pub(super) fn task_secrets_from_result(
 #[cfg(test)]
 #[path = "managed_secrets_tests.rs"]
 mod tests;
+
+#[cfg(not(target_family = "wasm"))]
+impl ServerApi {
+    pub(crate) async fn resolve_gateway(
+        &self,
+        task_id: &str,
+        gateway_id: uuid::Uuid,
+        workload_token: &str,
+    ) -> Result<ResolvedGateway> {
+        let response = self
+            .post_public_api_response_for_task(
+                &task_id.parse()?,
+                &format!("agent/runs/{task_id}/gateways/{gateway_id}/resolve"),
+                &serde_json::json!({"workloadToken": workload_token}),
+            )
+            .await?;
+        let gateway: ResolvedGateway = response.json().await?;
+        gateway.validate(gateway_id)?;
+        Ok(gateway)
+    }
+}

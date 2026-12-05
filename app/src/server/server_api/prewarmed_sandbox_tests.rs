@@ -545,6 +545,7 @@ fn fresh_assignment_fixture_decodes_nullable_control_fields() {
         runtime_env,
         api_key,
         expires_at,
+        ..
     } = event
     else {
         panic!("expected assignment event");
@@ -887,5 +888,21 @@ fn config_gone_requires_the_structured_lifecycle_marker() {
         assert_eq!(is_prewarmed_sandbox_unavailable(&error), expected);
         assert!(!format!("{error:#}").contains("private-server-detail"));
         request.assert();
+    }
+}
+
+#[test]
+fn assignment_gateway_uuid_decodes_without_graphql_schema_field() {
+    let mut wire: serde_json::Value =
+        serde_json::from_str(include_str!("testdata/prewarmed_assignment_fresh_run.json")).unwrap();
+    let gateway_id = uuid::Uuid::parse_str("3d465513-3896-4a6f-b42a-e0d35911fed7").unwrap();
+    wire["gateway_id"] = serde_json::json!(gateway_id);
+    let event: PrewarmedSandboxControlEvent = serde_json::from_value(wire).unwrap();
+    match event {
+        PrewarmedSandboxControlEvent::Assignment {
+            gateway_id: received,
+            ..
+        } => assert_eq!(received, Some(gateway_id)),
+        _ => panic!("Expected assignment"),
     }
 }

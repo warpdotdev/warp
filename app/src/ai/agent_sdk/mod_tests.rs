@@ -890,6 +890,7 @@ fn initialize_team_scope_test_app(app: &mut App, teams: Vec<Team>) {
 pub(crate) fn agent_driver_options() -> AgentDriverOptions {
     AgentDriverOptions {
         working_dir: std::env::current_dir().unwrap(),
+        gateway: None,
         task_id: None,
         execution_id: None,
         use_factory_repositories: false,

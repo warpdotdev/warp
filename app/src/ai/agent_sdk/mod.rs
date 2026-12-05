@@ -746,6 +746,7 @@ fn build_execution_task_and_options(
         idle_on_complete,
         idle_on_fail,
         secrets: Default::default(),
+        gateway: None,
         environment_variables: HashMap::new(),
         resume: None,
         cloud_providers: Vec::new(),
@@ -953,6 +954,7 @@ impl AgentDriverRunner {
             setup_events
                 .post_timeline_event(OzRunTimelineEvent::WorkerContainerReady)
                 .await;
+            let gateway_id = args.gateway_id;
             let execution_id = args.execution_id.as_deref().filter(|id| !id.is_empty());
             let execution_data = if FeatureFlag::CloudAgentExecutionConfig.is_enabled()
                 && let (Some(task_id), Some(execution_id)) =
@@ -1039,6 +1041,13 @@ impl AgentDriverRunner {
                     execution_data,
                 )
                 .await?;
+
+            if let Some(gateway_id) = gateway_id {
+                let task_id = driver_options.task_id.context("Gateway requires a task").map_err(AgentDriverError::ConfigBuildFailed)?;
+                let workload = warp_isolation_platform::issue_workload_token(Some(std::time::Duration::from_secs(300))).await.map_err(|error| AgentDriverError::SecretsFetchFailed(error.into()))?;
+                let gateway_api = foreground.spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get()).await?;
+                driver_options.gateway = Some(gateway_api.resolve_gateway(&task_id.to_string(), gateway_id, &workload.token).await.map_err(AgentDriverError::SecretsFetchFailed)?);
+            }
 
             // Update the effective task ID so errors are reported correctly.
             // This only matters if we created a task ID locally.
@@ -1655,6 +1664,7 @@ impl AgentDriverRunner {
                     idle_on_complete: args.idle_on_complete.map(|d| d.into()),
                     idle_on_fail: args.effective_idle_on_fail().map(|d| d.into()),
                     secrets: Default::default(),
+                    gateway: None,
                     environment_variables: HashMap::new(),
                     resume: None,
                     cloud_providers: Vec::new(),
