@@ -29,16 +29,16 @@ pub type CreateCloudObjectFn =
     Box<dyn FnOnce(&mut SqliteConnection) -> Result<CloudObjectId, Error>>;
 
 /// When upserting a cloud object, this callback is used to update the cloud
-/// object. It takes the id of the cloud object to update as a parameter.
+/// object. It takes the sqlite ids of every row that represents the object.
 /// The supplied conn has already started a transaction.
 pub type UpdateCloudObjectFn =
-    Box<dyn FnOnce(&mut SqliteConnection, CloudObjectId) -> Result<(), Error>>;
+    Box<dyn FnOnce(&mut SqliteConnection, &[CloudObjectId]) -> Result<(), Error>>;
 
-/// When delete a cloud object, this callback is used to delete the cloud
-/// object. It takes the id of the cloud object to delete as a parameter.
+/// When delete a cloud object, this callback is used to delete the cloud object. It is called
+/// once per sqlite row that represents the object.
 /// The supplied conn has already started a transaction.
 pub type DeleteCloudObjectFn =
-    Box<dyn FnOnce(&mut SqliteConnection, CloudObjectId) -> Result<(), Error>>;
+    Box<dyn FnMut(&mut SqliteConnection, CloudObjectId) -> Result<(), Error>>;
 
 /// Generic string object data prepared for persistence.
 pub struct GenericStringObjectPersistenceData {
@@ -197,19 +197,23 @@ pub fn upsert_cloud_object(
     let has_pending_content_changes = cloud_object_metadata.has_pending_content_changes();
 
     let hashed_sync_id = sync_id.sqlite_uid_hash(cloud_object_type.into());
-    // Filter to find metadata row.
+    // Filter to find metadata rows.
     // The diesel types for `filter`s are dependent on the columns being filtered
     // so while the `hashed_sync_id` will only match one of `client_id` and `server_id`,
     // we filter on both here for ergonomics.
     let metadata_filter = object_metadata
         .filter(client_id.eq(Some(hashed_sync_id.as_str())))
         .or_filter(server_id.eq(Some(hashed_sync_id.as_str())));
-    let metadata: Option<ObjectMetadata> = metadata_filter.first(conn).ok();
+    let matching_metadata: Vec<ObjectMetadata> = metadata_filter.load(conn)?;
 
-    match metadata {
+    match matching_metadata.first() {
         Some(metadata) => {
+            let object_ids = matching_metadata
+                .iter()
+                .map(|row| row.shareable_object_id)
+                .collect::<Vec<_>>();
             // The object already exists in sqlite so update the object.
-            update_object_fn(conn, metadata.shareable_object_id)?;
+            update_object_fn(conn, &object_ids)?;
 
             let metadata_last_updated_at = cloud_object_metadata
                 .metadata_last_updated_ts
@@ -339,18 +343,18 @@ pub fn upsert_cloud_object(
     Ok(())
 }
 
-/// Helper function to delete a cloud object identified by `sync_id`. If a valid object metadata row
-/// for the object is found, `delete_object_fn` is called to delete the actual object.
+/// Helper function to delete a cloud object identified by `sync_id`. If valid object metadata rows
+/// for the object are found, `delete_object_fn` is called for each of them.
 pub fn delete_cloud_object(
     conn: &mut SqliteConnection,
     sync_id: SyncId,
     object_id_type: ObjectIdType,
-    delete_object_fn: DeleteCloudObjectFn,
+    mut delete_object_fn: DeleteCloudObjectFn,
 ) -> Result<(), Error> {
     use schema::object_metadata::dsl::*;
 
     let hashed_sync_id = sync_id.sqlite_uid_hash(object_id_type);
-    // Filter to find metadata row.
+    // Filter to find metadata rows.
     // The diesel types for `filter`s are dependent on the columns being filtered
     // so while the `hashed_sync_id` will only match one of `client_id` and `server_id`,
     // we filter on both here for ergonomics.
@@ -358,20 +362,34 @@ pub fn delete_cloud_object(
         .filter(client_id.eq(Some(hashed_sync_id.as_str())))
         .or_filter(server_id.eq(Some(hashed_sync_id.as_str())));
 
-    let metadata: ObjectMetadata = metadata_filter.first(conn)?;
-    let object_id = metadata.shareable_object_id;
-    diesel::delete(object_metadata.filter(id.eq(metadata.id))).execute(conn)?;
+    // Delete every row that represents the object. Deleting only the first leaves a duplicate
+    // behind, and the object is read back on the next launch.
+    let matching_metadata: Vec<ObjectMetadata> = metadata_filter.load(conn)?;
+    if matching_metadata.is_empty() {
+        return Err(Error::NotFound);
+    }
+    let metadata_ids = matching_metadata
+        .iter()
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+    let object_ids = matching_metadata
+        .iter()
+        .map(|row| row.shareable_object_id)
+        .collect::<Vec<_>>();
+    diesel::delete(object_metadata.filter(id.eq_any(&metadata_ids))).execute(conn)?;
     diesel::delete(
         schema::object_permissions::dsl::object_permissions
-            .filter(schema::object_permissions::object_metadata_id.eq(metadata.id)),
+            .filter(schema::object_permissions::dsl::object_metadata_id.eq_any(&metadata_ids)),
     )
     .execute(conn)?;
     diesel::delete(
         schema::object_actions::dsl::object_actions
-            .filter(schema::object_actions::hashed_object_id.eq(hashed_sync_id)),
+            .filter(schema::object_actions::dsl::hashed_object_id.eq(hashed_sync_id)),
     )
     .execute(conn)?;
-    delete_object_fn(conn, object_id)?;
+    for object_id in object_ids {
+        delete_object_fn(conn, object_id)?;
+    }
     Ok(())
 }
 
@@ -404,10 +422,10 @@ pub fn upsert_generic_string_objects(
                             .first(conn)?;
                     Ok(object_id)
                 }),
-                Box::new(move |conn, object_id| {
+                Box::new(move |conn, object_ids| {
                     diesel::update(
                         generic_string_objects
-                            .filter(schema::generic_string_objects::dsl::id.eq(object_id)),
+                            .filter(schema::generic_string_objects::dsl::id.eq_any(object_ids)),
                     )
                     .set((data.eq(update_data),))
                     .execute(conn)?;

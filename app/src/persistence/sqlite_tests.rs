@@ -6,12 +6,16 @@ use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
 use cloud_object_models::{CloudNotebook, CloudNotebookModel, UserProfileWithUID};
 use cloud_object_persistence::to_cloud_object_permissions;
-use cloud_objects::cloud_object::{CloudObjectPermissions, Owner};
-use cloud_objects::ids::{ClientId, ServerId};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, ObjectIdType, ObjectType, Owner,
+};
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use diesel::connection::SimpleConnection;
+use diesel::prelude::*;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use persistence::model::ObjectPermissions;
+use persistence::schema::{notebooks, object_metadata};
 use warp_core::SessionId;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
@@ -1156,4 +1160,145 @@ fn team_member_is_disabled_round_trips_through_sqlite_cache() {
         .expect("disabled member should be present");
     assert!(!active_member.is_disabled);
     assert!(disabled_member.is_disabled);
+}
+
+fn insert_notebook_row(
+    conn: &mut SqliteConnection,
+    data: &str,
+    server_id: &str,
+    client_id: Option<&str>,
+) {
+    diesel::insert_into(notebooks::dsl::notebooks)
+        .values((
+            notebooks::dsl::title.eq(Some("stale")),
+            notebooks::dsl::data.eq(Some(data)),
+        ))
+        .execute(conn)
+        .expect("notebook row should insert");
+    let content_id: i32 = notebooks::dsl::notebooks
+        .select(notebooks::dsl::id)
+        .order(notebooks::dsl::id.desc())
+        .first(conn)
+        .expect("notebook id should load");
+    diesel::insert_into(object_metadata::dsl::object_metadata)
+        .values((
+            object_metadata::dsl::is_pending.eq(false),
+            object_metadata::dsl::object_type.eq(ObjectType::Notebook
+                .sqlite_object_type_as_str()
+                .into_owned()),
+            object_metadata::dsl::shareable_object_id.eq(content_id),
+            object_metadata::dsl::retry_count.eq(0),
+            object_metadata::dsl::is_welcome_object.eq(false),
+            object_metadata::dsl::server_id.eq(Some(server_id)),
+            object_metadata::dsl::client_id.eq(client_id.map(str::to_owned)),
+        ))
+        .execute(conn)
+        .expect("metadata row should insert");
+}
+
+/// Mirrors the duplicate produced when a server insert races the client-id ack: two notebook
+/// and metadata rows sharing one server id.
+fn seed_duplicate_notebook(conn: &mut SqliteConnection, sync_id: SyncId) {
+    let hashed_server_id = sync_id.sqlite_uid_hash(ObjectIdType::Notebook);
+    let hashed_client_id =
+        SyncId::ClientId(ClientId::new()).sqlite_uid_hash(ObjectIdType::Notebook);
+    insert_notebook_row(
+        conn,
+        "stale-client",
+        &hashed_server_id,
+        Some(&hashed_client_id),
+    );
+    insert_notebook_row(conn, "stale-server", &hashed_server_id, None);
+}
+
+fn server_notebook(sync_id: SyncId, data: &str) -> CloudNotebook {
+    CloudNotebook::new(
+        sync_id,
+        CloudNotebookModel {
+            title: "fresh".to_string(),
+            data: data.to_string(),
+            ai_document_id: None,
+            conversation_id: None,
+        },
+        CloudObjectMetadata::mock(),
+        CloudObjectPermissions::mock_personal(),
+    )
+}
+
+#[test]
+fn upsert_notebook_updates_every_duplicate_row() {
+    let tempdir = tempfile::tempdir().expect("tempdir should be created");
+    let database_path = tempdir.path().join("warp.sqlite");
+    let mut conn = setup_database(&database_path).expect("database should initialize");
+    let sync_id = SyncId::ServerId(ServerId::from_string_lossy("duplicate-notebook-001"));
+    seed_duplicate_notebook(&mut conn, sync_id);
+
+    let writer = start_writer(conn, database_path.clone()).expect("writer should start");
+    writer
+        .sender
+        .send(ModelEvent::UpsertNotebook {
+            notebook: server_notebook(sync_id, "fresh"),
+        })
+        .expect("upsert notebook event should send");
+    writer
+        .sender
+        .send(ModelEvent::Terminate)
+        .expect("terminate event should send");
+    writer.handle.join().expect("writer should terminate");
+
+    let mut conn = setup_database(&database_path).expect("database should reopen");
+    let content: Vec<Option<String>> = notebooks::dsl::notebooks
+        .select(notebooks::dsl::data)
+        .load(&mut conn)
+        .expect("notebook rows should load");
+    assert_eq!(content.len(), 2, "the duplicate content rows must remain");
+    assert!(
+        content.iter().all(|data| data.as_deref() == Some("fresh")),
+        "every duplicate row must receive the new content, got {content:?}"
+    );
+    let metadata_rows: i64 = object_metadata::dsl::object_metadata
+        .count()
+        .get_result(&mut conn)
+        .expect("metadata count should load");
+    assert_eq!(metadata_rows, 2, "the duplicate metadata rows must remain");
+}
+
+#[test]
+fn delete_notebook_removes_every_duplicate_row() {
+    let tempdir = tempfile::tempdir().expect("tempdir should be created");
+    let database_path = tempdir.path().join("warp.sqlite");
+    let mut conn = setup_database(&database_path).expect("database should initialize");
+    let sync_id = SyncId::ServerId(ServerId::from_string_lossy("duplicate-notebook-001"));
+    seed_duplicate_notebook(&mut conn, sync_id);
+
+    let writer = start_writer(conn, database_path.clone()).expect("writer should start");
+    writer
+        .sender
+        .send(ModelEvent::DeleteObjects {
+            ids: vec![(sync_id, ObjectIdType::Notebook)],
+        })
+        .expect("delete objects event should send");
+    writer
+        .sender
+        .send(ModelEvent::Terminate)
+        .expect("terminate event should send");
+    writer.handle.join().expect("writer should terminate");
+
+    let mut conn = setup_database(&database_path).expect("database should reopen");
+    let content_rows: i64 = notebooks::dsl::notebooks
+        .count()
+        .get_result(&mut conn)
+        .expect("notebook count should load");
+    assert_eq!(
+        content_rows, 0,
+        "every duplicate content row must be deleted"
+    );
+    let metadata_rows: i64 = object_metadata::dsl::object_metadata
+        .count()
+        .get_result(&mut conn)
+        .expect("metadata count should load");
+    assert_eq!(
+        metadata_rows, 0,
+        "every duplicate metadata row must be deleted"
+    );
 }

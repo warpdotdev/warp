@@ -3033,6 +3033,7 @@ dependencies = [
  "chrono",
  "cloud_objects",
  "diesel",
+ "diesel_migrations",
  "lazy_static",
  "log",
  "persistence",
