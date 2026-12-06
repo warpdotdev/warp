@@ -364,12 +364,7 @@ impl ResourceUsageReporter {
         };
 
         // Don't send a report unless the user has been active recently.
-        if Utc::now().signed_duration_since(last_active_time) > Self::USER_RECENTLY_ACTIVE_INTERVAL
-        {
-            return false;
-        }
-
-        true
+        Utc::now().signed_duration_since(last_active_time) <= Self::USER_RECENTLY_ACTIVE_INTERVAL
     }
 
     /// Sends a resource usage report.

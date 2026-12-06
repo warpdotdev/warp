@@ -313,17 +313,16 @@ impl SearchCodebaseExecutor {
                 ));
             };
 
-            let search_dir;
-            let is_cross_repo;
-            if FeatureFlag::CrossRepoContext.is_enabled() {
-                is_cross_repo = codebase_path
-                    .as_ref()
-                    .is_some_and(|path| !current_working_directory.starts_with(path));
-                search_dir = codebase_path.unwrap_or(current_working_directory);
+            let (is_cross_repo, search_dir) = if FeatureFlag::CrossRepoContext.is_enabled() {
+                (
+                    codebase_path
+                        .as_ref()
+                        .is_some_and(|path| !current_working_directory.starts_with(path)),
+                    codebase_path.unwrap_or(current_working_directory),
+                )
             } else {
-                is_cross_repo = false;
-                search_dir = current_working_directory;
-            }
+                (false, current_working_directory)
+            };
             let server_output_id = get_server_output_id(conversation_id, ctx);
             send_telemetry_from_ctx!(
                 TelemetryEvent::SearchCodebaseRequested {

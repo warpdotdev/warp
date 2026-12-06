@@ -539,10 +539,7 @@ impl ShowBlocksView {
         (request_result, block_index): (Result<()>, usize),
         ctx: &mut ViewContext<Self>,
     ) {
-        log::info!(
-            "on_block_unshare_complete with result {:?}",
-            &request_result
-        );
+        log::info!("on_block_unshare_complete with result {:?}", request_result);
         if let GetBlocksForUserRequestState::Done(blocks) = &mut self.get_blocks_for_user_status {
             let user_block = &mut blocks[block_index];
             match request_result {
