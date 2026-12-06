@@ -14,7 +14,7 @@ use warpui::{
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::command_palette::warp_drive;
-use crate::search::{SearchItem, SyncDataSource};
+
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuType, default_navigation_message_items,
     styles as inline_styles,
@@ -22,7 +22,9 @@ use crate::terminal::input::inline_menu::{
 use crate::terminal::input::message_bar::Message;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::item::SearchItem;
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Clone, Debug)]

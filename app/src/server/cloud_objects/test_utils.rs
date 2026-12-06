@@ -8,7 +8,6 @@ use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::update_manager::UpdateManager;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
@@ -22,6 +21,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// The size of the bounded channel that we use to queue persistence/sqlite-related events.
 const CHANNEL_SIZE: usize = 128;

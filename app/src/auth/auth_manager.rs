@@ -32,7 +32,7 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel};
 
 use super::auth_view_modal::{AuthRedirectPayload, AuthViewVariant};
 use super::user_properties::UserProperties;
-use super::{AuthStateProvider, UserUid};
+
 use crate::ai::AIRequestUsageModel;
 use crate::ai::llms::LLMPreferences;
 use crate::ai::persisted_workspace::PersistedWorkspace;
@@ -53,6 +53,8 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::{
     GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_sync_from_ctx,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 #[derive(Debug)]
 pub enum AuthManagerEvent {

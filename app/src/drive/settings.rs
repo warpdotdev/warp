@@ -48,7 +48,7 @@ impl WarpDriveSettings {
     pub fn is_warp_drive_available(app: &warpui::AppContext) -> bool {
         use warpui::SingletonEntity as _;
         !FeatureFlag::SkipFirebaseAnonymousUser.is_enabled()
-            || !crate::auth::AuthStateProvider::as_ref(app)
+            || !warp_server_auth::auth_state::AuthStateProvider::as_ref(app)
                 .get()
                 .is_anonymous_or_logged_out()
     }

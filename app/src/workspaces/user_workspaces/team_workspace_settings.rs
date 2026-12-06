@@ -31,7 +31,6 @@ use crate::ai::ambient_agents::task::TaskScope;
 #[cfg(any(test, feature = "test-util"))]
 use crate::ai::llms::LLMInfo;
 use crate::ai::llms::{LLMModelHost, ModelsByFeature};
-use crate::auth::AuthStateProvider;
 use crate::settings::AISettings;
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;
@@ -42,6 +41,7 @@ use crate::workspaces::workspace::{
 use ai::llm_id::LLMId;
 use ai::llm_provider::LLMProvider;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 mod sealed {
     pub trait Sealed {}

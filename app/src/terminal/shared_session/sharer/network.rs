@@ -47,19 +47,20 @@ use warpui::r#async::{FutureExt as _, Spawnable, SpawnableOutput, Timer};
 use warpui::{Entity, ModelContext, RetryOption, SingletonEntity};
 use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
 
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::editor::{CrdtOperation, ReplicaId};
 use crate::server::server_api::ServerApiProvider;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::server::telemetry::telemetry_context;
 use crate::terminal::TerminalModel;
-use crate::terminal::model::block::BlockId;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::terminal::shared_session::SharedSessionScrollbackType;
 use crate::terminal::shared_session::{
     EventNumber, SELECTION_THROTTLE_PERIOD, SharedSessionSource, connect_endpoint,
 };
 use crate::throttle::throttle;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 
 /// The amount of time we will wait to batch consecutive PTY read events before sending an event to the server.
 #[cfg(not(any(test, feature = "integration_tests")))]

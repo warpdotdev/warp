@@ -24,7 +24,7 @@ use warpui::{App, ModelHandle};
 
 use super::*;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::view::{
     CloudViewModel, EDITOR_TIMEOUT_DURATION_MINUTES, EditorState, UpdateTimestamp,
@@ -43,6 +43,8 @@ use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
 use crate::{NetworkStatus, UpdateManager};
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 fn create_cloud_model(
     app: &mut App,

@@ -13,7 +13,7 @@ use warpui::{App, SingletonEntity, ViewHandle};
 
 use crate::ai::blocklist::{BlocklistAIHistoryModel, QueuedQueryModel};
 use crate::terminal::TerminalView;
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::terminal::shared_session::shared_handlers::RemoteUpdateGuard;
 use crate::terminal::shared_session::tests::terminal_model_for_viewer;
@@ -22,6 +22,7 @@ use crate::terminal::shared_session::viewer::event_loop::{
 };
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use warp_terminal::model::BlockId;
 
 fn ordered_terminal_event_from_bytes(
     bytes: impl Into<Vec<u8>>,

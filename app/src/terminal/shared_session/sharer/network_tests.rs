@@ -36,7 +36,6 @@ use super::{
     StartupRetryState, confirm_reconnection, share_with_team_uid_for_init_payload,
     startup_max_attempts,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
@@ -45,6 +44,7 @@ use crate::terminal::shared_session::{
     MAX_BYTES_SHAREABLE, SELECTION_THROTTLE_PERIOD, SharedSessionSource,
 };
 use crate::test_util::assert_eventually;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn is_upstream_message_pty_bytes_read(
     message: UpstreamMessage,

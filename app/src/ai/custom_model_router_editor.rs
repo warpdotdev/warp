@@ -29,7 +29,6 @@ use crate::ai::execution_profiles::model_menu_items::{
     CollapsedModelVariants, available_model_menu_items,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::auth::AuthStateProvider;
 use crate::editor::{EditorView, SingleLineEditorOptions, TextOptions};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
@@ -45,6 +44,7 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 pub const HEADER_TEXT: &str = "Router Editor";
 

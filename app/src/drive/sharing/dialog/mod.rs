@@ -39,7 +39,6 @@ use super::{
 };
 use crate::TelemetryEvent;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::CloudViewModel;
@@ -64,6 +63,7 @@ use crate::word_block_editor::{
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces, UserWorkspacesEvent};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 mod inheritance;
 

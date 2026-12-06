@@ -13,8 +13,8 @@ use warpui::{ModelSpawner, SingletonEntity as _};
 
 use super::super::terminal::TerminalDriver;
 use super::{CloudProvider, CloudProviderSetupError, Result};
-use crate::auth::AuthStateProvider;
 use cloud_object_models::GcpProviderConfig;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Token lifetime for GCP executable-sourced credentials. The GCP client
 /// libraries handle refreshing automatically, so we keep this short.

@@ -41,7 +41,6 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, Vie
 
 use crate::ai::aws_credentials::AwsCredentialRefresher as _;
 use crate::ai::blocklist::SerializedBlockListItem;
-use crate::auth::AuthStateProvider;
 use crate::banner::BannerState;
 use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::Prompt;
@@ -73,6 +72,7 @@ use crate::terminal::{
     PTY_READS_BROADCAST_CHANNEL_SIZE, ShellLaunchState, TerminalManager as TerminalManagerTrait,
     TerminalModel, terminal_manager,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::event::ExitReason;
 #[cfg(unix)]
 use warp_terminal::model::BlockIndex;

@@ -13,13 +13,15 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::conversation_status_ui::{STATUS_ELEMENT_PADDING, render_status_element};
-use crate::search::{ItemHighlightState, SearchItem};
+
 use crate::terminal::history::LinkedWorkflowData;
 use crate::terminal::input::inline_history::data_source::AcceptHistoryItem;
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Debug, Clone)]
 pub struct InlineHistoryItem {

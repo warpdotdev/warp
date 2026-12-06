@@ -16,7 +16,6 @@ use warpui_core::r#async::BoxFuture;
 
 use super::*;
 use crate::ai::blocklist::AIQueryHistoryOutputStatus;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::search::ai_queries::fuzzy_match::FuzzyMatchAIQueryResults;
 use crate::search::command_search::ai_queries::AIQuerySearchResultItem;
@@ -26,7 +25,8 @@ use crate::search::command_search::history::{
 use crate::search::command_search::searcher::CommandSearchMixer;
 use crate::search::command_search::workflows::{WorkflowIdentity, WorkflowSearchItem};
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::search::{QueryFilter, SyncDataSource};
+use warp_server_auth::auth_state::AuthStateProvider;
+
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
@@ -35,8 +35,10 @@ use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
 use crate::workflows::{WorkflowSource, WorkflowType};
 use warp_core::SessionId;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::SyncDataSource;
 use warp_search_core::mixer::{AddAsyncSourceOptions, AsyncDataSource, DataSourceRunErrorWrapper};
 use warp_search_core::result_renderer::ItemHighlightState;
 

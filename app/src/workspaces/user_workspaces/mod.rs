@@ -26,7 +26,7 @@ use super::workspace::{
 use crate::ai::credit_availability::AICreditAvailability;
 use crate::ai::llms::{AvailableLLMs, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature};
 use crate::ai::request_usage_model::AIRequestUsageModel;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::pricing::PricingInfoModel;
@@ -44,6 +44,8 @@ use crate::workspaces::workspace::{
     WorkspaceMember, WorkspaceSettings,
 };
 use crate::workspaces::workspace::{AiOverages, UsageBasedPricingSettings, UserTier};
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 pub(crate) mod billing_workspace_settings;
 pub(crate) mod team_workspace_settings;
 pub(crate) use team_workspace_settings::TeamContextForOperationResolver;

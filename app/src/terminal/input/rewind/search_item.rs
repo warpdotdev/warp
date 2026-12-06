@@ -16,13 +16,15 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::ai::agent::AIAgentExchangeId;
 use crate::code::editor::{add_color, remove_color};
-use crate::search::{ItemHighlightState, SearchItem};
+
 use crate::terminal::input::inline_menu::styles::{
     ICON_MARGIN, ITEM_CORNER_RADIUS, ITEM_HORIZONTAL_PADDING, font_size, icon_color,
     item_background, menu_background_color, primary_text_color,
 };
 use crate::terminal::input::rewind::data_source::{FileChangesInfo, SelectRewindPoint};
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 const ICON_PADDING: f32 = 4.;
 

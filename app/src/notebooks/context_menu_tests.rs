@@ -6,7 +6,6 @@ use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::MenuSource;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::editor::InteractionState;
@@ -27,6 +26,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);

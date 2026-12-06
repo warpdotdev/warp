@@ -18,6 +18,7 @@ use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::block_filter::BlockFilterQuery;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::r#async::executor::Background;
@@ -25,7 +26,7 @@ use warpui::color::ColorU;
 use warpui::units::{IntoLines, IntoPixels, Lines};
 use warpui::{AppContext, EntityId, ViewHandle, record_trace_event};
 
-use super::block::{BlockId, BlockSize, BlockState, SerializedAIMetadata};
+use super::block::{BlockSize, BlockState, SerializedAIMetadata};
 use super::early_output::EarlyOutput;
 use super::lifecycle::NextBlockIdDisposition;
 use super::rich_content::RichContentType;

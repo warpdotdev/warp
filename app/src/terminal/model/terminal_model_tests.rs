@@ -15,10 +15,10 @@ use warpui::text::{SelectionType, str_to_byte_vec};
 
 use super::*;
 use crate::terminal::color;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::test_utils::block_size;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
+use warp_terminal::model::BlockId;
 use warp_terminal::model::ansi::{CompletionMetadata, Handler, Processor};
 use warp_terminal::model::grid::Dimensions as _;
 use warp_terminal::model::image_map::StoredImageMetadata;

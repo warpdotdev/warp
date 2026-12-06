@@ -14,7 +14,7 @@ use warp_core::command::ExitCode;
 use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 
-use super::block::{Block, BlockId, BlockSize};
+use super::block::{Block, BlockSize};
 use super::blocks::BlockList;
 use super::bootstrap::BootstrapStage;
 use warp_terminal::model::ansi::{
@@ -32,6 +32,7 @@ use super::TerminalModel;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::color::{self, Colors};
 use crate::terminal::{BlockPadding, SizeInfo};
+use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::secrets::ObfuscateSecrets;
 

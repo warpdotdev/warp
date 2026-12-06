@@ -20,7 +20,7 @@ use warpui::{AppContext, GetSingletonModelHandle, SingletonEntity as _, UpdateMo
 
 use crate::ai::agent::conversation::ServerAIConversationMetadata;
 use crate::ai::agent_sdk::driver::{AgentDriverError, WARP_DRIVE_SYNC_TIMEOUT};
-use crate::ai::cloud_environments::{environment_matches_scope};
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::llms::{LLMPreferences, is_model_allowed_for_scope};
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::cloud_objects::update_manager::UpdateManager;

@@ -4,9 +4,9 @@ use warpui::{App, ViewHandle, WindowId, async_assert};
 use crate::integration_testing::view_getters::{command_palette_view, workspace_view};
 use crate::palette::PaletteMode;
 use crate::pane_group::{PaneId, PaneView};
-use crate::search::QueryFilter;
 use crate::search::command_palette::ItemSummary;
 use crate::terminal::TerminalView;
+use warp_search_core::data_source::QueryFilter;
 
 /// Used to determine which session should be the most recent in Navigation Palette integration tests.
 pub enum RecentSession {

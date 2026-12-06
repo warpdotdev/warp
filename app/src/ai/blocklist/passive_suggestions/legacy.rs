@@ -32,7 +32,6 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::PromptSuggestionFallbackReason;
 use crate::settings::AISettings;
 use crate::terminal::event::{BlockType, UserBlockCompleted};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::TerminalModel;
@@ -42,6 +41,7 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai::paths::host_native_absolute_path;
 use ai_types::WarpAiExecutionContext;
 use warp_core::safe_warn;
+use warp_terminal::model::BlockId;
 
 const NUM_TOP_BLOCK_LINES: usize = 100;
 const NUM_BOTTOM_BLOCK_LINES: usize = 200;

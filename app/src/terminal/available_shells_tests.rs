@@ -6,7 +6,9 @@ use warp_features::FeatureFlag;
 use warp_terminal::shell::ShellType;
 
 use super::*;
-use crate::test_util::{Stub, VirtualFS};
+
+use virtual_fs::Stub;
+use virtual_fs::VirtualFS;
 
 fn make_available_shells(shells: Vec<AvailableShell>) -> AvailableShells {
     AvailableShells {

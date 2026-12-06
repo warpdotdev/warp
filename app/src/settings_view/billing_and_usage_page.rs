@@ -52,9 +52,9 @@ use super::settings_page::{
 use crate::WorkspaceAction;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::blocklist::view_util::{format_dollars, usage_display_unit};
+use crate::auth::AuthManager;
 use crate::auth::auth_manager::LoginGatedFeature;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthManager, AuthStateProvider, UserUid};
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::pricing::addon_pack::{PackAmount, addon_credits_description};
@@ -73,6 +73,8 @@ use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{
     BillingMetadata, CustomerType, Workspace, WorkspaceMemberUsageInfo,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 const HEADER_FONT_SIZE: f32 = 16.;
 const OVERAGE_USAGE_LINK_TEXT: &str = "View details on overage usage";

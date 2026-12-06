@@ -17,7 +17,6 @@ use crate::ai::blocklist::{
 };
 use crate::server::telemetry::{CLISubagentControlState, TelemetryEvent};
 use crate::terminal::TerminalModel;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::workspaces::user_workspaces::TeamContext;
 use ai::agent::action_result::AIAgentActionResultType;
@@ -28,6 +27,7 @@ use ai::agent::action_result::WriteToLongRunningShellCommandResult;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub enum UserTakeOverReason {

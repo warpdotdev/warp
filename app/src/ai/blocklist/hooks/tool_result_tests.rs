@@ -13,10 +13,10 @@ use crate::ai::blocklist::hooks::test_utils::{
     shell_action,
 };
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
-use crate::terminal::model::block::BlockId;
 use ai::agent::action::{AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest};
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 
 fn observe(
     app: &mut App,

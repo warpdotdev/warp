@@ -46,13 +46,13 @@ use crate::persistence::ModelEvent;
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
 use crate::server::server_api::ServerApiProvider;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::view::blocklist_filter;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
 use persistence::model::{AgentConversation, AgentConversationData};
 use warp_core::ui::icons::Icon;
+use warp_terminal::model::BlockId;
 
 mod conversation_loader;
 pub use conversation_loader::{

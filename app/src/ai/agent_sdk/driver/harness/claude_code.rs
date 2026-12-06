@@ -44,8 +44,8 @@ use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupS
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::ExecuteCommandOptions;
+use warp_terminal::model::BlockId;
 mod parent_bridge;
 mod wake_driver;
 

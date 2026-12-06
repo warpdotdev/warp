@@ -28,10 +28,10 @@ use string_offset::ByteOffset;
 use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_width::UnicodeWidthChar;
 use urlocator::{UrlLocation, UrlLocator};
-use warp_features::FeatureFlag;
 use warp_core::semantic_selection::{SMART_SELECT_MATCH_WINDOW_LIMIT, SemanticSelection};
 use warp_core::{safe_assert, safe_assert_eq};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::path::CleanPathResult;
 use warpui_core::color::ColorU;
 

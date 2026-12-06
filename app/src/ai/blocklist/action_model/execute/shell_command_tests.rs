@@ -17,7 +17,7 @@ use super::{
 use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::terminal::event::{BlockMetadataReceivedEvent, BlockWorkingDirectoryUpdatedEvent};
-use crate::terminal::model::block::{BlockId, BlockMetadata, BlockState, CURSOR_MARKER};
+use crate::terminal::model::block::{BlockMetadata, BlockState, CURSOR_MARKER};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::TerminalModel;
@@ -33,6 +33,7 @@ use ai::agent::action_result::TransferShellCommandControlToUserResult;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
 
 #[test]

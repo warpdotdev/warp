@@ -64,7 +64,6 @@ use crate::ai::execution_profiles::{
 use crate::ai::llms::{LLMContextWindow, LLMPreferences, LLMPreferencesEvent};
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
 use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
@@ -88,6 +87,7 @@ use ai::llm_id::LLMId;
 use ai::paths::host_native_absolute_path;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::{AIExecutionProfile, ActionPermission, WriteToPtyPermission};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

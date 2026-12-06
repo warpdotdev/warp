@@ -17,7 +17,7 @@ use warp_graphql::object_permissions::AccessLevel;
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::*;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::cloud_object::model::persistence::{CloudModel, UpdateSource};
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::network::NetworkStatus;
@@ -36,6 +36,8 @@ use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
 use warp_search_core::data_source::Query;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 fn mock_server_metadata() -> ServerMetadata {
     ServerMetadata {

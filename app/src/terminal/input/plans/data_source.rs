@@ -6,12 +6,12 @@ use ordered_float::OrderedFloat;
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use crate::ai::document::ai_document_model::AIDocumentModel;
-use crate::search::SyncDataSource;
 use crate::terminal::input::plans::AcceptPlan;
 use crate::terminal::input::plans::search_item::PlanSearchItem;
 use ai_types::AIConversationId;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 
 pub struct PlanMenuDataSource {
     conversation_id: AIConversationId,

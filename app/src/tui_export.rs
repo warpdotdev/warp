@@ -25,6 +25,7 @@ pub use ai::skills::SkillReference;
 pub use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
 pub use cloud_object_models::AgentConfigSnapshot;
 pub use cloud_objects::ids::{ServerId, SyncId};
+pub use input_classifier::InputType;
 pub use persistence::model::ChargedUsageTotals;
 pub use repo_metadata::repositories::RepoDetectionSource;
 #[cfg(feature = "voice_input")]
@@ -130,7 +131,7 @@ pub use crate::ai::blocklist::{
     AIActionStatus, AskUserQuestionExecutor, AttachmentType, BlocklistAIActionEvent,
     BlocklistAIActionModel, BlocklistAIContextEvent, BlocklistAIContextModel,
     BlocklistAIController, BlocklistAIInputModel, InputConfig, InputModePolicy,
-    InputModePolicyHandle, InputType, InputTypeAutoDetectionSource, NewConversationDecision,
+    InputModePolicyHandle, InputTypeAutoDetectionSource, NewConversationDecision,
     PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate, QueuedQueryEvent,
     QueuedQueryModel, RequestFileEditsExecutor, RunAgentsExecutor, RunAgentsExecutorEvent,
     RunAgentsSpawningSnapshot, ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor,
@@ -240,9 +241,7 @@ pub use crate::terminal::local_tty::{
     TerminalManager as LocalTtyTerminalManager, TerminalManagerInit, TerminalSurfaceInit,
     TerminalSurfaceResult,
 };
-pub use crate::terminal::model::block::{
-    AgentInteractionMetadata, Block, BlockId, TranscriptScope,
-};
+pub use crate::terminal::model::block::{AgentInteractionMetadata, Block, TranscriptScope};
 pub use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, RichContentItem, TotalIndex,
 };
@@ -295,6 +294,7 @@ pub use crate::workspaces::user_workspaces::{
 };
 pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
 pub use warp_completer::util::parse_current_commands_and_tokens;
+pub use warp_terminal::model::BlockId;
 pub use warp_terminal::model::BlockIndex;
 pub use warp_terminal::model::blockgrid::BlockGrid;
 pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};

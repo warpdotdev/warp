@@ -38,18 +38,18 @@ use crate::ai::ambient_agents::{
 };
 use crate::ai::blocklist::ResponseStreamId;
 use crate::ai::blocklist::controller::RequestInput;
-use crate::auth::AuthStateProvider;
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::persistence::ModelEvent;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::terminal::model::block::BlockId;
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
 use warp_core::SessionId;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::model::BlockId;
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
     query_text: &str,

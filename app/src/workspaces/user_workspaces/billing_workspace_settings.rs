@@ -7,12 +7,12 @@ use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
 use super::UserWorkspaces;
-use crate::auth::AuthStateProvider;
 use crate::workspaces::team::Team;
 use crate::workspaces::workspace::{
     BillingMetadata, ChargeUnit, CustomerType, PurchaseAddOnCreditsPolicy, Workspace,
 };
 use warp_core::channel::ChannelState;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 impl UserWorkspaces {
     pub fn current_workspace_billing_metadata(&self) -> Option<&BillingMetadata> {

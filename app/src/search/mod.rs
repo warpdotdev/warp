@@ -18,8 +18,4 @@ pub mod slash_command_menu;
 mod workflows;
 
 use filter_chip_renderer::FilterChipRenderer;
-pub use warp_search_core::data_source::QueryFilter;
-pub use warp_search_core::item::SearchItem;
-pub use warp_search_core::mixer::SyncDataSource;
-pub use warp_search_core::result_renderer::ItemHighlightState;
 pub use workflows::fuzzy_match::FuzzyMatchWorkflowResult;

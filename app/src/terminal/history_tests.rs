@@ -21,7 +21,9 @@ use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
 use crate::terminal::model::session::{BootstrapSessionType, Session, SessionInfo};
 use crate::terminal::model::test_utils::TestBlockBuilder;
-use crate::test_util::{Stub, VirtualFS};
+
+use virtual_fs::Stub;
+use virtual_fs::VirtualFS;
 use warp_core::SessionId;
 
 impl History {

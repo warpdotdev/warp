@@ -13,9 +13,9 @@
 
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Plain, dependency-free snapshot of the current user and organization as
 /// seen by the TUI. Every field is `Option` so callers can degrade gracefully

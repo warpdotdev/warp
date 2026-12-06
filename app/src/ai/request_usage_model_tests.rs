@@ -15,7 +15,6 @@ use warpui::{App, ModelHandle};
 
 use super::*;
 use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason, AICreditSource};
-use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::MockAIClient;
@@ -31,6 +30,7 @@ use crate::workspaces::workspace::{
     LlmHostSettings, ManagedByokByoePolicy, PurchaseAddOnCreditsPolicy, TeamByoSettings, Workspace,
     WorkspaceUid,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn create_test_workspace() -> (WorkspaceUid, Workspace) {
     let server_id: cloud_objects::ids::ServerId = 1_i64.into();

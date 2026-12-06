@@ -3048,6 +3048,7 @@ dependencies = [
  "warp_errors",
  "warp_features",
  "warp_graphql",
+ "warp_server_auth",
  "warp_util",
 ]
 
@@ -3068,6 +3069,7 @@ dependencies = [
  "warp_core",
  "warp_features",
  "warp_graphql",
+ "warp_server_auth",
 ]
 
 [[package]]

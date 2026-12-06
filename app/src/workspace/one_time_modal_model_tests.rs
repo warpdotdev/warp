@@ -7,14 +7,15 @@ use warp_features::FeatureFlag;
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::{
-    AISettings, AuthManager, AuthManagerEvent, AuthStateProvider, CloudPreferencesSyncer,
-    FEATURE_INTROS, FeatureIntroId, FreeAiRemovalModalDecision, OneTimeModalModel,
-    free_ai_removal_modal_decision, hoa_onboarding,
+    AISettings, AuthManager, AuthManagerEvent, CloudPreferencesSyncer, FEATURE_INTROS,
+    FeatureIntroId, FreeAiRemovalModalDecision, OneTimeModalModel, free_ai_removal_modal_decision,
+    hoa_onboarding,
 };
 use crate::test_util::terminal::{
     add_window_with_id_and_terminal, add_window_with_terminal, initialize_app_for_terminal_view,
 };
 use crate::workspaces::workspace::CustomerType;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Registers the cloud preferences syncer on top of the standard terminal test setup, and
 /// returns the window the ChatGPT plan modal would target.

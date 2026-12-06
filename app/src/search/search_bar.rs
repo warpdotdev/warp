@@ -18,10 +18,10 @@ use crate::editor::{
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
 };
-use crate::search::QueryFilter;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::SearchMixer;
 use warp_search_core::mixer::SearchMixerEvent;

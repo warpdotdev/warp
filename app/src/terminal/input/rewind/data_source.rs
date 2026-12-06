@@ -9,12 +9,12 @@ use warpui::{AppContext, Entity, SingletonEntity};
 
 use crate::ai::agent::{AIAgentExchangeId, AIAgentInput};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::search::SyncDataSource;
 use crate::terminal::input::rewind::search_item::RewindSearchItem;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai_types::AIConversationId;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 
 /// Action emitted when a rewind point is selected.
 #[derive(Clone, Debug)]

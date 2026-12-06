@@ -59,7 +59,6 @@ use crate::ai::mcp::{
     FileMCPWatcher, FileMCPWatcherEvent, MCPProvider, ParsedTemplatableMCPServerResult,
     TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_mcp::{ManagedMcpClient, MockManagedMcpClient};
 use crate::terminal::History;
@@ -68,6 +67,7 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::warp_managed_paths_watcher::warp_managed_mcp_config_path;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 #[test]
 fn test_normalize_single_cli_server() {

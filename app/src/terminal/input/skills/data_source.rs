@@ -15,7 +15,6 @@ use warpui::{
     AppContext, Element, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _,
 };
 
-use crate::search::{SearchItem, SyncDataSource};
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuType, default_navigation_message_items,
     styles as inline_styles,
@@ -26,7 +25,9 @@ use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessi
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use warp_core::ui::appearance::Appearance;
 use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Clone, Debug)]

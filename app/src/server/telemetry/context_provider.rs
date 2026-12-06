@@ -1,7 +1,7 @@
 use warp_core::telemetry::{TelemetryContextModel, TelemetryContextProvider};
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 pub struct AppTelemetryContextProvider {}
 

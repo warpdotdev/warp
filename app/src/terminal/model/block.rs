@@ -45,18 +45,19 @@ use crate::terminal::event::{
     BlockCompletedEvent, BlockMetadataReceivedEvent, BlockType, BlockWorkingDirectoryUpdatedEvent,
     Event, UserBlockCompleted,
 };
-use crate::terminal::model::GridStorage;
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
+use secret_redaction::redact_secrets;
 use warp_core::SessionId;
-pub use warp_terminal::model::BlockId;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::ansi::{
     self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
 };
 use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::GridStorage;
 use warp_terminal::model::grid::grid_handler::TermMode;
 use warp_terminal::model::grid::grid_handler::{GridHandler, PerformResetGridChecks};
 use warp_terminal::model::grid::{Cursor, RespectDisplayedOutput};
@@ -67,7 +68,6 @@ use warp_terminal::model::kitty::{KittyAction, KittyResponse};
 use warp_terminal::model::secrets::ObfuscateSecrets;
 use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warp_terminal::model::selection::ScrollDelta;
-use secret_redaction::redact_secrets;
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;
 

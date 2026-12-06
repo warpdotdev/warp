@@ -8,11 +8,11 @@ use warp_server_auth::credentials::Credentials;
 
 use super::*;
 #[cfg(not(feature = "skip_login"))]
-use crate::auth::AuthStateProvider;
-#[cfg(not(feature = "skip_login"))]
 use crate::server::server_api::ServerApiProvider;
 #[cfg(not(feature = "skip_login"))]
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+#[cfg(not(feature = "skip_login"))]
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn jwt_with_payload(payload: serde_json::Value) -> String {
     let encoder = base64::engine::general_purpose::URL_SAFE_NO_PAD;

@@ -24,10 +24,9 @@ use warp_terminal::event::{
     ExecutedExecutorCommandEvent, ObservedExitStatus,
     validate_and_decode_in_band_command_output_to_bytes,
 };
-use warp_terminal::model::{BlockIndex, RangeInModel};
 use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::block_filter::BlockFilterQuery;
-pub use warp_terminal::model::{};
+use warp_terminal::model::{BlockIndex, RangeInModel};
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warp_terminal::shell::{ShellLaunchData, ShellName, ShellType};
 use warpui::AppContext;
@@ -37,8 +36,8 @@ use warpui::image_cache::ImageType;
 
 use super::super::{AltScreen, BlockList};
 use super::block::{
-    AgentInteractionMetadata, Block, BlockId, BlockMetadata, BlockSize, BlockState,
-    BlocklistEnvVarMetadata, SerializedBlock,
+    AgentInteractionMetadata, Block, BlockMetadata, BlockSize, BlockState, BlocklistEnvVarMetadata,
+    SerializedBlock,
 };
 use super::blocks::{ActiveBlockCompletion, BlockFilter};
 use super::lifecycle::{
@@ -63,6 +62,7 @@ use crate::terminal::{
     BlockPadding, ShellHost, ShellLaunchState, SizeUpdate, SizeUpdateReason, color, ssh,
 };
 use warp_core::SessionId;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::ansi;
 use warp_terminal::model::ansi::{
     BootstrappedValue, FinishUpdateValue, InputBufferValue, Mode, PendingHook,

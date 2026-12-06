@@ -6,11 +6,11 @@ use warpui::{AppContext, SingletonEntity};
 
 use super::{CTAButton, CheckboxConfig, LaunchModalEvent, Slide};
 use crate::ai::ambient_agents::telemetry::{CloudAgentTelemetryEvent, CloudModeEntryPoint};
-use crate::terminal::view::OnboardingIntention;
 use crate::workspace::action::WorkspaceAction;
 use crate::workspace::view::OnboardingTutorial;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{AdminEnablementSetting, UgcCollectionEnablementSetting};
+use onboarding::OnboardingIntention;
 use warp_core::ui::icons::Icon;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

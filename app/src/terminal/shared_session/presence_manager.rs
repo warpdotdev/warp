@@ -21,8 +21,8 @@ use warpui::image_cache::ImageType;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use crate::editor::{CursorColors, PeerSelectionData};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::blocks::BlockList;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
 
 /// Selections have 25% opacity.

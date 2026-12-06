@@ -13,9 +13,9 @@ use futures::channel::oneshot;
 use parking_lot::FairMutex;
 use session_sharing_protocol::common::CLIAgentSessionState;
 use warp_cli::agent::Harness;
-use warp_server_auth::user_uid::TEST_USER_UID;
 use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
 use warp_features::FeatureFlag;
+use warp_server_auth::user_uid::TEST_USER_UID;
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START, C0};
 use warpui::r#async::FutureExt as _;
 use warpui::notification::UserNotification;
@@ -41,7 +41,7 @@ use crate::ai::blocklist::agent_view::{
 use crate::ai::blocklist::block::cli_controller::UserTakeOverReason;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::{
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig, InputType,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig,
     ResponseStream, ResponseStreamId,
 };
 use crate::cloud_object::model::persistence::CloudModel;
@@ -99,11 +99,12 @@ use ai::llm_id::LLMId;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
-use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
-use warp_terminal::model::grid::Dimensions as _;
 use cloud_object_models::{
     AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
 };
+use input_classifier::InputType;
+use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
+use warp_terminal::model::grid::Dimensions as _;
 
 fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView> {
     let tips_model = app.add_model(|_| Default::default());

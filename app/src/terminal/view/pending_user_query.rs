@@ -7,10 +7,10 @@ use crate::ai::blocklist::QueuedQueryModel;
 use crate::ai::blocklist::block::{
     FinishReason, PendingUserQueryBlock, PendingUserQueryBlockEvent,
 };
-use crate::auth::AuthStateProvider;
 use crate::terminal::TerminalView;
 use crate::terminal::view::PendingUserQueryKind;
 use ai_types::AIConversationId;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 impl TerminalView {
     pub(super) fn pending_user_query_conversation_id(&self) -> Option<AIConversationId> {

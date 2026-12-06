@@ -206,7 +206,7 @@ pub struct AutoExecuteButtonProps<'a> {
 pub struct ForceRefreshButtonProps<'a> {
     pub button_handle: &'a MouseStateHandle,
     /// The block the force-refresh should target.
-    pub block_id: crate::terminal::model::block::BlockId,
+    pub block_id: warp_terminal::model::BlockId,
 }
 
 /// Names the model in a status message, keeping the trailing ellipsis at the end:

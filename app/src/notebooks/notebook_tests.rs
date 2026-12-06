@@ -25,7 +25,7 @@ use warpui::{
 
 use super::{EDIT_WINDOW_DURATION, NotebookEvent, NotebookView};
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
@@ -54,6 +54,8 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, PrivacySettings};
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);

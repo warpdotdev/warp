@@ -14,10 +14,11 @@ use super::{SharedSessionScrollbackType, decode_scrollback};
 use crate::assert_lines_approx_eq;
 use crate::terminal::TerminalModel;
 use crate::terminal::color::List;
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::model::test_utils::block_size;
 use crate::themes::default_themes::dark_theme;
 use crate::uri::web_intent_parser::maybe_rewrite_web_url_to_intent;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub const MAX_BYTES_SHAREABLE: usize = 5000;

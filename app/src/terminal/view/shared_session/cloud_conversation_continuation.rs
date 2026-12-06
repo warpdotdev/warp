@@ -11,12 +11,12 @@ use crate::ai::ambient_agents::{
     AmbientAgentTask, AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::auth::AuthStateProvider;
 use crate::terminal::TerminalModel;
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TombstoneCta {

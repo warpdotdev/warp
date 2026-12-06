@@ -12,8 +12,6 @@ use super::{
 use crate::ai::blocklist::block::cli_controller::CLISubagentController;
 #[cfg(feature = "voice_input")]
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-use crate::auth::AuthStateProvider;
-use crate::search::SyncDataSource;
 use crate::search::slash_command_menu::static_commands::commands::{COMMAND_REGISTRY, VOICE};
 use crate::search::slash_command_menu::static_commands::{Availability, SlashCommandKind};
 #[cfg(feature = "voice_input")]
@@ -25,6 +23,8 @@ use crate::terminal::view::resolve_ai_query_routing;
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 pub struct TuiDataSourceArgs {
     pub active_session: ModelHandle<ActiveSession>,

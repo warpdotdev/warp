@@ -23,7 +23,7 @@ use crate::ai::ambient_agents::task::{
 };
 use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::terminal::TerminalModel;
@@ -31,6 +31,8 @@ use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

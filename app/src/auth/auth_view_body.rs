@@ -19,7 +19,6 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use super::AuthStateProvider;
 use super::auth_manager::AuthManager;
 use super::auth_view_modal::AuthViewVariant;
 use super::auth_view_shared_helpers::{
@@ -41,6 +40,7 @@ use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::{darken, lighten};
 use warp_core::ui::theme::Fill as ThemeFill;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

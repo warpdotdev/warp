@@ -11,8 +11,9 @@ use super::{
     BlockedSource, CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentSession,
     CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
 };
-use crate::ai::blocklist::{InputConfig, InputType};
+use crate::ai::blocklist::InputConfig;
 use crate::terminal::CLIAgent;
+use input_classifier::InputType;
 
 #[test]
 fn parse_stop_notification() {

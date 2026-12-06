@@ -26,14 +26,12 @@ use ai::agent::AIAgentCitation;
 use ai::agent::action::*;
 use ai::agent::action_result::*;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-use ai::skills::ParsedSkill;
-use ai_types::TaskId;
-use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
 use ai::llm_id::LLMId;
-use ai::skills::{SkillDescriptor};
-use ai_types::{
-    WarpAiExecutionContext,
-};
+use ai::skills::ParsedSkill;
+use ai::skills::SkillDescriptor;
+use ai_types::TaskId;
+use ai_types::WarpAiExecutionContext;
+use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
 use chrono::{DateTime, Local, TimeDelta};
 use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
@@ -61,7 +59,7 @@ use crate::code_review::comments::{
 };
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::{AIApiError, DeserializationError};
-use crate::terminal::model::block::BlockId;
+use warp_terminal::model::BlockId;
 
 /// A server supplied ID for a specific AI generated output.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]

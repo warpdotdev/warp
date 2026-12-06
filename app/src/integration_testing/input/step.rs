@@ -3,8 +3,8 @@ use warpui::SingletonEntity;
 use warpui::integration::TestStep;
 use warpui::windowing::WindowManager;
 
+use crate::ai::blocklist::InputConfig;
 use crate::ai::blocklist::agent_view::AgentInputFooterEvent;
-use crate::ai::blocklist::{InputConfig, InputType};
 use crate::integration_testing::input::{inline_model_selector_is_open, input_is_empty};
 use crate::integration_testing::step::new_step_with_default_assertions;
 use crate::integration_testing::terminal::assert_context_menu_is_open;
@@ -18,6 +18,7 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::input::models::InlineModelSelectorTab;
 use crate::terminal::view::TerminalAction;
+use input_classifier::InputType;
 
 /// Opens the CLI-agent Rich Input for the terminal view at `tab_index`.
 pub fn open_cli_agent_rich_input(tab_index: usize) -> TestStep {

@@ -1,11 +1,11 @@
+use ::settings::Setting as _;
 use warp::settings::AISettings;
 use warp::tui_export::{
     ImageContext, ParsedSlashCommandInput, PendingAttachment, SlashCommandDataSource as _,
     register_tui_session_view_test_singletons, slash_commands,
 };
-use ::settings::Setting as _;
-use warp_features::FeatureFlag;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{
     AddWindowOptions, App, SingletonEntity, TuiView as _, ViewHandle, WindowInvalidation,

@@ -8,7 +8,6 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, Win
 
 use super::{conversations, warp_drive};
 use crate::drive::settings::WarpDriveSettings;
-use crate::search::QueryFilter;
 use crate::search::action::CommandBindingDataSource;
 use crate::search::binding_source::BindingSource;
 use crate::search::command_palette::mixer::{CommandPaletteItemAction, ItemSummary};
@@ -18,6 +17,7 @@ use crate::search::command_palette::{CommandPaletteMixer, files, launch_config, 
 use crate::search::files::model::FileSearchModel;
 use crate::session_management::SessionSource;
 use crate::settings::AISettings;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::data_source::QueryResult;
 use warp_search_core::mixer::AddAsyncSourceOptions;
 

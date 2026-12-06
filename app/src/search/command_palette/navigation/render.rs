@@ -23,9 +23,9 @@ use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::grid_size_util::grid_cell_dimensions;
 use crate::terminal::ligature_settings::should_use_ligature_rendering;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::grid::Dimensions;
-use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Renders a navigation session.
 pub fn render_navigation_session(

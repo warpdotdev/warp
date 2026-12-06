@@ -9,5 +9,3 @@
 pub mod cloud_object;
 pub mod drive;
 pub mod ids;
-
-pub use warp_server_auth::user_uid::UserUid;

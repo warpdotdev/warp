@@ -42,7 +42,6 @@ use crate::ai::ambient_agents::task::{
     AmbientAgentTask, AmbientAgentTaskState, TaskAttachment, TaskScope,
 };
 use crate::ai::skills::ResolvedSkill;
-use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::root_view::NewWorkspaceSource;
 use crate::server::server_api::ServerApiProvider;
@@ -61,6 +60,7 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 

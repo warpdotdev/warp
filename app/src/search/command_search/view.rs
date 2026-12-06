@@ -40,10 +40,9 @@ use super::zero_state::{CommandSearchZeroStateEvent, CommandSearchZeroStateView}
 use crate::ai_assistant::GenerateCommandsFromNaturalLanguageError;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::completer::SessionContext;
 use crate::drive::settings::WarpDriveSettings;
-use crate::search::QueryFilter;
 use crate::search::command_search::searcher::{CommandSearchItemAction, CommandSearchMixer};
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
 use crate::server::server_api::ai::AIClient;
@@ -54,8 +53,11 @@ use crate::terminal::resizable_data::{DEFAULT_UNIVERSAL_SEARCH_WIDTH, ModalType,
 use crate::terminal::{History, HistoryEvent};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::SessionId;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::mixer::AddAsyncSourceOptions;
 use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 const DEFAULT_PLACEHOLDER_TEXT: &str = "Search your history, workflows, and more";
 const PANEL_POSITION_ID: &str = "CommandSearchViewPanel";

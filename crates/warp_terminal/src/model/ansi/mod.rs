@@ -29,9 +29,9 @@ use itertools::Itertools;
 use lazy_static::lazy_static;
 use log::debug;
 use vte::{Params, Parser as VteParser, Perform as VtePerform};
-use warp_features::FeatureFlag;
 use warp_core::{safe_debug, safe_error, safe_warn};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui_core::color::ColorU;
 
 use super::kitty::parse_kitty_chunk;

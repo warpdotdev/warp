@@ -17,7 +17,6 @@ use crate::ai::blocklist::permissions::{
 };
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
@@ -35,6 +34,7 @@ use cloud_object_models::AgentModeCommandExecutionPredicate;
 #[cfg(not(target_family = "wasm"))]
 use cloud_object_models::ComputerUsePermission;
 use cloud_object_models::{ActionPermission, WriteToPtyPermission};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// The team [`UserWorkspaces::setup_test_workspace`] puts in the test workspace. Tests that
 /// never create one resolve this scope to no team, which is what a real teamless window does.

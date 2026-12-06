@@ -8,11 +8,11 @@ use warpui::r#async::SpawnedFutureHandle;
 use warpui::{EntityId, SingletonEntity as _, ViewContext, ViewHandle};
 
 use super::success_block::WarpifySuccessBlock;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::{TerminalModel, TerminalView};
 use warp_core::SessionId;
+use warp_terminal::model::BlockId;
 
 /// A unique identifier for a subshell separator.
 pub type SeparatorId = usize;

@@ -1,19 +1,25 @@
 use std::path::{Path, PathBuf};
 
-use futures::{future::BoxFuture, FutureExt};
+use futures::{FutureExt, future::BoxFuture};
 use itertools::Itertools;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
-use crate::ai::agent::{AIAgentAction, AIAgentActionResultType, AIAgentActionType, FileLocations, GetFilesRequestType, GetFilesResult};
+use crate::ai::agent::{
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, FileLocations, GetFilesRequestType,
+    GetFilesResult,
+};
 use crate::ai::blocklist::BlocklistAIPermissions;
-use crate::ai::get_relevant_files::controller::{GetRelevantFilesController, GetRelevantFilesError, GetRelevantFilesRequestTarget, GetRelevantFilesStatus};
+use crate::ai::get_relevant_files::controller::{
+    GetRelevantFilesController, GetRelevantFilesError, GetRelevantFilesRequestTarget,
+    GetRelevantFilesStatus,
+};
 use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::{AIConversationId};
+use ai_types::AIConversationId;
 
 use super::{
-    describe_failed_files, read_local_file_context, ActionExecution, AnyActionExecution,
-    ExecuteActionInput, PreprocessActionInput,
+    ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
+    describe_failed_files, read_local_file_context,
 };
 
 pub struct GetFilesExecutor {

@@ -85,9 +85,6 @@ const MAX_BRANCH_COUNT_CAP: usize = 500;
 
 /// Unique identifier for a connected proxy session in daemon mode.
 pub type ConnectionId = uuid::Uuid;
-use ai::agent::FileLocations;
-use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use crate::ai::blocklist::handoff::snapshot::upload_result_to_proto;
 use crate::ai::blocklist::{ReadFileContextResult, read_local_file_context};
 use crate::ai::skills::{
@@ -100,6 +97,9 @@ use crate::terminal::model::session::command_executor::{
 };
 use crate::util::git;
 use ::remote_server::protocol::RequestId;
+use ai::agent::FileLocations;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 
 /// Resolves the global bundled resources directory populated by the install
 /// script (see [`::remote_server::setup::remote_server_bundled_resources_dir`]),

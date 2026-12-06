@@ -43,8 +43,8 @@ use crate::ai::skills::{
     SkillManager, SkillWatcher, factory_deferred_repositories_skill_path, filter_skills_by_spec,
     read_skills_from_directories, resolve_skill_repos,
 };
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 pub(crate) mod configured_skills;
 impl AgentDriver {

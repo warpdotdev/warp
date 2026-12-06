@@ -37,7 +37,6 @@ use warpui::{
 
 use super::super::rich_text_styles;
 use super::NotebooksEditorModel;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::editor::InteractionState;
 use crate::notebooks::editor::keys::NotebookKeybindings;
@@ -55,6 +54,7 @@ use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Container for a [`RichTextEditorView`] in unit tests.
 struct TestView {

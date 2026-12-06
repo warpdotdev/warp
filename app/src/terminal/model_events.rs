@@ -8,7 +8,6 @@ use warp_terminal::{ClipboardType, ImageProtocol};
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::event::{BootstrappedEvent, SshLoginStatus};
-use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleTelemetryEvent;
 use super::model::session::{IsSSHWrapperSession, SessionInfo};
 use super::model::terminal_model::{CommandType, HandlerEvent};
@@ -18,9 +17,10 @@ use crate::terminal::event::{
     TerminalMode,
 };
 use crate::terminal::model::session::Sessions;
-use warp_core::SessionId;
 use ::remote_server::manager::RemoteServerManager;
+use warp_core::SessionId;
 use warp_terminal::event::ExitReason;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::ansi;
 use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
 use warp_terminal::model::completions::ShellCompletion;

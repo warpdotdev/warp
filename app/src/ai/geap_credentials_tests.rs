@@ -201,7 +201,7 @@ fn initialize_app(app: &mut App, workspaces: Vec<Workspace>) {
         PrivatePreferences::new(Box::<user_preferences::in_memory::InMemoryPreferences>::default())
     });
     app.add_singleton_model(|_| ServerApiProvider::new_for_test());
-    let auth_state_provider = crate::auth::AuthStateProvider::new_for_test();
+    let auth_state_provider = warp_server_auth::auth_state::AuthStateProvider::new_for_test();
     let auth_state = auth_state_provider.get().clone();
     app.add_singleton_model(|_| auth_state_provider);
     app.add_singleton_model(crate::settings::AISettings::new_with_defaults);

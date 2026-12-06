@@ -26,10 +26,12 @@ use warpui::windowing::{self, StateEvent, WindowManager};
 use warpui::{AppContext, SingletonEntity};
 
 use crate::antivirus::{AntivirusInfo, AntivirusInfoEvent};
-use crate::auth::{AuthStateProvider, UserUid};
+
 use crate::settings::{PrivacySettings, PrivacySettingsChangedEvent};
 use warp_core::channel::ChannelState;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 
 lazy_static! {
     /// The RAII guard returned by the call to initialize the Rust Sentry client must be kept in

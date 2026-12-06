@@ -14,9 +14,9 @@ use super::{
     has_validated_identity, initial_login_phase, set_logged_out_phase, set_login_phase,
     start_tui_device_login, tui_verification_url,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::server::server_api::ServerApiProvider;
+use warp_server_auth::auth_state::AuthStateProvider;
 fn login_model(phase: TuiLoginPhase) -> TuiLoginModel {
     let logged_in = matches!(phase, TuiLoginPhase::LoggedIn);
     TuiLoginModel {

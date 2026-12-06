@@ -2,9 +2,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
-use warp_terminal::model::ansi::{self, Handler};
 use warp::terminal::model::session::SessionInfo;
 use warp::tui_export::{TermMode, TerminalModel};
+use warp_terminal::model::ansi::{self, Handler};
 use warp_terminal::model::escape_sequences::{
     BRACKETED_PASTE_END, BRACKETED_PASTE_START, ModeProvider,
 };

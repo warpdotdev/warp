@@ -75,13 +75,14 @@ use crate::code_review::CodeReviewTelemetryEvent;
 use crate::persistence::ModelEvent;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::model::block::{
-    AgentInteractionMetadata, AgentViewVisibility, BlockId, SerializedAIMetadata, SerializedBlock,
+    AgentInteractionMetadata, AgentViewVisibility, SerializedAIMetadata, SerializedBlock,
 };
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
 use ai::skills::SkillDescriptor;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

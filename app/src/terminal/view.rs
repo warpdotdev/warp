@@ -77,7 +77,6 @@ use action::RememberForWarpification;
 pub use action::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
 use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode};
 use ai::agent::{AIAgentCitation, FileLocations};
-pub use action::{};
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
@@ -119,7 +118,7 @@ use instant::Instant;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::FormattedTextFragment;
-pub use onboarding::OnboardingIntention;
+use onboarding::OnboardingIntention;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use regex::Regex;
@@ -293,7 +292,7 @@ use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIControllerEvent,
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, BlocklistAIInputEvent, BlocklistAIInputModel,
     CancellationRoute, ClientIdentifiers, ConversationSelection, ConversationStatusUpdate,
-    InputConfig, InputType, InputTypeAutoDetectionSource, LegacyPassiveSuggestionsEvent,
+    InputConfig, InputTypeAutoDetectionSource, LegacyPassiveSuggestionsEvent,
     LegacyPassiveSuggestionsModel, MaaPassiveSuggestionsEvent, MaaPassiveSuggestionsModel,
     PRE_REWIND_PREFIX, PassiveSuggestionsModels, PendingAttachment, PendingQueryState, QueuedQuery,
     QueuedQueryId, QueuedQueryModel, QueuedQueryOrigin, RequestFileEditsFormatKind,
@@ -321,7 +320,8 @@ use crate::ai_assistant::{ASK_AI_ASSISTANT_TEXT, AskAIType};
 use crate::antivirus::AntivirusInfo;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthStateProvider, UserUid};
+use input_classifier::InputType;
+
 use crate::autoupdate::{self, AutoupdateStage, get_update_state};
 use crate::banner::{
     Banner, BannerAction, BannerEvent, BannerState, BannerTextButton, BannerTextContent,
@@ -449,7 +449,7 @@ use crate::terminal::local_tty::get_shell_starter;
 #[cfg(all(windows, feature = "local_tty"))]
 use crate::terminal::local_tty::windows::get_user_and_system_env_variable;
 use crate::terminal::model::block::{
-    AgentInteractionMetadata, Block, BlockId, BlockMetadata, LONG_RUNNING_BOTTOM_PADDING_LINES,
+    AgentInteractionMetadata, Block, BlockMetadata, LONG_RUNNING_BOTTOM_PADDING_LINES,
 };
 use crate::terminal::model::blocks::{
     AgentTranscriptNavigableItem, BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList,
@@ -559,7 +559,11 @@ use crate::{
 use ::remote_server::manager::{
     RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
 };
+use secret_redaction::redact_secrets;
 use warp_core::SessionId;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::ansi::{ClearMode, Handler};
 use warp_terminal::model::blockgrid::BlockGrid;
@@ -573,7 +577,6 @@ use warp_terminal::model::mouse::MouseState;
 use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
 use warp_terminal::model::selection::ExpandedSelectionRange;
 use warp_terminal::model::selection::{SelectAction, SelectionDirection};
-use secret_redaction::redact_secrets;
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from

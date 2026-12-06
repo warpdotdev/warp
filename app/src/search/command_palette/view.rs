@@ -30,7 +30,6 @@ use super::CommandPaletteMixer;
 use crate::ToastStack;
 use crate::palette::PaletteMode;
 use crate::root_view::OpenLaunchConfigArg;
-use crate::search::QueryFilter;
 use crate::search::action::search_item::MatchedBinding;
 use crate::search::binding_source::{BindingFilterFn, BindingSource};
 use crate::search::command_palette::SelectedItems;
@@ -46,6 +45,7 @@ use crate::settings::CtrlTabBehavior;
 use crate::terminal::keys_settings::KeysSettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ForkedConversationDestination, WorkspaceAction, active_terminal_in_window};
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::data_source::QueryResult;
 use warp_search_core::result_renderer::QueryResultRenderer;
 

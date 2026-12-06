@@ -21,10 +21,10 @@ use super::{
     LocalOnlyIconState, SettingActionPairContexts, SettingActionPairDescriptions, SettingsAction,
     SettingsSection, ToggleSettingActionPair, ToggleState, flags,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::drive::settings::WarpDriveSettings;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 #[derive(Debug, Clone)]
 pub enum WarpDriveSettingsPageAction {

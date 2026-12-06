@@ -6,11 +6,11 @@ use warpui::{AppContext, Entity, SingletonEntity};
 
 use crate::ai::agent::AIAgentExchangeId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::search::SyncDataSource;
 use crate::terminal::input::user_query::search_item::UserQuerySearchItem;
 use ai_types::AIConversationId;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 
 /// Action emitted when a query is selected in the user query menu.
 #[derive(Clone, Debug)]

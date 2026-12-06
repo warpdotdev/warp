@@ -20,7 +20,6 @@ use super::{
     FileNotebookAction, FileNotebookView, FileState, MarkdownDisplayMode, SourceFile,
     TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::notebooks::context_menu::MenuSource;
@@ -37,6 +36,7 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::file_type::is_markdown_file;
 
 fn init_app(app: &mut App) {

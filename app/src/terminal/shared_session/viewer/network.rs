@@ -38,11 +38,9 @@ use warpui::{
 };
 use websocket::{Message, Sink, Stream, WebsocketMessage as _};
 
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::editor::{CrdtOperation, ReplicaId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::telemetry_context;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::shared_session::shared_handlers::RemoteUpdateGuard;
 use crate::terminal::shared_session::viewer::event_loop::{
     EventLoop, SharedSessionInitialLoadMode,
@@ -52,6 +50,9 @@ use crate::terminal::shared_session::{
 };
 use crate::terminal::{TerminalModel, TerminalView};
 use crate::throttle::throttle;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 
 /// The amount of time we will wait to batch consecutive write to pty requests before sending an event to the server.
 const PTY_WRITES_BATCH_THRESHOLD: Duration = if cfg!(test) {

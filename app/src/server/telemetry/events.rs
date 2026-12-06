@@ -32,8 +32,8 @@ use crate::ai::agent::{
 use crate::ai::agent_management::notifications::NotificationSourceAgent;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::{
-    AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputType,
-    InputTypeAutoDetectionSource, QueuedQueryOrigin,
+    AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputTypeAutoDetectionSource,
+    QueuedQueryOrigin,
 };
 use crate::auth::auth_manager::LoginGatedFeature;
 use crate::cloud_object::Space;
@@ -46,7 +46,6 @@ use crate::notebooks::telemetry::NotebookTelemetryAction;
 use crate::palette::PaletteMode;
 use crate::pane_group::PaneDragDropLocation;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
-use crate::search::QueryFilter;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::server::block::DisplaySetting;
 use crate::settings::AgentModeCodingPermissionsType;
@@ -57,7 +56,6 @@ use crate::tab::TabTelemetryAction;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputEntrypoint, CLIAgentRichInputCloseReason};
 use crate::terminal::input::TelemetryInputSuggestionsMode;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::terminal_model::BlockSelectionCardinality;
 use crate::terminal::settings::AltScreenPaddingMode;
 use crate::terminal::shared_session::SharedSessionActionSource;
@@ -77,7 +75,10 @@ use crate::util::openable_file_type::FileTarget;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource};
 use crate::workspace::TabMovement;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecorationVisibility};
+use input_classifier::InputType;
 use warp_core::SessionId;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BootstrappingInfo {

@@ -5,12 +5,12 @@ use itertools::Itertools;
 use warpui::{AppContext, ModelHandle};
 
 use crate::pane_group::PaneId;
-use crate::search::SyncDataSource;
 use crate::search::command_palette::navigation::DataSource;
 use crate::search::command_palette::navigation::render::CommandRenderInfo;
 use crate::search::command_palette::navigation::search_item::SearchItem;
 use crate::session_management::{CommandContext, SessionNavigationData, SessionSource};
 use warp_search_core::data_source::QueryResult;
+use warp_search_core::mixer::SyncDataSource;
 
 /// A session that was fuzzy matched against a search term.
 pub struct MatchedSession {

@@ -14,7 +14,6 @@ use warp_server_client::HttpStatusError;
 use warpui::App;
 
 use super::*;
-use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::server::server_api::ai::{
     ArtifactType, ExecutionLocation, MockAIClient, RunSortBy, RunSortOrder,
@@ -31,6 +30,7 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 const OTHER_TASK_ID: &str = "00000000-0000-0000-0000-000000000002";

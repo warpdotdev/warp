@@ -24,8 +24,6 @@ use warp_core::channel::ChannelState;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-pub use warp_server_auth::auth_state::AuthStateProvider;
-pub use warp_server_auth::user_uid::UserUid;
 use warpui::modals::{AlertDialogWithCallbacks, ModalButton};
 use warpui::{AppContext, SingletonEntity};
 

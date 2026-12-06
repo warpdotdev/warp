@@ -9,10 +9,12 @@ use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, SingletonEntity as _};
 
 use crate::ai::execution_profiles::ExecutionProfileId;
-use crate::search::{ItemHighlightState, SearchItem};
+
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::terminal::input::profiles::data_source::SelectProfileMenuItem;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 const MANAGE_PROFILES_LABEL: &str = "Manage profiles";
 

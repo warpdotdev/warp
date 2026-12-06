@@ -43,8 +43,8 @@ use ai_types::{AIConversationId, AmbientAgentTaskId, EntrypointType};
 use async_channel::Sender;
 use base64::Engine as _;
 use cloud_object_client::ObjectActionType;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_object_models::EnumVariants;
-use cloud_object_models::{CloudAmbientAgentEnvironment};
 use cloud_objects::ids::SyncId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
@@ -126,9 +126,7 @@ use super::alias::is_expandable_alias;
 use super::block_list_viewport::InputMode;
 use super::event::{BlockCompletedEvent, BlockType, UserBlockCompleted};
 use super::ligature_settings::LigatureSettings;
-use super::model::block::{
-    AgentInteractionMetadata, BlockId, BlockMetadata, BlocklistEnvVarMetadata,
-};
+use super::model::block::{AgentInteractionMetadata, BlockMetadata, BlocklistEnvVarMetadata};
 use super::model::session::{Session, SessionType, Sessions};
 use super::prompt_render_helper::{
     PromptRenderHelper, SameLinePromptElements, should_render_prompt_on_same_line,
@@ -189,10 +187,10 @@ use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIController,
     BlocklistAIControllerEvent, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
     BlocklistAIInputEvent, BlocklistAIInputModel, DIFF_HUNK_ATTACHMENT_REGEX,
-    DRIVE_OBJECT_ATTACHMENT_REGEX, InputConfig, InputType, InputTypeAutoDetectionSource,
-    PendingAttachment, PendingFile, QueuedQuery, QueuedQueryEvent, QueuedQueryId, QueuedQueryModel,
-    QueuedQueryOrigin, SlashCommandRequest, ai_brand_color, ai_indicator_height,
-    is_prompt_steering_enabled, render_ai_agent_mode_icon, render_ai_follow_up_icon,
+    DRIVE_OBJECT_ATTACHMENT_REGEX, InputConfig, InputTypeAutoDetectionSource, PendingAttachment,
+    PendingFile, QueuedQuery, QueuedQueryEvent, QueuedQueryId, QueuedQueryModel, QueuedQueryOrigin,
+    SlashCommandRequest, ai_brand_color, ai_indicator_height, is_prompt_steering_enabled,
+    render_ai_agent_mode_icon, render_ai_follow_up_icon,
 };
 use crate::ai::cloud_agent_settings::{AuthSecretPreference, CloudAgentSettings};
 use crate::ai::connected_self_hosted_workers::{
@@ -254,7 +252,6 @@ use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::resource_center::{
     Tip, TipAction, TipHint, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
-use crate::search::QueryFilter;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::search::is_valid_search_query;
 use crate::search::ai_context_menu::view::AIContextMenuAction;
@@ -364,7 +361,10 @@ use crate::workspaces::user_workspaces::{
 };
 #[allow(unused_imports)]
 use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
+use input_classifier::InputType;
 use warp_core::SessionId;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::shell::shell_quote_arg;
 #[allow(unused_imports)]

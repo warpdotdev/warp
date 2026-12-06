@@ -15,7 +15,6 @@ use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::input_suggestions::{HistoryInputSuggestion, HistoryOrder};
-use crate::search::SyncDataSource;
 use crate::terminal::history::{History, LinkedWorkflowData, UpArrowHistoryConfig};
 use crate::terminal::input::inline_history::search_item::InlineHistoryItem;
 use crate::terminal::input::inline_menu::{
@@ -26,6 +25,7 @@ use ai_types::AIConversationId;
 use warp_core::SessionId;
 use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 
 #[derive(Clone, Debug)]
 pub enum AcceptHistoryItem {

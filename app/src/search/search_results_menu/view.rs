@@ -13,11 +13,11 @@ use warpui::{
 };
 
 use super::styles::{ESTIMATED_RESULT_HEIGHT, MAX_DISPLAYED_RESULT_COUNT};
-use crate::search::QueryFilter;
 use crate::search::search_bar::{
     CreateQueryResultRendererFn, SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::mixer::SearchMixer;
 
 const HEADER_HORIZONTAL_PADDING: f32 = 16.;

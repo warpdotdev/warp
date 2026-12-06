@@ -8,7 +8,6 @@ use super::*;
 use crate::ai::aws_credentials::AwsCredentialRefresher;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
@@ -27,6 +26,7 @@ use crate::workspaces::user_workspaces::{
 };
 use crate::workspaces::workspace::Workspace;
 use crate::{LaunchMode, TuiEntryPoint};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 // -- DisableReason::should_clear_preference tests --
 

@@ -8,9 +8,9 @@ use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::settings::AISettings;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Host of the `{scheme}://chatgpt_link` deep link the browser opens once a link flow finishes.
 pub const CHATGPT_LINK_URI_HOST: &str = "chatgpt_link";

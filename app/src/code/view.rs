@@ -61,7 +61,6 @@ use crate::pane_group::{
     PaneEvent, TabBarAxis,
 };
 use crate::quit_warning::UnsavedStateSummary;
-use crate::search::ItemHighlightState;
 use crate::search::files::icon::icon_from_file_path;
 use crate::server::telemetry::CodeContextDestination;
 use crate::settings::CodeSettings;
@@ -77,6 +76,7 @@ use crate::workspace::util::get_context_target_terminal_view;
 use crate::workspace::{ActiveSession, TabBarDropTargetData, ToastStack, WorkspaceAction};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 type SaveCallback =

@@ -10,9 +10,10 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::drive::settings::{WarpDriveSettings, WarpDriveSettingsChangedEvent};
-use crate::search::{FilterChipRenderer, QueryFilter};
+use crate::search::FilterChipRenderer;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::QueryFilter;
 
 lazy_static! {
     /// Map of sample queries to the [`QueryFilter`]s they employ.

@@ -15,13 +15,13 @@ use warpui::{
 use crate::ai::AIRequestUsageModel;
 use crate::ai::blocklist::error_color;
 use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason};
-use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::settings_view::{AdminActions, SettingsSection};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::Workspace;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const ANONYMOUS_USER_REQUEST_LIMIT_SOFT_GATE_PERCENTAGE: f32 = 0.5;
 

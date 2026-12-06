@@ -71,7 +71,6 @@ use crate::ai::attachment_utils::attachments_download_dir;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::aws_credentials::{BedrockOidcCredentialsConfig, refresh_aws_credentials_oidc};
 use crate::ai::skills::ResolvedSkill;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::persistence::CloudModel;
@@ -91,6 +90,7 @@ use ai_types::AmbientAgentTaskId;
 use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::HarnessConfig;
 use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 mod admin;
 mod agent_config;

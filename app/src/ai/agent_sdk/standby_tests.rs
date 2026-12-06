@@ -12,9 +12,9 @@ use warpui::App;
 
 use self::support::*;
 use super::*;
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ai::{MockAIClient, TaskGitCredentialsError};
 use crate::server::server_api::prewarmed_sandbox::tests::parse_configuration;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 #[path = "standby_test_support.rs"]
 mod support;

@@ -5,7 +5,6 @@ use warp_util::host_id::HostId;
 use warp_util::remote_path::RemotePath;
 
 use super::InternalRemoteDiffState;
-use crate::auth::AuthStateProvider;
 use crate::code_review::diff_size_limits::DiffSize;
 use crate::code_review::diff_state::{
     DiffHunk, DiffLine, DiffLineType, DiffMetadata, DiffMetadataAgainstBase, DiffMode, DiffState,
@@ -14,6 +13,7 @@ use crate::code_review::diff_state::{
 };
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::util::git::Commit;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 impl RemoteDiffStateModel {
     fn new_for_test(

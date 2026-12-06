@@ -6,7 +6,8 @@ use super::{DesktopExecError, EditorMetadata, tokenize_exec};
 
 #[cfg(test)]
 fn with_files(tag: &str, contents: &str, cb: impl FnOnce(PathBuf, PathBuf) -> anyhow::Result<()>) {
-    use crate::test_util::{Stub, VirtualFS};
+    use virtual_fs::Stub;
+    use virtual_fs::VirtualFS;
 
     VirtualFS::test(tag, |dirs, mut sandbox| {
         sandbox.with_files(vec![

@@ -19,11 +19,12 @@ use super::settings_page::{
     LocalOnlyIconState, MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_dropdown_item,
 };
-use crate::auth::{AuthManager, AuthStateProvider};
+use crate::auth::AuthManager;
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{ChargeUnit, Workspace};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 pub struct BillingAndUsageDispatchView {
     page: PageType<Self>,

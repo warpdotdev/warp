@@ -13,7 +13,6 @@ use warpui::{App, Element as _, ModelHandle, SingletonEntity, ViewHandle};
 use super::*;
 use crate::NotebookKeybindings;
 use crate::ai::request_usage_model::AIRequestUsageModel;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
 use crate::code::local_code_editor::LocalCodeEditorView;
@@ -31,6 +30,7 @@ use crate::vim_registers::VimRegisters;
 use crate::workspace::ActiveSession;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Default)]

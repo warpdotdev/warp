@@ -17,7 +17,7 @@ use crate::ai::agent::{
     AIAgentInput, BaseUserQuery, InvokeSkillUserQuery, RunningCommand, UserQueryMode,
 };
 use crate::ai::blocklist::PersistedAIInputType;
-use crate::terminal::model::block::BlockId;
+use warp_terminal::model::BlockId;
 
 fn attributed_query(author_uid: &str) -> api::message::UserQuery {
     api::message::UserQuery {

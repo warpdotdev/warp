@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use warp_core::user_preferences::GetUserPreferences as _;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::referral::{ReferralInfo, ReferralsClient};
 use warp_core::safe_info;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 // Note: The name of this key is from before this model was created. For consistency, it should
 // remain the same value

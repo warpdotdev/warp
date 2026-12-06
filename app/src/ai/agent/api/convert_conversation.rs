@@ -47,7 +47,7 @@ use ai::agent::action_result::{
 };
 
 use crate::ai::block_context::BlockContext;
-use crate::terminal::model::block::BlockId;
+use warp_terminal::model::BlockId;
 
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;

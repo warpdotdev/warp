@@ -48,10 +48,10 @@ use crate::ai::mcp::{
     TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
     builtin,
 };
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskStatusUpdate;
 use crate::server::server_api::managed_mcp::ManagedMcpClient;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Default readiness timeout when driver options do not supply an override.
 pub(crate) const MCP_SERVER_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);

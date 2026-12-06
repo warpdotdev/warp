@@ -8,7 +8,6 @@ use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
@@ -21,6 +20,7 @@ use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
 use cloud_object_models::AskUserQuestionPermission;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn build_action(action_id: &str) -> AIAgentAction {
     AIAgentAction {

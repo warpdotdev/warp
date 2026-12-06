@@ -28,9 +28,9 @@ use super::{
     Shared,
 };
 use crate::AIAgentTodoList;
-use crate::terminal::model::block::BlockId;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
+use warp_terminal::model::BlockId;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateTaskError {
@@ -91,7 +91,7 @@ struct ServerTask {
 }
 
 mod optimistic {
-    use crate::terminal::model::block::BlockId;
+    use warp_terminal::model::BlockId;
 
     #[derive(Debug, Clone)]
     pub(super) struct CLIAgentSubtask {

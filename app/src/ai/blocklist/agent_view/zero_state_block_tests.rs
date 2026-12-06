@@ -12,9 +12,9 @@ use super::{
 use crate::ai::blocklist::agent_view::zero_state_block::current_working_directory_for_zero_state;
 use crate::terminal::color::{self, Colors};
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::Session;
 use crate::terminal::model::test_utils::block_size;
+use warp_terminal::model::BlockId;
 use warp_terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
     PromptMetadata, SSHValue,

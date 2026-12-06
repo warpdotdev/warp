@@ -8,7 +8,6 @@ use warpui::{App, AppContext, Element, Entity, TypedActionView, View, ViewContex
 
 use super::{Event, OpenOverlay};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::menu::MenuItemFields;
 use crate::pane_group::focus_state::PaneFocusHandle;
@@ -22,6 +21,7 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::{
     NetworkStatus, SyncQueue, TeamTesterStatus, UpdateManager, UserProfiles, UserWorkspaces,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// A dummy view that is also a backing pane view for testing purposes.
 struct TestView {

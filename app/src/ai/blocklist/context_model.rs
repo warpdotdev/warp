@@ -27,7 +27,7 @@ use crate::ai::outline::RepoOutlines;
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::TerminalModel;
 use crate::terminal::event::{BlockCompletedEvent, BlockType};
-use crate::terminal::model::block::{BlockId, BlockMetadata};
+use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
@@ -36,6 +36,7 @@ use ai::agent::action_result::AnyFileContent;
 use ai::agent::action_result::FileContext;
 use ai::document::AIDocumentId;
 use ai_types::AIConversationId;
+use warp_terminal::model::BlockId;
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]

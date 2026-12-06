@@ -76,8 +76,7 @@ use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::settings::{
     AltScreenPadding, AltScreenPaddingMode, Spacing, SpacingMode, TerminalSettings,
 };
-use crate::terminal::{
-    BlockListSettings, ShowBlockDividers, ShowJumpToBottomOfBlockButton, };
+use crate::terminal::{BlockListSettings, ShowBlockDividers, ShowJumpToBottomOfBlockButton};
 use crate::themes;
 use crate::themes::theme::{RespectSystemTheme, SelectedSystemThemes, ThemeKind, render_preview};
 use crate::themes::theme_chooser::ThemeChooserMode;

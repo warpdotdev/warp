@@ -24,7 +24,6 @@ use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation, Space};
 use crate::drive::{
     DriveIndexVariant, should_auto_open_welcome_folder,
@@ -33,6 +32,7 @@ use crate::drive::{
 use crate::persistence::ModelEvent;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::CloudAIExecutionProfile;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 // Equivalent to 24 hours
 const MIN_MINUTES_UNTIL_NEXT_FORCE_REFRESH: i64 = 1440;

@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-pub use cloud_object_models::AgentConfigSnapshot;
+use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::CodeForge;
 #[cfg(not(feature = "agent_mode_evals"))]
 use cloud_objects::ids::ServerId;

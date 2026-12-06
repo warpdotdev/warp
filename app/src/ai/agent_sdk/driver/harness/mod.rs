@@ -37,10 +37,11 @@ use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
-use crate::terminal::model::block::{BlockId, SerializedBlock};
+use crate::terminal::model::block::SerializedBlock;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::HarnessModelConfig;
 use cloud_object_models::JSONMCPServer;
+use warp_terminal::model::BlockId;
 use warp_util::path::resolve_executable;
 
 pub(crate) mod acp;

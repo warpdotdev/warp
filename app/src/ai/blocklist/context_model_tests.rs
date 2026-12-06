@@ -34,10 +34,10 @@ use crate::code_review::git_repo_model::GitRepoStatusModel;
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::color::{self, Colors};
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::util::git::{PrInfo, RepositoryInfo};
+use warp_terminal::model::BlockId;
 
 impl BlocklistAIContextModel {
     pub(crate) fn append_pending_attachments_for_test(

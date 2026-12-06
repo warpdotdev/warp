@@ -23,7 +23,6 @@ use super::{
     ChangelogSectionView, ContentSectionData, ContentSectionView, FeatureSection,
     FeatureSectionData, FeatureSectionView, Section, TipsCompleted,
 };
-use crate::auth::AuthStateProvider;
 use crate::changelog_model::ChangelogModel;
 use crate::resource_center::skip_tips_and_write_to_user_defaults;
 use crate::server::telemetry::TelemetryEvent;
@@ -35,6 +34,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::Fill as FillTheme;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const SEND_SVG_PATH: &str = "bundled/svg/send.svg";
 

@@ -35,7 +35,7 @@ use crate::ai::llms::{
     should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
-use crate::search::{SearchItem, SyncDataSource};
+
 use crate::settings_view::SettingsSection;
 use crate::terminal::input::inline_menu::{
     DetailsRenderConfig, InlineMenuAction, InlineMenuMessageArgs, InlineMenuType,
@@ -49,7 +49,9 @@ use ai::llm_id::LLMId;
 use ai::llm_provider::LLMProvider;
 use warp_features::FeatureFlag;
 use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::item::SearchItem;
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::mixer::SyncDataSource;
 use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Auto models pick their concrete model server-side, so the cost line names the

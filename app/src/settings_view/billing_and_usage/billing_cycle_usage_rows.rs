@@ -22,7 +22,6 @@ use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use crate::ai::AIRequestUsageModel;
-use crate::auth::AuthStateProvider;
 use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
     BarSegment, BillingUsageMouseStates, ROW_BORDER_RADIUS, ROW_BORDER_WIDTH, TOOLTIP_GAP,
     aggregate_segments, cost_type_color, format_credits, format_usage_cost,
@@ -33,6 +32,7 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
     WorkspaceMember,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const BAR_HEIGHT: f32 = 8.;
 const MIN_FILL_RATIO: f32 = 0.05;

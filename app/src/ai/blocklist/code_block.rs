@@ -17,12 +17,12 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
 use crate::code::editor::view::CodeEditorView;
 use crate::code::editor_management::CodeSource;
-use crate::search::ItemHighlightState;
 use crate::search::files::icon::icon_from_file_path;
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 const CODE_BLOCK_CORNER_RADIUS: f32 = 8.0;
 

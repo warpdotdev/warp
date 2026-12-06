@@ -18,7 +18,6 @@ use crate::ai::llms::{
     AvailableLLMs, LLMContextWindow, LLMInfo, LLMPreferences, LLMUsageMetadata, ModelsByFeature,
 };
 use crate::ai::mcp::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
@@ -39,6 +38,7 @@ use ai::llm_provider::LLMProvider;
 use cloud_object_models::{
     AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 fn environment_with_owner(
     sync_id: SyncId,
     name: &str,

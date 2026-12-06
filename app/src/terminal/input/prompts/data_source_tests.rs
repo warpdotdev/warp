@@ -10,7 +10,6 @@ use settings::manager::SettingsManager;
 use warpui::{App, SingletonEntity};
 
 use super::*;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::Space;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::network::NetworkStatus;
@@ -27,6 +26,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::workspace::Workspace;
 use warp_search_core::data_source::Query;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const IN_WINDOW_TEAM_PROMPT_ID: i64 = 1;
 const OTHER_TEAM_PROMPT_ID: i64 = 2;

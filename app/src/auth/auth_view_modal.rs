@@ -22,7 +22,6 @@ use warpui::{
     ViewHandle,
 };
 
-use super::UserUid;
 use super::auth_manager::{AuthManager, AuthManagerEvent};
 use super::auth_view_body::{AuthStep, AuthViewBodyAction, AuthViewBodyEvent};
 use super::login_failure_notification::{self, LoginFailureReason};
@@ -30,6 +29,7 @@ use crate::auth::auth_view_body::AuthViewBody;
 use crate::modal::Modal;
 use crate::root_view::unthemed_window_border;
 use crate::util::bindings::CustomAction;
+use warp_server_auth::user_uid::UserUid;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

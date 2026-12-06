@@ -159,7 +159,7 @@ fn new_command_executor_for_local_tty_session(
     use super::IsSSHWrapperSession;
     use crate::settings::DebugSettings;
     use crate::terminal::available_shells::AvailableShells;
-    use crate::terminal::model::session::{BootstrapSessionType};
+    use crate::terminal::model::session::BootstrapSessionType;
     use ::remote_server::manager::RemoteServerManager;
 
     // When the remote server feature flag is enabled and the session is an

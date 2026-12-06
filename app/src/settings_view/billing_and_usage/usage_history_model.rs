@@ -4,9 +4,9 @@ use warp_errors::report_error;
 use warp_graphql::scalars::Time;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const PAGE_SIZE: i32 = 20;
 

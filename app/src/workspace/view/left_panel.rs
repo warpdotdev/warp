@@ -23,7 +23,6 @@ use warpui::{
 
 use crate::TelemetryEvent;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::auth::AuthStateProvider;
 #[cfg(feature = "local_fs")]
 use crate::code::file_tree::FileTreeEvent;
 use crate::code::file_tree::FileTreeView;
@@ -68,6 +67,7 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Default)]

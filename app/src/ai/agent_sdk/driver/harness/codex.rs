@@ -45,10 +45,10 @@ use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
-use crate::terminal::model::block::BlockId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::HarnessModelConfig;
 use cloud_object_models::{JSONMCPServer, JSONTransportType};
+use warp_terminal::model::BlockId;
 
 pub(crate) struct CodexHarness;
 

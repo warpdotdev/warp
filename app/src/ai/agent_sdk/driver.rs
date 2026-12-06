@@ -85,7 +85,6 @@ use crate::ai::blocklist::{
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::LLMPreferences;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskGitCredentialsError, TaskStatusUpdate};
@@ -103,8 +102,9 @@ use crate::terminal::cli_agent_sessions::{
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
-use warp_terminal::model::BlockId;
 use computer_use::RecordingFinalizeReason as FinalizeReason;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::model::BlockId;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

@@ -12,8 +12,8 @@ use crate::ai::agent::{
 };
 use ai::agent::action_result::{AIAgentActionResultType, TransferShellCommandControlToUserResult};
 
-use crate::terminal::model::block::BlockId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 
 #[test]
 fn git_context_converts_repository_and_pull_request_metadata() {

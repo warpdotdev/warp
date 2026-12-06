@@ -17,7 +17,7 @@ use warpui::{
 };
 
 use crate::ai::AIRequestUsageModel;
-use crate::auth::{AuthManager, AuthStateProvider};
+use crate::auth::AuthManager;
 use crate::menu::{self, Menu, MenuItem, MenuItemFields};
 use crate::settings_view::admin_actions::AdminActions;
 use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
@@ -41,6 +41,7 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, BillingCycleUsageSummary, MaxPriorCycles, UsageVisibility,
     UsageVisibilityGranularity, Workspace, WorkspaceMember,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const HEADER_FONT_SIZE: f32 = 16.;
 const LEGEND_DOT_SIZE: f32 = 8.;

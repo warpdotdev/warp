@@ -10,7 +10,6 @@ use settings::manager::SettingsManager;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::notebooks::manager::NotebookManager;
@@ -28,6 +27,7 @@ use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 use warp_search_core::data_source::Query;
 use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 type ServerAIFact = GenericServerObject<GenericStringObjectId, CloudAIFactModel>;
 

@@ -4,7 +4,7 @@ use instant::Instant;
 
 use super::sampler::aggregate_state;
 use super::{BlockActivity, LrcActivityMonitor, LrcProcessState, PidSample, ProcessSample};
-use crate::terminal::model::block::BlockId;
+use warp_terminal::model::BlockId;
 
 /// A process tree sample from `(pid, cpu_ms)` pairs.
 fn process_sample(pids: &[(u32, u64)]) -> ProcessSample {

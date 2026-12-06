@@ -52,7 +52,6 @@ use warpui::{
 
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::generic_string_model::StringModel;
@@ -84,6 +83,7 @@ use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentM
 use cloud_object_models::{CloudScheduledAmbientAgentModel, ScheduledAmbientAgent};
 #[cfg(not(target_family = "wasm"))]
 use cloud_object_models::{CloudTemplatableMCPServerModel, TemplatableMCPServer};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 lazy_static! {
     /// For online-only operations, we want to quickly determine if the operation can succeed,

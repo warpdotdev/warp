@@ -25,7 +25,6 @@ use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
 };
 use crate::ai::blocklist::{BlocklistAIControllerEvent, QueuedQueryOrigin};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::view::Event as TerminalEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use ai::agent::action_result::AIAgentActionResultType;
@@ -33,6 +32,7 @@ use ai::agent::action_result::RequestCommandOutputResult;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockId;
 fn start_injection_command(
     controller: &mut BlocklistAIController,
     ctx: &mut ModelContext<BlocklistAIController>,

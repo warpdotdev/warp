@@ -36,7 +36,6 @@ use crate::ai::ambient_agents::spawn::{
 };
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::artifacts::Artifact;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
@@ -51,6 +50,7 @@ use crate::workspaces::user_workspaces::{HeadlessTeamScope, UserWorkspaces};
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::HarnessConfig;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const MAX_LINE_WIDTH: usize = 90;
 const STREAM_RETRY_BACKOFF_STEPS: &[u64] = &[1, 2, 5, 10];

@@ -42,7 +42,6 @@ use crate::ai::mcp::{
     Author, FileBasedMCPManager, MCPGalleryManager, MCPServerExt, MCPServerUpdate,
     ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation, builtin, logs,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
@@ -65,6 +64,7 @@ use cloud_object_models::{
     CloudMCPServer, JsonTemplate, MCPServer, StaticEnvVar, TemplatableMCPServer, TransportType,
 };
 use cloud_object_models::{CloudTemplatableMCPServer, GalleryData};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {

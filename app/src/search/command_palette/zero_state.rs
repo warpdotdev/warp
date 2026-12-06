@@ -11,11 +11,11 @@ use warpui::{
 };
 
 use crate::drive::settings::WarpDriveSettings;
-use crate::search::QueryFilter;
 use crate::search::command_palette::FilterChipRenderer;
 use crate::settings::AISettings;
 use crate::workspace::Workspace;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::QueryFilter;
 
 /// A zero-state view for the command palette.
 pub struct ZeroState {

@@ -31,11 +31,11 @@ use warpui::{App, SingletonEntity};
 use super::AgentDriver;
 use crate::LaunchMode;
 use crate::ai::agent_sdk::dispatch_command;
-use crate::auth::AuthStateProvider;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::view::Event;
 use crate::workspace::view::tests::initialize_app;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const CHILD_ENV: &str = "WARP_TEST_STANDBY_BOOTSTRAP";
 const STEP_TIMEOUT: Duration = Duration::from_secs(10);

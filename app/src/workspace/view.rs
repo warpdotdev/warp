@@ -247,7 +247,6 @@ use crate::app_state::{
     TabSnapshot, TerminalPaneSnapshot, WindowSnapshot, WorkflowPaneSnapshot,
 };
 use crate::appearance::AppearanceManager;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::auth_override_warning_modal::{
     AuthOverrideWarningModal, AuthOverrideWarningModalEvent, AuthOverrideWarningModalVariant,
@@ -333,7 +332,7 @@ use crate::search::command_search::settings::CommandSearchSettings;
 use crate::search::command_search::view::{CommandSearchEvent, CommandSearchView};
 #[cfg(target_family = "wasm")]
 use crate::search::slash_command_menu::static_commands::commands;
-use crate::search::{self, QueryFilter};
+use crate::search::{self};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
@@ -432,8 +431,7 @@ use crate::terminal::view::load_ai_conversation::{
 use crate::terminal::view::ssh_file_upload::FileUploadId;
 use crate::terminal::view::{
     AgentOnboardingVersion, ConversationRestorationInNewPaneType, LeftPanelTargetView,
-    NOTIFICATIONS_TROUBLESHOOT_URL, OnboardingIntention, OnboardingVersion, SyncEvent,
-    SyncInputType, TerminalAction,
+    NOTIFICATIONS_TROUBLESHOOT_URL, OnboardingVersion, SyncEvent, SyncInputType, TerminalAction,
 };
 use crate::terminal::warpify::settings::WarpifySettings;
 use crate::terminal::{self, BlockListSettings, TerminalModel, TerminalView};
@@ -546,9 +544,12 @@ use crate::{
     AgentNotificationsModel, BlocklistAIHistoryModel, GlobalResourceHandles, TelemetryEvent,
     autoupdate, settings,
 };
+use ::onboarding::OnboardingIntention;
 use ::remote_server::manager::RemoteServerManager;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use warp_core::SessionId;
+use warp_search_core::data_source::QueryFilter;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::escape_sequences::C0;
 /// The padding that should be applied to the workspace as a whole.
@@ -17575,7 +17576,7 @@ impl Workspace {
 
     fn show_command_search(
         &mut self,
-        query_filter: Option<search::QueryFilter>,
+        query_filter: Option<warp_search_core::data_source::QueryFilter>,
         init_content: &InitContent,
         ctx: &mut ViewContext<Self>,
     ) {
@@ -17654,7 +17655,9 @@ impl Workspace {
             });
 
             let tip = match query_filter {
-                Some(search::QueryFilter::History) => Tip::Action(TipAction::HistorySearch),
+                Some(warp_search_core::data_source::QueryFilter::History) => {
+                    Tip::Action(TipAction::HistorySearch)
+                }
                 _ => Tip::Action(TipAction::CommandSearch),
             };
 

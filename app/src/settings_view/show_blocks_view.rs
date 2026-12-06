@@ -25,13 +25,13 @@ use super::settings_page::{
     HEADER_FONT_SIZE, MatchData, PAGE_PADDING, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_page_title,
 };
-use crate::auth::AuthStateProvider;
 use crate::menu::{Event as MenuEvent, Event, Menu, MenuItem, MenuItemFields};
 use crate::server::block::Block;
 use crate::server::server_api::block::BlockClient;
 use crate::view_components::ToastFlavor;
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 const SCROLLBAR_WIDTH: ScrollbarWidth = ScrollbarWidth::Auto;
 

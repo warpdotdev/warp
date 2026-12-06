@@ -7,7 +7,6 @@ use warpui::{AddSingletonModel, App, EntityId, ModelHandle, ViewContext, ViewHan
 
 use super::NotebookManager;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
@@ -32,6 +31,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use warp_server_auth::auth_state::AuthStateProvider;
 
 struct TestState {
     manager: ModelHandle<NotebookManager>,

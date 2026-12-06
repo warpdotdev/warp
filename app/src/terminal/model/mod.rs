@@ -1,6 +1,4 @@
 pub use terminal_model::TerminalModel;
-pub use warp_terminal::model::grid::GridStorage;
-
 #[cfg(test)]
 #[macro_export]
 macro_rules! assert_lines_approx_eq {

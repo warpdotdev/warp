@@ -23,7 +23,6 @@ use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentSaveStat
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
 use crate::ai::orchestration::populate_default_auth_secret_for_execution;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
@@ -40,6 +39,7 @@ use crate::{
 };
 use ai_types::TaskId;
 use cloud_object_models::RunAgentsPermission;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 struct RunAgentsTestState {
     conversation_id: AIConversationId,

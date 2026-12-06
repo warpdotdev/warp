@@ -63,7 +63,7 @@ pub enum InitContent {
 /// query itself.
 #[derive(Clone, Default, Debug)]
 pub struct CommandSearchOptions {
-    pub filter: Option<search::QueryFilter>,
+    pub filter: Option<warp_search_core::data_source::QueryFilter>,
     pub init_content: InitContent,
 }
 

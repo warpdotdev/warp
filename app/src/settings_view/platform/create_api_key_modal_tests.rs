@@ -4,13 +4,13 @@ use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::{ApiKeyType, CreateApiKeyModal};
-use crate::auth::AuthStateProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::vim_registers::VimRegisters;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn agent(uid: &str, name: &str, available: bool) -> AgentIdentity {
     AgentIdentity {

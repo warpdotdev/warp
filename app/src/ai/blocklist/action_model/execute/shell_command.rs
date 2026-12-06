@@ -37,12 +37,13 @@ use crate::ai::blocklist::permissions::CommandExecutionPermission;
 use crate::terminal::TerminalModel;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::{
-    Block, BlockId, BlockState, CURSOR_MARKER, formatted_terminal_contents_for_input,
+    Block, BlockState, CURSOR_MARKER, formatted_terminal_contents_for_input,
 };
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::workspaces::user_workspaces::TeamContext;
+use warp_terminal::model::BlockId;
 
 pub struct ShellCommandExecutor {
     active_session: ModelHandle<ActiveSession>,

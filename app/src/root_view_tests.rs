@@ -19,7 +19,6 @@ use super::{
     refresh_pending_onboarding_choices, requires_post_onboarding_login,
 };
 use crate::GlobalResourceHandles;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::login_slide::{LoginSlideSource, LoginSlideView};
 use crate::server::server_api::ServerApiProvider;
@@ -29,6 +28,7 @@ use crate::themes::onboarding_theme_picker_themes;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::FtueAccountClass;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn initialize_app(app: &mut App) {
     app.update(crate::settings::init_and_register_user_preferences);

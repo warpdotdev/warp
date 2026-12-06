@@ -8,13 +8,13 @@ use warpui_core::r#async::BoxFuture;
 
 use super::WorkflowSearchItem;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::search::QueryFilter;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::settings::AISettings;
 use crate::workflows::WorkflowSource;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_search_core::data_source::QueryFilter;
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::DataSourceRunErrorWrapper;
 

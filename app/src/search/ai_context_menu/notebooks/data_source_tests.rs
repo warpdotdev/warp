@@ -9,7 +9,6 @@ use settings::manager::SettingsManager;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::notebooks::manager::NotebookManager;
@@ -26,6 +25,7 @@ use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_search_core::data_source::Query;
 use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 
 fn mock_server_notebook_with_revision(id: i64, title: &str, revision: Revision) -> ServerNotebook {
     ServerNotebook::new(
