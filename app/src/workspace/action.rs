@@ -374,6 +374,8 @@ pub enum WorkspaceAction {
     ToggleLeftPanel,
     /// Toggles directly to the Warp Drive tab of the left panel in Code Mode V2
     ToggleWarpDrive,
+    /// Toggles directly to the SSH hosts tab of the left panel.
+    ToggleSshHosts,
     /// Unconditionally opens Warp Drive.
     OpenWarpDrive,
     /// Toggles the right panel. This happens as an explicit action from the user.
@@ -1085,6 +1087,7 @@ impl WorkspaceAction {
             | StartGroupDrag(_)
             | ToggleLeftPanel
             | ToggleWarpDrive
+            | ToggleSshHosts
             | OpenWarpDrive
             | ClosePanel
             | ToggleRightPanel
