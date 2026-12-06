@@ -4,16 +4,16 @@
 use pathfinder_color::ColorU;
 use warp_editor::editor::NavigationKey;
 use warp_editor::search::{SearchEvent, Searcher};
-pub use warpui::AppContext;
-pub use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
+use warpui::AppContext;
+use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, DropShadow, Element, Flex, Hoverable, MainAxisAlignment, MouseStateHandle,
     OffsetPositioning, ParentAnchor, ParentOffsetBounds, Radius, Rect, SavePosition, Shrinkable,
     Text,
 };
-pub use warpui::elements::{ParentElement as _, Stack};
-pub use warpui::geometry::vector::vec2f;
+use warpui::elements::{ParentElement as _, Stack};
+use warpui::geometry::vector::vec2f;
 use warpui::keymap::EditableBinding;
 use warpui::presenter::ChildView;
 use warpui::ui_components::components::UiComponent;
@@ -29,13 +29,13 @@ use crate::editor::{
 
 use crate::server::telemetry::{FindOption, TelemetryEvent};
 use crate::settings::AppEditorSettings;
-use warp_core::ui::theme::Fill;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DisabledSecondaryTheme, SecondaryTheme};
 use crate::view_components::find::FindDirection;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 
 pub const FIND_BAR_WIDTH: f32 = 500.;

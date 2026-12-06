@@ -27,6 +27,7 @@ use warp_util::standardized_path::StandardizedPath;
 use warp_util::user_input::UserInput;
 use warpui::platform::WindowStyle;
 use warpui::text::SelectionType;
+use warpui::text::point::Point;
 use warpui::{App, ReadModel, UpdateView, WindowId};
 use watcher::HomeDirectoryWatcher;
 
@@ -53,7 +54,7 @@ use crate::auth::{AuthStateProvider, UserUid};
 use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::context_chips::prompt::Prompt;
-use crate::editor::{DisplayPoint, EditorAction, Point, TextStyleOperation};
+use crate::editor::{DisplayPoint, EditorAction, TextStyleOperation};
 use crate::input_suggestions::{HistoryOrder, Item};
 use crate::network::NetworkStatus;
 use crate::pricing::PricingInfoModel;
@@ -122,9 +123,9 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider,
     ReferralThemeStatus, experiments,
 };
+use ai::llm_id::LLMId;
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
-use ai::llm_id::LLMId;
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
     PendingShellWidgetHandoff {

@@ -40,8 +40,8 @@ use std::time::Duration;
 use ai::skills::SkillReference;
 use async_channel::Sender;
 use base64::Engine as _;
-use cloud_object_models::EnumVariants;
 use cloud_object_client::ObjectActionType;
+use cloud_object_models::EnumVariants;
 use cloud_objects::ids::SyncId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
@@ -85,7 +85,7 @@ use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_util::path::ShellFamily;
-pub use warpui::WindowId;
+use warpui::WindowId;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use warpui::r#async::FutureExt as _;
@@ -100,11 +100,12 @@ use warpui::elements::{
     ParentElement, PositionedElementOffsetBounds, PositioningAxis, Radius, ResizableStateHandle,
     SavePosition, SelectionHandle, Text, Wrap, XAxisAnchor, YAxisAnchor, resizable_state_handle,
 };
-pub use warpui::elements::{ParentElement as _, Stack};
-pub use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::elements::{ParentElement as _, Stack};
+use warpui::geometry::vector::{Vector2F, vec2f};
 use warpui::keymap::{BindingDescription, EditableBinding, FixedBinding, Keystroke};
 use warpui::platform::OperatingSystem;
 use warpui::presenter::ChildView;
+use warpui::text::point::Point as BufferPoint;
 use warpui::text_layout::TextStyle;
 use warpui::ui_components::chip::Chip;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
@@ -232,9 +233,9 @@ use crate::editor::{
     DisplayPoint, EditOrigin, EditorAction, EditorDecoratorElements, EditorOptions, EditorSnapshot,
     EditorView, Event as EditorEvent, ImageContextOptions, InteractionState,
     MAX_IMAGES_PER_CONVERSATION, PathTransformerFn, PlainTextEditorViewAction,
-    Point as BufferPoint, PropagateAndNoOpEscapeKey, PropagateAndNoOpNavigationKeys,
-    PropagateHorizontalNavigationKeys, ReplicaId, TextColors, TextRun, default_cursor_colors,
-    position_id_for_cached_point, position_id_for_cursor, position_id_for_first_cursor,
+    PropagateAndNoOpEscapeKey, PropagateAndNoOpNavigationKeys, PropagateHorizontalNavigationKeys,
+    ReplicaId, TextColors, TextRun, default_cursor_colors, position_id_for_cached_point,
+    position_id_for_cursor, position_id_for_first_cursor,
 };
 use crate::env_vars::EnvVarCollectionExt;
 use crate::input_suggestions::{
@@ -362,12 +363,12 @@ use crate::workspaces::user_workspaces::{
 };
 #[allow(unused_imports)]
 use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::EntrypointType;
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
 #[allow(unused_imports)]
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]

@@ -14,7 +14,6 @@ pub use user_defaults::*;
 pub use util::*;
 use warp_errors::report_error;
 use warpui::integration::PersistedDataMap;
-pub use warpui::integration::RUNTIME_TAG_FAILURE_REASON;
 use warpui::{App, SingletonEntity as _, WindowId};
 
 use crate::BlocklistAIHistoryModel;
