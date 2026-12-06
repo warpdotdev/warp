@@ -387,6 +387,7 @@ dependencies = [
  "warp_cli",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_graphql",
  "warp_multi_agent_api",
  "warp_terminal",
@@ -3045,7 +3046,9 @@ dependencies = [
  "warp_cli",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_graphql",
+ "warp_server_auth",
  "warp_util",
 ]
 
@@ -3064,7 +3067,9 @@ dependencies = [
  "serde",
  "session-sharing-protocol",
  "warp_core",
+ "warp_features",
  "warp_graphql",
+ "warp_server_auth",
 ]
 
 [[package]]
@@ -3085,6 +3090,7 @@ dependencies = [
  "thiserror 2.0.17",
  "uuid",
  "warp_core",
+ "warp_features",
  "warp_graphql",
  "warp_server_auth",
  "warpui_core",
@@ -7116,6 +7122,7 @@ dependencies = [
  "cfg-if",
  "chrono",
  "clap",
+ "cloud_object_models",
  "command",
  "diesel",
  "directories",
@@ -7145,7 +7152,10 @@ dependencies = [
  "warp-workflows",
  "warp_cli",
  "warp_core",
+ "warp_features",
  "warp_multi_agent_api",
+ "warp_search_core",
+ "warp_terminal",
  "warpui",
  "warpui_core",
  "warpui_extras",
@@ -8105,6 +8115,7 @@ dependencies = [
  "url",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_util",
  "warpui_core",
 ]
@@ -9651,6 +9662,7 @@ dependencies = [
  "uuid",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_logging",
  "warpui",
  "warpui_core",
@@ -14915,6 +14927,7 @@ dependencies = [
  "rust-embed 8.7.2",
  "rustls",
  "warp_core",
+ "warp_features",
  "warpui",
  "warpui_core",
 ]
@@ -15620,6 +15633,7 @@ dependencies = [
  "rayon",
  "regex",
  "regex-automata",
+ "regex_dfas",
  "remote_server",
  "repo_metadata",
  "reqwest",
@@ -15705,6 +15719,7 @@ dependencies = [
  "warp_core",
  "warp_editor",
  "warp_errors",
+ "warp_features",
  "warp_files",
  "warp_graphql",
  "warp_harness_usage",
@@ -15829,6 +15844,7 @@ dependencies = [
  "url",
  "uuid",
  "warp_core",
+ "warp_features",
  "warp_util",
  "windows 0.62.2",
 ]
@@ -15863,6 +15879,7 @@ dependencies = [
  "warp_cli",
  "warp_completer",
  "warp_core",
+ "warp_features",
  "warp_util",
  "warpui_core",
 ]
@@ -15973,6 +15990,7 @@ dependencies = [
  "vim",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_util",
  "warpui",
  "warpui_core",
@@ -16101,6 +16119,7 @@ dependencies = [
  "tempfile",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_web_event_bus",
  "wasm-bindgen",
  "web-sys",
@@ -16129,6 +16148,7 @@ dependencies = [
  "tracing",
  "vec1",
  "warp_core",
+ "warp_features",
  "warp_graphql",
  "warp_isolation_platform",
  "warpui_core",
@@ -16138,7 +16158,7 @@ dependencies = [
 [[package]]
 name = "warp_multi_agent_api"
 version = "0.0.0"
-source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=15e79fcebcdbfbc054dcafc85041d147f3463b95#15e79fcebcdbfbc054dcafc85041d147f3463b95"
+source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=c70916a6c1b491a5a430b1e9ae839ed14b30b99d#c70916a6c1b491a5a430b1e9ae839ed14b30b99d"
 dependencies = [
  "prost",
  "prost-reflect",
@@ -16212,6 +16232,7 @@ dependencies = [
  "tantivy",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warpui_core",
 ]
 
@@ -16367,6 +16388,7 @@ dependencies = [
  "warp_completer",
  "warp_core",
  "warp_errors",
+ "warp_features",
  "warp_isolation_platform",
  "warp_util",
  "warpui_core",
@@ -16381,6 +16403,7 @@ name = "warp_tui"
 version = "0.0.0"
 dependencies = [
  "ai",
+ "ai_types",
  "anyhow",
  "arboard",
  "async-channel",
@@ -16410,6 +16433,7 @@ dependencies = [
  "pathfinder_geometry",
  "rangemap",
  "serde_json",
+ "settings",
  "sha2 0.10.9",
  "shell-words",
  "similar",
@@ -16430,6 +16454,7 @@ dependencies = [
  "warp_core",
  "warp_editor",
  "warp_errors",
+ "warp_features",
  "warp_files",
  "warp_logging",
  "warp_search_core",

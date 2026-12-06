@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 /*
 mutation SendReferralInviteEmails($input: SendReferralInviteEmailsInput!, $requestContext: RequestContext!) {

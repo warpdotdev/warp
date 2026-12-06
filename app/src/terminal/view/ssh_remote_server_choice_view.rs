@@ -18,6 +18,7 @@
 //! deregistered) is the parent's responsibility.
 use settings::Setting;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::{SessionId, send_telemetry_from_ctx};
 use warp_errors::report_error;
 use warpui::elements::{
     Border, ChildView, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable,
@@ -30,6 +31,7 @@ use warpui::{
     ViewHandle,
 };
 
+use crate::Appearance;
 use crate::ai::blocklist::block::keyboard_navigable_buttons::{
     KeyboardNavigableButtons, rich_navigation_button,
 };
@@ -37,10 +39,7 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
     HeaderConfig, INLINE_ACTION_HORIZONTAL_PADDING,
 };
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySettings};
-use crate::ui_components::blended_colors;
-use crate::{Appearance, send_telemetry_from_ctx};
 
 const PROMPT_BORDER_RADIUS: f32 = 8.;
 
@@ -201,7 +200,7 @@ impl SshRemoteServerChoiceView {
             .with_child(manage_settings_link)
             .finish();
 
-        let border_color = blended_colors::neutral_2(theme);
+        let border_color = internal_colors::neutral_2(theme);
         Container::new(row)
             .with_padding_top(8.)
             .with_padding_bottom(8.)
@@ -241,7 +240,7 @@ impl View for SshRemoteServerChoiceView {
             .with_child(self.render_footer(appearance))
             .finish();
 
-        let border_color = blended_colors::neutral_2(theme);
+        let border_color = internal_colors::neutral_2(theme);
         let card = Container::new(content)
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(PROMPT_BORDER_RADIUS)))
             .with_background_color(theme.background().into_solid())

@@ -7,7 +7,9 @@
 //! conversation's `credits_spent`, and emits a per-agent breakdown for the
 //! footer's "View details" list.
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use ai_types::AIConversationId;
+
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in_spawn_order;
 

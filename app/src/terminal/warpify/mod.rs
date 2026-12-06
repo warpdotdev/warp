@@ -4,11 +4,11 @@ pub mod success_block;
 pub mod trigger_state;
 
 use channel_versions::overrides::TargetOS;
+use warp_terminal::shell::ShellType;
 use warpui::AssetProvider;
 
 use crate::ASSETS;
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
-use crate::terminal::shell::ShellType;
 
 #[derive(Debug)]
 pub enum WarpificationSource {

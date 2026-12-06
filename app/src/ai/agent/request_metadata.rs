@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
+use persistence::model::ChargedUsageTotals;
 use warp_multi_agent_api as api;
 
 use super::api::convert_conversation::proto_timestamp_to_local_datetime;
-use crate::persistence::model::ChargedUsageTotals;
 
 /// How a model's inference was paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +180,12 @@ impl RequestMetadataRecord {
                     models.sort_by(|(a, _), (b, _)| a.cmp(b));
                     for (model_id, inference) in models {
                         let tokens = inference.token_count.unwrap_or_default();
-                        let cost = inference.token_cost.unwrap_or_default();
+                        let cost = match inference.cost {
+                            Some(api::inference_usage::Cost::TokenCost(cost)) => cost,
+                            Some(api::inference_usage::Cost::EstimatedTokenCost(_)) | None => {
+                                api::TokenCost::default()
+                            }
+                        };
                         model_charges.push(RequestModelCharge {
                             category: category.clone(),
                             usage_type,

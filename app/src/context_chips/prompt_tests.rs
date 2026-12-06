@@ -1,8 +1,8 @@
 use serde_json::Value;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use super::Prompt;
-use crate::auth::AuthStateProvider;
 use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::{PromptConfiguration, PromptSelection};
 use crate::settings::WarpPromptSeparator;

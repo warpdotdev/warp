@@ -7,16 +7,16 @@ use ai::api_keys::{
     CustomEndpointModel, GrokTokens,
 };
 use chrono::{Duration, TimeZone};
-use warp_core::features::FeatureFlag;
+use cloud_objects::ids::ServerId;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
+use warp_features::FeatureFlag;
 use warp_graphql::billing::{AddonCreditsOption, OveragesPricing, PricingInfo};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, ModelHandle};
 
 use super::*;
 use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason, AICreditSource};
-use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::team::MockTeamClient;
@@ -33,7 +33,7 @@ use crate::workspaces::workspace::{
 };
 
 fn create_test_workspace() -> (WorkspaceUid, Workspace) {
-    let server_id: crate::server::ids::ServerId = 1_i64.into();
+    let server_id: cloud_objects::ids::ServerId = 1_i64.into();
     let uid = WorkspaceUid::from(server_id);
     let workspace = Workspace::from_local_cache(uid, "Test Workspace".to_string(), None, None);
     (uid, workspace)
@@ -902,7 +902,7 @@ fn test_has_any_ai_remaining_true_with_workspace_bonus_credits() {
 fn test_total_workspace_and_team_bonus_credits_counts_both_scopes() {
     App::test((), |mut app| async move {
         let (uid, workspace) = create_test_workspace();
-        let other_uid = WorkspaceUid::from(crate::server::ids::ServerId::from(2_i64));
+        let other_uid = WorkspaceUid::from(cloud_objects::ids::ServerId::from(2_i64));
         add_user_workspaces_with_workspace(&mut app, workspace);
         let request_usage_model = add_request_usage_model(&mut app);
 

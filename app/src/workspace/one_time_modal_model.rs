@@ -2,8 +2,11 @@ use std::future::Future;
 
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_core::channel::{Channel, ChannelState};
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warp_util::sync::Condition;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
 
@@ -15,9 +18,8 @@ use super::view::free_ai_removal_modal::{
 };
 use crate::ai::blocklist::agent_view::toolbar_item::AgentToolbarItemKind;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
+use crate::auth::AuthManager;
 use crate::auth::auth_manager::AuthManagerEvent;
-use crate::auth::{AuthManager, AuthStateProvider, UserUid};
-use crate::channel::{Channel, ChannelState};
 use crate::root_view::{RootView, has_completed_local_onboarding};
 use crate::settings::cloud_preferences_syncer::{
     CloudPreferencesSyncer, CloudPreferencesSyncerEvent,
@@ -131,7 +133,9 @@ impl OneTimeModalModel {
                 return;
             };
 
-            let auth_state = crate::auth::AuthStateProvider::as_ref(ctx).get().clone();
+            let auth_state = warp_server_auth::auth_state::AuthStateProvider::as_ref(ctx)
+                .get()
+                .clone();
             let is_existing_user = auth_state.is_onboarded().unwrap_or_default();
             if is_existing_user {
                 // Settings modals settings are synced to the cloud, not respecting the user's sync setting, so they
@@ -1002,7 +1006,7 @@ impl OneTimeModalModel {
         }
 
         // Check if user is authenticated
-        let auth_state = crate::auth::AuthStateProvider::as_ref(ctx).get();
+        let auth_state = warp_server_auth::auth_state::AuthStateProvider::as_ref(ctx).get();
 
         if auth_state.is_anonymous_or_logged_out() {
             return false;

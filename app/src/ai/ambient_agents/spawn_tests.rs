@@ -689,7 +689,7 @@ async fn followup_bounded_skip_for_server_stall() {
     );
 }
 
-fn run_id() -> crate::ai::ambient_agents::AmbientAgentTaskId {
+fn run_id() -> ai_types::AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
 }
 fn request_team_scope() -> RequestTeamScope {
@@ -756,13 +756,13 @@ async fn spawn_uses_resolved_team_scope() {
 }
 
 fn transient_http_error() -> anyhow::Error {
-    use crate::server::server_api::presigned_upload::HttpStatusError;
+    use warp_server_client::HttpStatusError;
     anyhow::Error::new(HttpStatusError::new(429, "Too Many Requests".to_string()))
         .context("API request failed with status 429 Too Many Requests")
 }
 
 fn permanent_http_error() -> anyhow::Error {
-    use crate::server::server_api::presigned_upload::HttpStatusError;
+    use warp_server_client::HttpStatusError;
     anyhow::Error::new(HttpStatusError::new(403, "Forbidden".to_string()))
         .context("API request failed with status 403 Forbidden")
 }

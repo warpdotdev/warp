@@ -1,6 +1,6 @@
 use regex_automata::hybrid::BuildError;
+use regex_dfas::{FindConfig, RegexDFAs};
 
-use super::find::{FindConfig, RegexDFAs};
 pub type ContextLines = u16;
 pub const DEFAULT_CONTEXT_LINES_VALUE: ContextLines = 0;
 #[derive(Clone, Debug, PartialEq)]

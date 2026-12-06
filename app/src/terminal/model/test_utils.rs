@@ -11,26 +11,27 @@ use std::sync::Arc;
 
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::command::ExitCode;
-use warpui::r#async::executor::Background;
-
-use super::ansi::{
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PreexecValue, Processor,
     PromptMetadata,
 };
-use super::block::{Block, BlockId, BlockSize};
-use super::blocks::BlockList;
-use super::bootstrap::BootstrapStage;
-use super::image_map::StoredImageMetadata;
-use super::iterm_image::{ITermImage, ITermImageDimensionUnit, ITermImageMetadata};
-use super::kitty::{
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::iterm_image::{ITermImage, ITermImageDimensionUnit, ITermImageMetadata};
+use warp_terminal::model::kitty::{
     KittyAction, KittyImage, KittyImageMetadata, KittyPixelDataFormat, KittyPlacementData,
     KittyTransmissionMedium, StoreAndDisplay, StoreOnly,
 };
-use super::terminal_model::BlockIndex;
-use super::{ObfuscateSecrets, TerminalModel};
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::{BlockId, BlockIndex};
+use warpui::r#async::executor::Background;
+
+use super::TerminalModel;
+use super::block::{Block, BlockSize};
+use super::blocks::BlockList;
+use super::bootstrap::BootstrapStage;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::{BlockPadding, SizeInfo};
 
 pub fn block_size() -> BlockSize {
@@ -126,7 +127,7 @@ fn block_padding() -> BlockPadding {
 ///
 /// ```no_run
 /// # use warp::terminal::event::{BlockType, Event};
-/// # use warp::terminal::event_listener::ChannelEventListener;
+/// # use warp_terminal::event_listener::ChannelEventListener;
 /// # use warp::terminal::model::block::SerializedBlock;
 /// # use warp::terminal::model::test_utils::TestBlockListBuilder;
 ///
@@ -298,9 +299,9 @@ impl Default for TestBlockBuilder {
 
 pub fn create_test_block_with_grids(
     block_index: BlockIndex,
-    prompt_and_command_grid: super::blockgrid::BlockGrid,
-    rprompt_grid: super::blockgrid::BlockGrid,
-    output_grid: super::blockgrid::BlockGrid,
+    prompt_and_command_grid: warp_terminal::model::blockgrid::BlockGrid,
+    rprompt_grid: warp_terminal::model::blockgrid::BlockGrid,
+    output_grid: warp_terminal::model::blockgrid::BlockGrid,
     honor_ps1: bool,
 ) -> super::block::Block {
     let mut block = TestBlockBuilder::new()

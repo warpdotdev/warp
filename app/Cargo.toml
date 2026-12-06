@@ -172,6 +172,7 @@ rand.workspace = true
 rangemap.workspace = true
 rayon.workspace = true
 regex-automata.workspace = true
+regex_dfas.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
@@ -232,6 +233,7 @@ warp-workflows.workspace = true
 warp_assets.workspace = true
 warp_channel_config.workspace = true
 warp_completer.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
@@ -625,6 +627,7 @@ default = [
     "cloud_mode_image_context",
     "agent_mode_computer_use",
     "background_computer_use",
+    "computer_use_mcp",
     "oz_platform_skills",
     "oz_identity_federation",
     "sync_ambient_plans",

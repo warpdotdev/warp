@@ -2294,7 +2294,7 @@ fn artifact_upload_accepts_run_id() {
 
 #[test]
 fn artifact_help_hides_upload_but_keeps_download_visible() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let mut command = Args::clap_command();
     command.build();
@@ -2748,7 +2748,7 @@ fn schedule_create_rejects_detached_team_uid() {
 /// always did rather than being read as the team.
 #[test]
 fn secret_delete_bare_team_leaves_the_name_positional_alone() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from(["warp", "secret", "delete", "--team", "my-secret"]).unwrap();
 
@@ -2766,7 +2766,7 @@ fn secret_delete_bare_team_leaves_the_name_positional_alone() {
 
 #[test]
 fn secret_delete_accepts_team_uid_alongside_the_name_positional() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -3949,7 +3949,7 @@ fn report_shutdown_clean_parses() {
 
 #[test]
 fn secret_create_codex_api_key_parses_minimal() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -3980,7 +3980,7 @@ fn secret_create_codex_api_key_parses_minimal() {
 
 #[test]
 fn secret_create_codex_api_key_accepts_base_url_and_value_file() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -4033,7 +4033,7 @@ fn secret_create_codex_api_key_accepts_base_url_and_value_file() {
 
 #[test]
 fn secret_create_codex_api_key_requires_name() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let result = Args::try_parse_from(["warp", "secret", "create", "codex", "api-key"]);
     assert!(result.is_err());

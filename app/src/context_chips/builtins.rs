@@ -1,11 +1,11 @@
 //! Context chips built into Warp
 
 use chrono::Local;
+use warp_terminal::shell::ShellType;
 use warp_util::path::user_friendly_path;
 
 use super::ChipValue;
 use super::context_chip::{GeneratorContext, ShellCommand, ShellCommandGenerator};
-use crate::terminal::shell::ShellType;
 
 #[cfg(test)]
 #[path = "builtins_tests.rs"]

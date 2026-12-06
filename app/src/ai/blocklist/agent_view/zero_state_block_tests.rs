@@ -2,6 +2,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use warp_core::command::ExitCode;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
+    PromptMetadata, SSHValue,
+};
 use warpui::r#async::executor::Background;
 
 use super::{
@@ -10,13 +16,7 @@ use super::{
 };
 use crate::ai::blocklist::agent_view::zero_state_block::current_working_directory_for_zero_state;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
-    PromptMetadata, SSHValue,
-};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::Session;
 use crate::terminal::model::test_utils::block_size;
 

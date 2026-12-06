@@ -7,7 +7,9 @@
 //! tree without duplicating the logic.
 use std::collections::HashSet;
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use ai_types::AIConversationId;
+
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

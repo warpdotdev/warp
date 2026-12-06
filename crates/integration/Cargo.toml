@@ -16,6 +16,7 @@ anyhow = "1.0"
 backtrace.workspace = true
 cfg-if.workspace = true
 chrono.workspace = true
+cloud_object_models.workspace = true
 clap.workspace = true
 command.workspace = true
 directories.workspace = true
@@ -41,8 +42,11 @@ version-compare.workspace = true
 warp = { workspace = true, features = ["integration_tests"] }
 warp_cli = { workspace = true, features = ["integration_tests"] }
 warp_core.workspace = true
+warp_features.workspace = true
 warp-command-signatures.workspace = true
 warp_multi_agent_api.workspace = true
+warp_search_core.workspace = true
+warp_terminal.workspace = true
 warp-workflows.workspace = true
 warpui_core.workspace = true
 warpui_extras = { workspace = true, features = [

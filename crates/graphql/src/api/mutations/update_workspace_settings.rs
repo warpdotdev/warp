@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 use crate::workspace::WorkspaceSettings;
 
 // Note that `isInviteLinkEnabled` and `IsDiscoverable` aren't fetchable from this mutation;

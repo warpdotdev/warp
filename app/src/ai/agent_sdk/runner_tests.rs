@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use cloud_objects::ids::ServerId;
 use warp_cli::agent::OutputFormat;
 use warp_cli::runner::{RunnerMacosVersionArg, UpdateRunnerArgs};
 use warp_cli::scope::{ObjectScope, TeamSelection};
@@ -14,7 +15,6 @@ use super::{
     RunnerArch, RunnerArchArg, RunnerOsArg, build_update_input, confirm_delete, execute_update,
     merge_instance_shape, resolve_arch, resolve_create_request_scope, resolve_updated_name,
 };
-use crate::server::ids::ServerId;
 use crate::server::server_api::factory::{MockFactoryClient, UpsertedRunner};
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;

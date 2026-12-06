@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use instant::Instant;
@@ -31,7 +32,6 @@ use warpui::{ModelSpawner, SingletonEntity};
 
 use super::AgentDriver;
 use super::snapshot::{self, CheckpointResult, DeclarationsWriterHandle};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::server_api::harness_support::{CheckpointGeneration, HarnessSupportClient};
 

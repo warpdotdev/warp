@@ -1,8 +1,9 @@
 use std::fmt;
 
+use warp_graphql_schema::schema;
+
 use super::object::{Container, Space};
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::QueryFragment, Debug, Clone)]
 pub struct ObjectPermissions {

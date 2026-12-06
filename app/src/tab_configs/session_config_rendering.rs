@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Expanded,
@@ -15,9 +17,7 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::UiComponent;
 use warpui::{Element, EventContext};
 
-use crate::appearance::Appearance;
 use crate::tab_configs::session_config::SessionType;
-use crate::ui_components::blended_colors;
 use crate::view_components::callout_bubble::{
     callout_checkbox, callout_label_color, phenomenon_accent_color, phenomenon_background_color,
     phenomenon_body_text_color, phenomenon_disabled_label_text_color, phenomenon_foreground_color,
@@ -39,9 +39,9 @@ fn session_type_item_color(
             phenomenon_body_text_color()
         }
     } else if is_selected {
-        blended_colors::text_main(theme, bg_fill)
+        internal_colors::text_main(theme, bg_fill)
     } else {
-        blended_colors::text_sub(theme, bg_fill)
+        internal_colors::text_sub(theme, bg_fill)
     }
 }
 
@@ -91,7 +91,7 @@ where
         .with_color(if on_accent_bg {
             callout_label_color(appearance)
         } else {
-            blended_colors::text_disabled(theme, bg_fill)
+            internal_colors::text_disabled(theme, bg_fill)
         })
         .finish();
 
@@ -138,14 +138,14 @@ where
         } else if on_accent_bg {
             phenomenon_subtle_border_color()
         } else {
-            blended_colors::neutral_4(theme)
+            internal_colors::neutral_4(theme)
         };
 
         let background = if is_selected {
             if on_accent_bg {
                 Some(Fill::Solid(phenomenon_foreground_color()))
             } else {
-                Some(blended_colors::accent_overlay_1(theme))
+                Some(internal_colors::accent_overlay_1(theme))
             }
         } else {
             None
@@ -231,7 +231,7 @@ where
     .with_color(if on_accent_bg {
         callout_label_color(appearance)
     } else {
-        blended_colors::text_disabled(theme, bg_fill)
+        internal_colors::text_disabled(theme, bg_fill)
     })
     .finish();
 
@@ -245,7 +245,7 @@ where
         .with_color(if on_accent_bg {
             phenomenon_body_text_color()
         } else {
-            blended_colors::text_main(theme, bg_fill)
+            internal_colors::text_main(theme, bg_fill)
         })
         .with_style(Properties::default().weight(Weight::Semibold))
         .finish();
@@ -253,7 +253,7 @@ where
     let border_color = if on_accent_bg {
         phenomenon_subtle_border_color()
     } else {
-        blended_colors::neutral_4(theme)
+        internal_colors::neutral_4(theme)
     };
 
     let button = Hoverable::new(mouse_state, move |_| {
@@ -395,9 +395,9 @@ where
             callout_label_color(appearance)
         }
     } else if disabled {
-        blended_colors::text_disabled(theme, theme.background())
+        internal_colors::text_disabled(theme, theme.background())
     } else {
-        blended_colors::text_sub(theme, theme.background())
+        internal_colors::text_sub(theme, theme.background())
     };
     let label = Text::new(
         "Automatically create a worktree when opening a new tab",
@@ -528,9 +528,9 @@ where
             callout_label_color(appearance)
         }
     } else if disabled {
-        blended_colors::text_disabled(theme, theme.background())
+        internal_colors::text_disabled(theme, theme.background())
     } else {
-        blended_colors::text_sub(theme, theme.background())
+        internal_colors::text_sub(theme, theme.background())
     };
 
     let label = Text::new(
