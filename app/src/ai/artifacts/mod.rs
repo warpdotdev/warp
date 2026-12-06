@@ -3,7 +3,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::anyhow;
-#[cfg(feature = "local_fs")]
 use cloud_object_models::NotebookId;
 use ui_components::lightbox::{LightboxImage, LightboxImageSource};
 use warp_errors::report_error;
@@ -13,8 +12,10 @@ use warpui::SingletonEntity;
 use warpui::platform::SaveFilePickerConfiguration;
 
 #[cfg(feature = "local_fs")]
+use crate::ai::artifact_download::default_download_filename;
+use crate::ai::artifact_download::sanitized_basename;
+#[cfg(feature = "local_fs")]
 use crate::ai::artifact_download::{default_download_directory, download_artifact_bytes};
-use crate::ai::artifact_download::{default_download_filename, sanitized_basename};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::ArtifactDownloadResponse;
 use crate::view_components::DismissibleToast;

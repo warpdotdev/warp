@@ -43,6 +43,8 @@ use std::time::Duration;
 #[cfg(target_os = "macos")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ::onboarding::OnboardingIntention;
+use ::remote_server::manager::RemoteServerManager;
 use ::settings::{Setting, ToggleableSetting};
 use ai::document::AIDocumentId;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
@@ -54,9 +56,7 @@ use anyhow::Context as _;
 #[cfg(target_os = "macos")]
 use anyhow::Result;
 use autoupdate::AutoupdateStage;
-#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-use cloud_object_models::CloudEnvVarCollection;
-use cloud_object_models::{CloudNotebook, CloudWorkflow, Workflow};
+use cloud_object_models::{CloudEnvVarCollection, CloudNotebook, CloudWorkflow, Workflow};
 use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType, Owner};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ObjectUid, ServerId, SyncId};
@@ -87,6 +87,7 @@ use warp_core::context_flag::ContextFlag;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::session_id::SessionId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
 use warp_core::ui::theme::color::internal_colors;
@@ -97,9 +98,12 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_search_core::data_source::QueryFilter;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warp_server_client::auth::AuthEvent;
 use warp_terminal::SizeInfo;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::escape_sequences::C0;
 use warp_terminal::shell::ShellType;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::{LineAndColumnArg, user_friendly_path};
@@ -144,9 +148,11 @@ use self::vertical_tabs::{
     render_settings_popup, render_summary_pane_kind_icons, show_before_indicator,
     vtab_group_position_id,
 };
+#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+use super::action::AutoCloudHandoffTrigger;
 use super::action::{
-    AutoCloudHandoffTrigger, InitContent, NewSessionMenuAnchor, RestoreConversationLayout,
-    TabContextMenuAnchor, VerticalTabsPaneContextMenuTarget, WorkspaceAction,
+    InitContent, NewSessionMenuAnchor, RestoreConversationLayout, TabContextMenuAnchor,
+    VerticalTabsPaneContextMenuTarget, WorkspaceAction,
 };
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use super::auto_handoff::AutoCloudHandoffController;
@@ -322,6 +328,8 @@ use crate::resource_center::{
 };
 use crate::reward_view::{RewardEvent, RewardKind, RewardView};
 use crate::root_view::{NewWorkspaceSource, OpenLaunchConfigArg, quake_mode_window_id};
+#[cfg(not(target_family = "wasm"))]
+use crate::search;
 use crate::search::command_palette::view::{
     Event as CommandPaletteEvent, NavigationMode, View as CommandPalette,
 };
@@ -332,7 +340,6 @@ use crate::search::command_search::settings::CommandSearchSettings;
 use crate::search::command_search::view::{CommandSearchEvent, CommandSearchView};
 #[cfg(target_family = "wasm")]
 use crate::search::slash_command_menu::static_commands::commands;
-use crate::search::{self};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
@@ -544,14 +551,6 @@ use crate::{
     AgentNotificationsModel, BlocklistAIHistoryModel, GlobalResourceHandles, TelemetryEvent,
     autoupdate, settings,
 };
-use ::onboarding::OnboardingIntention;
-use ::remote_server::manager::RemoteServerManager;
-#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-use warp_core::SessionId;
-use warp_search_core::data_source::QueryFilter;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_terminal::model::blockgrid::BlockGrid;
-use warp_terminal::model::escape_sequences::C0;
 /// The padding that should be applied to the workspace as a whole.
 ///
 /// Zero on web: browsers that round the viewport's corners clip this padding into a stray

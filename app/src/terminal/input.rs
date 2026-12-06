@@ -43,13 +43,13 @@ use ai_types::{AIConversationId, AmbientAgentTaskId, EntrypointType};
 use async_channel::Sender;
 use base64::Engine as _;
 use cloud_object_client::ObjectActionType;
-use cloud_object_models::CloudAmbientAgentEnvironment;
-use cloud_object_models::EnumVariants;
+use cloud_object_models::{CloudAmbientAgentEnvironment, EnumVariants};
 use cloud_objects::ids::SyncId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
 use futures::FutureExt as _;
 use futures::stream::AbortHandle;
+use input_classifier::InputType;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use ordered_float::Float;
@@ -75,6 +75,7 @@ use warp_completer::parsers::LiteCommand;
 use warp_completer::parsers::simple::command_at_cursor_position;
 use warp_completer::signatures::CommandRegistry;
 use warp_completer::util::parse_current_commands_and_tokens;
+use warp_core::SessionId;
 use warp_core::r#async::debounce;
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::context_flag::ContextFlag;
@@ -87,9 +88,11 @@ use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_terminal::shell::ShellType;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warp_util::path::ShellFamily;
-use warpui::WindowId;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use warpui::r#async::FutureExt as _;
@@ -102,9 +105,9 @@ use warpui::elements::{
     CrossAxisAlignment, DispatchEventResult, DropTargetData, Element, EventHandler, Flex,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning, OffsetType, ParentAnchor,
     ParentElement, PositionedElementOffsetBounds, PositioningAxis, Radius, ResizableStateHandle,
-    SavePosition, SelectionHandle, Text, Wrap, XAxisAnchor, YAxisAnchor, resizable_state_handle,
+    SavePosition, SelectionHandle, Stack, Text, Wrap, XAxisAnchor, YAxisAnchor,
+    resizable_state_handle,
 };
-use warpui::elements::{ParentElement as _, Stack};
 use warpui::geometry::vector::{Vector2F, vec2f};
 use warpui::keymap::{BindingDescription, EditableBinding, FixedBinding, Keystroke};
 use warpui::platform::OperatingSystem;
@@ -361,12 +364,6 @@ use crate::workspaces::user_workspaces::{
 };
 #[allow(unused_imports)]
 use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
-use input_classifier::InputType;
-use warp_core::SessionId;
-use warp_search_core::data_source::QueryFilter;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::completions::ShellCompletion;
-use warp_terminal::shell::shell_quote_arg;
 #[allow(unused_imports)]
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]

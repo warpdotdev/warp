@@ -17,6 +17,9 @@ use settings::Setting as _;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::secrets::ObfuscateSecrets;
+#[cfg(target_family = "wasm")]
+use warp_web_event_bus::{WarpEvent, emit_event};
 use warpui::{
     AppContext, ModelContext, ModelHandle, SingletonEntity, ViewContext, ViewHandle,
     WeakViewHandle, WindowId,
@@ -68,7 +71,6 @@ use crate::terminal::{
 };
 use crate::view_components::ToastFlavor;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use warp_terminal::model::secrets::ObfuscateSecrets;
 
 enum NetworkState {
     /// No viewer network is attached yet; deferred cloud-mode viewers start here until the
@@ -957,7 +959,7 @@ impl TerminalManager {
                 });
 
                 #[cfg(target_family = "wasm")]
-                crate::platform::wasm::emit_event(crate::platform::wasm::WarpEvent::SessionJoined);
+                emit_event(WarpEvent::SessionJoined);
             }
             NetworkEvent::SessionEnded { reason } => {
                 let Some(view) = weak_view_handle.upgrade(ctx) else {

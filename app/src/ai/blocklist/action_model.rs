@@ -23,8 +23,15 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai::agent::action::{AIAgentActionType, AIAgentActionTypeDiscriminants};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult, RequestCommandOutputResult,
+};
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ai_types::{AIAgentActionId, AIConversationId};
 use chrono::Local;
+#[cfg(not(target_family = "wasm"))]
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 pub use execute::{
     AskUserQuestionExecutor, EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent,
     EditResolvedEvent, EditStats, NewConversationDecision, PromptSuggestionExecutor,
@@ -45,6 +52,7 @@ use itertools::Itertools;
 use parking_lot::FairMutex;
 use preprocess::{PendingPreprocessedActions, PreprocessId};
 pub(crate) use recording_telemetry::RecordingTelemetryEvent;
+use warp_core::send_telemetry_from_ctx;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::execute::search_codebase::SearchCodebaseExecutor;
@@ -70,16 +78,6 @@ use crate::terminal::TerminalModel;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::workspaces::user_workspaces::TeamContextResolver;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::AIAgentActionTypeDiscriminants;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::CreateDocumentsResult;
-use ai::agent::action_result::EditDocumentsResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use computer_use::RecordingFinalizeReason as FinalizeReason;
-use warp_core::send_telemetry_from_ctx;
 
 /// The status of an action from an AI output.
 #[derive(Clone, Debug)]

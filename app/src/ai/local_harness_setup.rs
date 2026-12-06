@@ -1,7 +1,6 @@
 use warp_cli::agent::Harness;
-
-#[cfg(not(target_family = "wasm"))]
 use warp_features::FeatureFlag;
+#[cfg(not(target_family = "wasm"))]
 use warp_util::path::resolve_executable;
 
 /// Tooltip shown when a local harness is product-enabled but its CLI is missing.

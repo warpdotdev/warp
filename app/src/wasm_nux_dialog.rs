@@ -1,5 +1,7 @@
 use settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
+use warp_web_event_bus::{WarpEvent, emit_event};
 use warpui::elements::{
     Align, CrossAxisAlignment, Flex, MainAxisSize, MouseStateHandle, ParentElement as _,
 };
@@ -15,7 +17,6 @@ use crate::settings::app_installation_detection::{
 use crate::settings::{NativePreferenceSettings, UserNativePreference};
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::uri::web_intent_parser::{self, WebIntent};
-use warp_core::ui::appearance::Appearance;
 
 const CLOSE_BUTTON_DIAMETER: f32 = 20.;
 const DIALOG_WIDTH: f32 = 350.;
@@ -278,11 +279,9 @@ impl TypedActionView for WasmNUXDialog {
 
                 if let Some(url) = web_intent_parser::parse_web_intent_from_current_url() {
                     // Signals to the react app to open the native app.
-                    crate::platform::wasm::emit_event(
-                        crate::platform::wasm::WarpEvent::OpenOnNative {
-                            url: String::from(url.as_str()),
-                        },
-                    );
+                    emit_event(WarpEvent::OpenOnNative {
+                        url: String::from(url.as_str()),
+                    });
                 } else {
                     report_error!("Failed to open in app. Could not determine current url");
                 }

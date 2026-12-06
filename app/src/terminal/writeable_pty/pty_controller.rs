@@ -10,6 +10,9 @@ use warp_completer::meta::Span;
 #[cfg(feature = "local_fs")]
 use warp_errors::report_error;
 use warp_terminal::bootstrap::script_for_shell;
+use warp_terminal::model::ansi::Handler;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::escape_sequences;
 use warp_terminal::shell::ShellType;
 use warp_terminal::writeable_pty::Message;
 use warp_util::path::ShellFamily;
@@ -17,6 +20,8 @@ use warpui::r#async::block_on;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::SessionSettings;
+#[cfg(not(target_family = "wasm"))]
+use crate::terminal::bootstrap;
 use crate::terminal::input::CommandExecutionSource;
 use crate::terminal::line_editor_status::{LineEditorStatus, LineEditorStatusEvent};
 use crate::terminal::model::StartCommandOutcome;
@@ -27,10 +32,7 @@ use crate::terminal::model_events::{AnsiHandlerEvent, ModelEvent, ModelEventDisp
 use crate::terminal::view::LINEFEED_REGEX;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::writeable_pty::bootstrap_file::{TempBootstrapFile, permanent_bootstrap_file};
-use crate::terminal::{SizeUpdate, TerminalModel, bootstrap};
-use warp_terminal::model::ansi::Handler;
-use warp_terminal::model::completions::ShellCompletion;
-use warp_terminal::model::escape_sequences;
+use crate::terminal::{SizeUpdate, TerminalModel};
 
 /// Byte sequence to emulate the user pressing ENTER, used to execute a command in the shell.
 const COMMAND_ENTER: &[u8] = &[escape_sequences::C0::CR, escape_sequences::C0::LF];

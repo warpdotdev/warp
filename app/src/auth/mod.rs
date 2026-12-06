@@ -24,6 +24,8 @@ use warp_core::channel::ChannelState;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+#[cfg(target_family = "wasm")]
+use warp_web_event_bus::{WarpEvent, emit_event};
 use warpui::modals::{AlertDialogWithCallbacks, ModalButton};
 use warpui::{AppContext, SingletonEntity};
 
@@ -361,7 +363,7 @@ pub fn log_out(app: &mut AppContext) {
     }
 
     #[cfg(target_family = "wasm")]
-    crate::platform::wasm::emit_event(crate::platform::wasm::WarpEvent::LoggedOut);
+    emit_event(WarpEvent::LoggedOut);
 }
 
 // Remove the cloud persisted settings from user defaults.

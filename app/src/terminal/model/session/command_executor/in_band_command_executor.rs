@@ -14,15 +14,12 @@ use warp_core::safe_info;
 use warp_terminal::SizeInfo;
 use warp_terminal::event::ExecutedExecutorCommandEvent;
 use warp_terminal::model::Point;
-use warp_terminal::shell::{Shell, ShellType};
+use warp_terminal::shell::{Shell, ShellType, shell_escape_single_quotes};
 use warp_util::on_cancel::OnCancelFutureExt;
 use warpui::r#async::block_on;
 
 use super::ExecuteCommandOptions;
-use crate::terminal::model::session::command_executor::{
-    CommandExecutor, ExecutorCommandEvent, shared,
-};
-use warp_terminal::shell::shell_escape_single_quotes;
+use crate::terminal::model::session::command_executor::{CommandExecutor, ExecutorCommandEvent};
 
 #[derive(Clone, Debug)]
 pub struct InBandCommand {

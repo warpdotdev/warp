@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ServerId, SyncId};
 use session_sharing_protocol::common::SessionId;
@@ -31,7 +33,6 @@ use crate::drive::items::WarpDriveItemId;
 use crate::palette::PaletteMode;
 use crate::pane_group::PaneGroup;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
-use crate::search;
 use crate::server::telemetry::{
     AddTabWithShellSource, AgentModeEntrypoint, PaletteSource, SharingDialogSource,
 };
@@ -44,10 +45,6 @@ use crate::themes::theme_chooser::ThemeChooserMode;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspace::PaneViewLocator;
 use crate::workspace::tab_group::TabGroupId;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 /// This enum determines how the search query is initialized when opening command search.
 #[derive(Clone, Default, Debug)]

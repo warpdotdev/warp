@@ -1,12 +1,15 @@
-#[cfg(feature = "local_fs")]
 use cloud_object_models::EnvVar;
 use itertools::Itertools;
 use warp_core::session_id::SessionId;
 use warp_terminal::bootstrap::{SESSION_ID_PLACEHOLDER, load_and_escape_script};
-use warp_terminal::shell::{ShellLaunchData, ShellType};
+#[cfg(feature = "local_fs")]
+use warp_terminal::shell::ShellLaunchData;
+use warp_terminal::shell::ShellType;
 use warpui::{AppContext, AssetProvider, SingletonEntity};
 
+#[cfg(feature = "local_fs")]
 use super::model::session::{BootstrapSessionType, SessionInfo};
+#[cfg(feature = "local_fs")]
 use super::warpify::settings::{PIPENV_SUBSHELL_COMMAND_REGEX, POETRY_SUBSHELL_COMMAND_REGEX};
 use crate::env_vars::EnvVarExt;
 use crate::terminal::session_settings::SessionSettings;

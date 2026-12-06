@@ -2,6 +2,8 @@ use settings::Setting as _;
 #[cfg(target_os = "macos")]
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;
+#[cfg(target_family = "wasm")]
+use warp_web_event_bus::{WarpEvent, emit_event};
 use warpui::fonts::FamilyId;
 use warpui::{AddSingletonModel, AppContext, AssetProvider, Entity, ModelContext, SingletonEntity};
 
@@ -17,6 +19,7 @@ mod macos_app_icon {
 use anyhow::anyhow;
 #[cfg(target_os = "macos")]
 use macos_app_icon::*;
+use warp_core::ui::theme::WarpTheme;
 
 use crate::ASSETS;
 use crate::settings::{
@@ -24,7 +27,6 @@ use crate::settings::{
     active_theme_kind,
 };
 use crate::themes::theme::ThemeKind;
-use warp_core::ui::theme::WarpTheme;
 
 /// Manages the state of the app-wide Appearance settings, it is responsible
 /// for 1) listening to settings changes and update the underlying Appearance
@@ -441,9 +443,7 @@ fn build_appearance(ctx: &mut AppContext) -> Appearance {
 fn emit_theme_background_event(theme: &WarpTheme) {
     let bg = theme.background().into_solid();
     let color = format!("#{:02x}{:02x}{:02x}", bg.r, bg.g, bg.b);
-    crate::platform::wasm::emit_event(crate::platform::wasm::WarpEvent::ThemeBackgroundChanged {
-        color,
-    });
+    emit_event(WarpEvent::ThemeBackgroundChanged { color });
 }
 
 pub fn register(app: &mut impl AddSingletonModel) {

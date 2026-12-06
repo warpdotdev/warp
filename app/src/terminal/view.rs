@@ -73,6 +73,9 @@ use std::sync::mpsc::SyncSender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use ::remote_server::manager::{
+    RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
+};
 use action::RememberForWarpification;
 pub use action::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
 use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode};
@@ -114,17 +117,18 @@ use inline_banner::{
     render_shell_process_terminated_banner, render_vim_mode_banner,
 };
 pub use inline_banner::{NotificationsDiscoveryBannerAction, NotificationsErrorBannerAction};
+use input_classifier::InputType;
 use instant::Instant;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::FormattedTextFragment;
-use onboarding::OnboardingIntention;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use regex::Regex;
 #[cfg(not(target_family = "wasm"))]
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::repositories::RepoDetectionSource;
+use secret_redaction::redact_secrets;
 use serde::Serialize;
 use serde_json::json;
 use session_sharing_protocol::common::{
@@ -161,13 +165,26 @@ use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 use warp_core::ui::color::darken;
 use warp_core::ui::icons::{self};
 use warp_core::user_preferences::GetUserPreferences as _;
-use warp_core::{safe_error, safe_warn, send_telemetry_from_ctx};
+use warp_core::{SessionId, safe_error, safe_warn, send_telemetry_from_ctx};
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+use warp_server_auth::user_uid::UserUid;
 use warp_terminal::event::{ExitReason, ObservedExitStatus};
 #[cfg(feature = "local_tty")]
 use warp_terminal::local_tty::shell::ShellStarter;
+use warp_terminal::model::ansi::{ClearMode, Handler};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::escape_sequences::{
+    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
+};
+use warp_terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
+use warp_terminal::model::index::{Point, Side};
+use warp_terminal::model::mouse::MouseState;
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
+use warp_terminal::model::selection::{ExpandedSelectionRange, SelectAction, SelectionDirection};
+use warp_terminal::model::{BlockId, BlockIndex};
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_terminal::{CellSizeAndWindowPadding, SizeInfo};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -320,8 +337,6 @@ use crate::ai_assistant::{ASK_AI_ASSISTANT_TEXT, AskAIType};
 use crate::antivirus::AntivirusInfo;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use input_classifier::InputType;
-
 use crate::autoupdate::{self, AutoupdateStage, get_update_state};
 use crate::banner::{
     Banner, BannerAction, BannerEvent, BannerState, BannerTextButton, BannerTextContent,
@@ -556,27 +571,6 @@ use crate::workspaces::workspace::{ChargeUnit, CustomerType};
 use crate::{
     AIRequestUsageModel, ActiveSession as WindowActiveSession, send_telemetry_sync_from_ctx,
 };
-use ::remote_server::manager::{
-    RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
-};
-use secret_redaction::redact_secrets;
-use warp_core::SessionId;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::ansi::{ClearMode, Handler};
-use warp_terminal::model::blockgrid::BlockGrid;
-use warp_terminal::model::completions::ShellCompletion;
-use warp_terminal::model::escape_sequences::{
-    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
-};
-use warp_terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
-use warp_terminal::model::index::{Point, Side};
-use warp_terminal::model::mouse::MouseState;
-use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
-use warp_terminal::model::selection::ExpandedSelectionRange;
-use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from

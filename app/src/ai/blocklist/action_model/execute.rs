@@ -33,9 +33,11 @@ use std::time::Duration;
 
 use ai::agent::FileLocations;
 use ai::agent::action::{AIAgentActionType, AIAgentActionTypeDiscriminants};
+#[cfg(feature = "local_fs")]
+use ai::agent::action_result::AnyFileContent;
 use ai::agent::action_result::{
-    AIAgentActionResultType, AnyFileContent, FileContext, InsertReviewCommentsResult,
-    ReadFilesFailedFile, RequestCommandOutputResult, RunAgentsResult,
+    AIAgentActionResultType, FileContext, InsertReviewCommentsResult, ReadFilesFailedFile,
+    RequestCommandOutputResult, RunAgentsResult,
 };
 use ai::hooks::{PermissionDecision, PermissionFloors, WarpPermissionResult};
 #[cfg(feature = "local_fs")]
@@ -88,8 +90,7 @@ use wait_for_events::WaitForEventsExecutor;
 use warp_core::execution_mode::AppExecutionMode;
 #[cfg(feature = "local_fs")]
 use warp_files::{FileModel, TextFileReadResult};
-use warp_terminal::shell::shell_quote_arg;
-use warp_terminal::shell::{ShellLaunchData, ShellType};
+use warp_terminal::shell::{ShellLaunchData, ShellType, shell_quote_arg};
 #[cfg(feature = "local_fs")]
 use warp_util::file::FileLoadError;
 #[cfg(feature = "local_fs")]
@@ -117,8 +118,6 @@ use crate::util::image::{
     ProcessImageResult, is_supported_image_mime_type, process_image_for_agent,
 };
 use crate::workspaces::user_workspaces::TeamContextResolver;
-#[cfg(feature = "local_fs")]
-#[cfg(feature = "local_fs")]
 
 /// Types of actions that can be executed in parallel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

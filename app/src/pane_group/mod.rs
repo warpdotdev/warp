@@ -37,6 +37,7 @@ use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::focus_env::add_session_focus_env_vars;
 use warp_terminal::shell::{ShellLaunchData, ShellName, ShellType};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -179,7 +180,6 @@ use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use warp_server_auth::auth_state::AuthStateProvider;
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;
 pub(crate) use child_agent::materialization::{
@@ -6197,8 +6197,6 @@ impl PaneGroup {
                 let terminal_manager = terminal_init.manager;
                 let terminal_view = terminal_init.surface;
             } else {
-                use crate::terminal::{ShellLaunchState, shell::{ShellName, ShellType}};
-
                 let terminal_init = MockTerminalManager::create_model(
                     ShellLaunchState::ShellSpawned {
                         available_shell: chosen_shell,

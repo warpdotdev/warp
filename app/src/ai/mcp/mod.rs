@@ -56,9 +56,9 @@ pub mod templatable;
 use cloud_object_models::{
     CLIServer, JSONMCPServer, JSONTransportType, ServerSentEvents, StaticEnvVar, StaticHeader,
 };
-use cloud_object_models::{
-    CloudMCPServer, JsonTemplate, MCPServer, TemplatableMCPServer, TemplateVariable, TransportType,
-};
+use cloud_object_models::{CloudMCPServer, JsonTemplate, MCPServer};
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::{TemplatableMCPServer, TemplateVariable, TransportType};
 pub mod logs;
 pub mod templatable_installation;
 pub use templatable_installation::TemplatableMCPServerInstallation;

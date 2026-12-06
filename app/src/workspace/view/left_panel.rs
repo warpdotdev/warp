@@ -1,11 +1,16 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::{Icon, icons};
 use warp_errors::report_error;
+use warp_server_auth::auth_state::AuthStateProvider;
+#[cfg(feature = "local_fs")]
 use warp_util::file_type::is_markdown_file;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{
     Align, ChildView, ConstrainedBox, Container, CrossAxisAlignment, DragBarSide, Element, Empty,
@@ -64,11 +69,6 @@ use crate::workspace::view::{
     TOGGLE_PROJECT_EXPLORER_BINDING_NAME, TOGGLE_WARP_DRIVE_BINDING_NAME,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Default)]
 struct MouseStateHandles {
