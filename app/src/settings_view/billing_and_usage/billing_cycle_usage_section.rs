@@ -41,6 +41,7 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, BillingCycleUsageSummary, MaxPriorCycles, UsageVisibility,
     UsageVisibilityGranularity, Workspace, WorkspaceMember,
 };
+use warp_core::ui::icons::Icon;
 
 const HEADER_FONT_SIZE: f32 = 16.;
 const LEGEND_DOT_SIZE: f32 = 8.;

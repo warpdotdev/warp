@@ -9,9 +9,9 @@ use crate::integration_testing::view_getters::{
 };
 use crate::settings::InputModeSettings;
 use crate::terminal::block_list_viewport::ViewportState;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::view::BlockVisibilityMode;
 use crate::terminal::{TerminalModel, TerminalView, heights_approx_eq};
+use warp_terminal::model::BlockIndex;
 
 /// Specifies a block position either directly by index, or by whether it's first or
 /// last

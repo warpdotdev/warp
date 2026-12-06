@@ -31,15 +31,8 @@ use warpui::r#async::executor::Background;
 use warpui::record_trace_event;
 use warpui::units::{IntoLines, Lines};
 
-pub use super::BlockId;
 use super::bootstrap::BootstrapStage;
-use super::grid::grid_handler::{GridHandler, PerformResetGridChecks};
-use super::grid::{Cursor, RespectDisplayedOutput};
 use super::header_grid::{HeaderGrid, PromptEndPoint};
-use super::image_map::StoredImageMetadata;
-use super::kitty::{KittyAction, KittyResponse};
-use super::secrets::RespectObfuscatedSecrets;
-use super::selection::ScrollDelta;
 use super::session::{Sessions, command_executor};
 use crate::ai::agent::redaction::redact_secrets;
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
@@ -52,21 +45,29 @@ use crate::terminal::event::{
 };
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::GridStorage;
-use crate::terminal::model::ansi::{
-    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
-};
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::grid::grid_handler::TermMode;
-use crate::terminal::model::index::{Point, VisibleRow};
-use crate::terminal::model::iterm_image::ITermImage;
-use crate::terminal::model::secrets::ObfuscateSecrets;
-use crate::terminal::model::session::SessionId;
-use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
+use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::shell::ShellType;
 use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
 use ai_types::AIConversationId;
+use warp_core::SessionId;
+pub use warp_terminal::model::BlockId;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::ansi::{
+    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
+};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::grid_handler::TermMode;
+use warp_terminal::model::grid::grid_handler::{GridHandler, PerformResetGridChecks};
+use warp_terminal::model::grid::{Cursor, RespectDisplayedOutput};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
+use warp_terminal::model::selection::ScrollDelta;
 
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;

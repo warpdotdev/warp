@@ -19,6 +19,8 @@ pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 pub(crate) mod init_environment;
 mod init_project;
 use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestFileEditsResult;
 use cloud_object_models::{CloudEnvVarCollection, EnvVar, Workflow};
 pub use init_project::{
     InitActionResult, InitProjectModel, InitProjectModelEvent, InitStepBlock, InitStepKind,
@@ -215,10 +217,8 @@ use super::model::block::{
     BlockSection, BlocklistEnvVarMetadata, LONG_RUNNING_COMMAND_DURATION_MS,
 };
 use super::model::blocks::RichContentItem;
-use super::model::completions::ShellCompletion;
 use super::model::rich_content::RichContentType;
 use super::model::secrets::RichContentSecretTooltipInfo;
-use super::model::selection::ExpandedSelectionRange;
 use super::model::session::SessionBootstrappedEvent;
 use super::settings::AltScreenPaddingMode;
 use super::ssh::util::{InteractiveSshCommand, SshWarpifyCommand, parse_interactive_ssh_command};
@@ -449,30 +449,20 @@ use crate::terminal::local_tty::shell::ShellStarter;
 #[cfg(feature = "local_tty")]
 #[cfg(all(windows, feature = "local_tty"))]
 use crate::terminal::local_tty::windows::get_user_and_system_env_variable;
-use crate::terminal::model::ansi::{ClearMode, Handler};
 use crate::terminal::model::block::{
     AgentInteractionMetadata, Block, BlockId, BlockMetadata, LONG_RUNNING_BOTTOM_PADDING_LINES,
 };
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::blocks::{
     AgentTranscriptNavigableItem, BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList,
     BlockListPoint, Gap, RemovableBlocklistItem,
 };
-use crate::terminal::model::escape_sequences::{
-    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
-};
-use crate::terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
-use crate::terminal::model::index::{Point, Side};
-use crate::terminal::model::mouse::MouseState;
-use crate::terminal::model::selection::{SelectAction, SelectionDirection};
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{
-    BootstrapSessionType, Session, SessionId, SessionType, Sessions, SessionsEvent,
+    BootstrapSessionType, Session, SessionType, Sessions, SessionsEvent,
 };
 use crate::terminal::model::terminal_model::{
-    BlockIndex, BlockSelectionCardinality, SelectedBlocks, TerminalInputState, WithinModel,
+    BlockSelectionCardinality, SelectedBlocks, TerminalInputState, WithinModel,
 };
-use crate::terminal::model::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
 use crate::terminal::model_events::{AnsiHandlerEvent, ModelEvent, ModelEventDispatcher};
 use crate::terminal::recorder::PtyRecorder;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
@@ -569,6 +559,30 @@ use crate::workspaces::workspace::{ChargeUnit, CustomerType};
 use crate::{
     AIRequestUsageModel, ActiveSession as WindowActiveSession, send_telemetry_sync_from_ctx,
 };
+use ai::agent::AIAgentCitation;
+use ai::agent::FileLocations;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action::AIAgentPtyWriteMode;
+use ai::document::AIDocumentId;
+use ai::document::AIDocumentVersion;
+use ai::llm_id::LLMId;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use warp_core::SessionId;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::ansi::{ClearMode, Handler};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::escape_sequences::{
+    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
+};
+use warp_terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
+use warp_terminal::model::index::{Point, Side};
+use warp_terminal::model::mouse::MouseState;
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
+use warp_terminal::model::selection::ExpandedSelectionRange;
+use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from
@@ -24042,6 +24056,9 @@ impl TerminalView {
             AIAgentAction, AIAgentOutput, AIAgentOutputMessage, AIAgentText, AIAgentTextSection,
             MessageId,
         };
+        use ai::agent::action::AIAgentActionType;
+        use ai_types::AIAgentActionId;
+        use ai_types::TaskId;
         let request = RunAgentsRequest {
             delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),

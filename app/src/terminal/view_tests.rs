@@ -72,10 +72,8 @@ use crate::terminal::cli_agent_sessions::{
     CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentRichInputCloseReason, CLIAgentSession,
     CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
 };
-use crate::terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
 use crate::terminal::model::block::AgentViewVisibility;
 use crate::terminal::model::blocks::{TotalIndex, insert_block};
-use crate::terminal::model::grid::Dimensions as _;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::AgentToolbarChipSelection;
 use crate::terminal::shared_session::shared_handlers::{
@@ -100,10 +98,12 @@ use crate::workspace::view::tests::{initialize_app as initialize_workspace_app, 
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
 use crate::workspaces::workspace::ChargeUnit;
+use ai::llm_id::LLMId;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
-use ai::llm_id::LLMId;
+use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
+use warp_terminal::model::grid::Dimensions as _;
 
 fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView> {
     let tips_model = app.add_model(|_| Default::default());

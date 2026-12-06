@@ -30,10 +30,7 @@ use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-use crate::terminal::model::RespectObfuscatedSecrets;
 use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
-use crate::terminal::model::grid::RespectDisplayedOutput;
-use crate::terminal::model::index::Point;
 use crate::terminal::model::session::ExecuteCommandOptions;
 use crate::terminal::model::terminal_model::ShellProcessInfo;
 use crate::terminal::shared_session::{
@@ -45,6 +42,9 @@ use crate::terminal::{ShellLaunchData, TerminalView};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 
 /// Describes why a terminal session bootstrap failed.
 #[derive(Debug, Clone)]

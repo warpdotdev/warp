@@ -520,7 +520,6 @@ pub mod styles {
     use warp_core::ui::theme::color::internal_colors;
     use warpui::{AppContext, SingletonEntity};
 
-
     pub fn font_size(app: &AppContext) -> f32 {
         let appearance = Appearance::as_ref(app);
         appearance.monospace_font_size() - 2.

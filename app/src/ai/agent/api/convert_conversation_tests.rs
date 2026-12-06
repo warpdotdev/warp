@@ -953,8 +953,9 @@ fn test_into_exchanges_with_tool_calls_and_cancellation() {
 
     for input in &second_exchange.input {
         if let crate::ai::agent::AIAgentInput::ActionResult { result, .. } = input
-            && let ai::agent::action_result::AIAgentActionResultType::RequestCommandOutput(command_result) =
-                &result.result
+            && let ai::agent::action_result::AIAgentActionResultType::RequestCommandOutput(
+                command_result,
+            ) = &result.result
         {
             match command_result {
                 ai::agent::action_result::RequestCommandOutputResult::CancelledBeforeExecution => {
@@ -1689,9 +1690,7 @@ fn test_exchanges_grouped_by_request_id() {
 /// causing a version mismatch during restoration and preventing the inline action from rendering.
 #[test]
 fn test_multiple_create_documents_get_default_version() {
-    use ai::agent::{
-        action_result::{AIAgentActionResultType, CreateDocumentsResult},
-    };
+    use ai::agent::action_result::{AIAgentActionResultType, CreateDocumentsResult};
 
     use ai::document::AIDocumentVersion;
     let doc_id_a = uuid::Uuid::new_v4().to_string();
@@ -1909,8 +1908,8 @@ fn test_multiple_create_documents_get_default_version() {
 /// - Create doc B → v1 (independent new document)
 #[test]
 fn test_create_then_edit_then_create_version_tracking() {
-    use ai::agent::{
-        action_result::{AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult},
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
     };
 
     use ai::document::AIDocumentVersion;

@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
-use warp::terminal::model::ansi::{self, Handler};
+use warp_terminal::model::ansi::{self, Handler};
 use warp::terminal::model::session::SessionInfo;
 use warp::terminal::shell::ShellType;
 use warp::tui_export::{TermMode, TerminalModel};

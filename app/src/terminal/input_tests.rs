@@ -90,16 +90,10 @@ use crate::terminal::input::slash_commands::SlashCommandsEvent;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::terminal::local_shell::LocalShellState;
 use crate::terminal::local_tty::shell::ShellStarter;
-use crate::terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
-};
 use crate::terminal::model::block::{BlockId, SerializedBlock};
 use crate::terminal::model::blocks::{BlockListPoint, insert_block};
-use crate::terminal::model::grid::Dimensions as _;
-use crate::terminal::model::index::Side;
 use crate::terminal::model::session::command_executor::{CommandExecutor, ExecuteCommandOptions};
 use crate::terminal::model::session::{BootstrapSessionType, SessionInfo};
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEvent;
 use crate::terminal::resizable_data::ResizableData;
 use crate::terminal::shared_session::SharedSessionSource;
@@ -126,6 +120,12 @@ use crate::{
 use ai::llm_id::LLMId;
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
+};
+use warp_terminal::model::grid::Dimensions as _;
+use warp_terminal::model::index::Side;
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
     PendingShellWidgetHandoff {

@@ -34,11 +34,11 @@ use crate::terminal::warpify::settings::{
     EnableSshWarpification, SshExtensionInstallMode, SshExtensionInstallModeSetting,
     WarpifySettings, WarpifySettingsChangedEvent,
 };
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
 use crate::view_components::{SubmittableTextInput, SubmittableTextInputEvent};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 
 pub fn init_actions_from_parent_view<T: Action + Clone>(
     app: &mut AppContext,

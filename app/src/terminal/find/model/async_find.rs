@@ -26,11 +26,12 @@ use crate::terminal::model::TerminalModel;
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, TotalIndex,
 };
-use crate::terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::{BlockIndex, BlockSortDirection};
+use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::throttle::throttle;
 use crate::view_components::find::{FindDirection, FindEvent};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
+use warp_terminal::model::index::Point;
 
 /// Status of an async find operation.
 #[derive(Default, Debug, Clone, PartialEq, Eq)]

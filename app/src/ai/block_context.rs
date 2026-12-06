@@ -7,7 +7,7 @@ use warp_core::command::ExitCode;
 use crate::terminal::event::UserBlockCompleted;
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::block::BlockId;
-use crate::terminal::model::terminal_model::BlockIndex;
+use warp_terminal::model::BlockIndex;
 
 /// Contains context about a completed terminal command block.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

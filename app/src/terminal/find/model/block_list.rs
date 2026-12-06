@@ -15,9 +15,10 @@ use crate::terminal::model::block::Block;
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, RichContentItem, TotalIndex,
 };
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::{BlockIndex, BlockSortDirection};
+use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::view_components::find::FindDirection;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::index::Point;
 
 /// Runs a find operation on the blocklist using the given `options` and returns a
 /// `BlockListFindRun` with the results.

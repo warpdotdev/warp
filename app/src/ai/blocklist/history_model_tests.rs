@@ -42,15 +42,15 @@ use crate::persistence::ModelEvent;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::terminal::model::block::BlockId;
-use crate::terminal::model::session::SessionId;
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use ai::llm_id::LLMId;
+use warp_core::SessionId;
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
     query_text: &str,

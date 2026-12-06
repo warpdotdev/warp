@@ -5,19 +5,19 @@ use warpui::ViewContext;
 use warpui::platform::Cursor;
 
 use crate::terminal::TerminalModel;
-use crate::terminal::model::RespectObfuscatedSecrets;
-use crate::terminal::model::grid::grid_handler::Link;
-use crate::terminal::model::index::Point;
 use crate::terminal::model::terminal_model::{WithinBlock, WithinModel};
+use warp_terminal::model::grid::grid_handler::Link;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
         use crate::{
-            terminal::model::grid::grid_handler,
             terminal::ShellLaunchData,
             util::file::{FileLink, absolute_path_if_valid, ShellPathType},
             util::openable_file_type::FileTarget,
         };
+        use warp_terminal::model::grid::grid_handler;
         use std::path::PathBuf;
         use unicode_general_category::{get_general_category, GeneralCategory};
         use unicode_width::UnicodeWidthChar;

@@ -24,11 +24,11 @@ use crate::settings::InputModeSettings;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::grid::grid_handler::GridHandler;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::settings::TerminalSettings;
 use crate::view_components::find::{FindDirection, FindEvent, FindModel};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::GridHandler;
+use warp_terminal::model::index::Point;
 
 /// Pre-computed find data for rendering a single block.
 ///

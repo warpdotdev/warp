@@ -7,7 +7,7 @@ use warpui::keymap::ContextPredicate;
 use warpui::{AppContext, WindowId, id};
 
 use super::model::block::SerializedBlock;
-use super::model::terminal_model::BlockIndex;
+
 use super::{GridType, TerminalModel};
 use crate::editor::{InteractionState, ReplicaId};
 use warp_core::channel::{Channel, ChannelState};
@@ -31,6 +31,7 @@ pub mod viewer;
 
 #[cfg(test)]
 pub use tests::MAX_BYTES_SHAREABLE;
+use warp_terminal::model::BlockIndex;
 
 /// The toast copy when copying a shared session link.
 pub const COPY_LINK_TEXT: &str = "Sharing link copied";

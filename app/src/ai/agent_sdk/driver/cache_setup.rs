@@ -13,8 +13,8 @@ use warpui::ModelSpawner;
 
 use super::environment::RepositoryCloneRequest;
 use super::terminal::TerminalDriver;
-use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
 use crate::terminal::shell::ShellType;
+use warp_terminal::shell::shell_escape_single_quotes;
 
 const BUILD_CACHE_ROOT_ENV: &str = "WARP_BUILD_CACHE_ROOT";
 

@@ -11,8 +11,8 @@ use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::auth::AuthStateProvider;
+use crate::cloud_object::Space;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{Space};
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
 use crate::search::data_source::Query;

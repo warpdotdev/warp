@@ -35,17 +35,18 @@ use crate::terminal::block_list_element::{
     BlockHoverAction, BlockListMenuSource, BlockSelectAction, BlockTextSelectAction,
 };
 use crate::terminal::block_list_viewport::OverhangingBlock;
-use crate::terminal::model::SecretHandle;
-use crate::terminal::model::completions::ShellCompletion;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::mouse::MouseState;
-use crate::terminal::model::selection::{SelectAction, SelectionDirection};
-use crate::terminal::model::terminal_model::{BlockIndex, WithinModel};
+use crate::terminal::model::terminal_model::WithinModel;
 use crate::terminal::shared_session::SharedSessionActionSource;
 use crate::terminal::view::RichContentSecretTooltipInfo;
 use crate::terminal::view::inline_banner::AgentModeSetupSpeedbumpBannerAction;
 use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
 use ai_types::AIConversationId;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::mouse::MouseState;
+use warp_terminal::model::secrets::SecretHandle;
+use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 
 /// Version of the agent onboarding flow (non-legacy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

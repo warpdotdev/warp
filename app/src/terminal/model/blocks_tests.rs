@@ -8,13 +8,13 @@ use warpui::units::IntoLines;
 use super::*;
 use crate::settings::TerminalSpacing;
 use crate::terminal::event::Event;
-use crate::terminal::model::ansi::Handler;
 use crate::terminal::model::block::AgentInteractionMetadata;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::model::{TerminalModel, test_utils};
 use crate::terminal::view::{InlineBannerItem, InlineBannerType};
 use crate::terminal::{BlockListSettings, SizeUpdateReason};
 use ai_types::AIAgentActionId;
+use warp_terminal::model::ansi::Handler;
 
 pub fn input_string(block_list: &mut BlockList, input: &str) {
     for c in input.chars() {
@@ -228,7 +228,7 @@ fn test_invalid_iterm_image_does_not_render_in_script_execution_block() {
     let mut image = test_utils::test_iterm_image(1);
     image.metadata.desired_width = Some((
         0,
-        crate::terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
+        warp_terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
     ));
     advance_to_script_execution(&mut block_list);
 

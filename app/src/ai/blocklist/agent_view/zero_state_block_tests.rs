@@ -12,13 +12,13 @@ use crate::ai::blocklist::agent_view::zero_state_block::current_working_director
 use crate::terminal::color::{self, Colors};
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
-    PromptMetadata, SSHValue,
-};
 use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::Session;
 use crate::terminal::model::test_utils::block_size;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
+    PromptMetadata, SSHValue,
+};
 
 fn terminal_with_startup_path(startup_path: Option<&str>) -> TerminalModel {
     TerminalModel::new_for_test(

@@ -23,12 +23,12 @@ use crate::editor::{
     SingleLineEditorOptions, TextOptions, ValidInputType,
 };
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::model::terminal_model::BlockIndex;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
+use warp_terminal::model::BlockIndex;
 
 const FILTER_BLOCK_PLACEHOLDER_TEXT: &str = "Filter block output";
 

@@ -177,11 +177,7 @@ use warp::terminal::find::TerminalFindModel;
 use warp::terminal::input::{Input, InputSuggestionsMode};
 use warp::terminal::keys_settings::KeysSettings;
 use warp::terminal::local_tty::TerminalManager as LocalTtyTerminalManager;
-use warp::terminal::model::ansi::{Handler, InitShellValue};
 use warp::terminal::model::blocks::{BlockHeightItem, BlockHeightSummary, TotalIndex};
-use warp::terminal::model::grid::Dimensions;
-use warp::terminal::model::grid::grid_handler::TermMode;
-use warp::terminal::model::terminal_model::BlockIndex;
 use warp::terminal::session_settings::{HonorPS1, SessionSettings, StartupShellOverride};
 use warp::terminal::view::{
     ALIAS_EXPANSION_BANNER_SEEN_KEY, BlockVisibilityMode, TerminalAction, TerminalViewState,
@@ -195,6 +191,10 @@ use warp::workspace::{
 use warp::{AgentModeEntrypoint, cmd_or_ctrl_shift};
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::ansi::{Handler, InitShellValue};
+use warp_terminal::model::grid::Dimensions;
+use warp_terminal::model::grid::grid_handler::TermMode;
 use warpui_core::event::KeyState;
 use warpui_core::integration::{AssertionOutcome, StepData, TestStep};
 use warpui_core::keymap::{Keystroke, PerPlatformKeystroke, Trigger};

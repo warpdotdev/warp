@@ -16,12 +16,12 @@ use crate::server::telemetry::{PromptChoice, TelemetryEvent};
 use crate::settings::EnforceMinimumContrast;
 use crate::terminal::SizeInfo;
 use crate::terminal::blockgrid_element::BlockGridElement;
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::view::block_onboarding::util;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 const CONFIRM_MARGIN_TOP: f32 = 16.;
 

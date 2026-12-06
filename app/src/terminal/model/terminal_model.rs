@@ -18,11 +18,11 @@ use warp_core::command::ExitCode;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
-pub use warp_terminal::event::ExitReason;
+use warp_terminal::event::ExitReason;
 use warp_terminal::event::{
     ObservedExitStatus, validate_and_decode_in_band_command_output_to_bytes,
 };
-pub use warp_terminal::model::{BlockIndex, RangeInModel};
+use warp_terminal::model::{BlockIndex, RangeInModel};
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::AppContext;
 use warpui::assets::asset_cache::Asset;
@@ -30,30 +30,16 @@ use warpui::r#async::executor::Background;
 use warpui::image_cache::ImageType;
 
 use super::super::{AltScreen, BlockList};
-use super::ansi::{BootstrappedValue, FinishUpdateValue, InputBufferValue, Mode, PendingHook};
 use super::block::{
     AgentInteractionMetadata, Block, BlockId, BlockMetadata, BlockSize, BlockState,
     BlocklistEnvVarMetadata, SerializedBlock,
 };
-use super::blockgrid::BlockGrid;
 use super::blocks::{ActiveBlockCompletion, BlockFilter};
-use super::grid::grid_handler::{
-    ContainsPoint, FragmentBoundary, GridHandler, Link, PossiblePath, TermMode,
-};
-use super::image_map::StoredImageMetadata;
-use super::index::Point;
-use super::kitty::{
-    DeletionType, KittyAction, KittyChunk, KittyMessage, KittyResponse, PendingKittyMessage,
-    create_kitty_error_reply, create_kitty_ok_reply,
-};
 use super::lifecycle::{
     BlockLifecycleCoordinator, CommandStartKind, IgnoreReason, LifecycleAction, LifecycleInput,
     LifecycleSnapshot, LifecycleTransition, PreexecObservation, StartCommandOutcome,
 };
-use super::secrets::{RespectObfuscatedSecrets, SecretAndHandle};
-use super::selection::ScrollDelta;
-use super::session::{BootstrapSessionType, InBandCommandOutputReceiver, SessionId};
-use super::{Secret, SecretHandle};
+use super::session::{BootstrapSessionType, InBandCommandOutputReceiver};
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::block_filter::BlockFilterQuery;
@@ -64,20 +50,7 @@ use crate::terminal::event::{
 };
 use crate::terminal::event_listener::ChannelEventListener;
 pub use crate::terminal::history::HistoryEntry;
-use crate::terminal::model::ansi;
-use crate::terminal::model::ansi::{
-    ClearValue, CommandFinishedValue, CompletionMetadata, ExitShellValue,
-    ExternalShellWidgetSelectionValue, Handler, InitShellValue, InitSubshellValue,
-    PreInteractiveSSHSessionValue, PrecmdValue, PreexecValue, PromptMetadata, SSHValue,
-    SourcedRcFileForWarpValue,
-};
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::completions::{ShellCompletion, ShellCompletionUpdate};
-use crate::terminal::model::escape_sequences::ModeProvider;
-use crate::terminal::model::grid::IndexRegion;
-use crate::terminal::model::index::VisibleRow;
-use crate::terminal::model::iterm_image::{ITermImage, ITermImageMetadata};
-use crate::terminal::model::secrets::ObfuscateSecrets;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::shared_session::ai_agent::encode_agent_response_event;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
@@ -88,6 +61,36 @@ use crate::terminal::{
     color, ssh,
 };
 use ai_types::AmbientAgentTaskId;
+use warp_core::SessionId;
+use warp_terminal::model::ansi;
+use warp_terminal::model::ansi::{
+    BootstrappedValue, FinishUpdateValue, InputBufferValue, Mode, PendingHook,
+};
+use warp_terminal::model::ansi::{
+    ClearValue, CommandFinishedValue, CompletionMetadata, ExitShellValue,
+    ExternalShellWidgetSelectionValue, Handler, InitShellValue, InitSubshellValue,
+    PreInteractiveSSHSessionValue, PrecmdValue, PreexecValue, PromptMetadata, SSHValue,
+    SourcedRcFileForWarpValue,
+};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::completions::{ShellCompletion, ShellCompletionUpdate};
+use warp_terminal::model::escape_sequences::ModeProvider;
+use warp_terminal::model::grid::IndexRegion;
+use warp_terminal::model::grid::grid_handler::{
+    ContainsPoint, FragmentBoundary, GridHandler, Link, PossiblePath, TermMode,
+};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::index::VisibleRow;
+use warp_terminal::model::iterm_image::{ITermImage, ITermImageMetadata};
+use warp_terminal::model::kitty::{
+    DeletionType, KittyAction, KittyChunk, KittyMessage, KittyResponse, PendingKittyMessage,
+    create_kitty_error_reply, create_kitty_ok_reply,
+};
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::secrets::{RespectObfuscatedSecrets, SecretAndHandle};
+use warp_terminal::model::secrets::{Secret, SecretHandle};
+use warp_terminal::model::selection::ScrollDelta;
 
 /// Max size of the window title stack.
 const TITLE_STACK_MAX_DEPTH: usize = 4096;
@@ -988,7 +991,7 @@ impl TerminalModel {
         is_inverted: bool,
         session_startup_path: Option<PathBuf>,
     ) -> Self {
-        use super::session::get_local_hostname;
+        use warp_terminal::model::session::get_local_hostname;
 
         let mut terminal_model = Self::new(
             restored_blocks,

@@ -15,8 +15,8 @@ use crate::ai::blocklist::usage::conversation_usage_view::{
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_usage};
 use crate::settings_view::billing_and_usage_page::BillingAndUsagePageAction;
 use persistence::model::ConversationUsageMetadata;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 pub struct UsageHistoryEntry {
     // If no entry is provided, we will assume that this is a placeholder entry

@@ -20,9 +20,9 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 
 use crate::auth::AuthStateProvider;
 use crate::settings_view::SettingsSection;
-use warp_core::ui::theme::color::internal_colors;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::theme::color::internal_colors;
 
 const MODAL_WIDTH: f32 = 480.;
 const CORNER_RADIUS: f32 = 12.;

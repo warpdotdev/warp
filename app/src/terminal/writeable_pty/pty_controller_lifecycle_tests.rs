@@ -6,8 +6,9 @@ use warpui::App;
 use super::*;
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::StartCommandOutcome;
-use crate::terminal::model::ansi::{Handler, PreexecValue};
-use crate::terminal::model::session::{SessionId, SessionInfo, Sessions};
+use crate::terminal::model::session::{SessionInfo, Sessions};
+use warp_core::SessionId;
+use warp_terminal::model::ansi::{Handler, PreexecValue};
 
 #[derive(Clone, Default)]
 struct TestEventLoopSender {

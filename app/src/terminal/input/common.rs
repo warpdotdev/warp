@@ -23,9 +23,9 @@ use crate::terminal::buy_credits_banner::BuyCreditsBanner;
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Whether the terminal input message bar should be shown.
 ///

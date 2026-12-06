@@ -14,8 +14,8 @@ use crate::terminal::input::plans::data_source::PlanMenuDataSource;
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use ai_types::AIConversationId;
 use ai::document::AIDocumentVersion;
+use ai_types::AIConversationId;
 
 /// Events emitted by InlinePlanMenuView.
 #[derive(Debug, Clone)]

@@ -23,11 +23,11 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 use crate::TelemetryEvent;
 use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::CustomerType;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const MODAL_WIDTH: f32 = 360.;
 const MODAL_HEIGHT: f32 = 532.;

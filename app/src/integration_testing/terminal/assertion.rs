@@ -17,10 +17,10 @@ use crate::terminal::block_list_viewport::{InputMode, ScrollPosition};
 use crate::terminal::model::block::BlockState;
 use crate::terminal::model::blocks::BlockFilter;
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::grid::grid_handler::TermMode;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::view::TerminalViewState;
 use crate::workspace::{ActiveSession, Workspace};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::TermMode;
 
 lazy_static::lazy_static! {
     /// When a python interpreter is ready for user input,

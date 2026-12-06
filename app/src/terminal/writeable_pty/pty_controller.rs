@@ -16,12 +16,10 @@ use super::Message;
 use crate::SessionSettings;
 use crate::terminal::input::CommandExecutionSource;
 use crate::terminal::line_editor_status::{LineEditorStatus, LineEditorStatusEvent};
-use crate::terminal::model::ansi::Handler;
-use crate::terminal::model::completions::ShellCompletion;
+use crate::terminal::model::StartCommandOutcome;
 use crate::terminal::model::session::{
     ExecutorCommandEvent, InBandCommandCancelledEvent, SessionInfo, Sessions,
 };
-use crate::terminal::model::{StartCommandOutcome, escape_sequences};
 use crate::terminal::model_events::{AnsiHandlerEvent, ModelEvent, ModelEventDispatcher};
 use crate::terminal::shell::ShellType;
 use crate::terminal::view::LINEFEED_REGEX;
@@ -29,6 +27,9 @@ use crate::terminal::view::LINEFEED_REGEX;
 use crate::terminal::writeable_pty::bootstrap_file::{TempBootstrapFile, permanent_bootstrap_file};
 use crate::terminal::{SizeUpdate, TerminalModel, bootstrap};
 use ai::agent::action::AIAgentPtyWriteMode;
+use warp_terminal::model::ansi::Handler;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::escape_sequences;
 
 /// Byte sequence to emulate the user pressing ENTER, used to execute a command in the shell.
 const COMMAND_ENTER: &[u8] = &[escape_sequences::C0::CR, escape_sequences::C0::LF];

@@ -22,44 +22,44 @@ use warpui::color::ColorU;
 use warpui::units::{IntoLines, IntoPixels, Lines};
 use warpui::{AppContext, EntityId, ViewHandle, record_trace_event};
 
-use super::ansi::{Handler, InputBufferValue};
 use super::block::{BlockId, BlockSize, BlockState, SerializedAIMetadata};
 use super::early_output::EarlyOutput;
-use super::grid::RespectDisplayedOutput;
-use super::grid::grid_handler::{FragmentBoundary, GridHandler, Link, PossiblePath};
-use super::image_map::StoredImageMetadata;
-use super::kitty::{KittyAction, KittyResponse};
 use super::lifecycle::NextBlockIdDisposition;
 use super::rich_content::RichContentType;
-use super::secrets::RespectObfuscatedSecrets;
-use super::selection::ScrollDelta;
-use super::terminal_model::RangeInModel;
+use warp_terminal::model::ansi::{Handler, InputBufferValue};
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::grid::grid_handler::{FragmentBoundary, GridHandler, Link, PossiblePath};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
+use warp_terminal::model::selection::ScrollDelta;
+
 use crate::ai::blocklist::{AIBlock, SerializedBlockListItem};
 use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::Event::{AfterBlockCompleted, TerminalClear};
 use crate::terminal::event::{AfterBlockCompletedEvent, BlockType, Event as TerminalEvent};
 use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::ansi;
-use crate::terminal::model::ansi::{
-    Attr, BootstrappedValue, CharsetIndex, ClearMode, CommandFinishedValue, CompletionMetadata,
-    CursorShape, CursorStyle, LineClearMode, Mode, PrecmdValue, PreexecValue, Processor,
-    PromptMetadata, StandardCharset, TabulationClearMode,
-};
 use crate::terminal::model::block::{
     AgentViewVisibility, Block, InteractionMode, SerializedBlock, TranscriptScope,
 };
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::grid::Dimensions;
-use crate::terminal::model::index::{Point, VisibleRow};
-use crate::terminal::model::iterm_image::ITermImage;
-use crate::terminal::model::secrets::ObfuscateSecrets;
-use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
+use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
+use warp_terminal::model::ansi;
+use warp_terminal::model::ansi::{
+    Attr, BootstrappedValue, CharsetIndex, ClearMode, CommandFinishedValue, CompletionMetadata,
+    CursorShape, CursorStyle, LineClearMode, Mode, PrecmdValue, PreexecValue, Processor,
+    PromptMetadata, StandardCharset, TabulationClearMode,
+};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::Dimensions;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 #[cfg(feature = "local_fs")]
 const RESTORED_BLOCK_SEPARATOR_HEIGHT: f64 = 1.5;
@@ -4255,3 +4255,5 @@ use warp_errors::report_error;
 
 #[cfg(test)]
 pub use self::tests::insert_block;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::RangeInModel;

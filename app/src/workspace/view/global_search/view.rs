@@ -48,13 +48,13 @@ use crate::editor::{
     PropagateAndNoOpNavigationKeys, PropagateHorizontalNavigationKeys, TextOptions,
 };
 use crate::search::ItemHighlightState as SearchHighlightState;
-use warp_core::ui::icons::Icon as UiIcon;
 use crate::ui_components::item_highlight::{ImageOrIcon, ItemHighlightState};
 use crate::ui_components::render_file_search_row::{FileSearchRowOptions, render_file_search_row};
 use crate::util::path::{display_name_with_host, display_path_with_host};
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::workspace::view::global_search::model::GlobalSearch;
 use crate::workspace::view::global_search::{GlobalSearchMatch, SearchConfig};
+use warp_core::ui::icons::Icon as UiIcon;
 
 const BORDER_RADIUS: f32 = 6.;
 const BORDER_WIDTH: f32 = 1.;
@@ -1340,7 +1340,9 @@ impl GlobalSearchView {
 
             let text_color = match list_highlight_state {
                 ItemHighlightState::None => internal_colors::text_sub(theme, theme.background()),
-                ItemHighlightState::Hovered => internal_colors::text_main(theme, theme.background()),
+                ItemHighlightState::Hovered => {
+                    internal_colors::text_main(theme, theme.background())
+                }
                 ItemHighlightState::Selected => theme.foreground().into(),
             };
 

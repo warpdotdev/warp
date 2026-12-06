@@ -6,8 +6,7 @@ use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
 use crate::LaunchMode;
-use crate::ai::agent::{
-    AIAgentAction, };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
@@ -20,20 +19,21 @@ use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::{SessionId, SessionInfo, Sessions};
-use crate::terminal::model::terminal_model::BlockIndex;
+use crate::terminal::model::session::{SessionInfo, Sessions};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
-use cloud_object_models::ActionPermission;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::UploadArtifactRequest;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::UploadArtifactResult;
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
+use cloud_object_models::ActionPermission;
+use warp_core::SessionId;
+use warp_terminal::model::BlockIndex;
 
 fn build_upload_artifact_action(file_path: &str) -> AIAgentAction {
     AIAgentAction {

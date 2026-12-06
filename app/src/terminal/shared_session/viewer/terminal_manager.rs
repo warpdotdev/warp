@@ -47,7 +47,6 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::input::CommandExecutionSource;
-use crate::terminal::model::ObfuscateSecrets;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::session_settings::SessionSettings;
@@ -70,6 +69,7 @@ use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use warp_features::FeatureFlag;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 enum NetworkState {
     /// No viewer network is attached yet; deferred cloud-mode viewers start here until the

@@ -22,6 +22,7 @@ use crate::terminal::model::session::command_executor::{
 };
 use crate::terminal::shell::{Shell, ShellType};
 use warp_core::safe_info;
+use warp_terminal::shell::shell_escape_single_quotes;
 
 #[derive(Clone, Debug)]
 pub struct InBandCommand {
@@ -324,8 +325,7 @@ impl InBandCommandExecutor {
 
                 // Because we wrap the command in single quotes in the string sent to the pty,
                 // escape the single quotes in a valid way given the session's shell type.
-                let escaped_command =
-                    shared::shell_escape_single_quotes(command, shell.shell_type());
+                let escaped_command = shell_escape_single_quotes(command, shell.shell_type());
 
                 let in_band_command = match shell.shell_type() {
                     ShellType::PowerShell => {

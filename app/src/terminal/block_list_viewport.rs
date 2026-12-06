@@ -18,8 +18,7 @@ use super::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, BlockListPoint, SelectionRange,
     TotalIndex,
 };
-use super::model::selection::SelectionPoint;
-use super::model::terminal_model::{BlockIndex, BlockSortDirection, WithinBlock};
+use super::model::terminal_model::{BlockSortDirection, WithinBlock};
 use super::view::BlockVisibilityMode;
 use super::{
     HEIGHT_FUDGE_FACTOR_LINES, SizeInfo, height_in_range_approx, heights_approx_gt,
@@ -27,7 +26,9 @@ use super::{
 };
 use crate::terminal::input::inline_menu::InlineMenuPositioner;
 use crate::terminal::model::blocks::RichContentItem;
-use crate::terminal::model::index::Point as IndexPoint;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::index::Point as IndexPoint;
+use warp_terminal::model::selection::SelectionPoint;
 
 /// Wraps a scroll position for the purposes of centralizing update logic.
 pub struct ScrollState {

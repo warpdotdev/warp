@@ -12,9 +12,9 @@ use crate::ai::agent::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutput, CancellationReason, PassiveSuggestionTrigger,
     RenderableAIError, ServerOutputId, Shared,
 };
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::PassiveSuggestionTriggerType;
-use ai::llm_id::LLMId;
 #[derive(Debug, Clone, Copy)]
 pub enum PassiveRequestType {
     UnitTestSuggestion,
@@ -229,9 +229,9 @@ pub mod testing {
     };
     use crate::ai::blocklist::AIBlock;
     use crate::ai::blocklist::model::{AIRequestType, PassiveRequestType};
+    use ai::llm_id::LLMId;
     use ai_types::AIConversationId;
     use ai_types::PassiveSuggestionTriggerType;
-    use ai::llm_id::LLMId;
     /// The output shape a [`FakeAIBlockModel`] reports, mirroring the streaming,
     /// successful, and cancelled states of a live block.
     enum FakeOutput {

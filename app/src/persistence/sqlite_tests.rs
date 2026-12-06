@@ -33,10 +33,10 @@ use crate::persistence::{
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::SerializedBlock;
-use crate::terminal::model::session::SessionId;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 use crate::workspaces::workspace::Workspace;
+use warp_core::SessionId;
 
 #[test]
 fn app_scope_database_path_matches_app_database_path() {

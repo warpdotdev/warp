@@ -21,8 +21,8 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::{cancelled_icon, icon_size};
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 pub(super) fn render_todos(
     id: &MessageId,

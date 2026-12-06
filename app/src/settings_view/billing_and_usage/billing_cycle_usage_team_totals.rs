@@ -19,6 +19,7 @@ use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
 use crate::workspaces::workspace::{
     BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
 };
+use warp_core::ui::theme::color::internal_colors;
 
 fn collapse_segments_to_cost_type(segments: Vec<BarSegment>) -> Vec<BarSegment> {
     let mut out: Vec<BarSegment> = Vec::new();

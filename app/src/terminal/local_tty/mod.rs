@@ -23,7 +23,7 @@ pub fn run_terminal_server(args: &warp_cli::TerminalServerArgs) {
 }
 
 impl event_loop::ActiveTerminal for crate::terminal::TerminalModel {
-    fn exit(&mut self, reason: crate::terminal::model::terminal_model::ExitReason) {
+    fn exit(&mut self, reason: warp_terminal::event::ExitReason) {
         crate::terminal::TerminalModel::exit(self, reason);
     }
 }

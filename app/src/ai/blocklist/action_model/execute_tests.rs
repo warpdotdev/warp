@@ -256,8 +256,8 @@ mod hooks {
     use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
     use crate::terminal::model::terminal_model::TerminalModel;
     use crate::workspaces::user_workspaces::UserWorkspaces;
-    use ai_types::AIConversationId;
     use ai::agent::action_result::AIAgentActionResultType;
+    use ai_types::AIConversationId;
 
     /// Executor events in the order they were emitted, reduced to strings so sequences can be
     /// compared across runs.

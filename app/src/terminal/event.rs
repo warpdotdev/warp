@@ -12,18 +12,21 @@ pub use warp_terminal::event::{
 use warp_util::lazy::Lazy;
 
 use super::history::HistoryEntry;
-use super::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
 use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleRecoveryRecord;
-use super::model::session::{SessionId, SessionInfo};
-use super::model::terminal_model::{BlockIndex, ExitReason};
+use super::model::session::SessionInfo;
+use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
+
 use crate::server::telemetry::ImageProtocol;
 use crate::terminal::ClipboardType;
 use crate::terminal::model::block::{BlockMetadata, SerializedBlock};
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::completions::ShellCompletion;
 use crate::terminal::model::terminal_model::HandlerEvent;
 use crate::terminal::shell::ShellType;
+use warp_core::SessionId;
+use warp_terminal::event::ExitReason;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
 
 #[derive(Clone)]
 /// Events sent to the main thread by the terminal model & event loop.

@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::ChipValue;
 use crate::terminal::model::block::{Block, BlockMetadata};
-use crate::terminal::model::session::{Session, SessionId};
+use crate::terminal::model::session::Session;
 use crate::terminal::shell::ShellType;
+use warp_core::SessionId;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ShellCommandGenerator {

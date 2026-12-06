@@ -46,7 +46,6 @@ use crate::settings::InputModeSettings;
 use crate::terminal::TerminalModel;
 use crate::terminal::block_list_viewport::ScrollPositionUpdate;
 use crate::terminal::model::blocks::BlockListPoint;
-use crate::terminal::model::index::Point;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::shared_session::manager::Manager;
@@ -70,6 +69,9 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::view_components::{DismissibleToast, ToastFlavor};
+use ai_types::AmbientAgentTaskId;
+use warp_core::send_telemetry_from_ctx;
+use warp_terminal::model::index::Point;
 
 impl TerminalView {
     pub fn sharer_session_kind(&self) -> Option<&Kind> {

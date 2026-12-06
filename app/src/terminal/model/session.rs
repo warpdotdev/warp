@@ -26,7 +26,7 @@ use version_compare::Version;
 use warp_completer::completer::{
     CommandExitStatus, CommandOutput, PathSeparators, TopLevelCommandCaseSensitivity,
 };
-pub use warp_core::SessionId;
+use warp_core::SessionId;
 use warp_errors::{ErrorExt, register_error, report_error};
 use warp_util::host_id::HostId;
 use warp_util::path::{
@@ -36,7 +36,8 @@ use warp_util::path::{
 use warpui::platform::OperatingSystem;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use super::ansi::{BootstrappedValue, InitShellValue, SSHValue};
+use warp_terminal::model::ansi::{BootstrappedValue, InitShellValue, SSHValue};
+
 use super::terminal_model::{HistoryEntry, SubshellInitializationInfo};
 #[cfg(feature = "local_tty")]
 use crate::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
@@ -47,6 +48,8 @@ use crate::terminal::warpify::SubshellSource;
 use crate::terminal::{History, ShellHost, ShellLaunchData};
 #[cfg(feature = "local_tty")]
 use warp_features::FeatureFlag;
+use warp_terminal::model::session::get_local_hostname;
+use warp_terminal::shell::shell_escape_single_quotes;
 
 #[derive(thiserror::Error, Debug)]
 #[allow(
@@ -101,8 +104,6 @@ fn escape_powershell_single_quotes(path: &OsStr) -> OsString {
     }
     OsString::from_wide(&escaped)
 }
-
-pub use warp_terminal::model::session::get_local_hostname;
 
 /// Information about the sessions within a given terminal pane/top-level
 /// shell.

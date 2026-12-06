@@ -33,6 +33,8 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
     WorkspaceMember,
 };
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const BAR_HEIGHT: f32 = 8.;
 const MIN_FILL_RATIO: f32 = 0.05;

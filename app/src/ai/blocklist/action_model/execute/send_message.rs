@@ -13,8 +13,7 @@ use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::{
-    AIAgentAction, };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, TeamAgentCommunicationFailedEvent,
@@ -23,11 +22,11 @@ use crate::ai::blocklist::telemetry::{
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{SendAgentMessageRequest, SendAgentMessageResponse};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::SendMessageToAgentResult;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 #[cfg(not(target_family = "wasm"))]
 const SEND_AGENT_MESSAGE_TIMEOUT: Duration = Duration::from_secs(15);

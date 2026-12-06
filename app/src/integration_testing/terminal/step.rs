@@ -28,8 +28,8 @@ use crate::integration_testing::view_getters::{
 };
 use crate::settings::PrivacySettings;
 use crate::terminal::input::InputSuggestionsMode;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::shell::ShellType;
+use warp_terminal::model::BlockIndex;
 
 pub fn wait_until_bootstrapped_single_pane_for_tab(tab_index: usize) -> TestStep {
     wait_until_bootstrapped_pane(tab_index, 0)

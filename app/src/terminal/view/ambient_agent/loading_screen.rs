@@ -21,8 +21,8 @@ use crate::ai::agent_tips::{AITip, AITipModel};
 use crate::ai::loading::shimmering_warp_loading_text;
 use crate::ai::orchestration::{CloudAgentStartupAuthFlow, CloudAgentStartupPresentation};
 use crate::terminal::view::ambient_agent::CloudModeTip;
-use warp_core::ui::theme::color::internal_colors;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::theme::color::internal_colors;
 
 /// Icon size for the error icon
 const ERROR_ICON_SIZE: f32 = 24.;

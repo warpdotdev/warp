@@ -16,8 +16,8 @@ use super::{
 };
 use crate::ai::agent::{AIAgentExchangeId, AIAgentInput, UserQueryMode};
 use crate::ai::blocklist::{AIQueryHistoryOutputStatus, PersistedAIInput, PersistedAIInputType};
-use ai_types::AIConversationId;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 /// Builds an in-memory SQLite database with all migrations applied.
 fn test_connection() -> SqliteConnection {
     let mut conn =

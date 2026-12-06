@@ -13,12 +13,12 @@ use warp::integration_testing::workflow::assert_workflow_metadata_revision;
 use warp::integration_testing::{self};
 use warp::settings_view::{SettingsSection, SettingsView};
 use warp::sqlite_testing::set_user_and_hostname_for_blocks;
-use warp::terminal::model::session::get_local_hostname;
-use warp::terminal::model::terminal_model::BlockIndex;
 use warp::terminal::shell::ShellType;
 use warp::terminal::{History, ShellHost, TerminalView};
 use warp::workspace::Workspace;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::session::get_local_hostname;
 use warpui_core::integration::{AssertionOutcome, TestStep};
 use warpui_core::{SingletonEntity, ViewHandle, async_assert_eq};
 

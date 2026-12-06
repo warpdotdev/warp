@@ -1,6 +1,6 @@
 use ::ai::api_keys::ApiKeyManager;
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, HyperlinkUrl,
     MainAxisAlignment, MainAxisSize, ParentElement, Radius, Shrinkable, Text,
@@ -10,8 +10,8 @@ use warpui::{AppContext, Element, SingletonEntity, View, ViewHandle};
 
 use crate::ai::llms::CHATGPT_USAGE_URL;
 use crate::settings_view::billing_and_usage_page::BillingAndUsagePageAction;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
+use warp_core::ui::icons::Icon;
 
 /// The button that opens OpenAI's usage page from [`render_chatgpt_usage_card`].
 pub(crate) fn chatgpt_manage_usage_button() -> ActionButton {

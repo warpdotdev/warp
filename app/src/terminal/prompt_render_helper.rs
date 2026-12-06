@@ -28,13 +28,13 @@ use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::grid_size_util::grid_compute_baseline_position_fn;
 use crate::terminal::input::get_input_box_top_border_width;
 use crate::terminal::ligature_settings::should_use_ligature_rendering;
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::view::{PADDING_LEFT as TERMINAL_VIEW_PADDING_LEFT, TerminalAction};
 use crate::themes::theme::PromptColors;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 /// How long we're willing to wait after precmd for a marker-based prompt to appear before we
 /// display an empty prompt grid in the input.

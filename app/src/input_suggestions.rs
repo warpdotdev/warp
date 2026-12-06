@@ -33,11 +33,11 @@ use warpui::{
 use crate::ai::blocklist::{AIQueryHistory, AIQueryHistoryOutputStatus, render_ai_agent_mode_icon};
 use crate::terminal::HistoryEntry;
 use crate::terminal::history::LinkedWorkflowData;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::rich_history::{render_ai_query_rich_history, render_rich_history};
-use warp_core::ui::icons::Icon as UIComponentsIcon;
 use crate::util::time_format::format_approx_duration_from_now;
+use warp_core::SessionId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UIComponentsIcon;
 
 /// This enum allows the parent view to indicate which type of details panel is shown.
 #[derive(Clone, Debug)]

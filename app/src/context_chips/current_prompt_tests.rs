@@ -40,7 +40,7 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::{
-    CommandExecutor, ExecuteCommandOptions, SessionId, SessionInfo, Sessions,
+    CommandExecutor, ExecuteCommandOptions, SessionInfo, Sessions,
 };
 use crate::terminal::session_settings::{
     AgentToolbarChipSelection, CLIAgentToolbarChipSelection, SessionSettings, ToolbarChipSelection,
@@ -50,6 +50,7 @@ use crate::terminal::view::PromptPosition;
 use crate::terminal::{CLIAgent, History};
 #[cfg(feature = "local_fs")]
 use crate::util::git::PrInfo;
+use warp_core::SessionId;
 use warp_features::FeatureFlag;
 
 #[cfg(feature = "local_fs")]

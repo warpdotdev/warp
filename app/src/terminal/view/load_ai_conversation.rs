@@ -45,20 +45,20 @@ use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::blocks::RichContentItem;
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::view::{
     AIBlockMetadata, Event, RichContent, RichContentInsertionPosition, RichContentMetadata,
     TerminalView,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
-use ai_types::AIConversationId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::CreateDocumentsRequest;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::CreateDocumentsResult;
 use ai::agent::action_result::EditDocumentsResult;
+use ai_types::AIConversationId;
 use persistence::model::AgentConversationData;
+use warp_terminal::model::BlockIndex;
 
 /// Describes restore-context setup state for directory reconciliation and hinting.
 #[derive(Clone, Debug, PartialEq, Eq)]

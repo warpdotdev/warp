@@ -18,11 +18,11 @@ use crate::ai::blocklist::code_block::{
 };
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginInstructions;
-use warp_core::ui::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::workspace::{ToastStack, WorkspaceAction};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 pub(crate) struct PluginInstructionsBlock {
     instructions: &'static PluginInstructions,

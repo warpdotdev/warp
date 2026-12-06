@@ -34,10 +34,11 @@ use crate::search::{QueryFilter, SyncDataSource};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-use crate::terminal::model::session::{Session, SessionId, SessionInfo};
+use crate::terminal::model::session::{Session, SessionInfo};
 use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
 use crate::workflows::{WorkflowSource, WorkflowType};
+use warp_core::SessionId;
 
 #[derive(Clone, Debug)]
 enum TestItemAction {

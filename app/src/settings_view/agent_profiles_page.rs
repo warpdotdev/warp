@@ -84,10 +84,10 @@ use crate::view_components::{
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::{TelemetryEvent, UserWorkspaces};
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{AIExecutionProfile, ActionPermission, WriteToPtyPermission};
 use ai::llm_id::LLMId;
 use ai::paths::host_native_absolute_path;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{AIExecutionProfile, ActionPermission, WriteToPtyPermission};
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

@@ -42,14 +42,14 @@ use super::blockgrid_renderer::{BlockGridRenderer, GridRenderParams};
 use super::find::{BlockFindRenderData, TerminalFindModel};
 use super::grid_renderer::CellGlyphCache;
 use super::meta_shortcuts::handle_keystroke_despite_composing;
-use super::model::SecretHandle;
-use super::model::ansi::CursorShape;
 use super::model::block::BlockId;
 use super::model::blocks::{RichContentItem, SelectionRange};
-use super::model::grid::grid_handler::Link;
-use super::model::image_map::StoredImageMetadata;
-use super::model::mouse::{MouseAction, MouseButton, MouseState};
-use super::model::session::SessionId;
+use warp_terminal::model::ansi::CursorShape;
+use warp_terminal::model::grid::grid_handler::Link;
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::mouse::{MouseAction, MouseButton, MouseState};
+use warp_terminal::model::secrets::SecretHandle;
+
 use super::model::terminal_model::{SelectedBlocks, WithinBlock, WithinModel};
 use super::shared_session::presence_manager::{
     MUTED_PARTICIPANT_COLOR, PresenceManager, text_selection_color,
@@ -76,21 +76,22 @@ use crate::terminal::model::block::{Block, BlockSection, TranscriptScope};
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, BlockListPoint, TotalIndex,
 };
-use crate::terminal::model::escape_sequences::{
-    KeystrokeWithDetails, ToEscapeSequence, maybe_kitty_keyboard_escape_sequence,
-};
-use crate::terminal::model::index::Point as IndexPoint;
-use crate::terminal::model::selection::{SelectAction, SelectionPoint};
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::warpify::SubshellSource;
 use crate::terminal::{SizeInfo, grid_renderer, should_right_click_paste};
+use warp_core::SessionId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::Opacity;
 use warp_core::ui::icons as UIIcon;
 use warp_core::ui::theme::{Fill, WarpTheme};
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::escape_sequences::{
+    KeystrokeWithDetails, ToEscapeSequence, maybe_kitty_keyboard_escape_sequence,
+};
+use warp_terminal::model::index::Point as IndexPoint;
+use warp_terminal::model::selection::{SelectAction, SelectionPoint};
 
 /// The number of pixels at the bottom of padding where selection scrolling is performed.
 const BOTTOM_VERTICAL_MARGIN: f32 = 10.0;

@@ -13,10 +13,11 @@ use warpui::r#async::executor::Background;
 use crate::terminal::color::Colors;
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::BlockSize;
-use crate::terminal::model::grid::{Dimensions, GridStorage};
-use crate::terminal::model::{ObfuscateSecrets, ansi};
 use crate::terminal::shell::{ShellName, ShellType};
 use crate::terminal::{BlockPadding, ShellLaunchState, SizeInfo, TerminalModel, color};
+use warp_terminal::model::ansi;
+use warp_terminal::model::grid::{Dimensions, GridStorage};
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 macro_rules! ref_tests {
     ($($name:ident)*) => {

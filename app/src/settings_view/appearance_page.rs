@@ -65,8 +65,6 @@ use crate::settings::{
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::ligature_settings::{LigatureRenderingEnabled, LigatureSettings};
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::settings::{
     AltScreenPadding, AltScreenPaddingMode, Spacing, SpacingMode, TerminalSettings,
@@ -76,10 +74,8 @@ use crate::terminal::{
 };
 use crate::themes;
 use crate::themes::theme::{RespectSystemTheme, SelectedSystemThemes, ThemeKind, render_preview};
-use warp_core::ui::theme::{WarpTheme};
 use crate::themes::theme_chooser::ThemeChooserMode;
 use crate::ui_components::color_dot::{TAB_COLOR_OPTIONS, render_color_dot};
-use warp_core::ui::icons::Icon;
 use crate::user_config::WarpConfig;
 use crate::util::bindings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
@@ -96,10 +92,14 @@ use crate::workspace::tab_settings::{
     TabSettings, TabSettingsChangedEvent, UseLatestUserPromptAsConversationTitleInTabNames,
     UseVerticalTabs, WorkspaceDecorationVisibility, canonical_directory_key,
 };
-use warp_core::send_telemetry_from_ctx;
 use warp_core::channel::{Channel, ChannelState};
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
 use warp_features::FeatureFlag;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 const FONT_SIZE_INPUT_BOX_WIDTH: f32 = 80.;
 const NOTEBOOK_FONT_SIZE_INPUT_BOX_WIDTH: f32 = 50.;

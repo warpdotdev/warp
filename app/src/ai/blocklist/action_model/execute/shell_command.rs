@@ -34,9 +34,6 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use cloud_object_models::WriteToPtyPermission;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::AIAgentPtyWriteMode;
 use ai::agent::action::ShellCommandDelay;
@@ -47,6 +44,9 @@ use ai::agent::action_result::RequestCommandOutputResult;
 use ai::agent::action_result::ShellCommandError;
 use ai::agent::action_result::TransferShellCommandControlToUserResult;
 use ai::agent::action_result::WriteToLongRunningShellCommandResult;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use cloud_object_models::WriteToPtyPermission;
 use warp_core::send_telemetry_from_ctx;
 
 pub struct ShellCommandExecutor {

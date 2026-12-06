@@ -24,10 +24,10 @@ use warp::integration_testing::terminal::{
 };
 use warp::integration_testing::view_getters::single_terminal_view;
 use warp::terminal::block_list_element::GridType;
-use warp::terminal::model::index::Point;
 use warp::terminal::model::terminal_model::{WithinBlock, WithinModel};
 use warp::terminal::view::{GridHighlightedLink, TerminalAction};
 use warp_features::FeatureFlag;
+use warp_terminal::model::index::Point;
 use warpui_core::async_assert;
 
 use super::new_builder;

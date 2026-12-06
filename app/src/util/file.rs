@@ -8,8 +8,8 @@ use warp_util::path::{CleanPathResult, LineAndColumnArg};
 
 pub use self::external_editor::{open_file_path_in_external_editor, open_file_path_with_editor};
 use crate::terminal::ShellLaunchData;
-use crate::terminal::model::grid::grid_handler::{ContainsPoint, Link};
-use crate::terminal::model::index::Point;
+use warp_terminal::model::grid::grid_handler::{ContainsPoint, Link};
+use warp_terminal::model::index::Point;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilePathType {

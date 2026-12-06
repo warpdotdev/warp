@@ -12,8 +12,8 @@ use crate::ai::blocklist::handoff::touched_repos::{TouchedWorkspace, derive_touc
 use crate::remote_server::manager::RemoteServerManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, InitialSnapshotToken};
-use crate::terminal::model::session::SessionId;
 use crate::workspace::Workspace;
+use warp_core::SessionId;
 
 // ---------------------------------------------------------------------------
 // Types

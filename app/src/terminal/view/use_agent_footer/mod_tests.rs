@@ -19,15 +19,15 @@ use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
     CLIAgentSessionsModel,
 };
-use crate::terminal::model::ansi::{BootstrappedValue, Handler as _, InitShellValue};
 use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::{CLIAgent, Event};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
-use ai::llm_id::LLMId;
 use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::{BootstrappedValue, Handler as _, InitShellValue};
 
 struct PendingAIBlockModel {
     conversation_id: AIConversationId,

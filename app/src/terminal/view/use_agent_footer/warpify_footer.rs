@@ -9,10 +9,10 @@ use warpui::{AppContext, Element, Entity, TypedActionView, View, ViewContext, Vi
 
 use super::{AgentFooterButtonTheme, USE_AGENT_KEYSTROKE};
 use crate::terminal::view::{PADDING_LEFT, TerminalModel};
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, TooltipAlignment,
 };
+use warp_core::ui::icons::Icon;
 
 /// Footer view rendered for detected subshell commands, offering both
 /// "Warpify" and "Use agent" buttons in a horizontal row.

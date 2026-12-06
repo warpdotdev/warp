@@ -2257,7 +2257,7 @@ impl TerminalManagerTrait for TerminalManager<TerminalView> {
 
     fn on_session_bootstrapped(
         &mut self,
-        session_id: crate::terminal::model::session::SessionId,
+        session_id: warp_core::SessionId,
         ctx: &mut ModelContext<Box<dyn TerminalManagerTrait>>,
     ) {
         TerminalManager::on_session_bootstrapped(self, session_id, ctx);

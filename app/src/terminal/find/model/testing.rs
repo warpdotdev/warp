@@ -3,7 +3,7 @@ use itertools::Itertools;
 
 use super::block_list::BlockListMatch;
 use super::{BlockListFindRun, TerminalFindModel};
-use crate::terminal::model::terminal_model::BlockIndex;
+use warp_terminal::model::BlockIndex;
 
 impl TerminalFindModel {
     pub fn visible_block_list_match_count(&self) -> usize {

@@ -20,8 +20,8 @@ use warpui::{
 };
 
 use super::HookRuntime;
+use crate::ai::agent::AIAgentAction;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::{AIAgentAction};
 use crate::ai::blocklist::history_model::ConversationStatusUpdate;
 use crate::ai::blocklist::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryEvent,
@@ -33,16 +33,17 @@ use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
+use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::ReadFilesRequest;
 use ai::llm_id::LLMId;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
+use warp_terminal::model::BlockIndex;
 
 /// A terminal view in a window with the hook doubles installed, for tests that drive the
 /// controller the way a person or a response stream would.

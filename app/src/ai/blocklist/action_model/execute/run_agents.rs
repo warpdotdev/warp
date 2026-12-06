@@ -26,9 +26,7 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::start_agent::{StartAgentExecutor, StartAgentOutcome};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::{
-    AIAgentAction, AIAgentInput,
-    };
+use crate::ai::agent::{AIAgentAction, AIAgentInput};
 use crate::ai::blocklist::hooks::subagent::{self, ChildDecision};
 use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, run_agents_completed_event,
@@ -48,11 +46,11 @@ use crate::workspaces::user_workspaces::{
     TeamContextForOperation, TeamContextForOperationResolver, TeamContextResolver, TeamScope,
     UserWorkspaces,
 };
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::StartAgentExecutionMode;
 use ai::agent::action_result::AIAgentActionResultType;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 use warp_features::FeatureFlag;
 
 /// Per-child spawn timeout. If a child agent doesn't report back within

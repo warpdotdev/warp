@@ -21,9 +21,9 @@ use super::common::{FindContext, render_query_text, render_user_avatar};
 use crate::ai::blocklist::AttachmentType;
 use crate::ai::blocklist::block::view_impl::common::UserQueryProps;
 use crate::ai::blocklist::block::{AIBlockAction, DetectedLinksState, SecretRedactionState};
-use warp_core::ui::icons::Icon;
 use crate::util::time_format::format_message_timestamp;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Width of the accent ring drawn around the user avatar while agent-view transcript
 /// navigation targets this query.

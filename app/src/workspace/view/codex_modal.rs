@@ -17,9 +17,9 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 /// White button theme for the Codex modal CTA.
 struct WhiteButtonTheme;

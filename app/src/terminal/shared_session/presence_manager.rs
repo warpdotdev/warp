@@ -23,7 +23,8 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 use crate::editor::{CursorColors, PeerSelectionData};
 use crate::terminal::model::block::BlockId;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::terminal_model::BlockIndex;
+use warp_core::ui::color::coloru_with_opacity;
+use warp_terminal::model::BlockIndex;
 
 /// Selections have 25% opacity.
 pub fn text_selection_color(participant_color: ColorU) -> ColorU {

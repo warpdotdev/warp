@@ -28,10 +28,10 @@ use warpui::{
 };
 
 use crate::settings::PrivacySettings;
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
 use crate::workspace::view::launch_modal::cta_button::{CTAButton, CTAButtonAction};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 pub fn init<S: Slide>(app: &mut AppContext) {
     use warpui::keymap::macros::*;
@@ -583,7 +583,10 @@ impl<S: Slide> View for LaunchModal<S> {
                                 14.,
                                 appearance.ui_font_family(),
                                 appearance.ui_font_family(),
-                                internal_colors::text_main(theme, internal_colors::neutral_1(theme)),
+                                internal_colors::text_main(
+                                    theme,
+                                    internal_colors::neutral_1(theme),
+                                ),
                                 Default::default(), // no hyperlink highlighting needed
                             )
                             .disable_mouse_interaction()

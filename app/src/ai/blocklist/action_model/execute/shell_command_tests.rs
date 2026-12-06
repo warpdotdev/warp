@@ -14,19 +14,15 @@ use super::{
     ActionResult, AnyActionExecution, BlockSelector, ExecuteActionInput, ShellCommandExecutor,
     ShellCommandExecutorEvent, ShellRecoveryResult,
 };
-use crate::ai::agent::{
-    AIAgentAction, };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::terminal::event::{BlockMetadataReceivedEvent, BlockWorkingDirectoryUpdatedEvent};
 use crate::terminal::model::block::{BlockId, BlockMetadata, BlockState, CURSOR_MARKER};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
+use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::ShellCommandDelay;
 use ai::agent::action_result::AIAgentActionResultType;
@@ -34,6 +30,10 @@ use ai::agent::action_result::ReadShellCommandOutputResult;
 use ai::agent::action_result::RequestCommandOutputResult;
 use ai::agent::action_result::ShellCommandError;
 use ai::agent::action_result::TransferShellCommandControlToUserResult;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
+use warp_terminal::model::BlockIndex;
 
 #[test]
 fn polling_snapshot_exposes_continuation_prompt_and_cursor() {

@@ -48,9 +48,7 @@ use super::test_utils::{
 };
 use super::{HookRuntime, RunIdentity, RunSurface};
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, CancellationReason,
-};
+use crate::ai::agent::{AIAgentAction, AIAgentActionResult, CancellationReason};
 use crate::ai::agent_sdk::driver::hooks::{
     ConfiguredHookLocation, ConfiguredHookSource, RunHooks, write_diagnostic, write_notice,
 };
@@ -61,16 +59,17 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
-use crate::terminal::model::session::{SessionId, SessionInfo};
-use crate::terminal::model::terminal_model::BlockIndex;
+use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model_events::ModelEvent;
 use crate::terminal::shell::ShellType;
+use ai::agent::action_result::AIAgentActionResultType;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use cloud_object_models::ActionPermission;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::SourceRepo;
-use ai::agent::action_result::AIAgentActionResultType;
+use warp_core::SessionId;
+use warp_terminal::model::BlockIndex;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

@@ -242,16 +242,12 @@ pub use crate::terminal::local_tty::{
 pub use crate::terminal::model::block::{
     AgentInteractionMetadata, Block, BlockId, TranscriptScope,
 };
-pub use crate::terminal::model::blockgrid::BlockGrid;
 pub use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, RichContentItem, TotalIndex,
 };
-pub use crate::terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
-pub use crate::terminal::model::grid::grid_handler::{GridHandler, TermMode};
 pub use crate::terminal::model::rich_content::RichContentType;
 pub use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 pub use crate::terminal::model::session::{Session, Sessions, SessionsEvent};
-pub use crate::terminal::model::terminal_model::BlockIndex;
 pub use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 pub use crate::terminal::session_settings::SessionSettings;
 pub use crate::terminal::shared_session::IsSharedSessionCreator;
@@ -298,6 +294,10 @@ pub use crate::workspaces::user_workspaces::{
     UserWorkspaces, UserWorkspacesEvent,
 };
 pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
+pub use warp_terminal::model::BlockIndex;
+pub use warp_terminal::model::blockgrid::BlockGrid;
+pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
+pub use warp_terminal::model::grid::grid_handler::{GridHandler, TermMode};
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

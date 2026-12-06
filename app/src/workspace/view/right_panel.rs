@@ -46,7 +46,6 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{ModalType, ResizableData};
 use crate::terminal::view::TerminalView;
 use crate::ui_components::buttons::icon_button_with_color;
-use warp_core::ui::icons;
 use crate::util::bindings::{CustomAction, keybinding_name_to_display_string};
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
@@ -58,6 +57,7 @@ use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Describes which agent destination is available for sending review comments.

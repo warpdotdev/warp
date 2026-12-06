@@ -8,16 +8,16 @@ use warp_core::command::ExitCode;
 use super::AgentInteractionMetadata;
 use crate::ai::blocklist::block::cli_controller::LongRunningCommandControlState;
 use crate::terminal::ShellHost;
-use crate::terminal::model::BlockId;
 use crate::terminal::model::block::{
     AgentViewVisibility, Block, BlockState, MAX_SERIALIZED_STYLIZED_OUTPUT_LINES, PromptInfo,
     has_block_failed,
 };
-use crate::terminal::model::session::SessionId;
 use crate::util::extensions::TrimStringExt;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use warp_core::SessionId;
+use warp_terminal::model::BlockId;
 
 /// Serialization-stable representation of [`AgentViewVisibility`].
 ///

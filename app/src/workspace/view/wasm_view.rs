@@ -11,7 +11,6 @@ use crate::ai::conversation_details_panel::{
     ConversationDetailsData, ConversationDetailsPanel, ConversationDetailsPanelEvent,
 };
 use crate::terminal::TerminalView;
-use warp_core::ui::icons;
 use crate::uri::browser_url_handler::parse_current_url;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, NakedTheme, PrimaryTheme, SecondaryTheme,
@@ -19,6 +18,7 @@ use crate::view_components::action_button::{
 use crate::wasm_nux_dialog::{WasmNUXDialog, WasmNUXDialogEvent};
 use crate::workspace::action::WorkspaceAction;
 use crate::workspace::view::{NotebookSource, OpenWarpDriveObjectSettings, Workspace};
+use warp_core::ui::icons;
 
 const TRANSCRIPT_PANEL_WIDTH: f32 = 280.0;
 

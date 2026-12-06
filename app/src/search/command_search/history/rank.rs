@@ -7,7 +7,7 @@ use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 
 use crate::terminal::HistoryEntry;
-use crate::terminal::model::session::SessionId;
+use warp_core::SessionId;
 
 /// Bottom of `f(priors)`'s range.
 const PRIOR_MULTIPLIER_BASELINE: f64 = 0.8;

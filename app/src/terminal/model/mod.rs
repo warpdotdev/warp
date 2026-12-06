@@ -1,5 +1,5 @@
-pub use grid::GridStorage;
 pub use terminal_model::TerminalModel;
+pub use warp_terminal::model::grid::GridStorage;
 
 #[cfg(test)]
 #[macro_export]
@@ -22,7 +22,6 @@ pub mod rich_content;
 pub mod secrets;
 
 pub mod early_output;
-pub mod index;
 pub(in crate::terminal) mod lifecycle;
 pub mod session;
 pub mod terminal_model;
@@ -30,12 +29,3 @@ pub mod terminal_model;
 pub mod test_utils;
 
 pub use lifecycle::{LifecycleRecoveryRecord, StartCommandOutcome};
-pub use secret_redaction::set_user_and_enterprise_secret_regexes;
-pub use warp_terminal::model::grid::cell;
-pub use warp_terminal::model::secrets::{
-    ObfuscateSecrets, RespectObfuscatedSecrets, Secret, SecretHandle,
-};
-pub use warp_terminal::model::{
-    BlockId, ansi, blockgrid, char_or_str, completions, escape_sequences, find, grid, image_map,
-    iterm_image, kitty, mouse, selection,
-};

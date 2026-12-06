@@ -59,7 +59,10 @@ use crate::ai::agent::conversation::{AIConversation, RecordingSpanInfo, Recordin
 use crate::ai::agent::icons::{self, gray_stop_icon, yellow_stop_icon};
 use crate::ai::agent::request_metadata::TurnPanelData;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, AIAgentInput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome, ChatGPTSubscriptionErrorActionKind, MessageId, SubagentCall, SubagentType, SummarizationType, TodoOperation,
+    AIAgentAction, AIAgentActionResult, AIAgentInput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome,
+    ChatGPTSubscriptionErrorActionKind, MessageId, SubagentCall, SubagentType, SummarizationType,
+    TodoOperation,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::blocklist::action_model::AIActionStatus;
@@ -121,7 +124,6 @@ use crate::util::link_detection::{DetectedLinksState, add_link_detection_mouse_i
 use crate::util::time_format::format_elapsed_seconds;
 use crate::util::truncation::truncate_from_end;
 use crate::view_components::action_button::ActionButton;
-use warp_core::ui::icons::Icon;
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
@@ -129,9 +131,6 @@ use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
 use crate::{AIAgentTodoList, FeatureFlag};
-use ai_types::AIAgentActionId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
 use ai::agent::AIAgentCitation;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::ReadFilesRequest;
@@ -147,7 +146,11 @@ use ai::agent::action_result::SuggestNewConversationResult;
 use ai::agent::action_result::UploadArtifactResult;
 use ai::agent::action_result::UseComputerResult;
 use ai::paths::shell_native_absolute_path;
+use ai_types::AIAgentActionId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const BLOCKED_ACTION_MESSAGE_FOR_UPLOADING_ARTIFACT: &str = "Grant access to upload this artifact?";
 

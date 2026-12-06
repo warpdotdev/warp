@@ -52,9 +52,7 @@ use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::local_tty::terminal_attributes::Event as TerminalAttributesPollerEvent;
 use crate::terminal::local_tty::{Pty, PtyOptions};
 use crate::terminal::model::session::{Sessions, SessionsEvent};
-#[cfg(unix)]
-use crate::terminal::model::terminal_model::BlockIndex;
-use crate::terminal::model::terminal_model::{ExitReason, ShellProcessInfo};
+use crate::terminal::model::terminal_model::ShellProcessInfo;
 #[cfg(unix)]
 use crate::terminal::model_events::ModelEvent as TerminalModelEvent;
 use crate::terminal::model_events::{ModelEventDispatcher, SshRemoteServerSupport};
@@ -74,6 +72,10 @@ use crate::terminal::{
     PTY_READS_BROADCAST_CHANNEL_SIZE, ShellLaunchState, SizeInfo,
     TerminalManager as TerminalManagerTrait, TerminalModel, terminal_manager,
 };
+use warp_features::FeatureFlag;
+use warp_terminal::event::ExitReason;
+#[cfg(unix)]
+use warp_terminal::model::BlockIndex;
 
 type PtyController = writeable_pty::PtyController<mio_channel::Sender<Message>>;
 type RemoteServerController =

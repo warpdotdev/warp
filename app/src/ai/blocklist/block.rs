@@ -97,7 +97,11 @@ use super::{
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::telemetry::ForTelemetry as _;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection, AIIdentifiers, CancellationReason, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage, RenderableAIError, ServerOutputId, SubagentCall, SubagentType, SummarizationType, TodoOperation,
+    AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection,
+    AIIdentifiers, CancellationReason, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage,
+    RenderableAIError, ServerOutputId, SubagentCall, SubagentType, SummarizationType,
+    TodoOperation,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::blocklist::action_model::NewConversationDecision;
@@ -177,7 +181,6 @@ use crate::settings::{
 };
 use crate::settings_view::SettingsSection;
 use crate::terminal::find::TerminalFindModel;
-use crate::terminal::model::BlockId;
 use crate::terminal::model::secrets::RichContentSecretTooltipInfo;
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
@@ -226,6 +229,7 @@ use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::SuggestedLoggingId;
 use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
+use warp_terminal::model::BlockId;
 
 /// The default display name used for the user if they have no associated display name.
 const DEFAULT_USER_DISPLAY_NAME: &str = "User";

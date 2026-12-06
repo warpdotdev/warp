@@ -92,10 +92,10 @@ use crate::view_components::compactible_action_button::{
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::WorkspaceAction;
 use crate::{BlocklistAIHistoryModel, ToastStack};
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::AIAgentPtyWriteMode;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::icons::Icon;
 const MENU_WIDTH: f32 = 200.0;

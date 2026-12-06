@@ -15,7 +15,7 @@ use warpui::EntityId;
 use super::BlockInfo;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::model::blocks::TotalIndex;
-use crate::terminal::model::terminal_model::BlockIndex;
+use warp_terminal::model::BlockIndex;
 
 /// A unit of work for the background find task.
 #[derive(Debug, Clone)]

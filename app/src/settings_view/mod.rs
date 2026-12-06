@@ -66,14 +66,14 @@ use crate::server::telemetry::MCPServerCollectionPaneEntrypoint;
 use crate::settings::{AISettings, BlockVisibilitySettings, SettingsFileError};
 use crate::settings_view::mcp_servers_page::{MCPServersSettingsPage, MCPServersSettingsPageEvent};
 use crate::terminal::SizeInfo;
-use crate::terminal::model::blockgrid::BlockGrid;
-use warp_core::ui::icons;
 use crate::util::bindings::{BindingGroup, CustomAction, keybinding_name_to_display_string};
 use crate::view_components::ToastFlavor;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 use crate::{GlobalResourceHandlesProvider, TelemetryEvent};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_terminal::model::blockgrid::BlockGrid;
 
 mod about_page;
 mod admin_actions;

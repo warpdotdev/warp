@@ -16,7 +16,7 @@ use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::settings::AISettings;
 use crate::terminal;
 use crate::terminal::HistoryEntry;
-use crate::terminal::model::session::SessionId;
+use warp_core::SessionId;
 
 const CHUNK_SIZE: usize = 512;
 

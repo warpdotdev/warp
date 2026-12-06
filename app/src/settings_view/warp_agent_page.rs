@@ -103,7 +103,6 @@ use crate::settings::{
     ShowConversationHistory, ShowHintText, ThinkingDisplayMode, VOICE_INPUT_LANGUAGES,
     VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
 };
-use warp_core::ui::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, DangerSecondaryTheme, SecondaryTheme,
@@ -116,6 +115,7 @@ use ai::llm_id::LLMId;
 use ai::llm_provider::LLMProvider;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

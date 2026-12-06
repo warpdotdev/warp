@@ -21,8 +21,8 @@ use std::thread::JoinHandle;
 use ai::project_context::model::ProjectRulePath;
 use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local, Utc};
-use cloud_object_models::{CloudFolder, CloudNotebook, CloudWorkflow, UserProfileWithUID};
 use cloud_object_client::ObjectAction;
+use cloud_object_models::{CloudFolder, CloudNotebook, CloudWorkflow, UserProfileWithUID};
 use cloud_objects::cloud_object::{
     CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
 };
@@ -57,8 +57,8 @@ use crate::server::experiments::ServerExperiment;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
-use crate::terminal::model::session::SessionId;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
+use warp_core::SessionId;
 
 #[derive(Clone)]
 pub enum PersistenceScope {

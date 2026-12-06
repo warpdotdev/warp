@@ -51,7 +51,7 @@ pub trait TerminalManager: Any {
 
     fn on_session_bootstrapped(
         &mut self,
-        _session_id: crate::terminal::model::session::SessionId,
+        _session_id: warp_core::SessionId,
         _ctx: &mut ModelContext<Box<dyn TerminalManager>>,
     ) {
     }

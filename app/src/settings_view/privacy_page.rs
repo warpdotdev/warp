@@ -41,7 +41,7 @@ use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
 use crate::auth::auth_manager::AuthManager;
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::server::telemetry::TelemetryEvent;
-use crate::settings::{AISettings, CustomSecretRegex, PrivacySettings, RegexDisplayInfo};
+use crate::settings::{AISettings, CustomSecretRegex, PrivacySettings};
 use crate::settings_view::privacy::AddRegexModalViewState;
 use crate::settings_view::render_body_item_label;
 use crate::settings_view::settings_page::CONTENT_FONT_SIZE;
@@ -50,16 +50,17 @@ use crate::terminal::safe_mode_settings::{
     get_effective_secret_display_mode,
 };
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons::Icon;
 use crate::util::links::PRIVACY_POLICY_URL;
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{
     AdminEnablementSetting, CustomerType, UgcCollectionEnablementSetting,
 };
-use warp_core::send_telemetry_from_ctx;
+use secret_redaction::RegexDisplayInfo;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const FONT_SIZE: f32 = 12.;
 

@@ -17,11 +17,12 @@ use crate::terminal::model::block::{
 };
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-use crate::terminal::model::session::{BootstrapSessionType, Session, SessionId, SessionInfo};
+use crate::terminal::model::session::{BootstrapSessionType, Session, SessionInfo};
 use crate::terminal::model::test_utils::TestBlockBuilder;
 use crate::terminal::shell::ShellType;
 use crate::test_util::{Stub, VirtualFS};
 use ai_types::AIConversationId;
+use warp_core::SessionId;
 
 impl History {
     /// Returns a Future that completes when `History` is initialized for all sessions with IDs in

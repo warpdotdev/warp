@@ -8,8 +8,8 @@ use uuid::Uuid;
 use warp_terminal::event::ObservedExitStatus;
 
 use crate::terminal::model::block::BlockId;
-use crate::terminal::model::session::SessionId;
 use ai_types::AIAgentActionId;
+use warp_core::SessionId;
 
 #[derive(Clone)]
 pub struct ShellReplacementRequest {

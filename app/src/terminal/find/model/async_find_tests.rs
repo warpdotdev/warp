@@ -16,12 +16,13 @@ use crate::terminal::find::model::{FindOptions, TerminalFindModel};
 use crate::terminal::find::{BlockListMatch, RichContentMatchId};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::blocks::TotalIndex;
-use crate::terminal::model::grid::grid_handler::AbsolutePoint;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::{BlockIndex, BlockSortDirection};
+use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::view_components::find::FindDirection;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::AbsolutePoint;
+use warp_terminal::model::index::Point;
 
 /// Helper to create an AbsoluteMatch at a given row with default column span.
 fn make_match(row: u64) -> AbsoluteMatch {

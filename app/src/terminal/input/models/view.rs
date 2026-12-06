@@ -29,12 +29,12 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::view_components::alert::{Alert, AlertConfig};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use ai::llm_id::LLMId;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 
 struct ManageDefaultsTheme;

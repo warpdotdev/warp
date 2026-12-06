@@ -404,11 +404,8 @@ use crate::terminal::keys_settings::KeysSettings;
 use crate::terminal::ligature_settings::should_use_ligature_rendering;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_tty::docker_sandbox::resolve_sbx_path_from_user_shell;
-use crate::terminal::model::blockgrid::BlockGrid;
-use crate::terminal::model::escape_sequences::C0;
 #[cfg(feature = "local_fs")]
 use crate::terminal::model::session::Session;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
 use crate::terminal::resizable_data::{
     DEFAULT_LEFT_PANEL_WIDTH, DEFAULT_RIGHT_PANEL_WIDTH, ModalSizes, ModalType, ResizableData,
@@ -549,6 +546,15 @@ use crate::{
     AgentNotificationsModel, BlocklistAIHistoryModel, GlobalResourceHandles, TelemetryEvent,
     autoupdate, settings,
 };
+use ai::document::AIDocumentId;
+#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+use ai::llm_id::LLMId as HandoffLLMId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::EntrypointType;
+use warp_core::SessionId;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::escape_sequences::C0;
 /// The padding that should be applied to the workspace as a whole.
 ///
 /// Zero on web: browsers that round the viewport's corners clip this padding into a stray

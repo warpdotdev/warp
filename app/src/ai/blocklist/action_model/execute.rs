@@ -82,6 +82,7 @@ use wait_for_events::WaitForEventsExecutor;
 use warp_core::execution_mode::AppExecutionMode;
 #[cfg(feature = "local_fs")]
 use warp_files::{FileModel, TextFileReadResult};
+use warp_terminal::shell::shell_quote_arg;
 #[cfg(feature = "local_fs")]
 use warp_util::file::FileLoadError;
 #[cfg(feature = "local_fs")]
@@ -91,9 +92,7 @@ use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonE
 
 use self::search_codebase::SearchCodebaseExecutor;
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResult, CancellationReason, ServerOutputId,
-};
+use crate::ai::agent::{AIAgentAction, AIAgentActionResult, CancellationReason, ServerOutputId};
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::hooks::pre_tool::{self, PendingDispatch, PreToolLookup};
 use crate::ai::blocklist::hooks::tool_result;
@@ -101,7 +100,6 @@ use crate::ai::blocklist::telemetry::send_run_agents_completed_telemetry;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::command_executor::shell_quote_arg;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::shell::ShellType;
@@ -111,9 +109,6 @@ use crate::util::image::{
     ProcessImageResult, is_supported_image_mime_type, process_image_for_agent,
 };
 use crate::workspaces::user_workspaces::TeamContextResolver;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use ai::agent::FileLocations;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::AIAgentActionTypeDiscriminants;
@@ -123,6 +118,9 @@ use ai::agent::action_result::FileContext;
 use ai::agent::action_result::ReadFilesFailedFile;
 #[cfg(feature = "local_fs")]
 use ai::paths::host_native_absolute_path;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 #[cfg(feature = "local_fs")]
 use warp_util::file_type::is_binary_file;
 

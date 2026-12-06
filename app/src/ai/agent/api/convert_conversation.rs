@@ -29,41 +29,32 @@ use crate::ai::agent::conversation::{
 };
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
-    AIAgentActionResult,
-    AIAgentContext,
-    AIAgentExchange,
-    AIAgentExchangeId,
-    AIAgentInput,
-    AIAgentOutput,
-    AIAgentOutputMessage,
-    AIAgentOutputStatus,
-    BaseUserQuery,
-    CancellationReason,
-    CloneRepositoryURL,
-    FinishedAIAgentOutput,
-    ImageContext,
-    OutputModelInfo,
-    PassiveCodeDiffEntry,
-    PassiveSuggestionResultType,
-    PassiveSuggestionTrigger,
-    ServerOutputId,
-    Shared,
-    ShellCommandCompletedTrigger,
-    UserQueryMode,
+    AIAgentActionResult, AIAgentContext, AIAgentExchange, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputStatus, BaseUserQuery, CancellationReason,
+    CloneRepositoryURL, FinishedAIAgentOutput, ImageContext, OutputModelInfo, PassiveCodeDiffEntry,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, ServerOutputId, Shared,
+    ShellCommandCompletedTrigger, UserQueryMode,
 };
-use ai::agent::{
-    action_result::{AIAgentActionResultType, CallMCPToolResult, CreateDocumentsResult, DocumentContext, EditDocumentsResult, FileContext, FileGlobResult, FileGlobV2Match, FileGlobV2Result, GrepFileMatch, GrepLineMatch, GrepResult, InsertReviewCommentsResult, ReadDocumentsResult, ReadFilesFailedFile, ReadFilesResult, ReadMCPResourceResult, ReadShellCommandOutputResult, RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseFailureReason, SearchCodebaseResult, ShellCommandError, SuggestNewConversationResult, SuggestPromptResult, TransferShellCommandControlToUserResult, UpdatedFileContext, UploadArtifactResult, WriteToLongRunningShellCommandResult},
+use ai::agent::action_result::{
+    AIAgentActionResultType, CallMCPToolResult, CreateDocumentsResult, DocumentContext,
+    EditDocumentsResult, FileContext, FileGlobResult, FileGlobV2Match, FileGlobV2Result,
+    GrepFileMatch, GrepLineMatch, GrepResult, InsertReviewCommentsResult, ReadDocumentsResult,
+    ReadFilesFailedFile, ReadFilesResult, ReadMCPResourceResult, ReadShellCommandOutputResult,
+    RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseFailureReason,
+    SearchCodebaseResult, ShellCommandError, SuggestNewConversationResult, SuggestPromptResult,
+    TransferShellCommandControlToUserResult, UpdatedFileContext, UploadArtifactResult,
+    WriteToLongRunningShellCommandResult,
 };
 
 use crate::ai::block_context::BlockContext;
 use crate::terminal::model::block::BlockId;
-use crate::terminal::model::terminal_model::BlockIndex;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
+use warp_terminal::model::BlockIndex;
 
 /// How to restore a conversation from the cloud.
 pub enum RestorationMode {

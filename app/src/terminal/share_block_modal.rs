@@ -34,7 +34,6 @@ use warpui::{
 };
 
 use super::grid_renderer::CellGlyphCache;
-use super::model::grid::RespectDisplayedOutput;
 use crate::ai::generate_block_title::api::GenerateBlockTitleRequest;
 use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions,
@@ -49,17 +48,18 @@ use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalModel;
 use crate::terminal::grid_renderer::{self};
 use crate::terminal::ligature_settings::{LigatureSettings, should_use_ligature_rendering};
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
-use warp_core::ui::theme::WarpTheme;
-use warp_core::ui::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::view_components::ToastFlavor;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 const PADDING: f32 = 30.;
 const INNER_MARGIN: f32 = 20.;
@@ -1377,7 +1377,7 @@ impl SingleBlock {
                 255,
                 None, /* highlighted url */
                 None,
-                None::<std::iter::Empty<&RangeInclusive<super::model::index::Point>>>,
+                None::<std::iter::Empty<&RangeInclusive<warp_terminal::model::index::Point>>>,
                 None, /* focused match */
                 self.enforce_minimum_contrast,
                 self.obfuscate_secrets,
@@ -1434,7 +1434,7 @@ impl SingleBlock {
                 255,
                 None, /* highlighted url */
                 None,
-                None::<std::iter::Empty<&RangeInclusive<super::model::index::Point>>>,
+                None::<std::iter::Empty<&RangeInclusive<warp_terminal::model::index::Point>>>,
                 None, /* focused match */
                 self.enforce_minimum_contrast,
                 self.obfuscate_secrets,

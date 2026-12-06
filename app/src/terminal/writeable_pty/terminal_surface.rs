@@ -10,12 +10,12 @@ use warpui::{Entity, ViewContext};
 use crate::server::telemetry::CloudAgentShellRecoveryFailureClass;
 #[cfg(unix)]
 use crate::terminal::event::AfterBlockCompletedEvent;
-use crate::terminal::model::completions::ShellCompletion;
-#[cfg(unix)]
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::view::ExecuteCommandEvent;
 use crate::terminal::{ShellLaunchData, SizeUpdate};
 use ai::agent::action::AIAgentPtyWriteMode;
+#[cfg(unix)]
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
 
 /// A normalized request from a terminal UI surface to the PTY controller.
 ///

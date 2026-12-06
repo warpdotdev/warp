@@ -12,7 +12,7 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::Appearance;
-use crate::terminal::model::session::SessionId;
+use warp_core::SessionId;
 use warp_core::ui::icons::Icon;
 
 const BANNER_TITLE: &str = "Couldn't connect to the Warp SSH extension";

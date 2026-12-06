@@ -17,7 +17,7 @@ use warp::settings::{
     AISettings, SettingsFileError, TuiStatuslineConfig, TuiStatuslineItem, TuiTheme,
     TuiThemeSettings, TuiUsageDisplayMode, TuiVoiceInputHoldKey, TuiZeroStateObject,
 };
-use warp::terminal::model::ansi::{Handler, InputBufferValue, Mode};
+use warp_terminal::model::ansi::{Handler, InputBufferValue, Mode};
 use warp::terminal::model::session::SessionInfo;
 use warp::terminal::model::session::command_executor::LocalCommandExecutor;
 use warp::terminal::shell::ShellType;

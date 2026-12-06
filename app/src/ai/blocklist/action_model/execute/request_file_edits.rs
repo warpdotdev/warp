@@ -35,12 +35,12 @@ use crate::ai::blocklist::{BlocklistAIPermissions, RequestedEditResolution};
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::RequestFileEditsResult;
 use ai::paths::host_native_absolute_path;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 use warp_core::safe_warn;
 
 pub struct RequestFileEditsExecutor {

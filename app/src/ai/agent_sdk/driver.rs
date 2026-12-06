@@ -100,11 +100,18 @@ use crate::terminal::cli_agent_sessions::plugin_manager::{
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionStatus, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
-use crate::terminal::model::BlockId;
 use crate::terminal::shell::ShellType;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action_result::RequestFileEditsResult;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_object_models::HarnessModelConfig;
+use warp_terminal::model::BlockId;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

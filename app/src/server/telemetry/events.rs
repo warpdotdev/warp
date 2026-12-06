@@ -55,7 +55,6 @@ use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputEntrypoint, CLIAgentRichInputCloseReason};
 use crate::terminal::input::TelemetryInputSuggestionsMode;
 use crate::terminal::model::block::BlockId;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::model::terminal_model::BlockSelectionCardinality;
 use crate::terminal::settings::AltScreenPaddingMode;
 use crate::terminal::shared_session::SharedSessionActionSource;
@@ -82,6 +81,7 @@ use ai_types::{AIAgentActionId, EntrypointType};
 use cloud_object_models::AskUserQuestionPermission;
 use cloud_object_models::SuggestedLoggingId;
 use cloud_object_models::TemplateVariable;
+use warp_core::SessionId;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BootstrappingInfo {

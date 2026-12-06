@@ -67,8 +67,8 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel,
     QueuedQueryOrigin, RequestInput, ResponseStream, ResponseStreamId,
 };
-use crate::ai::skills::{SkillManager};
 use crate::ai::cloud_environments::{GithubRepo, SourceRepo};
+use crate::ai::skills::SkillManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{
@@ -77,13 +77,13 @@ use crate::terminal::cli_agent_sessions::{
 use crate::test_util::assert_eventually;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspace::view::tests::initialize_app as initialize_workspace_test_app;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::UploadArtifactResult;
 use ai::llm_id::LLMId;
 use ai::skills::SkillDescriptor;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
 
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 

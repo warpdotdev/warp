@@ -13,25 +13,27 @@ use pathfinder_geometry::vector::Vector2F;
 use warp_core::command::ExitCode;
 use warpui::r#async::executor::Background;
 
-use super::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PreexecValue, Processor,
-    PromptMetadata,
-};
 use super::block::{Block, BlockId, BlockSize};
 use super::blocks::BlockList;
 use super::bootstrap::BootstrapStage;
-use super::image_map::StoredImageMetadata;
-use super::iterm_image::{ITermImage, ITermImageDimensionUnit, ITermImageMetadata};
-use super::kitty::{
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PreexecValue, Processor,
+    PromptMetadata,
+};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::iterm_image::{ITermImage, ITermImageDimensionUnit, ITermImageMetadata};
+use warp_terminal::model::kitty::{
     KittyAction, KittyImage, KittyImageMetadata, KittyPixelDataFormat, KittyPlacementData,
     KittyTransmissionMedium, StoreAndDisplay, StoreOnly,
 };
-use super::terminal_model::BlockIndex;
-use super::{ObfuscateSecrets, TerminalModel};
+
+use super::TerminalModel;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::color::{self, Colors};
 use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::{BlockPadding, SizeInfo};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub fn block_size() -> BlockSize {
     BlockSize {
@@ -298,9 +300,9 @@ impl Default for TestBlockBuilder {
 
 pub fn create_test_block_with_grids(
     block_index: BlockIndex,
-    prompt_and_command_grid: super::blockgrid::BlockGrid,
-    rprompt_grid: super::blockgrid::BlockGrid,
-    output_grid: super::blockgrid::BlockGrid,
+    prompt_and_command_grid: warp_terminal::model::blockgrid::BlockGrid,
+    rprompt_grid: warp_terminal::model::blockgrid::BlockGrid,
+    output_grid: warp_terminal::model::blockgrid::BlockGrid,
     honor_ps1: bool,
 ) -> super::block::Block {
     let mut block = TestBlockBuilder::new()

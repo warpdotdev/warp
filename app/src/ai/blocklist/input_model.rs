@@ -106,8 +106,8 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::input::decorations::ParsedTokensSnapshot;
 use crate::terminal::model::rich_content::RichContentType;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::{History, TerminalModel};
+use warp_core::SessionId;
 
 /// Cutoff score for deciding an user input matches a history command entry.
 const HISTORY_ENTRY_MATCH_CUTOFF: f32 = 0.9;

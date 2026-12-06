@@ -26,10 +26,10 @@ use crate::pricing::addon_pack::pack_menu_label;
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::general_settings::GeneralSettings;
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::{Dropdown, DropdownEvent, DropdownItem, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::CustomerType;
+use warp_core::ui::theme::color::internal_colors;
 
 const BUTTON_DIAMETER: f32 = 20.;
 const DROPDOWN_WIDTH: f32 = 160.;

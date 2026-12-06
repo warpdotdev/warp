@@ -22,8 +22,8 @@ use crate::editor::{
     SingleLineEditorOptions, TextOptions,
 };
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields, MenuVariant};
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use warp_core::ui::icons::Icon;
 
 const MENU_WIDTH: f32 = 720.;
 

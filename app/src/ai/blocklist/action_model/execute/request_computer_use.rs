@@ -9,9 +9,9 @@ use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessA
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::telemetry::TelemetryEvent;
 use crate::workspaces::user_workspaces::TeamContext;
+use ai::agent::action::AIAgentActionType;
 use ai_types::AIAgentActionId;
 use ai_types::AmbientAgentTaskId;
-use ai::agent::action::AIAgentActionType;
 use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 

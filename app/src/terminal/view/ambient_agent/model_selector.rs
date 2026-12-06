@@ -30,10 +30,10 @@ use crate::editor::{
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields, MenuVariant};
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
 use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentViewModelEvent};
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use ai::llm_id::LLMId;
+use warp_core::ui::icons::Icon;
 
 const ITEM_FONT_SIZE: f32 = 14.;
 

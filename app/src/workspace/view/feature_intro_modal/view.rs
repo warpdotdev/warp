@@ -13,11 +13,11 @@ use warpui::{
 };
 
 use crate::settings_view::{SettingsSection, custom_model_routers_widget_id};
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, NakedTheme, PrimaryTheme,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const MODAL_WIDTH: f32 = 340.;
 const HERO_HEIGHT: f32 = 110.;

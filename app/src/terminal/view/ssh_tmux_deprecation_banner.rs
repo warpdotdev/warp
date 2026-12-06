@@ -16,8 +16,8 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::Appearance;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::warpify::render::SSH_DOCS_URL;
+use warp_core::SessionId;
 use warp_core::ui::icons::Icon;
 
 const BANNER_TITLE: &str = "Tmux SSH warpification has been deprecated";

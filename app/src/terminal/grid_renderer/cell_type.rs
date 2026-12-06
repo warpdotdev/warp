@@ -6,10 +6,10 @@ use pathfinder_color::ColorU;
 
 use super::{BLOCK_FILTER_MATCH_COLOR, FOCUSED_MATCH_COLOR, MATCH_COLOR, URL_COLOR};
 use crate::terminal::color;
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::ansi::{Color, NamedColor, color_index};
-use crate::terminal::model::cell::{Cell, Flags};
 use warp_core::ui::color::OPAQUE;
+use warp_terminal::model::ansi::{Color, NamedColor, color_index};
+use warp_terminal::model::cell::{Cell, Flags};
+use warp_terminal::model::secrets::ObfuscateSecrets;
 
 #[derive(PartialEq)]
 pub(super) struct Secret {

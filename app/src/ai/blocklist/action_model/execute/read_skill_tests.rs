@@ -18,21 +18,21 @@ use warpui::{App, ModelHandle};
 use watcher::HomeDirectoryWatcher;
 
 use super::*;
-use crate::ai::agent::{
-    AIAgentAction, };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::AIConversationId;
 use crate::ai::skills::{BundledSkillActivation, SkillManager};
 use crate::settings::AISettings;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::{BootstrapSessionType, SessionId, SessionInfo, Sessions};
+use crate::terminal::model::session::{BootstrapSessionType, SessionInfo, Sessions};
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::warp_managed_paths_watcher::WarpManagedPathsWatcher;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::ReadSkillRequest;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::ReadSkillResult;
+use ai_types::AIAgentActionId;
+use ai_types::TaskId;
+use warp_core::SessionId;
 
 fn initialize_app(app: &mut App) {
     app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

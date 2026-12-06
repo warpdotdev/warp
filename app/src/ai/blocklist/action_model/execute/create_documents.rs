@@ -3,20 +3,19 @@ use futures::future::BoxFuture;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::{
-    AIAgentAction, };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::notebooks::editor::model::FileLinkResolutionContext;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::CreateDocumentsRequest;
 use ai::agent::action_result::CreateDocumentsResult;
 use ai::agent::action_result::DocumentContext;
 use ai::document::AIDocumentVersion;
+use ai_types::AIConversationId;
 
 pub struct CreateDocumentsExecutor {
     active_session: ModelHandle<ActiveSession>,

@@ -16,8 +16,8 @@ use crate::terminal::model::session::command_executor::NoOpCommandExecutor;
 use crate::terminal::model::session::{Session, SessionInfo};
 use crate::terminal::{History, HistoryEntry, LinkedWorkflowData};
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai_types::AIConversationId;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 
 #[derive(Debug, PartialEq, Eq)]
 enum TestHistoryItem {

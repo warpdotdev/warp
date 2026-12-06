@@ -13,8 +13,8 @@ use crate::search::SyncDataSource;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::terminal::input::rewind::search_item::RewindSearchItem;
-use ai_types::AIConversationId;
 use ai::agent::action_result::AIAgentActionResultType;
+use ai_types::AIConversationId;
 
 /// Action emitted when a rewind point is selected.
 #[derive(Clone, Debug)]

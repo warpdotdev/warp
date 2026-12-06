@@ -23,9 +23,9 @@ use crate::terminal::input::inline_history::search_item::InlineHistoryItem;
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuClickBehavior, InlineMenuType,
 };
-use crate::terminal::model::session::SessionId;
 use crate::terminal::model::session::active_session::ActiveSession;
 use ai_types::AIConversationId;
+use warp_core::SessionId;
 
 #[derive(Clone, Debug)]
 pub enum AcceptHistoryItem {

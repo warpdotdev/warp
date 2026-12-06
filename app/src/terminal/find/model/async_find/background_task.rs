@@ -19,9 +19,9 @@ use super::work_queue::{FindWorkItem, FindWorkQueue};
 use super::{AbsoluteMatch, AsyncFindConfig, FindTaskMessage};
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::grid::grid_handler::GridHandler;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::BlockIndex;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::GridHandler;
+use warp_terminal::model::index::Point;
 
 /// Maximum time (in milliseconds) to hold the terminal model lock during a find chunk.
 const MAX_LOCK_DURATION_MS: u64 = 5;

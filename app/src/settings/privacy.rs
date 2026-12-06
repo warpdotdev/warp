@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use regex::Regex;
-pub use secret_redaction::RegexDisplayInfo;
+use secret_redaction::RegexDisplayInfo;
 use serde::{Deserialize, Serialize};
 use settings::macros::{define_settings_group, maybe_define_setting, register_settings_events};
 use settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};

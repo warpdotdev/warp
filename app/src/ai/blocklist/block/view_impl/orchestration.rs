@@ -17,8 +17,7 @@ use super::WithContentItemSpacing;
 use super::common::render_scrollable_collapsible_content;
 use super::output::{Props, action_icon};
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{
-    MessageId, ReceivedMessageDisplay, };
+use crate::ai::agent::{MessageId, ReceivedMessageDisplay};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::action_model::AIActionStatus;
 use crate::ai::blocklist::agent_view::orchestration_avatar::OrchestrationAvatar;
@@ -40,10 +39,10 @@ use crate::ai::blocklist::orchestration_topology::{
     OrchestrationParticipantKind, orchestrator_agent_id_for_conversation,
     resolve_orchestration_participant,
 };
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::SendMessageToAgentResult;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;

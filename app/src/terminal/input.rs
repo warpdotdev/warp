@@ -125,8 +125,7 @@ use super::ligature_settings::LigatureSettings;
 use super::model::block::{
     AgentInteractionMetadata, BlockId, BlockMetadata, BlocklistEnvVarMetadata,
 };
-use super::model::completions::ShellCompletion;
-use super::model::session::{Session, SessionId, SessionType, Sessions};
+use super::model::session::{Session, SessionType, Sessions};
 use super::prompt_render_helper::{
     PromptRenderHelper, SameLinePromptElements, should_render_prompt_on_same_line,
     should_render_prompt_using_editor_decorator_elements,
@@ -316,7 +315,6 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::input::terminal_message_bar::TerminalInputMessageBar;
 use crate::terminal::input::user_query::{UserQueryMenuEvent, UserQueryMenuView};
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::shell_quote_arg;
 use crate::terminal::package_installers::command_at_cursor_has_common_package_installer_prefix;
 use crate::terminal::prompt_render_helper::should_render_ps1_prompt;
 use crate::terminal::universal_developer_input::AtContextMenuDisabledReason;
@@ -369,6 +367,9 @@ use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::EntrypointType;
 use cloud_object_models::CloudAmbientAgentEnvironment;
+use warp_core::SessionId;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::shell::shell_quote_arg;
 #[allow(unused_imports)]
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]

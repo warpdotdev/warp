@@ -7,12 +7,12 @@ use crate::ai::blocklist::block::cli_controller::{
     LongRunningCommandControlState, UserTakeOverReason,
 };
 use crate::terminal::event::Event;
-use crate::terminal::model::RespectObfuscatedSecrets;
-use crate::terminal::model::grid::RespectDisplayedOutput;
-use crate::terminal::model::grid::grid_handler::GridHandler;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::grid::grid_handler::GridHandler;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 
 impl Block {
     /// `true` if the command is executing and the user has opened the agent mode input.

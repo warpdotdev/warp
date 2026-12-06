@@ -13,9 +13,9 @@ use crate::ai::blocklist::block::TextLocation;
 use crate::ai::blocklist::block::view_impl::output::LinkActionConstructors;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::links::should_directly_open_link;
-use crate::terminal::model::grid::grid_handler::{is_file_link_separator, is_url_link_separator};
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::ReadFilesRequest;
+use warp_terminal::model::grid::grid_handler::{is_file_link_separator, is_url_link_separator};
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

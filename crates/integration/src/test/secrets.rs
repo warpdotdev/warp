@@ -12,8 +12,8 @@ use warp::integration_testing::terminal::{
 };
 use warp::integration_testing::view_getters::single_terminal_view;
 use warp::settings_view::{PrivacyPageAction, SettingsAction};
-use warp::terminal::model::index::Point;
 use warp::terminal::model::terminal_model::WithinModel;
+use warp_terminal::model::index::Point;
 use warpui_core::async_assert;
 use warpui_core::integration::TestStep;
 
