@@ -1,4 +1,3 @@
-use base64::Engine as _;
 use chrono::TimeDelta;
 use opentelemetry::trace::{Span as _, Tracer as _, TracerProvider as _};
 use opentelemetry_sdk::error::OTelSdkResult;
