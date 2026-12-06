@@ -1005,6 +1005,25 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
     precmd_functions+=(warp_update_prompt_vars)
   }
 
+  # Conda prepends the active environment (e.g. "(myenv) ") to the prompt on `conda activate`
+  # unless CONDA_CHANGEPS1 is false. With the Warp prompt, the user's prompt isn't rendered, so
+  # we disable this for performance and so that we can read the command directly from the
+  # command grid without having to parse the prompt. When the user's own prompt (PS1) is
+  # honored, we restore their original value (or lack of one), so the environment shows up
+  # just like in other terminals.
+  # Called during bootstrap and whenever the prompt mode is switched within a session.
+  function warp_sync_conda_changeps1() {
+    if [[ "${WARP_HONOR_PS1:-}" == "1" ]]; then
+      if (( ${+_WARP_USER_CONDA_CHANGEPS1} )); then
+        export CONDA_CHANGEPS1="$_WARP_USER_CONDA_CHANGEPS1"
+      else
+        unset CONDA_CHANGEPS1
+      fi
+    else
+      export CONDA_CHANGEPS1=false
+    fi
+  }
+
   # Switches to PS1 prompt by restoring the prompt/rprompt to their original values and flipping
   # WARP_HONOR_PS1 to "1" (they had originally been unset for the Warp prompt). Resets the prompt,
   # forcing a re-print.
@@ -1012,6 +1031,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
     PROMPT="$SAVED_PROMPT"
     RPROMPT="$SAVED_RPROMPT"
     WARP_HONOR_PS1=1
+    warp_sync_conda_changeps1
 
     warp_update_prompt_vars
     zle .reset-prompt
@@ -1026,6 +1046,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
   # a re-print.
   function warp_change_prompt_modes_to_warp_prompt() {
     WARP_HONOR_PS1=0
+    warp_sync_conda_changeps1
 
     warp_update_prompt_vars
     zle .reset-prompt
@@ -1476,10 +1497,12 @@ esac
 
   WARP_BOOTSTRAPPED=1
 
-  # Unset the prompt environment variable: Warp doesn't render the user's default prompt.
-  # We explicitly unset this for performance optimizations and so that the we can read the
-  # command directly from the command grid without having to parse the prompt.
-  export CONDA_CHANGEPS1=false
+  # Remember the user's own CONDA_CHANGEPS1 (if any) so it can be restored whenever their prompt
+  # (PS1) is honored, then apply the value for the current prompt mode.
+  if (( ${+CONDA_CHANGEPS1} )); then
+    typeset -g _WARP_USER_CONDA_CHANGEPS1="$CONDA_CHANGEPS1"
+  fi
+  warp_sync_conda_changeps1
 
   warp_update_prompt_vars
 

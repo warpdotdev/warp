@@ -429,6 +429,56 @@ pub fn test_zsh_bootstraps_with_nounset_option() -> Builder {
         ))
 }
 
+/// Regression test for https://github.com/warpdotdev/warp/issues/3474: when the user's own prompt
+/// (PS1) is honored, the zsh bootstrap script must not force `CONDA_CHANGEPS1=false`, so that conda
+/// can show the active environment in the prompt like it does in other terminals. The value the
+/// user set in their rc file must be preserved.
+pub fn test_zsh_honor_ps1_preserves_conda_changeps1() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            // Only run this one on zsh
+            let (starter, _) = current_shell_starter_and_version();
+            matches!(starter.shell_type(), shell::ShellType::Zsh)
+        })
+        .with_user_defaults(std::collections::HashMap::from([(
+            HonorPS1::storage_key().to_owned(),
+            true.to_string(),
+        )]))
+        .with_setup(|utils| {
+            let dir = utils.test_dir();
+            write_rc_files_for_test(dir, "export CONDA_CHANGEPS1=yes", [ShellRcType::Zsh]);
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "printenv CONDA_CHANGEPS1".to_string(),
+            ExpectedExitStatus::Success,
+            "yes",
+        ))
+}
+
+/// Ensures that with the Warp prompt (the default), the zsh bootstrap script still disables conda's
+/// prompt modification, even if the user enabled it in their rc file.
+pub fn test_zsh_warp_prompt_disables_conda_changeps1() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            // Only run this one on zsh
+            let (starter, _) = current_shell_starter_and_version();
+            matches!(starter.shell_type(), shell::ShellType::Zsh)
+        })
+        .with_setup(|utils| {
+            let dir = utils.test_dir();
+            write_rc_files_for_test(dir, "export CONDA_CHANGEPS1=yes", [ShellRcType::Zsh]);
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "printenv CONDA_CHANGEPS1".to_string(),
+            ExpectedExitStatus::Success,
+            "false",
+        ))
+}
+
 /// Regression test for https://github.com/warpdotdev/warp/issues/7099: a `.zshrc` that enables
 /// vi-mode key bindings via `autoload -Uz cursor_mode; cursor_mode` (mirroring the reporter's
 /// exact repro; prezto's `init.zsh` does the same thing) must not leak leftover buffer content,
