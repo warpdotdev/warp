@@ -505,11 +505,7 @@ fn detect_nvm_installed() -> bool {
         }
 
         // If an `nvm` shim exists on PATH (rare on unix because it's a function), still check
-        if in_path("nvm") {
-            return true;
-        }
-
-        false
+        in_path("nvm")
     }
 }
 

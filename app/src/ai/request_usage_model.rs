@@ -600,13 +600,9 @@ impl AIRequestUsageModel {
             .custom_endpoints()
             .iter()
             .any(|endpoint| !endpoint.api_key.trim().is_empty());
-        if user_workspaces.is_byo_endpoint_enabled(ctx)
+        user_workspaces.is_byo_endpoint_enabled(ctx)
             && user_workspaces.are_member_byo_endpoints_allowed(scope)
             && has_custom_endpoint_key
-        {
-            return true;
-        }
-        false
     }
 
     /// Prefetch fallback used only before any successful server availability decision this session.

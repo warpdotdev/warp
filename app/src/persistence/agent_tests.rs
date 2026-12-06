@@ -1,7 +1,6 @@
 use ai_types::AIConversationId;
 use chrono::NaiveDate;
 use diesel_migrations::MigrationHarness;
-use prost::Message as _;
 use warp_multi_agent_api::message::messages_received_from_agents::ReceivedMessage;
 use warp_multi_agent_api::run_agents::GitHubCommitAttribution;
 

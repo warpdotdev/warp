@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ::settings::Setting as _;
 use ai::llm_id::LLMId;
 use ai_types::{AIConversationId, TaskId};
 use warp_features::FeatureFlag;

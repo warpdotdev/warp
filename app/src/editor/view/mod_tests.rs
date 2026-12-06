@@ -2047,7 +2047,7 @@ fn test_autosuggestions() -> Result<()> {
         initialize_app(&mut app);
 
         let layout_cache = LayoutCache::new();
-        let size = vec2f(f32::MAX, f32::MAX);
+        let size = vec2f(<f32>::MAX, <f32>::MAX);
 
         // Create a view with autosuggestion text "foo\nbar". At this point the editor should
         // have "bazz" within its buffer and "foo\nbar" as an autosuggestion.
@@ -2333,7 +2333,7 @@ fn test_placeholder_text() {
             view
         });
 
-        let no_constraint_size = Vector2F::new(f32::MAX, f32::MAX);
+        let no_constraint_size = Vector2F::new(<f32>::MAX, <f32>::MAX);
 
         // The editor should have 2 line, from placeholder text (no indent)
         view.read(&app, |view, app| {

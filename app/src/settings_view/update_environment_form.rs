@@ -3090,11 +3090,7 @@ impl UpdateEnvironmentForm {
                     .map(|last_key| key == *last_key)
             })
             .unwrap_or(false);
-        if repos_unchanged {
-            return false;
-        }
-
-        true
+        !repos_unchanged
     }
 
     fn render_docker_image_suggest_button(&self, appearance: &Appearance) -> Box<dyn Element> {

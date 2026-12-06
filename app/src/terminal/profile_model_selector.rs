@@ -1349,7 +1349,7 @@ impl ProfileModelSelector {
         if let Some(llm) = self.get_selected_llm_info(MenuType::Sidecar, index, ctx) {
             log::info!(
                 "Selecting base agent model {} (from model selector)",
-                &llm.id
+                llm.id
             );
             let scope = ResolvedTeamScope::from_scope(
                 &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),

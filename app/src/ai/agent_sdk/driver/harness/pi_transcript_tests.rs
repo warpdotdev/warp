@@ -1,5 +1,4 @@
 use std::fs::{self, OpenOptions};
-use std::io::Write as _;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;

@@ -471,8 +471,12 @@ fn paint_borders(
 
     if style.column_dividers {
         let mut col_x = 0.0f32;
-        for col in 0..laid_out_table.column_widths.len().saturating_sub(1) {
-            col_x += laid_out_table.column_widths[col].as_f32();
+        for column_width in laid_out_table
+            .column_widths
+            .iter()
+            .take(laid_out_table.column_widths.len().saturating_sub(1))
+        {
+            col_x += column_width.as_f32();
             draw(
                 ctx,
                 RectF::new(screen_position + vec2f(col_x, 0.0), vec2f(bw, table_h)),

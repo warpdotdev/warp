@@ -3679,10 +3679,10 @@ impl TerminalView {
                     );
                     ctx.notify();
                 }
-                TerminalSettingsChangedEvent::AltScreenPadding { .. } => {
-                    if me.model.lock().is_alt_screen_active() {
-                        me.refresh_size(ctx);
-                    }
+                TerminalSettingsChangedEvent::AltScreenPadding { .. }
+                    if me.model.lock().is_alt_screen_active() =>
+                {
+                    me.refresh_size(ctx);
                 }
                 _ => {}
             },
@@ -11838,14 +11838,9 @@ impl TerminalView {
             return false;
         };
 
-        if remote_session_regex_list
+        remote_session_regex_list
             .iter()
             .any(|regex| regex.is_match(alias))
-        {
-            return true;
-        }
-
-        false
     }
 
     // Abort any pending prompt or code suggestions, which may now be irrelevant.
@@ -15997,7 +15992,7 @@ impl TerminalView {
             correct_command(
                 command,
                 &session_metadata,
-                DEFAULT_IGNORED_RULES_FOR_COMMAND_CORRECTIONS.into_iter(),
+                *DEFAULT_IGNORED_RULES_FOR_COMMAND_CORRECTIONS,
             )
         }
     }

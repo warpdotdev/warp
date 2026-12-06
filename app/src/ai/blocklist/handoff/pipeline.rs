@@ -734,7 +734,7 @@ async fn execute_validated_handoff(
 ) -> HandoffCommitOutcome {
     let mut forked = match fork_source_conversation(pending, &ai_client).await {
         Ok(forked) => forked,
-        Err(failure) => return HandoffCommitOutcome::Failed(failure),
+        Err(failure) => return HandoffCommitOutcome::Failed(*failure),
     };
     let mut cancellation = caller_cancellation;
     if let Some(materialize_handoff_target) = materialize_handoff_target {
@@ -863,7 +863,7 @@ fn handoff_cancellation_requested(cancellation: &mut oneshot::Receiver<()>) -> b
 async fn fork_source_conversation(
     mut pending: PendingHandoff,
     ai_client: &Arc<dyn AIClient>,
-) -> Result<ForkedHandoff, HandoffCommitFailure> {
+) -> Result<ForkedHandoff, Box<HandoffCommitFailure>> {
     let forked_conversation_id = match pending.source_token.as_ref() {
         Some(source_token) => match ai_client
             .fork_conversation(source_token.clone(), pending.title.clone())
@@ -871,13 +871,13 @@ async fn fork_source_conversation(
         {
             Ok(response) => Some(response.forked_conversation_id),
             Err(error) => {
-                return Err(HandoffCommitFailure {
+                return Err(Box::new(HandoffCommitFailure {
                     issue: classify_cloud_agent_startup_error(&error),
                     request: None,
                     restoration: pending.take_restoration(),
                     derived_workspace_had_content: None,
                     snapshot_failed: false,
-                });
+                }));
             }
         },
         None => None,

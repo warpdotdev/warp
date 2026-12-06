@@ -928,12 +928,8 @@ impl WorkflowView {
     }
 
     fn can_save_new(&self, app: &AppContext) -> bool {
-        if matches!(self.workflow_view_mode, WorkflowViewMode::Create)
+        matches!(self.workflow_view_mode, WorkflowViewMode::Create)
             && !self.content_editor.as_ref(app).is_empty(app)
-        {
-            return true;
-        }
-        false
     }
 
     fn is_dirty(&self, app: &AppContext) -> bool {
