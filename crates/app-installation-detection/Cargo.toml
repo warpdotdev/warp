@@ -11,6 +11,3 @@ tokio = { version = "1.37", features = ["full"] }
 tower.workspace = true
 tower-http = { workspace = true, features = ["trace", "cors"] }
 tracing.workspace = true
-
-[target.'cfg(target_os = "windows")'.dependencies]
-win32job = "2.0.1"

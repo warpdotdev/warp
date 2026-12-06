@@ -647,7 +647,6 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
- "win32job",
 ]
 
 [[package]]

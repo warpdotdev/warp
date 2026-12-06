@@ -160,13 +160,13 @@ memmap2 = "0.9.3"
 owned_ttf_parser = "0.25.0"
 resvg.workspace = true
 serde.workspace = true
-takecell = "0.1.1"
 version-compare.workspace = true
 winit.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_family = "wasm")))'.dependencies]
 global-hotkey = "0.7.0"
+takecell = "0.1.1"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 gloo.workspace = true

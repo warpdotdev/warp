@@ -7,17 +7,18 @@ license.workspace = true
 
 [dependencies]
 futures.workspace = true
-log.workspace = true
 pin-project.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 itertools.workspace = true
+log.workspace = true
 parking_lot.workspace = true
 windows = { workspace = true, features = [
     "Win32_System_Power",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+log.workspace = true
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = [
     "NSProcessInfo",
