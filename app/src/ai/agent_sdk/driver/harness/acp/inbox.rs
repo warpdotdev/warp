@@ -10,9 +10,12 @@ use warpui::r#async::executor::Background;
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::blocklist::ExternalHarnessPrompt;
 use crate::server::server_api::ServerApi;
-use crate::server::server_api::ai::UndeliveredAgentMessage;
+use crate::server::server_api::ai::{
+    PendingAgentInput, PendingLifecycleEventDetail, UndeliveredAgentMessage,
+};
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+const PENDING_INPUTS_LIMIT: usize = 100;
 
 pub(super) fn connect(
     server: Arc<ServerApi>,
@@ -25,7 +28,7 @@ pub(super) fn connect(
     let (prompts, receiver) = async_channel::unbounded();
     // Startup must not idle-exit before the first inbox lookup is empty or has queued a prompt.
     let (ready, startup_ready) = async_channel::bounded(1);
-    // Wake queries carry no content; one pending signal covers any number of new messages.
+    // Wake queries carry no content; one pending signal covers any number of new inputs.
     let (wakes, wake_receiver) = async_channel::bounded(1);
     let _ = wakes.try_send(());
     let forwarded = prompts.clone();
@@ -65,70 +68,278 @@ async fn drain(
     mut opening_context: Option<String>,
     startup_ready: Sender<()>,
 ) {
+    let use_pending_inputs = server.uses_session_lifecycle_events(&task_id.to_string());
     while wakes.recv().await.is_ok() {
-        loop {
-            if prompts.is_closed() {
-                return;
-            }
-            let messages = match server
-                .list_undelivered_agent_messages_for_task(&task_id)
-                .await
+        if use_pending_inputs {
+            if !drain_pending_inputs(
+                &server,
+                &task_id,
+                &prompts,
+                &mut opening_context,
+                &startup_ready,
+            )
+            .await
             {
-                Ok(messages) if messages.is_empty() => {
-                    log::info!("Agent inbox drain found no undelivered messages");
-                    let _ = startup_ready.try_send(());
-                    break;
-                }
-                Ok(messages) => messages,
-                Err(error) => {
-                    log::warn!("Agent inbox fetch failed; retrying: {error:#}");
-                    Timer::after(RETRY_DELAY).await;
-                    continue;
-                }
-            };
-            let text = format_agent_messages(&messages);
-            let text = match &opening_context {
-                Some(context) if !context.is_empty() => format!("{context}\n\n{text}"),
-                Some(_) | None => text,
-            };
-            let (accepted, receipt) = async_channel::bounded(1);
-            let prompt = ExternalHarnessPrompt {
-                text,
-                attachments: Vec::new(),
-                participant_id: ParticipantId::new(),
-                base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
-                accepted: Some(accepted),
-            };
-            if prompts.send(prompt).await.is_err() {
                 return;
             }
-            let _ = startup_ready.try_send(());
-            // ACP has no prompt registration ACK. A successful response, or an injected steer,
-            // proves acceptance; a dropped unsent prompt closes the receipt without accepting it.
-            if receipt.recv().await.is_err() {
+        } else if !drain_messages_only(
+            &server,
+            &task_id,
+            &prompts,
+            &mut opening_context,
+            &startup_ready,
+        )
+        .await
+        {
+            return;
+        }
+    }
+}
+
+enum SubmitOutcome {
+    Accepted,
+    Retry,
+    Closed,
+}
+
+async fn submit_inbox_prompt(
+    prompts: &Sender<ExternalHarnessPrompt>,
+    startup_ready: &Sender<()>,
+    text: String,
+    opening_context: &mut Option<String>,
+) -> SubmitOutcome {
+    let text = with_opening_context(text, opening_context);
+    let (accepted, receipt) = async_channel::bounded(1);
+    let prompt = ExternalHarnessPrompt {
+        text,
+        attachments: Vec::new(),
+        participant_id: ParticipantId::new(),
+        base: Some(BaseUserQuery::unattributed("agent_inbox_delivery")),
+        accepted: Some(accepted),
+    };
+    if prompts.send(prompt).await.is_err() {
+        return SubmitOutcome::Closed;
+    }
+    let _ = startup_ready.try_send(());
+    // ACP has no prompt registration ACK. A successful response, or an injected steer, proves
+    // acceptance; a dropped unsent prompt closes the receipt without accepting it.
+    if receipt.recv().await.is_err() {
+        Timer::after(RETRY_DELAY).await;
+        return SubmitOutcome::Retry;
+    }
+    *opening_context = None;
+    SubmitOutcome::Accepted
+}
+
+async fn drain_pending_inputs(
+    server: &ServerApi,
+    task_id: &AmbientAgentTaskId,
+    prompts: &Sender<ExternalHarnessPrompt>,
+    opening_context: &mut Option<String>,
+    startup_ready: &Sender<()>,
+) -> bool {
+    loop {
+        if prompts.is_closed() {
+            return false;
+        }
+        let inputs = match server
+            .list_pending_agent_inputs_for_task(task_id, PENDING_INPUTS_LIMIT)
+            .await
+        {
+            Ok(inputs) if inputs.is_empty() => {
+                log::info!("Agent inbox drain found no pending inputs");
+                let _ = startup_ready.try_send(());
+                return true;
+            }
+            Ok(inputs) => inputs,
+            Err(error) => {
+                log::warn!("Agent pending-inputs fetch failed; retrying: {error:#}");
                 Timer::after(RETRY_DELAY).await;
                 continue;
             }
-            opening_context = None;
-            for message in messages {
-                loop {
-                    match server
-                        .mark_message_delivered_for_task(&task_id, &message.message_id)
-                        .await
-                    {
-                        Ok(()) => break,
-                        Err(error) => {
-                            log::warn!("Agent inbox acknowledgement failed; retrying: {error:#}");
-                            if prompts.is_closed() {
-                                return;
-                            }
-                            Timer::after(RETRY_DELAY).await;
+        };
+        match submit_inbox_prompt(
+            prompts,
+            startup_ready,
+            format_pending_agent_inputs(&inputs),
+            opening_context,
+        )
+        .await
+        {
+            SubmitOutcome::Accepted => {}
+            SubmitOutcome::Retry => continue,
+            SubmitOutcome::Closed => return false,
+        }
+
+        let mut message_ids = Vec::new();
+        let mut lifecycle_event_ids = Vec::new();
+        for input in inputs {
+            match input {
+                PendingAgentInput::Message { id, .. } => message_ids.push(id),
+                PendingAgentInput::LifecycleEvent { id, .. } => lifecycle_event_ids.push(id),
+            }
+        }
+        loop {
+            match server
+                .mark_agent_inputs_delivered_for_task(task_id, &message_ids, &lifecycle_event_ids)
+                .await
+            {
+                Ok(()) => break,
+                Err(error) => {
+                    log::warn!("Agent pending-inputs acknowledgement failed; retrying: {error:#}");
+                    if prompts.is_closed() {
+                        return false;
+                    }
+                    Timer::after(RETRY_DELAY).await;
+                }
+            }
+        }
+    }
+}
+
+async fn drain_messages_only(
+    server: &ServerApi,
+    task_id: &AmbientAgentTaskId,
+    prompts: &Sender<ExternalHarnessPrompt>,
+    opening_context: &mut Option<String>,
+    startup_ready: &Sender<()>,
+) -> bool {
+    loop {
+        if prompts.is_closed() {
+            return false;
+        }
+        let messages = match server
+            .list_undelivered_agent_messages_for_task(task_id)
+            .await
+        {
+            Ok(messages) if messages.is_empty() => {
+                log::info!("Agent inbox drain found no undelivered messages");
+                let _ = startup_ready.try_send(());
+                return true;
+            }
+            Ok(messages) => messages,
+            Err(error) => {
+                log::warn!("Agent inbox fetch failed; retrying: {error:#}");
+                Timer::after(RETRY_DELAY).await;
+                continue;
+            }
+        };
+        match submit_inbox_prompt(
+            prompts,
+            startup_ready,
+            format_agent_messages(&messages),
+            opening_context,
+        )
+        .await
+        {
+            SubmitOutcome::Accepted => {}
+            SubmitOutcome::Retry => continue,
+            SubmitOutcome::Closed => return false,
+        }
+        for message in messages {
+            loop {
+                match server
+                    .mark_message_delivered_for_task(task_id, &message.message_id)
+                    .await
+                {
+                    Ok(()) => break,
+                    Err(error) => {
+                        log::warn!("Agent inbox acknowledgement failed; retrying: {error:#}");
+                        if prompts.is_closed() {
+                            return false;
                         }
+                        Timer::after(RETRY_DELAY).await;
                     }
                 }
             }
         }
     }
+}
+
+fn with_opening_context(text: String, opening_context: &Option<String>) -> String {
+    match opening_context {
+        Some(context) if !context.is_empty() => format!("{context}\n\n{text}"),
+        Some(_) | None => text,
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum FormattedPendingInput<'a> {
+    Message {
+        id: &'a str,
+        sender_run_id: &'a str,
+        subject: &'a str,
+        body: &'a str,
+        sent_at: &'a str,
+        delegated_github_coauthor_user_uid: Option<&'a str>,
+    },
+    LifecycleEvent {
+        id: &'a str,
+        sender_run_id: &'a str,
+        event_type: &'a str,
+        occurred_at: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<&'a PendingLifecycleEventDetail>,
+    },
+}
+
+fn format_pending_agent_inputs(inputs: &[PendingAgentInput]) -> String {
+    let mut has_messages = false;
+    let mut has_lifecycle_events = false;
+    let records: Vec<FormattedPendingInput<'_>> = inputs
+        .iter()
+        .map(|input| match input {
+            PendingAgentInput::Message {
+                id,
+                sender_run_id,
+                subject,
+                body,
+                sent_at,
+                delegated_github_coauthor_user_uid,
+            } => {
+                has_messages = true;
+                FormattedPendingInput::Message {
+                    id,
+                    sender_run_id,
+                    subject,
+                    body,
+                    sent_at,
+                    delegated_github_coauthor_user_uid: delegated_github_coauthor_user_uid
+                        .as_deref(),
+                }
+            }
+            PendingAgentInput::LifecycleEvent {
+                id,
+                sender_run_id,
+                event_type,
+                occurred_at,
+                detail,
+            } => {
+                has_lifecycle_events = true;
+                FormattedPendingInput::LifecycleEvent {
+                    id,
+                    sender_run_id,
+                    event_type: event_type.as_prompt_str(),
+                    occurred_at,
+                    detail: detail.as_ref().filter(|detail| !detail.is_empty()),
+                }
+            }
+        })
+        .collect();
+    let header = match (has_messages, has_lifecycle_events) {
+        (true, true) => "You have received new agent messages and lifecycle events:",
+        (true, false) => "You have received new agent messages:",
+        (false, true) => "You have received new agent lifecycle events:",
+        (false, false) => "You have received new agent inputs:",
+    };
+    let payload = serde_json::to_string(&records).expect("pending agent inputs serialize as JSON");
+    format!(
+        "{header}\n\
+         [Agent inputs]\n\
+         {payload}\n\
+         [/Agent inputs]"
+    )
 }
 
 fn format_agent_messages(messages: &[UndeliveredAgentMessage]) -> String {
