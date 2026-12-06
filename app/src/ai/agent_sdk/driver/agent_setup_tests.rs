@@ -763,7 +763,7 @@ async fn run_shell_hook(app: &mut App) {
     let dispatch = app.update(|ctx| {
         let runtime = HookRuntime::as_ref(ctx);
         let envelope = test_envelope(
-            crate::ai::agent::conversation::AIConversationId::new(),
+            ai_types::AIConversationId::new(),
             HookPayload::ToolPre {
                 action: AIAgentActionType::RequestCommandOutput {
                     command: "ls".to_owned(),

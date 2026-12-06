@@ -1,14 +1,18 @@
 use std::sync::Arc;
 
+use cloud_objects::ids::ServerId;
 use enclose::enclose;
 use itertools::Itertools as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warp_graphql::billing::AddonCreditsOption;
 use warp_graphql::error::BudgetExceededError;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, DropShadow, Expanded, Flex, FormattedTextElement, HighlightedHyperlink,
@@ -28,13 +32,9 @@ use crate::ai::blocklist::view_util::usage_display_unit;
 use crate::ai::request_usage_model::{
     AIRequestUsageModel, AIRequestUsageModelEvent, BuyCreditsBannerDisplayState,
 };
-use crate::auth::AuthStateProvider;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::pricing::addon_pack::{PackAmount, pack_menu_label};
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
-use crate::send_telemetry_from_ctx;
-use crate::server::ids::ServerId;
 use crate::server::telemetry::{OutOfCreditsBannerAction, TelemetryEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::settings_view::create_discount_badge;

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
 use serde_json::{Value, json};
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_managed_secrets::ManagedSecretValue;
@@ -13,8 +14,6 @@ use super::{
     PI_CODING_AGENT_DIR_ENV, pi_mcp_config, prepare_pi_environment_config, prepare_pi_settings,
     prepare_pi_system_prompt, publish_skills_for_pi,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONMCPServer;
 
 struct EnvVarGuard {
     key: &'static str,

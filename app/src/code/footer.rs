@@ -37,7 +37,6 @@ use crate::ai::persisted_workspace::{
 };
 use crate::code::lsp_telemetry::{LspControlActionType, LspEnablementSource, LspTelemetryEvent};
 use crate::settings::AISettings;
-use crate::ui_components::blended_colors;
 #[cfg(feature = "local_fs")]
 use crate::user_config::is_tab_config_toml;
 use crate::view_components::action_button::{
@@ -913,7 +912,7 @@ impl CodeFooterView {
         Container::new(
             ConstrainedBox::new(
                 Rect::new()
-                    .with_background_color(blended_colors::neutral_4(appearance.theme()))
+                    .with_background_color(internal_colors::neutral_4(appearance.theme()))
                     .finish(),
             )
             .with_height(1.)

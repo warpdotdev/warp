@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 
 use regex_automata::{Anchored, Input};
-pub use regex_dfas::{CachePoolFn, FindConfig, RegexDFAs};
+use regex_dfas::RegexDFAs;
 
 use super::grid::grapheme_cursor;
 use super::grid::grid_handler::GridHandler;

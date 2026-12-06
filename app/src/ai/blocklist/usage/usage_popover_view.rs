@@ -6,10 +6,16 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use persistence::model::{
+    ChargedUsageTotals, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage, PRIMARY_AGENT_CATEGORY,
+};
 use thousands::Separable;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_multi_agent_api as api;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss,
@@ -24,20 +30,15 @@ use warpui::{
     AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 use crate::ai::blocklist::usage::colors::chart_color;
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
 use crate::ai::llms::LLMPreferences;
-use crate::appearance::Appearance;
-use crate::persistence::model::{
-    ChargedUsageTotals, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage, PRIMARY_AGENT_CATEGORY,
-};
 use crate::settings::UsageDisplayUnit;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::SettingsSection;
-use crate::ui_components::blended_colors;
 use crate::workspace::WorkspaceAction;
 
 /// Fixed popover width: the Figma reference (`336px`) widened by 15% so long
@@ -231,7 +232,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             appearance.ui_font_size() + 4.,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
 
         let total = Text::new(
@@ -239,7 +240,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             appearance.ui_font_size() + 4.,
         )
-        .with_color(blended_colors::text_sub(theme, background))
+        .with_color(internal_colors::text_sub(theme, background))
         .finish();
         let title = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -249,7 +250,7 @@ impl UsagePopoverView {
             .with_child(total)
             .finish();
 
-        let link_color = blended_colors::text_sub(theme, background);
+        let link_color = internal_colors::text_sub(theme, background);
         let font_family = appearance.ui_font_family();
         let font_size = appearance.ui_font_size();
         let link = Hoverable::new(self.view_account_usage_mouse_state.clone(), move |_state| {
@@ -295,8 +296,8 @@ impl UsagePopoverView {
         } = toggle;
         let theme = appearance.theme();
         let background = theme.surface_2();
-        let label_color = blended_colors::text_disabled(theme, background);
-        let summary_color = blended_colors::text_sub(theme, background);
+        let label_color = internal_colors::text_disabled(theme, background);
+        let summary_color = internal_colors::text_sub(theme, background);
         let icon = if expanded {
             Icon::ChevronDown
         } else {
@@ -368,8 +369,8 @@ impl UsagePopoverView {
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         let background = theme.surface_2();
-        let label_color = blended_colors::text_disabled(theme, background);
-        let value_color = blended_colors::text_sub(theme, background);
+        let label_color = internal_colors::text_disabled(theme, background);
+        let value_color = internal_colors::text_sub(theme, background);
 
         space_between_row()
             .with_child(
@@ -482,7 +483,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
         let all_models_value = self.maybe_with_tooltip(
             "value:all_models".to_string(),
@@ -497,7 +498,7 @@ impl UsagePopoverView {
                         appearance.ui_font_family(),
                         font_size,
                     )
-                    .with_color(blended_colors::text_sub(theme, background))
+                    .with_color(internal_colors::text_sub(theme, background))
                     .finish(),
                 )
                 .with_child(all_models_value)
@@ -558,7 +559,7 @@ impl UsagePopoverView {
             Some(badge) => format!("{} ({badge})", row.label),
             None => row.label.clone(),
         };
-        let chevron_color = blended_colors::text_disabled(theme, background);
+        let chevron_color = internal_colors::text_disabled(theme, background);
         let chevron_icon = if expanded {
             Icon::ChevronDown
         } else {
@@ -574,7 +575,7 @@ impl UsagePopoverView {
             Shrinkable::new(
                 1.,
                 Text::new(row.label.clone(), appearance.ui_font_family(), font_size)
-                    .with_color(blended_colors::text_main(theme, background))
+                    .with_color(internal_colors::text_main(theme, background))
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
                     .finish(),
@@ -588,7 +589,7 @@ impl UsagePopoverView {
                     appearance.ui_font_family(),
                     font_size,
                 )
-                .with_color(blended_colors::text_sub(theme, background))
+                .with_color(internal_colors::text_sub(theme, background))
                 .finish(),
             );
         }
@@ -613,7 +614,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
         let value = self.maybe_with_tooltip(
             format!("value:model:{}", row.key.hover_key()),
@@ -660,7 +661,7 @@ impl UsagePopoverView {
                     appearance.ui_font_family(),
                     font_size,
                 )
-                .with_color(blended_colors::text_disabled(theme, background))
+                .with_color(internal_colors::text_disabled(theme, background))
                 .finish(),
             };
             // Extra right padding keeps the breakdown's values clear of the
@@ -776,13 +777,13 @@ impl UsagePopoverView {
         let background = theme.surface_2();
         let font_size = appearance.ui_font_size();
         let value_element = Text::new(value, appearance.ui_font_family(), font_size)
-            .with_color(blended_colors::text_main(theme, background))
+            .with_color(internal_colors::text_main(theme, background))
             .finish();
         let value_element = self.maybe_with_tooltip(key, value_element, tooltip_text);
         space_between_row()
             .with_child(
                 Text::new(label.to_string(), appearance.ui_font_family(), font_size)
-                    .with_color(blended_colors::text_sub(theme, background))
+                    .with_color(internal_colors::text_sub(theme, background))
                     .finish(),
             )
             .with_child(value_element)
@@ -1567,7 +1568,7 @@ fn render_tooltip_box(text: String, appearance: &Appearance) -> Box<dyn Element>
     let bg = ColorU::new(surface.r, surface.g, surface.b, 255);
     Container::new(
         Text::new(text, appearance.ui_font_family(), appearance.ui_font_size())
-            .with_color(blended_colors::text_main(theme, bg))
+            .with_color(internal_colors::text_main(theme, bg))
             .with_selectable(false)
             .finish(),
     )
@@ -1763,12 +1764,12 @@ fn render_label_value_row(label: &str, value: String, appearance: &Appearance) -
     space_between_row()
         .with_child(
             Text::new(label.to_string(), appearance.ui_font_family(), font_size)
-                .with_color(blended_colors::text_sub(theme, background))
+                .with_color(internal_colors::text_sub(theme, background))
                 .finish(),
         )
         .with_child(
             Text::new(value, appearance.ui_font_family(), font_size)
-                .with_color(blended_colors::text_main(theme, background))
+                .with_color(internal_colors::text_main(theme, background))
                 .finish(),
         )
         .finish()
@@ -1789,7 +1790,7 @@ fn render_diffs_row(
                 appearance.ui_font_family(),
                 font_size,
             )
-            .with_color(blended_colors::text_sub(theme, background))
+            .with_color(internal_colors::text_sub(theme, background))
             .finish(),
         )
         .with_child(

@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, Result};
 use command::Stdio;
 use command::r#async::Command;
@@ -43,7 +44,6 @@ use warpui::r#async::FutureExt as _;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{
     AIClient, InitialSnapshotToken, SnapshotUploadFileInfo as AiSnapshotUploadFileInfo,
     UploadLocalHandoffSnapshotRequest,

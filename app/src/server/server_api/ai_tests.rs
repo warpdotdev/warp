@@ -1,4 +1,7 @@
+use ai_types::AmbientAgentTaskId;
 use chrono::{TimeZone, Utc};
+use cloud_object_models::NotebookId;
+use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use itertools::Itertools;
 use mockito::{Matcher, Mock, Server};
@@ -13,7 +16,7 @@ use warp_server_client::base_client::{
 use super::super::ServerApi;
 use super::{
     AIClient, AgentMessageHeader, AgentRunEvent, AgentRunEventKind, AgentSource,
-    AmbientAgentTaskId, AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
+    AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
     CONNECTED_SELF_HOSTED_WORKERS_PATH, ConnectedSelfHostedWorker, CreateAgentRequest,
     ExecutionLocation, ForkConversationResponse, ListConnectedSelfHostedWorkersResponse,
     ListRunsResponse, PrepareAttachmentUploadsResponse, ReadAgentMessageResponse,
@@ -22,8 +25,6 @@ use super::{
     agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
     build_run_followup_url, is_unknown_git_credential_schema_error,
 };
-use crate::notebooks::NotebookId;
-use crate::server::ids::ServerId;
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
@@ -288,7 +289,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
 
 #[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
-    let _feature = crate::features::FeatureFlag::SessionAgentMessages.override_enabled(true);
+    let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
         response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =

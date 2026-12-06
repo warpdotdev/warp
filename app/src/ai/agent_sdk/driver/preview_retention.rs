@@ -2,12 +2,12 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use warp_core::features::FeatureFlag;
+use ai_types::AmbientAgentTaskId;
+use warp_features::FeatureFlag;
 use warp_isolation_platform::IsolationPlatformType;
 use warpui::r#async::executor::Background;
 use warpui::r#async::{BoxFuture, FutureExt as _, Timer};
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{AIClient, ListRunPreviewsResponse};
 
 const PREVIEW_CHECK_TIMEOUT: Duration = Duration::from_secs(5);

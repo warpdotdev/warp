@@ -4,12 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ai::agent::action::FileEdit;
+use ai::agent::action::{AIAgentActionType, FileEdit};
 use ai::hooks::{
     DispatchOutcome, HookBoundary, HookExecutionHost, HookNotice, HookNoticeKind,
     HookPermissionPolicy, MergedEffects, PermissionDecision, PermissionFloors, RunFacts,
     WarpPermissionResult,
 };
+use ai::paths::host_native_absolute_path;
+use ai_types::{AIAgentActionId, AIConversationId};
+use cloud_object_models::ActionPermission;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warp_util::path::ShellFamily;
@@ -17,17 +20,14 @@ use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_tool_pre};
 use super::{HookRuntime, report_denial};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::permissions::{
     CommandExecutionPermission, CommandExecutionPermissionDeniedReason, FileWritePermission,
     FileWritePermissionDeniedReason,
 };
-use crate::ai::execution_profiles::ActionPermission;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::TemplatableMCPServerManager;
-use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamScope;
 

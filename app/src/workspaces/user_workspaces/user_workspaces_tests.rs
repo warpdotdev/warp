@@ -2,9 +2,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, CloudWorkflow, CloudWorkflowModel,
+    Workflow,
+};
+use cloud_objects::cloud_object::CloudObjectGuest;
+use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, UserKind};
+use cloud_objects::ids::ClientId;
 use mockall::Sequence;
 use regex::Regex;
 use settings::{PrivatePreferences, PublicPreferences};
+use warp_features::FeatureFlag;
 use warp_graphql::billing::{
     BillingMetadata as GqlBillingMetadata, BonusGrantsInfo as GqlBonusGrantsInfo,
     ChargeUnit as GqlChargeUnit, CustomerType as GqlCustomerType,
@@ -56,28 +65,20 @@ use warpui_extras::user_preferences;
 
 use super::*;
 use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::llms::{
-    AvailableLLMs, LLMInfo, LLMModelHost, LLMProvider, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
+    AvailableLLMs, LLMInfo, LLMModelHost, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
 };
 use crate::auth::AuthManager;
+use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObject, CloudObjectGuest};
-use crate::drive::sharing::{SharingAccessLevel, Subject, UserKind};
-use crate::features::FeatureFlag;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ClientId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::{MockTeamClient, TeamClient};
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{
-    AISettings, AgentModeCommandExecutionPredicate, CodeSettings, FocusedTerminalInfo,
-};
+use crate::settings::{AISettings, CodeSettings, FocusedTerminalInfo};
 use crate::system::SystemStats;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel};
 use crate::workspaces::gql_convert::{
     PLACEHOLDER_WORKSPACE_UID, workspaces_metadata_response_from_gql,
 };

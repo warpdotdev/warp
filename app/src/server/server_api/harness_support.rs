@@ -21,11 +21,13 @@ use warp_server_client::PresignedDownloadResponse;
 
 #[path = "harness_usage/publication.rs"]
 mod publication;
+use ai_types::AmbientAgentTaskId;
 pub use publication::HarnessUsageCapability;
 #[cfg(test)]
 use publication::parse_harness_usage_retry_after;
 #[cfg(not(target_family = "wasm"))]
 pub use publication::{HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus};
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 
 use super::ServerApi;
 #[cfg(feature = "local_fs")]
@@ -34,9 +36,7 @@ pub use super::presigned_upload::UploadBody;
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 
 /// A presigned upload target returned by the server.
 #[serde_with::serde_as]

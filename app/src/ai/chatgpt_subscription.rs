@@ -6,9 +6,9 @@ use settings::Setting as _;
 use url::Url;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::settings::AISettings;
 

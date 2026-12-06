@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-pub use virtual_fs::{Dirs, Stub, VirtualFS};
+use virtual_fs::Dirs;
 
 pub trait WarpDirs {
     #[allow(dead_code)]

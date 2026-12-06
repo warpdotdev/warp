@@ -1,12 +1,13 @@
+use cloud_objects::cloud_object::CloudObjectMetadata;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 
 use super::{WarpDriveItem, WarpDriveItemId};
-use crate::appearance::Appearance;
-use crate::cloud_object::{CloudObjectMetadata, Space};
+use crate::cloud_object::Space;
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
-use crate::themes::theme::Fill;
 
 #[derive(Clone)]
 pub struct WarpDriveSpace {

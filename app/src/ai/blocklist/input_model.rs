@@ -10,14 +10,14 @@ use std::sync::Arc;
 use chrono::{DateTime, Local};
 use futures::stream::AbortHandle;
 use input_classifier::util::{is_agent_follow_up_input, is_one_off_natural_language_word};
-pub use input_classifier::{InputClassifierDecisionSource, InputType};
+use input_classifier::{InputClassifierDecisionSource, InputType};
 use instant::Instant;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::{InputMode, InputType as ProtocolInputType};
 use settings::Setting as _;
 use warp_completer::completer::CompletionContext;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 /// The source of the final input type decision applied to the user input.
@@ -93,6 +93,8 @@ impl From<InputClassifierDecisionSource> for InputTypeAutoDetectionSource {
     }
 }
 
+use warp_completer::ParsedTokensSnapshot;
+use warp_core::SessionId;
 use warp_errors::report_if_error;
 
 use super::ConversationSelectionHandle;
@@ -104,9 +106,7 @@ use crate::settings::{AISettings, AISettingsChangedEvent, InputBoxType, InputSet
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
-use crate::terminal::input::decorations::ParsedTokensSnapshot;
 use crate::terminal::model::rich_content::RichContentType;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::{History, TerminalModel};
 
 /// Cutoff score for deciding an user input matches a history command entry.

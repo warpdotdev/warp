@@ -5,6 +5,13 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::channel::ChannelState;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_graphql::billing::{
+    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
+    AiCreditsUsageSource,
+};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DropShadow,
     Empty, Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -16,19 +23,15 @@ use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use crate::ai::AIRequestUsageModel;
-use crate::auth::AuthStateProvider;
 use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
     BarSegment, BillingUsageMouseStates, ROW_BORDER_RADIUS, ROW_BORDER_WIDTH, TOOLTIP_GAP,
     aggregate_segments, cost_type_color, format_credits, format_usage_cost,
     render_breakdown_tooltip, render_section_subheader,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    AiCreditsUsageSource, BillingCycleUsageEntry, ChargeUnit, UsageVisibility,
-    UsageVisibilityGranularity, WorkspaceMember,
+    BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
+    WorkspaceMember,
 };
 
 const BAR_HEIGHT: f32 = 8.;
@@ -480,7 +483,7 @@ fn render_row_card(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let card_bg = theme.background().into_solid();
-    let main = blended_colors::text_main(theme, card_bg);
+    let main = internal_colors::text_main(theme, card_bg);
     let is_former_member = !row.is_current_team_member;
     let is_dimmed = is_former_member || row.is_disabled;
 
@@ -747,8 +750,8 @@ fn render_source_filter_toggle(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let bg = theme.surface_1();
-    let main = blended_colors::text_main(theme, bg);
-    let sub = blended_colors::text_sub(theme, bg);
+    let main = internal_colors::text_main(theme, bg);
+    let sub = internal_colors::text_sub(theme, bg);
 
     let options: [(SourceFilter, MouseStateHandle); 3] = [
         (SourceFilter::All, mouse_states.filter_all.clone()),

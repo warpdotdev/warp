@@ -1,27 +1,27 @@
 use std::sync::Arc;
 
+use ::remote_server::manager::RemoteServerManager;
 use async_channel::Receiver;
+use warp_core::SessionId;
+use warp_features::FeatureFlag;
+use warp_terminal::event::{ExecutedExecutorCommandEvent, ExitReason, ObservedExitStatus};
+use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::{BlockId, ansi};
+use warp_terminal::shell::ShellType;
+use warp_terminal::{ClipboardType, ImageProtocol};
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::event::{BootstrappedEvent, SshLoginStatus};
-use super::model::ansi;
-use super::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
-use super::model::block::BlockId;
-use super::model::completions::ShellCompletion;
 use super::model::lifecycle::LifecycleTelemetryEvent;
-use super::model::session::{IsSSHWrapperSession, SessionId, SessionInfo};
-use super::model::terminal_model::{CommandType, ExitReason, HandlerEvent};
-use crate::features::FeatureFlag;
-use crate::remote_server::manager::RemoteServerManager;
-use crate::server::telemetry::ImageProtocol;
-use crate::terminal::ClipboardType;
+use super::model::session::{IsSSHWrapperSession, SessionInfo};
+use super::model::terminal_model::{CommandType, HandlerEvent};
 use crate::terminal::event::{
     AfterBlockCompletedEvent, BlockCompletedEvent, BlockMetadataReceivedEvent,
-    BlockWorkingDirectoryUpdatedEvent, Event, ExecutedExecutorCommandEvent, InitSubshellEvent,
-    ObservedExitStatus, SourcedRcFileInSubshellEvent, TerminalMode,
+    BlockWorkingDirectoryUpdatedEvent, Event, InitSubshellEvent, SourcedRcFileInSubshellEvent,
+    TerminalMode,
 };
 use crate::terminal::model::session::Sessions;
-use crate::terminal::shell::ShellType;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SshRemoteServerSupport {
     Enabled,
@@ -291,7 +291,7 @@ impl ModelEventDispatcher {
             }
             Event::ExitShell { session_id } => ModelEvent::ExitShell { session_id },
             Event::LifecycleRecovery(record) => {
-                crate::send_telemetry_from_ctx!(LifecycleTelemetryEvent::Recovery(record), ctx);
+                warp_core::send_telemetry_from_ctx!(LifecycleTelemetryEvent::Recovery(record), ctx);
                 return;
             }
             _ => return,

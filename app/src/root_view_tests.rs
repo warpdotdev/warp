@@ -4,8 +4,10 @@ use onboarding::{
     UICustomizationSettings,
 };
 use session_sharing_protocol::common::SessionId;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::user_preferences::GetUserPreferences as _;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -19,8 +21,6 @@ use super::{
     refresh_pending_onboarding_choices, requires_post_onboarding_login,
 };
 use crate::GlobalResourceHandles;
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::login_slide::{LoginSlideSource, LoginSlideView};
 use crate::server::server_api::ServerApiProvider;

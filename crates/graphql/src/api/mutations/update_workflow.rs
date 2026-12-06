@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::object::ObjectUpdateSuccess;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
 use crate::scalars::Time;
-use crate::schema;
 use crate::workflow::Workflow;
 
 #[derive(cynic::QueryVariables, Debug)]

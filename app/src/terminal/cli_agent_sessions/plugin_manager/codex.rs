@@ -5,14 +5,14 @@ use std::{env, fs, io};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
 use super::{
     CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
     compare_versions, run_cli_command_logged,
 };
-use crate::features::FeatureFlag;
 use crate::terminal::model::session::LocalCommandExecutor;
-use crate::terminal::shell::ShellType;
 
 const PLUGIN_NAME: &str = "warp";
 const PLUGIN_KEY: &str = "warp@codex-warp";

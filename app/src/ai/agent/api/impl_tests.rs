@@ -1,6 +1,7 @@
-use warp_core::HostId;
-use warp_core::features::FeatureFlag;
+use ai::llm_id::LLMId;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
+use warp_util::host_id::HostId;
 
 use super::{
     api_keys_with_warp_credit_fallback_setting, get_supported_cli_agent_tools, get_supported_tools,
@@ -8,7 +9,6 @@ use super::{
 };
 use crate::ai::agent::api::RequestParams;
 use crate::ai::blocklist::SessionContext;
-use crate::ai::llms::LLMId;
 use crate::terminal::model::session::SessionType;
 
 fn request_params_with_ask_user_question_enabled(ask_user_question_enabled: bool) -> RequestParams {

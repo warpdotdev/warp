@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use warp_terminal::model::BlockIndex;
+use warp_terminal::shell::ShellType;
 use warpui::integration::{AssertionOutcome, TestStep};
 use warpui::{Event, SingletonEntity, async_assert};
 
@@ -28,8 +30,6 @@ use crate::integration_testing::view_getters::{
 };
 use crate::settings::PrivacySettings;
 use crate::terminal::input::InputSuggestionsMode;
-use crate::terminal::model::terminal_model::BlockIndex;
-use crate::terminal::shell::ShellType;
 
 pub fn wait_until_bootstrapped_single_pane_for_tab(tab_index: usize) -> TestStep {
     wait_until_bootstrapped_pane(tab_index, 0)

@@ -14,6 +14,7 @@ use futures::task::LocalSpawnExt as _;
 use http::StatusCode;
 use mcp::refreshable_headers::{RefreshableHeaders, RejectionHandler};
 use uuid::Uuid;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
@@ -21,7 +22,6 @@ use warp_graphql::response_context::ResponseContext;
 use warp_server_client::graphql_helpers::AUTH_REJECTED_MESSAGE;
 
 use super::*;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::managed_mcp::{
     ManagedMcpClientConfigRejected, MockManagedMcpClient,
 };

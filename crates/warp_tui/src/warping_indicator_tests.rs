@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use warp::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 use warpui_core::App;
 use warpui_core::elements::shimmer_math::ShimmerConfig;
 use warpui_core::elements::tui::{Color, TuiBufferExt, TuiElement, TuiRect, TuiText};

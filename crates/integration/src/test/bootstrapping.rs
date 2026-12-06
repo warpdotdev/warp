@@ -25,8 +25,8 @@ use warp::integration_testing::view_getters::{
     single_input_view_for_tab, single_terminal_view_for_tab,
 };
 use warp::terminal::session_settings::HonorPS1;
-use warp::terminal::shell::{self, ShellType};
 use warp::workspace::Workspace;
+use warp_terminal::shell::{self, ShellType};
 use warpui_core::clipboard::ClipboardContent;
 use warpui_core::integration::{AssertionCallback, TestStep};
 use warpui_core::{ViewHandle, async_assert, async_assert_eq};

@@ -1,32 +1,35 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use ai::agent::action::{AIAgentActionType, SearchCodebaseRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, SearchCodebaseFailureReason, SearchCodebaseResult,
+};
+use ai_types::AIAgentActionId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use itertools::Itertools;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
     describe_failed_files, read_local_file_context,
 };
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    SearchCodebaseFailureReason, SearchCodebaseRequest, SearchCodebaseResult,
-};
+use crate::TelemetryEvent;
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::execute::get_server_output_id;
 use crate::ai::blocklist::{BlocklistAIPermissions, SessionContext};
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent, GetRelevantFilesControllerResult,
     GetRelevantFilesError, GetRelevantFilesRequestTarget,
 };
-use crate::features::FeatureFlag;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
 
 pub struct SearchCodebaseExecutor {
     active_session: ModelHandle<ActiveSession>,

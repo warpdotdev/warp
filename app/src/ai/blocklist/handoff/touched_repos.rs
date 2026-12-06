@@ -21,6 +21,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use cloud_object_models::{CloudAmbientAgentEnvironment, GithubRepo};
+use cloud_objects::ids::SyncId;
 use command::Stdio;
 use command::r#async::Command;
 use futures::future::join_all;
@@ -30,12 +33,9 @@ use warpui::AppContext;
 use warpui::r#async::FutureExt as _;
 
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{AIAgentAction, AIAgentActionType, AIAgentOutputMessageType};
-use crate::ai::cloud_environments::{
-    CloudAmbientAgentEnvironment, GithubRepo, sort_environments_by_recency,
-};
+use crate::ai::agent::{AIAgentAction, AIAgentOutputMessageType};
+use crate::ai::cloud_environments::sort_environments_by_recency;
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::server::ids::SyncId;
 
 /// Cap on how many of the conversation's action results we scan for paths,
 /// counted from most-recent backwards. Conversations with more than this many

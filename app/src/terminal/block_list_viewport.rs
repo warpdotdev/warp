@@ -5,7 +5,10 @@ use std::sync::MutexGuard;
 use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use sum_tree::{Cursor, SeekBias};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::index::Point as IndexPoint;
+use warp_terminal::model::selection::SelectionPoint;
 use warpui::elements::ClippedScrollStateHandle;
 use warpui::units::{IntoLines, IntoPixels, Lines, Pixels};
 use warpui::{AppContext, ModelHandle};
@@ -18,8 +21,7 @@ use super::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, BlockListPoint, SelectionRange,
     TotalIndex,
 };
-use super::model::selection::SelectionPoint;
-use super::model::terminal_model::{BlockIndex, BlockSortDirection, WithinBlock};
+use super::model::terminal_model::{BlockSortDirection, WithinBlock};
 use super::view::BlockVisibilityMode;
 use super::{
     HEIGHT_FUDGE_FACTOR_LINES, SizeInfo, height_in_range_approx, heights_approx_gt,
@@ -27,7 +29,6 @@ use super::{
 };
 use crate::terminal::input::inline_menu::InlineMenuPositioner;
 use crate::terminal::model::blocks::RichContentItem;
-use crate::terminal::model::index::Point as IndexPoint;
 
 /// Wraps a scroll position for the purposes of centralizing update logic.
 pub struct ScrollState {

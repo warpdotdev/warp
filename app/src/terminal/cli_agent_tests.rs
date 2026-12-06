@@ -3,9 +3,12 @@ use std::sync::Arc;
 
 use ai::skills::SkillProvider;
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use pathfinder_color::ColorU;
 use smol_str::SmolStr;
+use warp_core::ui::icons::Icon;
 use warp_editor::render::model::LineCount;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::EscapeChar;
 use warpui::App;
 
@@ -14,15 +17,12 @@ use super::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::ai::agent::{AgentReviewCommentBatch, DiffSetHunk};
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code_review::comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentOrigin, LineDiffContent,
 };
-use crate::server::ids::ServerId;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
-use crate::ui_components::icons::Icon;
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;

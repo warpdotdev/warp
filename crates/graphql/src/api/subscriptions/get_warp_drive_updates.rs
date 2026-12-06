@@ -1,8 +1,9 @@
+use warp_graphql_schema::schema;
+
 use crate::object::{CloudObject, ObjectMetadata};
 use crate::object_actions::ObjectActionHistory;
 use crate::object_permissions::ObjectPermissions;
 use crate::scalars::Time;
-use crate::schema;
 use crate::user::PublicUserProfile;
 
 #[derive(cynic::QueryFragment, Debug)]

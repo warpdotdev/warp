@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use ::preview_proxy::{PortSource, PreviewRecord, Proxy};
+use ai_types::AmbientAgentTaskId;
 use anyhow::Context as _;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{AIClient, ListRunPreviewsResponse};
 
 pub(super) struct Manager {

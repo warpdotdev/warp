@@ -3,10 +3,8 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use warp_core::features::FeatureFlag;
-pub use warp_util::file_type::{
-    is_binary_file, is_file_content_binary, is_jupyter_notebook_file, is_markdown_file,
-};
+use warp_features::FeatureFlag;
+use warp_util::file_type::{is_binary_file, is_jupyter_notebook_file, is_markdown_file};
 
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::{Editor, EditorSettings, settings::EditorChoice};

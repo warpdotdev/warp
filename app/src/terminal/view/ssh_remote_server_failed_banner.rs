@@ -2,6 +2,8 @@
 //! We fall back to the existing Warpification behavior and display this banner so the user knows why advanced features are unavailable.
 
 use remote_server::transport::UserFacingError;
+use warp_core::SessionId;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
@@ -12,8 +14,6 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::Appearance;
-use crate::terminal::model::session::SessionId;
-use crate::ui_components::icons::Icon;
 
 const BANNER_TITLE: &str = "Couldn't connect to the Warp SSH extension";
 

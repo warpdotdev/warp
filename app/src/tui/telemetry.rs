@@ -2,9 +2,9 @@ use instant::Instant;
 use serde_json::{Value, json};
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
+use warp_server_client::auth::UserAuthenticationError;
 
 use super::TuiLoginPhase;
-use crate::server::server_api::auth::UserAuthenticationError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AuthenticationEntrypoint {

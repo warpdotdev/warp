@@ -3,44 +3,44 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::Setting as _;
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::NaiveDate;
 use instant::Instant;
 use string_offset::CharOffset;
 use tempfile::TempDir;
-use warp::appearance::Appearance;
 #[cfg(feature = "voice_input")]
 use warp::settings::TuiVoiceSettings;
 use warp::settings::{
     AISettings, SettingsFileError, TuiStatuslineConfig, TuiStatuslineItem, TuiTheme,
     TuiThemeSettings, TuiUsageDisplayMode, TuiVoiceInputHoldKey, TuiZeroStateObject,
 };
-use warp::terminal::model::ansi::{Handler, InputBufferValue, Mode};
 use warp::terminal::model::session::SessionInfo;
 use warp::terminal::model::session::command_executor::LocalCommandExecutor;
-use warp::terminal::shell::ShellType;
 use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentExchangeId, AIAgentInput,
-    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo, AIAgentTodoList,
-    AIBlockModel, AIBlockOutputStatus, AIConversationAutoexecuteMode, AIConversationId,
-    AIRequestType, AgentViewEntryOrigin, AskUserQuestionItem, AskUserQuestionOption,
-    AskUserQuestionType, BlockPadding, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
-    ChargeUnit, ConversationStatus, ConversationUsageTotals, Harness, InputTypeAutoDetectionSource,
-    LLMId, LLMPreferences, LinkedWorkflowData, LongRunningCommandControlState, MessageId,
-    OutputStatusUpdateCallback, ParsedSlashCommandInput, PtyIntent, PtyIntentEvent,
-    ResolvedTeamScope, ServerOutputId, Session, Shared, SizeInfo, SizeUpdate,
-    SlashCommandDataSource as _, SlashCommandKind, TaskId, TranscriptScope, TuiMcpAction,
-    TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers, TuiUpArrowHistoryItemKind,
-    UserTakeOverReason, UserWorkspaces, WarpConfig, WarpConfigUpdateEvent,
-    export_conversation_markdown, forkable_tui_conversation_for_test, queue_tui_permission_action,
-    register_tui_session_view_test_singletons, set_tui_default_team_admin_for_test,
-    set_tui_workspace_teams_for_test, slash_commands,
+    AIAgentAction, AIAgentActionType, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
+    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo, AIAgentTodoList, AIBlockModel,
+    AIBlockOutputStatus, AIConversationAutoexecuteMode, AIRequestType, AgentViewEntryOrigin,
+    AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType, BlockPadding,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ChargeUnit, ConversationStatus,
+    ConversationUsageTotals, Harness, InputTypeAutoDetectionSource, LLMId, LLMPreferences,
+    LinkedWorkflowData, LongRunningCommandControlState, MessageId, OutputStatusUpdateCallback,
+    ParsedSlashCommandInput, PtyIntent, PtyIntentEvent, ResolvedTeamScope, ServerOutputId, Session,
+    Shared, SizeInfo, SizeUpdate, SlashCommandDataSource as _, SlashCommandKind, TranscriptScope,
+    TuiMcpAction, TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers,
+    TuiUpArrowHistoryItemKind, UserTakeOverReason, UserWorkspaces, WarpConfig,
+    WarpConfigUpdateEvent, export_conversation_markdown, forkable_tui_conversation_for_test,
+    queue_tui_permission_action, register_tui_session_view_test_singletons,
+    set_tui_default_team_admin_for_test, set_tui_workspace_teams_for_test, slash_commands,
 };
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
-use warp_core::settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::{Handler, InputBufferValue, Mode};
+use warp_terminal::shell::ShellType;
 use warpui::platform::WindowStyle;
 use warpui::{
     AddWindowOptions, EntityIdMap, ModelHandle, ReadModel, SingletonEntity, UpdateModel, ViewHandle,
@@ -3125,7 +3125,7 @@ fn empty_typeahead_event_leaves_the_tui_input_unchanged() {
 #[test]
 fn nld_slash_command_toggles_and_reports_its_effects() {
     App::test((), |mut app| async move {
-        let _agent_mode = warp_core::features::FeatureFlag::AgentMode.override_enabled(true);
+        let _agent_mode = warp_features::FeatureFlag::AgentMode.override_enabled(true);
         let fixture = focus_test_fixture(&mut app);
         let (view, _) = add_focus_test_session(&mut app, &fixture, true);
         flush_events();

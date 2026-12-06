@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
-pub use secret_redaction::{
-    SECRET_REDACTION_REPLACEMENT_CHARACTER, find_secrets_in_text, find_secrets_in_text_with_levels,
+use secret_redaction::{
+    SECRET_REDACTION_REPLACEMENT_CHARACTER, SecretLevel, find_secrets_in_text_with_levels,
 };
 use similar::DiffableStr;
 use string_offset::StringRange;
@@ -11,7 +11,6 @@ use warpui::platform::Cursor;
 
 use super::{AIBlockAction, TextLocation};
 use crate::ai::agent::{AIAgentOutput, AIAgentTextSection, AgentOutputText};
-use crate::terminal::model::secrets::SecretLevel;
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct SecretLocation {
