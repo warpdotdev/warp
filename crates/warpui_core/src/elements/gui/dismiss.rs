@@ -108,7 +108,7 @@ impl Element for Dismiss {
             _ => {}
         };
 
-        if self.prevent_interaction_with_other_elements
+        self.prevent_interaction_with_other_elements
             && event_at_z_index.is_some()
             && matches!(
                 event.raw_event(),
@@ -121,11 +121,6 @@ impl Element for Dismiss {
                     | Event::ForwardMouseDown { .. }
                     | Event::MouseMoved { .. }
             )
-        {
-            return true;
-        }
-
-        false
     }
 
     fn size(&self) -> Option<Vector2F> {

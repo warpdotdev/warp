@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, SingletonEntity, TypedActionView, ViewHandle,
@@ -12,7 +13,7 @@ use super::{
 };
 use crate::BlocklistAIHistoryModel;
 use crate::ai::active_agent_views_model::{ActiveAgentViewsModel, ConversationOrTaskId};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::ambient_agents::telemetry::CloudAgentTelemetryEvent;
 use crate::ai::blocklist::orchestration_topology::has_local_orchestrated_children;
 use crate::ai::llms::LLMPreferences;

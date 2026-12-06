@@ -12,12 +12,14 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::{
-    ReadShellCommandOutputResult, RequestCommandOutputResult,
-    TransferShellCommandControlToUserResult, WriteToLongRunningShellCommandResult,
+    AIAgentActionResultType, ReadShellCommandOutputResult, RequestCommandOutputResult,
+    RunAgentsResult, TransferShellCommandControlToUserResult, WriteToLongRunningShellCommandResult,
 };
 #[cfg(test)]
 use ai::hooks::HookEnvelope;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local};
 use warp_core::command::ExitCode;
 use warp_terminal::model::BlockId;
@@ -25,17 +27,14 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_tool_failure, envelope_for_tool_result};
 use super::{HookRuntime, executes_tool_calls_locally};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, CancellationReason, RunAgentsResult,
-};
+use crate::ai::agent::{AIAgentAction, CancellationReason};
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// What the funnel recorded about one terminal result, kept so tests can count calls per path.
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ObservedTerminalResult {
-    pub action_id: crate::ai::agent::AIAgentActionId,
+    pub action_id: ai_types::AIAgentActionId,
     pub boundary: ai::hooks::HookBoundary,
 }
 

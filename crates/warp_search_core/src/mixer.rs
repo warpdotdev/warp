@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use futures_util::stream::AbortHandle;
 use itertools::Itertools;
 use warp_core::r#async::debounce;
-use warpui_core::r#async::Timer;
+use warpui_core::r#async::{BoxFuture, Timer};
 use warpui_core::{Action, AppContext, Entity, ModelContext};
 
 use super::data_source::{Query, QueryFilter, QueryResult};
@@ -21,8 +21,6 @@ use super::data_source::{Query, QueryFilter, QueryResult};
 /// sources (e.g. command palette file search), but we still want to show something quickly
 /// if an async source is slow.
 const INITIAL_RESULTS_TIMEOUT: Duration = Duration::from_millis(500);
-
-pub use warpui_core::r#async::BoxFuture;
 
 /// A structure that combines results from various data sources to produce a
 /// single, ordered, heterogeneous list of search results.

@@ -7,23 +7,25 @@ use std::fmt::Write;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai::agent::action::FileEdit;
 use ai::diff_validation::{
     AIRequestedCodeDiff, DiffDelta, DiffMatchFailure, DiffMatchFailures, DiffType, ParsedDiff,
     SearchAndReplace, V4AHunk, fuzzy_match_diffs, fuzzy_match_v4a_diffs,
 };
+use ai::paths::host_native_absolute_path;
 use itertools::Itertools;
 use vec1::Vec1;
+use warp_core::{safe_debug, safe_warn};
+use warp_server_auth::auth_state::AuthState;
 use warpui::r#async::executor::Background;
 
 use super::telemetry::{
     DiffInvalidFileEvent, DiffMatchFailedEvent, MissingLineNumbersEvent,
     RequestFileEditsTelemetryEvent, V4AMatchFinishedEvent, V4AMatchOutcomes,
 };
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
-use crate::ai::paths::host_native_absolute_path;
-use crate::auth::auth_state::AuthState;
-use crate::{safe_debug, safe_warn, send_telemetry_on_executor};
+use crate::send_telemetry_on_executor;
 
 /// Result of reading a file from disk or a remote server.
 ///

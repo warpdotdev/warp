@@ -50,7 +50,6 @@ handlebars = { path = "crates/handlebars" }
 http_client = { path = "crates/http_client" }
 http_server = { path = "crates/http_server" }
 input_classifier = { path = "crates/input_classifier" }
-integration = { path = "crates/integration" }
 ipc = { path = "crates/ipc" }
 ipynb_parser = { path = "crates/ipynb_parser" }
 jsonrpc = { path = "crates/jsonrpc" }
@@ -140,7 +139,7 @@ bytes = { version = "1.11.1", features = ["serde"] }
 command-corrections = { git = "https://github.com/warpdotdev/command-corrections.git", rev = "eae08c8c51d9bc9741fcb17eef2c21f696aebbeb" }
 core-foundation = "0.10.1"
 concat-idents = "1.1.4"
-cfg_aliases = "0.2.1"
+cfg_aliases = "0.2.2"
 cfg-if = "1.0.0"
 chrono = { version = "0.4.38", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"] }
@@ -428,7 +427,6 @@ winreg = "0.55.0"
 typed-path = "0.10.0"
 streaming-iterator = "0.1.0"
 derivative = "2.2.0"
-parquet = { version = "55.0.0", features = ["arrow"] }
 rmcp = { version = "3.5" }
 
 [profile.release]

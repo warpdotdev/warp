@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use ordered_float::OrderedFloat;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
 
 use crate::model::block::BlockId;
-use crate::model::session::SessionId;
 
 /// Indicates that the following JSON-encoded message is hex-encoded for Warp's lifecycle hooks.
 /// In DCS, it is used as the final char in the DCS start sequence.

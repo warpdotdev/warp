@@ -1,7 +1,9 @@
+use ai_types::AmbientAgentTaskId;
 use settings::Setting;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, Hoverable, MainAxisSize, MouseStateHandle,
     ParentElement, Shrinkable, Text,
@@ -18,14 +20,12 @@ use warpui::{
 use super::super::{AmbientAgentViewModelEvent, Status};
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::{CloudAgentTelemetryEvent, CloudModeEntryPoint};
 use crate::ai::blocklist::agent_view::{AgentViewEntryOrigin, render_block_container};
 use crate::pane_group::pane::{PaneConfiguration, PaneConfigurationEvent, PaneStack};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::terminal::{BlockListSettings, TerminalManager, TerminalView};
 use crate::ui_components::agent_icon::terminal_view_agent_icon_variant;
-use crate::ui_components::blended_colors;
 use crate::ui_components::icon_with_status::{IconWithStatusVariant, render_icon_with_status};
 const DEFAULT_CLOUD_AGENT_TITLE: &str = "New cloud agent";
 
@@ -279,7 +279,7 @@ impl View for AmbientAgentEntryBlock {
                         appearance.ui_font_family(),
                         appearance.ui_font_size(),
                     )
-                    .with_color(blended_colors::text_sub(theme, theme.background()))
+                    .with_color(internal_colors::text_sub(theme, theme.background()))
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
                     .finish(),
@@ -317,9 +317,9 @@ impl View for AmbientAgentEntryBlock {
 
         Hoverable::new(self.state_handles.block.clone(), move |hoverable_state| {
             let background = if hoverable_state.is_hovered() {
-                blended_colors::fg_overlay_2(appearance.theme())
+                internal_colors::fg_overlay_2(appearance.theme())
             } else {
-                blended_colors::fg_overlay_1(appearance.theme())
+                internal_colors::fg_overlay_1(appearance.theme())
             };
             render_block_container(
                 AgentViewEntryOrigin::CloudAgent,

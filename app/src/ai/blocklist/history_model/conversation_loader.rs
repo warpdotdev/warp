@@ -5,10 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use itertools::Itertools as _;
-use persistence::model::AgentConversationRecord;
-use warp_core::features::FeatureFlag;
+use persistence::model::{
+    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
+};
+use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
 use super::{
@@ -20,13 +23,10 @@ use crate::ai::agent::api::convert_conversation::{
     RestorationMode, convert_conversation_data_to_ai_conversation,
 };
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ServerAIConversationMetadata,
+    AIAgentHarness, AIConversation, ServerAIConversationMetadata,
 };
 #[cfg(feature = "local_fs")]
 use crate::persistence::agent::read_agent_conversation_by_id;
-use crate::persistence::model::{
-    AgentConversation, AgentConversationData, AgentConversationSummary,
-};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::terminal::model::block::SerializedBlock;

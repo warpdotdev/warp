@@ -3,27 +3,23 @@ use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 use std::time::Duration;
 
+use cloud_objects::ids::SyncId;
 use instant::Instant;
-pub use remote_server::setup::RemoteServerSetupState;
-pub use warp_terminal::event::{
-    ExecutedExecutorCommandEvent, ObservedExitStatus, ParseGeneratorOutputError,
-};
+use warp_core::SessionId;
+use warp_terminal::event::{ExecutedExecutorCommandEvent, ExitReason, ObservedExitStatus};
+use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::{BlockId, BlockIndex};
+use warp_terminal::shell::ShellType;
+use warp_terminal::{ClipboardType, ImageProtocol};
 use warp_util::lazy::Lazy;
 
 use super::history::HistoryEntry;
-use super::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
-use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleRecoveryRecord;
-use super::model::session::{SessionId, SessionInfo};
-use super::model::terminal_model::{BlockIndex, ExitReason};
-use crate::server::ids::SyncId;
-use crate::server::telemetry::ImageProtocol;
-use crate::terminal::ClipboardType;
+use super::model::session::SessionInfo;
 use crate::terminal::model::block::{BlockMetadata, SerializedBlock};
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::completions::ShellCompletion;
 use crate::terminal::model::terminal_model::HandlerEvent;
-use crate::terminal::shell::ShellType;
 
 #[derive(Clone)]
 /// Events sent to the main thread by the terminal model & event loop.

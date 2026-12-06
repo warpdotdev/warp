@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 
+use cloud_object_models::{TemplatableMCPServer, TemplateVariable};
 use markdown_parser::parse_markdown;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Align, Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Flex, FormattedTextElement, HighlightedHyperlink, Hoverable, MainAxisAlignment,
@@ -17,9 +20,8 @@ use warpui::{
     ViewHandle,
 };
 
+use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::templatable_installation::{VariableType, VariableValue};
-use crate::ai::mcp::{TemplatableMCPServer, TemplatableMCPServerManager, TemplateVariable};
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
 use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_BUTTON_GAP, INSTALLATION_MODAL_BUTTON_PADDING,
@@ -27,7 +29,6 @@ use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_PADDING, INSTALLATION_MODAL_TITLE_VERTICAL_SPACING,
 };
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::blended_colors;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
@@ -245,7 +246,7 @@ impl InstallationModalBody {
                 font_weight: Some(Weight::Bold),
                 background: Some(appearance.theme().background().into()),
                 font_size: Some(20.),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -388,7 +389,7 @@ impl InstallationModalBody {
                                     .with_style(UiComponentStyles {
                                         padding: Some(INSTALLATION_MODAL_BUTTON_PADDING),
                                         background: Some(
-                                            blended_colors::neutral_2(appearance.theme()).into(),
+                                            internal_colors::neutral_2(appearance.theme()).into(),
                                         ),
                                         ..Default::default()
                                     })

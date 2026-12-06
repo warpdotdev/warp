@@ -4,8 +4,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,6 +16,8 @@ use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -38,15 +42,10 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONTransportType;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::ExecuteCommandOptions;
-use crate::terminal::shell::{ShellType, shell_quote_arg};
 mod parent_bridge;
 mod wake_driver;
 

@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 /// The transport the agent process drives a run's third-party harness over.
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq)]

@@ -5,15 +5,16 @@ use session_sharing_protocol::common::{
     OrderedTerminalEvent, OrderedTerminalEventType, Scrollback, ScrollbackBlock, WindowSize,
 };
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 use warpui::platform::WindowStyle;
 use warpui::units::Lines;
 use warpui::{App, SingletonEntity, ViewHandle};
 
 use crate::ai::blocklist::{BlocklistAIHistoryModel, QueuedQueryModel};
 use crate::terminal::TerminalView;
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::terminal::shared_session::shared_handlers::RemoteUpdateGuard;
 use crate::terminal::shared_session::tests::terminal_model_for_viewer;

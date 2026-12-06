@@ -9,14 +9,13 @@ use ai::hooks::{
     DispatchOutcome, HookBoundary, HookNotice, HookNoticeKind, HookPermissionPolicy,
     PermissionDecision, PermissionFloors, RunFacts, SubagentLaunch, WarpPermissionResult,
 };
+use ai_types::{AIAgentActionId, AIConversationId};
 use futures::FutureExt;
 use futures::future::{BoxFuture, join_all};
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_subagent_start};
 use super::{HookRuntime, report_denial};
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// Reason a child is kept back with when a hook asked for a confirmation nobody can give.

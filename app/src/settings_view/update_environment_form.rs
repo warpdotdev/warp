@@ -1,10 +1,14 @@
 #[cfg(not(target_family = "wasm"))]
 use std::collections::HashMap;
 
+use cloud_object_models::{AmbientAgentEnvironment, GithubRepo};
+use cloud_objects::ids::SyncId;
 use instant::{Duration, Instant};
 use log::debug;
 use url::Url;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
 use warp_graphql::queries::user_github_info::UserGithubInfoResult;
 use warpui::elements::{
@@ -32,16 +36,12 @@ use crate::ChannelState;
 use crate::ai::ambient_agents::github_auth_notifier::{GitHubAuthEvent, GitHubAuthNotifier};
 use crate::ai::ambient_agents::github_auth_url::{self, AuthSource, GithubAuthRedirectTarget};
 use crate::ai::ambient_agents::telemetry::CloudAgentTelemetryEvent;
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, GithubRepo};
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorOptions, EditorView, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::root_view::CreateEnvironmentArg;
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, DangerSecondaryTheme, PrimaryTheme, SecondaryTheme,
 };
@@ -3090,11 +3090,7 @@ impl UpdateEnvironmentForm {
                     .map(|last_key| key == *last_key)
             })
             .unwrap_or(false);
-        if repos_unchanged {
-            return false;
-        }
-
-        true
+        !repos_unchanged
     }
 
     fn render_docker_image_suggest_button(&self, appearance: &Appearance) -> Box<dyn Element> {

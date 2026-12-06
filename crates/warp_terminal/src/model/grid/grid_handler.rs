@@ -23,14 +23,15 @@ use bounded_vec_deque::BoundedVecDeque;
 use filtering::FilterState;
 use itertools::Itertools;
 use lazy_static::lazy_static;
+use regex_dfas::RegexDFAs;
 use string_offset::ByteOffset;
 use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_width::UnicodeWidthChar;
 use urlocator::{UrlLocation, UrlLocator};
-use warp_core::features::FeatureFlag;
 use warp_core::semantic_selection::{SMART_SELECT_MATCH_WINDOW_LIMIT, SemanticSelection};
 use warp_core::{safe_assert, safe_assert_eq};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::path::CleanPathResult;
 use warpui_core::color::ColorU;
 
@@ -44,7 +45,7 @@ pub use crate::model::TermMode;
 use crate::model::ansi::{self, Color, CursorStyle, Handler, NamedColor};
 use crate::model::cell::{Cell, DEFAULT_CHAR, Flags, LineLength};
 use crate::model::char_or_str::{CharOrStr, PushCharOrStr};
-use crate::model::find::{Match, RegexDFAs};
+use crate::model::find::Match;
 use crate::model::grid::{
     CellType, Dimensions, FlatStorage, GridStorage, HyperlinkId, HyperlinkRegistry,
     RespectDisplayedOutput,

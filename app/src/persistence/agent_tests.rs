@@ -1,11 +1,11 @@
+use ai_types::AIConversationId;
 use chrono::NaiveDate;
 use diesel_migrations::MigrationHarness;
-use prost::Message as _;
 use warp_multi_agent_api::message::messages_received_from_agents::ReceivedMessage;
 use warp_multi_agent_api::run_agents::GitHubCommitAttribution;
 
 use super::*;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 
 /// Builds an in-memory SQLite database with all migrations applied.
 fn test_connection() -> SqliteConnection {

@@ -1,6 +1,7 @@
+use warp_graphql_schema::schema;
+
 use super::object::ObjectType;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::Enum, Clone, Copy, Debug)]
 pub enum ActionType {

@@ -39,6 +39,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     is_sandboxed: bool,
     is_headless: bool,
 ) {
+    use settings::manager::SettingsManager;
     use warp_core::execution_mode::AppExecutionMode;
     use warp_core::semantic_selection::SemanticSelection;
 
@@ -46,7 +47,6 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     use crate::drive::settings::WarpDriveSettings;
     use crate::search::command_search::settings::CommandSearchSettings;
     use crate::settings::app_icon::AppIconSettings;
-    use crate::settings::manager::SettingsManager;
     use crate::settings::{
         AISettings, AccessibilitySettings, AliasExpansionSettings, AppEditorSettings,
         BlockVisibilitySettings, ChangelogSettings, CloudPreferencesSettings, CodeSettings,
@@ -107,7 +107,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     InputSettings::register(app);
     KeysSettings::register(app);
     LigatureSettings::register(app);
-    if warp_core::features::FeatureFlag::WarpControlCli.is_enabled() {
+    if warp_features::FeatureFlag::WarpControlCli.is_enabled() {
         LocalControlSettings::register(app);
     }
 

@@ -129,7 +129,6 @@ lsp-types = "0.97.0"
 indexmap = { version = "2.0.2", features = ["serde"] }
 input_classifier.workspace = true
 instant.workspace = true
-ipc.workspace = true
 iso8601-duration.workspace = true
 itertools.workspace = true
 kmeans_colors = { version = "0.5", default-features = false, features = [
@@ -172,6 +171,7 @@ rand.workspace = true
 rangemap.workspace = true
 rayon.workspace = true
 regex-automata.workspace = true
+regex_dfas.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
@@ -232,6 +232,7 @@ warp-workflows.workspace = true
 warp_assets.workspace = true
 warp_channel_config.workspace = true
 warp_completer.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
@@ -330,7 +331,7 @@ preview_proxy.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing-opentelemetry.workspace = true
-tracing-subscriber.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"] }
 
 # AWS SDK (loading credentials for BYO LLM)
@@ -399,6 +400,7 @@ zbus.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 bytemuck.workspace = true
+ipc.workspace = true
 windows = { workspace = true, features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
@@ -455,9 +457,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", 
 anyhow = "1.0"
 cc = "1.0"
 cfg_aliases.workspace = true
-prost-build.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 walkdir = "2.3.2"
 warp_util.workspace = true
 

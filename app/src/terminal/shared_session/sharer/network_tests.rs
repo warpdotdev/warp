@@ -22,6 +22,7 @@ use session_sharing_protocol::sharer::{
     ReconnectPayload, ReconnectToken, ReconnectionFailedReason, SessionEndedReason,
     SessionSourceType, SessionTerminatedReason, UpstreamMessage,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 #[cfg(not(target_family = "wasm"))]
 use warpui::r#async::executor::Foreground;
 use warpui::r#async::{FutureExt as _, Timer};
@@ -36,7 +37,6 @@ use super::{
     StartupRetryState, confirm_reconnection, share_with_team_uid_for_init_payload,
     startup_max_attempts,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
@@ -1044,7 +1044,7 @@ fn test_oversized_initialize_fails_startup_without_retry() {
 }
 #[test]
 fn test_share_with_team_uid_for_init_payload_includes_team_scoped_view() {
-    let team_uid = crate::server::ids::ServerId::from(123);
+    let team_uid = cloud_objects::ids::ServerId::from(123);
     let scope = crate::workspaces::user_workspaces::TeamContextForOperation::new_for_test(team_uid);
     assert_eq!(
         share_with_team_uid_for_init_payload(&scope),

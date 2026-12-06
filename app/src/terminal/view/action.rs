@@ -3,11 +3,20 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+use ai_types::AIConversationId;
+use cloud_object_models::Workflow;
+use cloud_objects::ids::SyncId;
 use command_corrections::Correction;
-pub use onboarding::OnboardingIntention;
+use onboarding::OnboardingIntention;
 use pathfinder_geometry::vector::Vector2F;
 use session_sharing_protocol::common::Role;
 use session_sharing_protocol::sharer::RoleUpdateReason;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::mouse::MouseState;
+use warp_terminal::model::secrets::SecretHandle;
+use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 use warp_util::user_input::UserInput;
 use warpui::EntityId;
 use warpui::elements::HyperlinkUrl;
@@ -24,28 +33,20 @@ use super::{
     TerminalEditor,
 };
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::codebase_index_speedbump_banner::CodebaseIndexSpeedbumpBannerAction;
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
-use crate::server::ids::SyncId;
 use crate::server::telemetry::{AgentModeRewindEntrypoint, PaletteSource, ToggleBlockFilterSource};
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::block_list_element::{
     BlockHoverAction, BlockListMenuSource, BlockSelectAction, BlockTextSelectAction,
 };
 use crate::terminal::block_list_viewport::OverhangingBlock;
-use crate::terminal::model::SecretHandle;
-use crate::terminal::model::completions::ShellCompletion;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::mouse::MouseState;
-use crate::terminal::model::selection::{SelectAction, SelectionDirection};
-use crate::terminal::model::terminal_model::{BlockIndex, WithinModel};
+use crate::terminal::model::terminal_model::WithinModel;
 use crate::terminal::shared_session::SharedSessionActionSource;
 use crate::terminal::view::RichContentSecretTooltipInfo;
 use crate::terminal::view::inline_banner::AgentModeSetupSpeedbumpBannerAction;
 use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
-use crate::workflows::workflow::Workflow;
 
 /// Version of the agent onboarding flow (non-legacy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -4,14 +4,19 @@ use std::sync::Arc;
 
 use ::ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting;
 use thousands::Separable;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
-use warp_graphql::billing::AddonCreditsOption;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_graphql::billing::{AddonCreditsOption, BonusGrantType};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, FormattedTextElement, HighlightedHyperlink, MainAxisAlignment, MainAxisSize,
@@ -42,30 +47,26 @@ use super::billing_and_usage_page::{
 };
 use super::settings_page::{AdditionalInfo, render_customer_type_badge, render_info_icon};
 use super::{SettingsSection, plan_header_presentation};
+use crate::WorkspaceAction;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::blocklist::view_util::{format_dollars, usage_display_unit};
 use crate::ai::request_usage_model::{
-    AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD, BonusGrant, BonusGrantScope, BonusGrantType,
+    AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD, BonusGrant, BonusGrantScope,
 };
-use crate::auth::auth_state::AuthState;
+use crate::auth::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthManager, AuthStateProvider};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::pricing::PricingInfoModel;
 use crate::pricing::addon_pack::{PackAmount, addon_credits_description};
-use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::ui_components::tab_selector::{self, SettingsTab};
 use crate::view_components::ToastFlavor;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{CustomerType, Workspace, WorkspaceUid};
-use crate::{WorkspaceAction, send_telemetry_from_ctx};
 
 const ADDITIONAL_ADDON_CREDITS_DESCRIPTION_FOR_TEAM: &str =
     "Purchased add-on credits are added to your team's shared credit pool.";
@@ -1061,7 +1062,7 @@ impl BillingAndUsagePageV2View {
             ),
         };
         let credits_label = Text::new_inline(credits_text, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let left_side = Flex::row()
@@ -1722,7 +1723,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         12.,
                     )
-                    .with_color(blended_colors::text_disabled(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_disabled(theme, theme.surface_1()))
                     .finish(),
                 )
                 .with_margin_right(8.)
@@ -1735,7 +1736,7 @@ impl BillingAndUsagePageV2View {
                 appearance.ui_font_family(),
                 12.,
             )
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish(),
         );
 
@@ -2012,7 +2013,7 @@ impl BillingAndUsagePageV2View {
             .with_child(
                 Container::new(
                     Text::new_inline("Last 30 days", appearance.ui_font_family(), 14.)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ))
@@ -2103,7 +2104,7 @@ impl BillingAndUsagePageV2View {
                         ConstrainedBox::new(
                             Icon::Conversation
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(
+                                    internal_colors::text_sub(
                                         appearance.theme(),
                                         appearance.theme().surface_1(),
                                     )
@@ -2121,7 +2122,7 @@ impl BillingAndUsagePageV2View {
                 .with_child(
                     Container::new(
                         Text::new("No usage history", appearance.ui_font_family(), 14.)
-                            .with_color(blended_colors::text_sub(
+                            .with_color(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2136,7 +2137,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         14.,
                     )
-                    .with_color(blended_colors::text_disabled(
+                    .with_color(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ))
@@ -2488,7 +2489,7 @@ pub(super) fn render_balance_card(
     border_color: ColorU,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let sub_color = blended_colors::text_sub(theme, theme.background());
+    let sub_color = internal_colors::text_sub(theme, theme.background());
 
     let credit_count = Text::new_inline(remaining.format(), appearance.ui_font_family(), 24.)
         .with_color(theme.active_ui_text_color().into())

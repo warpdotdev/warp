@@ -199,7 +199,7 @@ settings::macros::implement_setting_for_enum!(
     toml_path: "appearance.tabs.directory_tab_colors",
     max_table_depth: 0,
     description: "Mapping of directory paths to their tab color assignments.",
-    feature_flag: warp_core::features::FeatureFlag::DirectoryTabColors,
+    feature_flag: warp_features::FeatureFlag::DirectoryTabColors,
 );
 
 impl DirectoryTabColors {

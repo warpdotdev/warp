@@ -1,12 +1,12 @@
 use fuzzy_match::FuzzyMatchResult;
 use itertools::Itertools;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use super::search_item::BlockSearchItem;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::item::SearchItem;
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use crate::terminal::TerminalView;
 use crate::terminal::model::block::Block;
 use crate::workspace::ActiveSession;

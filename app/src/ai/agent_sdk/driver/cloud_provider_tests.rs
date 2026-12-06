@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
+
 use super::aws::AwsCloudProvider;
 use super::gcp::GcpCloudProvider;
 use super::{CloudProvider, collect_env_vars, load_providers};
-use crate::ai::cloud_environments::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 
 #[test]
 fn aws_provider_env_vars_before_setup() {

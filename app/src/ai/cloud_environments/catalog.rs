@@ -1,5 +1,6 @@
 //! Shared projection of cloud environments for GUI and TUI consumers.
 
+use cloud_objects::ids::SyncId;
 use settings::Setting as _;
 use warp_errors::report_if_error;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity as _};
@@ -11,7 +12,6 @@ use crate::cloud_object::model::generic_string_model::StringModel as _;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 #[cfg(feature = "tui")]
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::SyncId;
 
 /// Environment identity and display data consumed by frontend selectors.
 #[derive(Clone, Debug, PartialEq, Eq)]

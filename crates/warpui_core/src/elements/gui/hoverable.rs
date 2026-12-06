@@ -747,10 +747,8 @@ impl Element for Hoverable {
                     return true;
                 }
             }
-            Event::LeftMouseDragged { .. } => {
-                if self.suppress_drag && self.state().is_clicked() {
-                    return true;
-                }
+            Event::LeftMouseDragged { .. } if self.suppress_drag && self.state().is_clicked() => {
+                return true;
             }
             _ => {}
         }

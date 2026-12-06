@@ -4,10 +4,10 @@ use std::future::Future;
 use std::pin::Pin;
 
 use anyhow::Error;
+use cloud_object_models::ProvidersConfig;
 use warpui::ModelSpawner;
 
 use super::terminal::TerminalDriver;
-use crate::ai::cloud_environments::ProvidersConfig;
 
 mod aws;
 mod gcp;

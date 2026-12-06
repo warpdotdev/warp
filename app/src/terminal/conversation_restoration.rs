@@ -8,12 +8,12 @@
 //! views without duplicating command restoration or placement logic.
 
 use chrono::{DateTime, Local};
+use warp_terminal::model::BlockIndex;
 
 use crate::ai::agent::AIAgentExchange;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::TerminalModel;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::view::blocklist_filter::exchanges_for_blocklist;
 
 /// One visible restored exchange and its position relative to command blocks.

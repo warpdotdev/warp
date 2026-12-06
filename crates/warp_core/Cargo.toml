@@ -21,7 +21,6 @@ command-corrections.workspace = true
 dashmap.workspace = true
 dirs.workspace = true
 directories.workspace = true
-shellexpand.workspace = true
 enum-iterator.workspace = true
 futures-lite.workspace = true
 warp_errors.workspace = true

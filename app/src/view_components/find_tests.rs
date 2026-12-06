@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::{Find, FindDirection, FindEvent, FindModel};
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;

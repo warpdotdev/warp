@@ -4,13 +4,13 @@
 //! drag/drop chips between left, right, and unused banks.
 
 use settings::Setting as _;
+use warp_core::ui::appearance::AppearanceEvent;
 use warp_errors::report_if_error;
 use warpui::keymap::FixedBinding;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::toolbar_item::AgentToolbarItemKind;
 use crate::Appearance;
-use crate::appearance::AppearanceEvent;
 use crate::chip_configurator::{
     ChipConfigurator, ChipConfiguratorAction, ChipConfiguratorLayout, ChipEditorModalConfig,
     ChipEditorMouseHandles, ChipEditorSectionsConfig, render_chip_editor_modal,

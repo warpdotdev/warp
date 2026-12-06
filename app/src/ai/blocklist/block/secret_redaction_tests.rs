@@ -1,10 +1,13 @@
 use regex::Regex;
+use secret_redaction::{
+    SecretLevel, find_secrets_in_text, merge_sorted_ranges_with_levels,
+    set_user_and_enterprise_secret_regexes,
+};
 use serial_test::serial;
 use warpui::elements::Text;
 use warpui::fonts::FamilyId;
 
 use super::*;
-use crate::terminal::model::secrets::{self, SecretLevel, merge_sorted_ranges_with_levels};
 
 #[test]
 fn test_merge_no_ranges() {
@@ -321,7 +324,7 @@ fn test_detect_secrets_no_regexes_configured() {
 #[serial]
 fn test_detect_secrets_single_secret_custom() {
     // Set as user secret (enterprise secrets is empty)
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new("ABCD").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -342,7 +345,7 @@ fn test_detect_secrets_single_secret_custom() {
 fn test_detect_secrets_single_secret_custom_with_multibyte() {
     // Set a custom secret regex that matches a Chinese multibyte secret, e.g., "秘密"
     // Set as user secret (enterprise secrets is empty)
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new("秘密").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -364,7 +367,7 @@ fn test_detect_secrets_single_secret_custom_with_multibyte() {
 #[serial]
 fn test_detect_secrets_multiple_secrets() {
     // Set custom regexes to include patterns that would previously have been system defaults
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [
             &Regex::new("ABCD").expect("Should be able to construct regex"),
             &Regex::new(r"\bghp_[A-Za-z0-9_]{36}\b").expect("Should be able to construct regex"),
@@ -486,7 +489,7 @@ fn test_add_secret_redaction_to_text_with_multibyte_characters() {
 #[serial]
 fn test_detect_secrets_case_sensitive() {
     // Set as user secret (enterprise secrets is empty)
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new("ABCD").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -513,7 +516,7 @@ fn test_detect_secrets_case_sensitive() {
 #[serial]
 fn test_detect_secrets_case_insensitive_opt_in() {
     // Set as user secret with case-insensitive flag
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new("(?i)ABCD").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -541,7 +544,7 @@ fn test_detect_secrets_case_insensitive_opt_in() {
 #[serial]
 fn test_detect_secrets_default_regex_case_sensitivity() {
     // Set user secret with a stripe-key like pattern, but enforce case sensitivity
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new(r"\bsk_test_[0-9a-z]{24}\b").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -558,7 +561,7 @@ fn test_detect_secrets_default_regex_case_sensitivity() {
     );
 
     // When we want case-insensitive matching, we explicitly use [A-Za-z]
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [&Regex::new(r"\bsk_test_[0-9A-Za-z]{24}\b").expect("Should be able to construct regex")],
         std::iter::empty(), // No enterprise secrets
     );
@@ -588,7 +591,7 @@ fn test_detect_secrets_default_regex_case_sensitivity() {
 fn test_detect_and_redact_custom_multibyte_secrets() {
     // Set the custom secret regex to detect both "テストファイル" and "ABCD"
     // Set as user secrets (enterprise secrets is empty)
-    secrets::set_user_and_enterprise_secret_regexes(
+    set_user_and_enterprise_secret_regexes(
         [
             &Regex::new("テストファイル").expect("Should be able to construct regex"),
             &Regex::new("ABCD").expect("Should be able to construct regex"),

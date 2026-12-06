@@ -16,22 +16,28 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action_result::RequestCommandOutputResult;
+use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
 use ai::hooks::runner::command::CommandHookRunner;
 use ai::hooks::{
     APPROVAL_UNAVAILABLE_PREFIX, ExplicitHookSource, HookDiagnostic, HookDirectory, HookFormat,
     HookMessenger, HookNotice, HookNoticeKind, HookOnAsk, HookRegistry, HookSourceKind,
     HookSourcePolicy, RunMetadata, load_explicit_sources,
 };
-use cloud_object_models::CodeForge;
+use ai_types::{AIAgentActionId, AIConversationId};
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, CodeForge, SourceRepo,
+};
 use instant::Instant;
 use serde_json::{Value, json};
 use warp_cli::agent::OutputFormat;
+use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_multi_agent_api::message::{AgentReasoning, Message as MessageKind};
 use warp_multi_agent_api::request::input::tool_call_result::Result as WireResult;
 use warp_multi_agent_api::request::input::user_inputs::user_input::Input as WireInput;
 use warp_multi_agent_api::{self as api, Message};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
@@ -47,28 +53,19 @@ use super::test_utils::{
     text_message,
 };
 use super::{HookRuntime, RunIdentity, RunSurface};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    CancellationReason,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
+use crate::ai::agent::{AIAgentAction, AIAgentActionResult, CancellationReason};
 use crate::ai::agent_sdk::driver::hooks::{
     ConfiguredHookLocation, ConfiguredHookSource, RunHooks, write_diagnostic, write_notice,
 };
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentDriver, AgentDriverError, SDKConversationOutputStatus};
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
-use crate::ai::cloud_environments::SourceRepo;
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::settings::AgentModeCommandExecutionPredicate;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
-use crate::terminal::model::session::{SessionId, SessionInfo};
-use crate::terminal::model::terminal_model::BlockIndex;
+use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model_events::ModelEvent;
-use crate::terminal::shell::ShellType;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

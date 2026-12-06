@@ -1,3 +1,5 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::folder::Folder;
 use crate::generic_string_object::GenericStringObject;
@@ -7,7 +9,6 @@ use crate::object_actions::ObjectActionHistory;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
 use crate::scalars::Time;
-use crate::schema;
 use crate::user::PublicUserProfile;
 use crate::workflow::Workflow;
 

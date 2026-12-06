@@ -9,7 +9,6 @@ use lazy_static::lazy_static;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use settings::ToggleableSetting;
 use warp::cmd_or_ctrl_shift;
-use warp::features::FeatureFlag;
 use warp::integration_testing::clipboard::assert_clipboard_contains_string;
 use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::terminal::{
@@ -18,6 +17,7 @@ use warp::integration_testing::terminal::{
 };
 use warp::integration_testing::view_getters::single_terminal_view_for_tab;
 use warp::settings::SelectionSettings;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 use warpui_core::integration::TestStep;
 use warpui_core::text::SelectionType;

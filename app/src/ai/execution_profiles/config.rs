@@ -9,6 +9,9 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use ai::llm_id::LLMId;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_objects::ids::ServerId;
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -16,9 +19,6 @@ use super::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
     RunAgentsPermission, WriteToPtyPermission,
 };
-use crate::ai::llms::LLMId;
-use crate::server::ids::ServerId;
-use crate::settings::AgentModeCommandExecutionPredicate;
 
 /// Reserved key for the one required default profile.
 const DEFAULT_PROFILE_KEY: &str = "default";

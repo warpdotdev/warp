@@ -4,6 +4,7 @@ use std::io::{self, IsTerminal as _};
 
 use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
+use cloud_objects::ids::ApiKeyUid;
 use comfy_table::Cell;
 use inquire::{Confirm, InquireError, Select};
 use serde::Serialize;
@@ -23,7 +24,6 @@ use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use super::output::{self, TableFormat};
 use crate::ServerApiProvider;
-use crate::server::ids::ApiKeyUid;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_workspaces::TeamScope;
 

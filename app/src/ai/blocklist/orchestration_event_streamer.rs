@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use futures::channel::mpsc;
@@ -20,8 +21,7 @@ use super::orchestration_events::{
     build_lifecycle_event,
 };
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    LocalChildRestorationStatus,
+    AIAgentHarness, AIConversation, ConversationStatus, LocalChildRestorationStatus,
 };
 use crate::ai::agent::{AIAgentExchangeId, AIAgentOutputMessageType, ReceivedMessageInput};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
@@ -29,7 +29,6 @@ use crate::ai::agent_events::{
     AgentEventConsumer, AgentEventConsumerControlFlow, AgentEventDriverConfig, AgentEventFilter,
     AgentMessageEventMetadata, MessageHydrator, ServerApiAgentEventSource, run_agent_event_driver,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::discovery::list_direct_children;
 use crate::server::retry_strategies::is_transient_http_error;
 use crate::server::server_api::ai::{AIClient, AgentRunEvent, AgentRunEventKind};
@@ -1669,7 +1668,7 @@ impl OrchestrationEventStreamer {
         let Some(run_id) = self.self_run_id(conversation_id, ctx) else {
             return;
         };
-        let Ok(task_id) = run_id.parse::<crate::ai::ambient_agents::AmbientAgentTaskId>() else {
+        let Ok(task_id) = run_id.parse::<ai_types::AmbientAgentTaskId>() else {
             return;
         };
         let local_cursor = self
@@ -1922,8 +1921,7 @@ impl OrchestrationEventStreamer {
                 continue;
             };
 
-            let Ok(task_id) = run_id.parse::<crate::ai::ambient_agents::AmbientAgentTaskId>()
-            else {
+            let Ok(task_id) = run_id.parse::<ai_types::AmbientAgentTaskId>() else {
                 log::warn!("could not parse run_id {run_id:?} for {conv_id:?}");
                 self.reevaluate_eligibility(conv_id, ctx);
                 continue;
@@ -1939,7 +1937,7 @@ impl OrchestrationEventStreamer {
     fn spawn_restore_fetch(
         &mut self,
         conv_id: AIConversationId,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         sqlite_cursor: i64,
         ctx: &mut ModelContext<Self>,
     ) {
@@ -1963,7 +1961,7 @@ impl OrchestrationEventStreamer {
     fn finish_restore_fetch(
         &mut self,
         conv_id: AIConversationId,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         sqlite_cursor: i64,
         run_result: anyhow::Result<crate::ai::ambient_agents::task::AmbientAgentTask>,
         ctx: &mut ModelContext<Self>,
@@ -2023,7 +2021,7 @@ impl OrchestrationEventStreamer {
     fn start_restore_fetch_retry_timer(
         &mut self,
         conv_id: AIConversationId,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         sqlite_cursor: i64,
         err: &anyhow::Error,
         ctx: &mut ModelContext<Self>,

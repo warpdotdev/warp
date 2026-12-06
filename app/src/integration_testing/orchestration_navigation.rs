@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 use warpui::integration::TestStep;
 use warpui::{SingletonEntity, TypedActionView, async_assert_eq};
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::features::FeatureFlag;
 use crate::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
 use crate::integration_testing::view_getters::{single_terminal_view_for_tab, workspace_view};
 use crate::integration_testing::workspace::{

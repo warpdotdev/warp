@@ -1,5 +1,6 @@
+use warp_features::FeatureFlag;
+
 use super::*;
-use crate::features::FeatureFlag;
 
 #[test]
 fn claude_is_product_enabled_when_cli_is_installed() {

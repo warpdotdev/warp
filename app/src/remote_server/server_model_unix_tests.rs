@@ -1,6 +1,10 @@
 use std::fs;
 use std::time::Duration;
 
+use ::remote_server::proto::{
+    Abort, ClientMessage, RunCommandRequest, SessionBootstrapped, notification,
+    session_scoped_request,
+};
 use async_io::Timer;
 use instant::Instant;
 use nix::sys::signal::kill;
@@ -8,10 +12,6 @@ use nix::unistd::Pid;
 use warp_core::SessionId;
 
 use super::*;
-use crate::remote_server::proto::{
-    Abort, ClientMessage, RunCommandRequest, SessionBootstrapped, notification,
-    session_scoped_request,
-};
 
 async fn wait_for_command_pid(path: &std::path::Path) -> Pid {
     let deadline = Instant::now() + Duration::from_secs(5);
