@@ -7,7 +7,6 @@ use futures::channel::oneshot;
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-pub(crate) use super::recording_controller::FinalizeReason;
 use super::recording_controller::{
     ActiveRecording, FinalizationClaim, FinalizedRecording, RecordingController,
     StopRecordingControllerError,
@@ -17,6 +16,7 @@ use crate::ai::agent_sdk::artifact_upload::{FileArtifactUploadRequest, FileArtif
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
 use ai_types::AIConversationId;
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use warp_features::FeatureFlag;
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(250);

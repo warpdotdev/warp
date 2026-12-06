@@ -11,7 +11,7 @@ use ::ai::index::full_source_code_embedding::{
     ContentHash, FragmentMetadata as LocalFragmentMetadata, NodeHash,
 };
 use ::ai::project_context::model::{ProjectContextModel, ProjectContextModelEvent};
-use remote_server::proto::OpenBufferSuccess;
+use ::remote_server::proto::OpenBufferSuccess;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
 use repo_metadata::{RepoMetadataEvent, RepoMetadataModel, RepositoryIdentifier};
 use warp_core::channel::ChannelState;
@@ -33,7 +33,16 @@ use super::codebase_index_status::{
 use super::diff_state_tracker::{
     DiffModelKey, DiffStateUpdate, RemoteDiffStateManager, SubscribeOutcome,
 };
-use super::proto::{
+use super::server_buffer_tracker::{PendingBufferRequestKind, ServerBufferTracker};
+use super::{diff_state_proto, ripgrep_search};
+use crate::code::global_buffer_model::{GlobalBufferModel, GlobalBufferModelEvent};
+use crate::code_review::diff_state::{CommitChainMode, DiffMode, FileStatusInfo};
+use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel};
+use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
+#[cfg(feature = "local_tty")]
+use crate::terminal::local_shell::LocalShellState;
+use crate::terminal::shell::ShellType;
+use ::remote_server::proto::{
     Abort, Authenticate, BranchInfo, BufferEdit, BufferUpdatedPush, ClientMessage, CloseBuffer,
     CodebaseIndexLimits, CodebaseIndexStatus, CodebaseIndexStatusUpdated,
     CodebaseIndexStatusesSnapshot, CodebaseResyncMode, DeleteFile, DeleteFileResponse,
@@ -64,15 +73,6 @@ use super::proto::{
     remote_skill_proto, rename_file_response, resolve_conflict_response, run_command_response,
     save_buffer_response, server_message, session_scoped_request, write_file_response,
 };
-use super::server_buffer_tracker::{PendingBufferRequestKind, ServerBufferTracker};
-use super::{diff_state_proto, ripgrep_search};
-use crate::code::global_buffer_model::{GlobalBufferModel, GlobalBufferModelEvent};
-use crate::code_review::diff_state::{CommitChainMode, DiffMode, FileStatusInfo};
-use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel};
-use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
-#[cfg(feature = "local_tty")]
-use crate::terminal::local_shell::LocalShellState;
-use crate::terminal::shell::ShellType;
 
 /// How long the daemon waits with no connections before exiting.
 pub const GRACE_PERIOD: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -87,7 +87,6 @@ pub type ConnectionId = uuid::Uuid;
 use ai::agent::FileLocations;
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
-
 use super::protocol::RequestId;
 use crate::ai::blocklist::handoff::snapshot::upload_result_to_proto;
 use crate::ai::blocklist::{ReadFileContextResult, read_local_file_context};
@@ -100,9 +99,12 @@ use crate::terminal::model::session::command_executor::{
     ExecuteCommandOptions, LocalCommandExecutor,
 };
 use crate::util::git;
+use ::remote_server::protocol::RequestId;
+use ai::agent::FileLocations;
+use warp_features::FeatureFlag;
 
 /// Resolves the global bundled resources directory populated by the install
-/// script (see [`remote_server::setup::remote_server_bundled_resources_dir`]),
+/// script (see [`::remote_server::setup::remote_server_bundled_resources_dir`]),
 /// expanding the shell-form `~/` prefix against this process's home directory.
 ///
 /// This deliberately does not use `warp_core::paths::bundled_resources_dir`,
@@ -110,7 +112,7 @@ use crate::util::git;
 /// location is version-independent: the last install wins, and slight skew
 /// against this daemon's version is accepted.
 fn daemon_bundled_resources_dir() -> Option<PathBuf> {
-    let dir = remote_server::setup::remote_server_bundled_resources_dir();
+    let dir = ::remote_server::setup::remote_server_bundled_resources_dir();
     let suffix = dir.strip_prefix("~/")?;
     let dir = dirs::home_dir()?.join(suffix);
     dir.is_dir().then_some(dir)
@@ -454,9 +456,10 @@ impl ServerModel {
                     let id = RepositoryIdentifier::local(path.clone());
                     let repo_model = RepoMetadataModel::handle(ctx);
                     if let Some(state) = repo_model.as_ref(ctx).get_repository(&id, ctx) {
-                        let entries = super::repo_metadata_proto::file_tree_entry_to_snapshot_proto(
-                            &state.entry,
-                        );
+                        let entries =
+                            ::remote_server::repo_metadata_proto::file_tree_entry_to_snapshot_proto(
+                                &state.entry,
+                            );
                         let standing_results = repo_model
                             .as_ref(ctx)
                             .standing_query_results(&id, ctx)
@@ -465,7 +468,7 @@ impl ServerModel {
                             None,
                             None,
                             server_message::Message::RepoMetadataSnapshot(
-                                super::proto::RepoMetadataSnapshot {
+                                ::remote_server::proto::RepoMetadataSnapshot {
                                     repo_path: path.to_string(),
                                     entries,
                                     sync_complete: true,
@@ -516,7 +519,7 @@ impl ServerModel {
                             let message = match (&content, server_version) {
                                 (Some(content), Some(sv)) => {
                                     server_message::Message::OpenBufferResponse(OpenBufferResponse{
-                                        result: Some(remote_server::proto::open_buffer_response::Result::Success(OpenBufferSuccess {
+                                        result: Some(::remote_server::proto::open_buffer_response::Result::Success(OpenBufferSuccess {
                                              content: content.clone(),
                                             server_version: sv,
                                         }))
@@ -661,7 +664,7 @@ impl ServerModel {
                             Some(req.connection_id),
                             Some(&req.request_id),
                             server_message::Message::OpenBufferResponse(OpenBufferResponse{
-                                        result: Some(remote_server::proto::open_buffer_response::Result::Error(FileOperationError {
+                                        result: Some(::remote_server::proto::open_buffer_response::Result::Error(FileOperationError {
                                              message: format!("Failed to load buffer: {error}"),
                                         }))
                                     }),
@@ -687,7 +690,7 @@ impl ServerModel {
                                     Some(conn_id),
                                     None,
                                     server_message::Message::BufferConflictDetected(
-                                        super::proto::BufferConflictDetected {
+                                        ::remote_server::proto::BufferConflictDetected {
                                             path: path.clone(),
                                         },
                                     ),
@@ -1733,7 +1736,7 @@ impl ServerModel {
     /// Sentry crash reporting. This is a notification — no response is sent.
     fn handle_update_preferences(
         &mut self,
-        msg: super::proto::UpdatePreferences,
+        msg: ::remote_server::proto::UpdatePreferences,
         #[allow(unused_variables)] ctx: &mut ModelContext<Self>,
     ) {
         log::info!(
@@ -1969,7 +1972,7 @@ impl ServerModel {
                         // Truncate to stay under the wire-level message size
                         // limit. Leave headroom for protobuf framing overhead.
                         const MAX_OUTPUT_BYTES: usize =
-                            remote_server::protocol::MAX_MESSAGE_SIZE - 1024;
+                            ::remote_server::protocol::MAX_MESSAGE_SIZE - 1024;
                         let total = stdout.len() + stderr.len();
                         if total > MAX_OUTPUT_BYTES {
                             log::warn!(
@@ -2131,9 +2134,10 @@ impl ServerModel {
                     let id = RepositoryIdentifier::local(root_path.clone());
                     let repo_model = RepoMetadataModel::handle(ctx);
                     if let Some(state) = repo_model.as_ref(ctx).get_repository(&id, ctx) {
-                        let entries = super::repo_metadata_proto::file_tree_entry_to_snapshot_proto(
-                            &state.entry,
-                        );
+                        let entries =
+                            ::remote_server::repo_metadata_proto::file_tree_entry_to_snapshot_proto(
+                                &state.entry,
+                            );
                         let standing_results = repo_model
                             .as_ref(ctx)
                             .standing_query_results(&id, ctx)
@@ -2149,7 +2153,7 @@ impl ServerModel {
                             target,
                             None,
                             server_message::Message::RepoMetadataSnapshot(
-                                super::proto::RepoMetadataSnapshot {
+                                ::remote_server::proto::RepoMetadataSnapshot {
                                     repo_path: indexed_path,
                                     entries,
                                     sync_complete: true,
@@ -2176,7 +2180,7 @@ impl ServerModel {
     /// server's local model and returning the children after the async load completes.
     fn handle_load_repo_metadata_directory(
         &mut self,
-        msg: super::proto::LoadRepoMetadataDirectory,
+        msg: ::remote_server::proto::LoadRepoMetadataDirectory,
         request_id: &RequestId,
         conn_id: ConnectionId,
         ctx: &mut ModelContext<Self>,
@@ -2262,7 +2266,7 @@ impl ServerModel {
                     .as_ref(ctx)
                     .get_repository(&id, ctx)
                     .map(|state| {
-                        super::repo_metadata_proto::file_tree_children_to_proto_entries(
+                        ::remote_server::repo_metadata_proto::file_tree_children_to_proto_entries(
                             &state.entry,
                             &dir_path,
                         )
@@ -2273,7 +2277,7 @@ impl ServerModel {
                     Some(conn_id),
                     Some(&request_id_for_response),
                     server_message::Message::LoadRepoMetadataDirectoryResponse(
-                        super::proto::LoadRepoMetadataDirectoryResponse {
+                        ::remote_server::proto::LoadRepoMetadataDirectoryResponse {
                             repo_path: repo_path_for_response,
                             dir_path: dir_path_for_response,
                             entries,
@@ -2411,7 +2415,7 @@ impl ServerModel {
     /// handle so the request can be cancelled via `Abort`.
     fn handle_read_file_context(
         &mut self,
-        msg: super::proto::ReadFileContextRequest,
+        msg: ::remote_server::proto::ReadFileContextRequest,
         request_id: &RequestId,
         conn_id: ConnectionId,
         ctx: &mut ModelContext<Self>,
@@ -2515,7 +2519,7 @@ impl ServerModel {
                     .take_pending_by_kind(&file_id, PendingBufferRequestKind::OpenBuffer);
                 return HandlerOutcome::Sync(server_message::Message::OpenBufferResponse(
                     OpenBufferResponse {
-                        result: Some(remote_server::proto::open_buffer_response::Result::Error(
+                        result: Some(::remote_server::proto::open_buffer_response::Result::Error(
                             FileOperationError { message: e },
                         )),
                     },
@@ -2541,7 +2545,7 @@ impl ServerModel {
             let Some(content) = gbm.as_ref(ctx).content_for_file(file_id, ctx) else {
                 return HandlerOutcome::Sync(server_message::Message::OpenBufferResponse(
                     OpenBufferResponse {
-                        result: Some(remote_server::proto::open_buffer_response::Result::Error(
+                        result: Some(::remote_server::proto::open_buffer_response::Result::Error(
                             FileOperationError {
                                 message: "Buffer loaded but has no file content".to_string(),
                             },
@@ -2556,7 +2560,7 @@ impl ServerModel {
             else {
                 return HandlerOutcome::Sync(server_message::Message::OpenBufferResponse(
                     OpenBufferResponse {
-                        result: Some(remote_server::proto::open_buffer_response::Result::Error(
+                        result: Some(::remote_server::proto::open_buffer_response::Result::Error(
                             FileOperationError {
                                 message: "Buffer loaded but has no sync clock".to_string(),
                             },
@@ -2566,12 +2570,14 @@ impl ServerModel {
             };
             return HandlerOutcome::Sync(server_message::Message::OpenBufferResponse(
                 OpenBufferResponse {
-                    result: Some(remote_server::proto::open_buffer_response::Result::Success(
-                        OpenBufferSuccess {
-                            content,
-                            server_version,
-                        },
-                    )),
+                    result: Some(
+                        ::remote_server::proto::open_buffer_response::Result::Success(
+                            OpenBufferSuccess {
+                                content,
+                                server_version,
+                            },
+                        ),
+                    ),
                 },
             ));
         }
@@ -2735,7 +2741,7 @@ impl ServerModel {
     /// Handles `GetDiffState` — subscribe to a (repo, mode) pair.
     fn handle_get_diff_state(
         &mut self,
-        msg: super::proto::GetDiffState,
+        msg: ::remote_server::proto::GetDiffState,
         request_id: &RequestId,
         conn_id: ConnectionId,
         ctx: &mut ModelContext<Self>,
@@ -2797,7 +2803,7 @@ impl ServerModel {
     /// Handles `UnsubscribeDiffState` — notification (fire-and-forget).
     fn handle_unsubscribe_diff_state(
         &mut self,
-        msg: super::proto::UnsubscribeDiffState,
+        msg: ::remote_server::proto::UnsubscribeDiffState,
         conn_id: ConnectionId,
         ctx: &mut ModelContext<Self>,
     ) {
@@ -2975,7 +2981,7 @@ impl ServerModel {
     /// the branch list.
     fn handle_get_branches(
         &mut self,
-        msg: super::proto::GetBranches,
+        msg: ::remote_server::proto::GetBranches,
         request_id: &RequestId,
         conn_id: ConnectionId,
         ctx: &mut ModelContext<Self>,
@@ -2986,11 +2992,13 @@ impl ServerModel {
             Err(e) => {
                 return HandlerOutcome::Sync(server_message::Message::GetBranchesResponse(
                     GetBranchesResponse {
-                        result: Some(super::proto::get_branches_response::Result::Error(
-                            GetBranchesError {
-                                message: format!("Invalid repo_path: {e}"),
-                            },
-                        )),
+                        result: Some(
+                            ::remote_server::proto::get_branches_response::Result::Error(
+                                GetBranchesError {
+                                    message: format!("Invalid repo_path: {e}"),
+                                },
+                            ),
+                        ),
                     },
                 ));
             }
@@ -3017,26 +3025,30 @@ impl ServerModel {
                     let message = match branches_result {
                         Ok(branches) => {
                             server_message::Message::GetBranchesResponse(GetBranchesResponse {
-                                result: Some(super::proto::get_branches_response::Result::Success(
-                                    GetBranchesSuccess {
-                                        branches: branches
-                                            .into_iter()
-                                            .map(|entry| BranchInfo {
-                                                name: entry.name,
-                                                is_main: entry.is_main,
-                                            })
-                                            .collect(),
-                                    },
-                                )),
+                                result: Some(
+                                    ::remote_server::proto::get_branches_response::Result::Success(
+                                        GetBranchesSuccess {
+                                            branches: branches
+                                                .into_iter()
+                                                .map(|entry| BranchInfo {
+                                                    name: entry.name,
+                                                    is_main: entry.is_main,
+                                                })
+                                                .collect(),
+                                        },
+                                    ),
+                                ),
                             })
                         }
                         Err(e) => {
                             server_message::Message::GetBranchesResponse(GetBranchesResponse {
-                                result: Some(super::proto::get_branches_response::Result::Error(
-                                    GetBranchesError {
-                                        message: format!("{e:#}"),
-                                    },
-                                )),
+                                result: Some(
+                                    ::remote_server::proto::get_branches_response::Result::Error(
+                                        GetBranchesError {
+                                            message: format!("{e:#}"),
+                                        },
+                                    ),
+                                ),
                             })
                         }
                     };
@@ -3104,7 +3116,7 @@ impl ServerModel {
     /// since `discard_files` does not surface completion status to the caller.
     fn handle_discard_files(
         &mut self,
-        msg: super::proto::DiscardFilesRequest,
+        msg: ::remote_server::proto::DiscardFilesRequest,
         request_id: &RequestId,
         ctx: &mut ModelContext<Self>,
     ) -> HandlerOutcome {
@@ -3264,11 +3276,11 @@ impl ServerModel {
                                     delta: Some(GitOpDelta {
                                         unpushed_commits: commits
                                             .iter()
-                                            .map(super::proto::Commit::from)
+                                            .map(::remote_server::proto::Commit::from)
                                             .collect(),
                                         upstream_ref,
                                     }),
-                                    pr_info: pr_info.as_ref().map(super::proto::PrInfo::from),
+                                    pr_info: pr_info.as_ref().map(::remote_server::proto::PrInfo::from),
                                 },
                             )),
                         })
@@ -3328,7 +3340,7 @@ impl ServerModel {
                             result: Some(git_push_response::Result::Success(GitOpDelta {
                                 unpushed_commits: commits
                                     .iter()
-                                    .map(super::proto::Commit::from)
+                                    .map(::remote_server::proto::Commit::from)
                                     .collect(),
                                 upstream_ref,
                             })),
@@ -3391,7 +3403,7 @@ impl ServerModel {
                 let message = match result {
                     Ok(pr) => server_message::Message::GitCreatePrResponse(GitCreatePrResponse {
                         result: Some(git_create_pr_response::Result::Success(
-                            super::proto::PrInfo::from(&pr),
+                            ::remote_server::proto::PrInfo::from(&pr),
                         )),
                     }),
                     Err(e) => server_message::Message::GitCreatePrResponse(GitCreatePrResponse {
@@ -3438,7 +3450,7 @@ impl ServerModel {
                                 GitGetCommittedBranchFilesSuccess {
                                     files: files
                                         .iter()
-                                        .map(super::proto::FileChangeEntry::from)
+                                        .map(::remote_server::proto::FileChangeEntry::from)
                                         .collect(),
                                 },
                             )),
@@ -3897,10 +3909,10 @@ fn file_context_result_to_proto(result: ReadFileContextResult) -> ReadFileContex
         .map(|fc| {
             let content = match fc.content {
                 AnyFileContent::StringContent(text) => {
-                    super::proto::file_context_proto::Content::TextContent(text)
+                    ::remote_server::proto::file_context_proto::Content::TextContent(text)
                 }
                 AnyFileContent::BinaryContent(bytes) => {
-                    super::proto::file_context_proto::Content::BinaryContent(bytes)
+                    ::remote_server::proto::file_context_proto::Content::BinaryContent(bytes)
                 }
             };
             let last_modified_epoch_millis = fc

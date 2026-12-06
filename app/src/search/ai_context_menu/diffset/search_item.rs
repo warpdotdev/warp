@@ -8,9 +8,9 @@ use warpui::{AppContext, Element, SingletonEntity};
 use crate::code_review::diff_state::DiffMode;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::styles;
-use crate::search::item::SearchItem;
-use crate::search::result_renderer::ItemHighlightState;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Debug, Clone)]
 pub struct DiffSetSearchItem {

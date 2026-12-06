@@ -9,16 +9,12 @@ use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 #[cfg(not(target_family = "wasm"))]
 use {
-    crate::ai::ambient_agents::AgentConfigSnapshot,
     crate::ai::ambient_agents::task::normalize_orchestrator_agent_name,
     crate::ai::blocklist::{BlocklistAIHistoryModel, StartAgentRequestId},
     crate::server::server_api::ServerApiProvider,
     crate::server::team_scope::RequestTeamScope,
+    cloud_object_models::AgentConfigSnapshot,
 };
-#[cfg(not(target_family = "wasm"))]
-#[cfg(not(target_family = "wasm"))]
-#[cfg(not(target_family = "wasm"))]
-#[cfg(not(target_family = "wasm"))]
 
 use crate::AIExecutionProfilesModel;
 use crate::ai::llms::LLMPreferences;

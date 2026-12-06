@@ -99,6 +99,7 @@ use crate::util::bindings::CustomAction;
 use crate::view_components::{DismissibleToast, ToastLink, ToastType};
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::{FeatureFlag, UserWorkspaces};
+use secret_redaction::find_secrets_in_text;
 
 mod alias_argument_selector;
 mod alias_bar;

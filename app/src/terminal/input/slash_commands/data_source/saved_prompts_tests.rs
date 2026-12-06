@@ -26,7 +26,7 @@ fn test_candidate(name: &str, query: &str) -> SavedPromptCandidate {
 fn run_match(
     query_text: &str,
     candidates: Vec<SavedPromptCandidate>,
-) -> Vec<crate::search::data_source::QueryResult<super::AcceptSlashCommandOrSavedPrompt>> {
+) -> Vec<warp_search_core::data_source::QueryResult<super::AcceptSlashCommandOrSavedPrompt>> {
     run_match_with_ai(query_text, candidates, true)
 }
 
@@ -34,7 +34,7 @@ fn run_match_with_ai(
     query_text: &str,
     candidates: Vec<SavedPromptCandidate>,
     ai_enabled: bool,
-) -> Vec<crate::search::data_source::QueryResult<super::AcceptSlashCommandOrSavedPrompt>> {
+) -> Vec<warp_search_core::data_source::QueryResult<super::AcceptSlashCommandOrSavedPrompt>> {
     futures_lite::future::block_on(fuzzy_match_saved_prompts(SavedPromptsSnapshot {
         candidates,
         query_text: query_text.to_owned(),

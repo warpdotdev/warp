@@ -16,13 +16,13 @@ use warpui::ui_components::components::UiComponent;
 use warpui::{Element, EventContext};
 
 use crate::tab_configs::session_config::SessionType;
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::callout_bubble::{
     callout_checkbox, callout_label_color, phenomenon_accent_color, phenomenon_background_color,
     phenomenon_body_text_color, phenomenon_disabled_label_text_color, phenomenon_foreground_color,
     phenomenon_subtle_border_color,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 
 const PILL_GAP: f32 = 8.;
 

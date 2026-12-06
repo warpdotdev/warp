@@ -3,7 +3,6 @@ use crate::ai::agent::{
     AIAgentOutputStatus, CancellationReason, FinishedAIAgentOutput, RenderableAIError,
 };
 
-pub use cloud_object_models::AgentConfigSnapshot;
 pub mod discovery;
 pub mod github_auth_notifier;
 pub mod github_auth_url;

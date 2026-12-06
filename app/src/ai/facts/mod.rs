@@ -1,4 +1,4 @@
-pub use cloud_object_models::{AIFact, AIMemory, CloudAIFact, CloudAIFactModel};
+use cloud_object_models::{AIFact, CloudAIFact};
 use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision,
 };

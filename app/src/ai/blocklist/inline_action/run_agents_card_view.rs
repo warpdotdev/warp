@@ -24,7 +24,7 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::ai::agent::{icons};
+use crate::ai::agent::icons;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel, RunAgentsExecutor,
     RunAgentsExecutorEvent, RunAgentsSpawningSnapshot,
@@ -71,9 +71,9 @@ use crate::view_components::{FilterableDropdownEvent, FilterableDropdownOrientat
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };
+use ai::agent::action_result::AIAgentActionResultType;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
-use ai::agent::action_result::AIAgentActionResultType;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;

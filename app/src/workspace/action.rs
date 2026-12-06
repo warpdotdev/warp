@@ -44,10 +44,10 @@ use crate::themes::theme_chooser::ThemeChooserMode;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspace::PaneViewLocator;
 use crate::workspace::tab_group::TabGroupId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 /// This enum determines how the search query is initialized when opening command search.
 #[derive(Clone, Default, Debug)]

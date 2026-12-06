@@ -10,18 +10,16 @@ use super::env_var_collection_search_item::EnvVarCollectionSearchItem;
 use super::notebook_search_item::NotebookSearchItem;
 use super::workflow_search_item::WorkflowSearchItem;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{
-    CloudObject, CloudObjectLocation, Space,
-};
+use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
 use crate::search::QueryFilter;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
-use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
 use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionResult;
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 /// The Warp Drive spaces a window can see: its team, plus the user's personal and
 /// shared-with-me objects.
@@ -252,7 +250,7 @@ impl DataSource {
     }
 }
 
-impl crate::search::mixer::SyncDataSource for DataSource {
+impl warp_search_core::mixer::SyncDataSource for DataSource {
     type Action = CommandPaletteItemAction;
 
     fn run_query(
@@ -669,8 +667,7 @@ mod full_text_searcher {
     use warpui::{AppContext, SingletonEntity};
 
     use crate::cloud_object::model::persistence::CloudModel;
-    use crate::cloud_object::{
-        CloudObject, CloudObjectLocation, };
+    use crate::cloud_object::{CloudObject, CloudObjectLocation};
     use crate::notebooks::manager::NotebookManager;
     use crate::search::command_palette::warp_drive::data_source::{WarpDriveSearcher, WindowScope};
     use crate::search::command_palette::warp_drive::env_var_collection_search_item::{
@@ -680,9 +677,10 @@ mod full_text_searcher {
     use crate::search::command_palette::warp_drive::workflow_search_item::WorkflowSearchItem;
     use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionResult;
     use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
-    use crate::search::searcher::{AsyncSearcher, DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR};
     use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-
+    use warp_search_core::searcher::{
+        AsyncSearcher, DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR,
+    };
 
     /// Memory budget for the search index of warp drive.
     /// Warp could potentially have a lot of objects, so we increase it from the default of 50MB to 100MB

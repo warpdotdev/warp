@@ -8,8 +8,6 @@ use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::{
     AIExecutionProfilesModel, AIExecutionProfilesModelEvent,
 };
-use crate::search::data_source::Query;
-use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_menu::{InlineMenuEvent, InlineMenuPositioner, InlineMenuView};
 use crate::terminal::input::profiles::data_source::{
@@ -18,6 +16,8 @@ use crate::terminal::input::profiles::data_source::{
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 
 #[derive(Debug, Clone)]
 pub enum InlineProfileSelectorEvent {

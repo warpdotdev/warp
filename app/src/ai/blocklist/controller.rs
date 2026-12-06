@@ -56,7 +56,12 @@ use crate::ai::AIRequestUsageModel;
 use crate::ai::agent::api::{self, ServerConversationToken};
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIIdentifiers, BaseUserQuery, CancellationOutcome, CancellationReason, DocumentContentAttachmentSource, FinishedAIAgentOutput, PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, RequestCost, RequestMetadata, RunningCommand, StaticQueryType, TransientNetworkErrorKind, UserQueryMode, extract_user_query_mode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentExchange, AIAgentExchangeId,
+    AIAgentInput, AIAgentOutputStatus, AIIdentifiers, BaseUserQuery, CancellationOutcome,
+    CancellationReason, DocumentContentAttachmentSource, FinishedAIAgentOutput,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, RequestCost,
+    RequestMetadata, RunningCommand, StaticQueryType, TransientNetworkErrorKind, UserQueryMode,
+    extract_user_query_mode,
 };
 use crate::ai::agent_events::AgentMessageEventMetadata;
 #[cfg(not(target_family = "wasm"))]
@@ -89,15 +94,15 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextResolver, TeamScope, UserWorkspaces,
 };
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use ai_types::{EntrypointType, PassiveSuggestionTriggerType};
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::FileContext;
 use ai::agent::action_result::RequestCommandOutputResult;
 use ai::document::AIDocumentId;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
+use ai_types::TaskId;
+use ai_types::{EntrypointType, PassiveSuggestionTriggerType};
 use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 

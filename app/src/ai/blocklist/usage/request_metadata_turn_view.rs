@@ -17,11 +17,11 @@ use crate::ai::agent::request_metadata::{
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
 use crate::settings::UsageDisplayUnit;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 /// A single label/value pair rendered as a row in the panel's shared label/value columns.
 type LabelValueRow = (Box<dyn Element>, Box<dyn Element>);

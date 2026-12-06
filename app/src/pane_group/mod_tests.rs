@@ -119,6 +119,10 @@ use crate::workspaces::workspace::Workspace;
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, experiments,
 };
+use ai::agent::action::StartAgentExecutionMode;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 
 fn initialize_app(app: &mut App) {
     initialize_app_with_history(app, Vec::new());
@@ -805,7 +809,7 @@ fn initialize_app_with_streamer(
     app.add_singleton_model(|_| History::new(vec![]));
     app.add_singleton_model(|_| GitHubAuthNotifier::new());
     app.add_singleton_model(AgentConversationsModel::new);
-    app.add_singleton_model(remote_server::manager::RemoteServerManager::new);
+    app.add_singleton_model(::remote_server::manager::RemoteServerManager::new);
 }
 
 struct MockOptions {

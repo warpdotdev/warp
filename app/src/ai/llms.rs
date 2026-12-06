@@ -4,13 +4,14 @@ use std::sync::{Arc, OnceLock};
 use ai::api_keys::{
     ApiKeyManager, ApiKeyManagerEvent, ChatGPTConnectionStatus, CustomEndpoint, CustomEndpointModel,
 };
-pub use ai::{LLMId, LLMProvider};
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use cloud_objects::ids::ServerId;
 use parking_lot::FairMutex;
-use warp_features::FeatureFlag;
 use serde::{Deserialize, Serialize, de};
 use warp_core::ui::Icon;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 

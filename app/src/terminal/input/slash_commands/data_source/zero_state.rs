@@ -5,13 +5,13 @@ use warpui::{Entity, ModelHandle, SingletonEntity};
 use crate::ai::skills::SkillManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{
     AcceptSlashCommandOrSavedPrompt, GuiSlashCommandDataSource, InlineItem, SlashCommandDataSource,
     TuiSlashCommandDataSource,
 };
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 pub struct GuiZeroStateDataSource {
     slash_command_data_source: ModelHandle<GuiSlashCommandDataSource>,

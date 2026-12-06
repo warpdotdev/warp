@@ -11,9 +11,9 @@ use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutputMessageType, ReceivedMessageInput,
 };
+use ai::agent::action::LifecycleEventType;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
-use ai::agent::action::LifecycleEventType;
 const MAX_RETRY_ATTEMPTS: i32 = 3;
 const MAX_PENDING_LIFECYCLE_EVENTS_PER_TARGET: usize = 200;
 

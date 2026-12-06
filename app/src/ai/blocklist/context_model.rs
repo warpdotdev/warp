@@ -32,10 +32,10 @@ use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
-use ai_types::AIConversationId;
 use ai::agent::action_result::AnyFileContent;
 use ai::agent::action_result::FileContext;
 use ai::document::AIDocumentId;
+use ai_types::AIConversationId;
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]

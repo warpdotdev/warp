@@ -20,9 +20,9 @@ use crate::code_review::code_review_view::{
 };
 use crate::code_review::diff_state::DiffStateModel;
 use crate::menu::Menu;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 // This is a best effort guess of the size of all of the elements in the header to know when we should start to wrap to the second row
 const HEADER_WRAP_BREAKPOINT: f32 = 450.;

@@ -20,10 +20,10 @@ use crate::ai::agent::{
     ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, RenderableAIError,
 };
 use crate::settings::{AISettings, UsageDisplayUnit};
-use warp_core::ui::theme::{AnsiColorIdentifier, Fill, WarpTheme};
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::{AnsiColorIdentifier, Fill, WarpTheme};
 
 const PROVIDER_BUTTON_ICON_SIZE: f32 = 14.;
 const PROVIDER_BUTTON_ICON_TEXT_GAP: f32 = 8.;

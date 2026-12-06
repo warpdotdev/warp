@@ -8,9 +8,9 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle};
 use crate::search::action::search_item::MatchedBinding;
 use crate::search::binding_source::BindingSource;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
-use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use crate::util::bindings::CommandBinding;
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 /// Data source for [`CommandBinding`]s. Produces a list of in-app actions a user can currently
 /// perform.
@@ -189,11 +189,11 @@ mod full_text_searcher {
 
     use crate::search::action::data_source::{ActionSearcher, SearcherAction, is_excluded_binding};
     use crate::search::action::search_item::MatchedBinding;
-    use crate::search::data_source::QueryResult;
-    use crate::search::searcher::{
+    use crate::util::bindings::CommandBinding;
+    use warp_search_core::data_source::QueryResult;
+    use warp_search_core::searcher::{
         DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR, SimpleFullTextSearcher,
     };
-    use crate::util::bindings::CommandBinding;
 
     define_search_schema!(
         schema_name: ACTION_SEARCH_SCHEMA,

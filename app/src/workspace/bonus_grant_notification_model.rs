@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use chrono::{Duration, Utc};
 use ::settings::Setting;
+use chrono::{Duration, Utc};
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::ai::blocklist::view_util::{format_dollars, usage_display_unit};

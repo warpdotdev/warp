@@ -15,11 +15,11 @@ use super::suggested_agent_mode_workflow_modal::SuggestedAgentModeWorkflowAndId;
 use super::suggested_rule_modal::SuggestedRuleAndId;
 use crate::TelemetryEvent;
 use crate::ai::agent::{SuggestedAgentModeWorkflow, SuggestedRule};
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, SecondaryTheme};
 use cloud_object_models::SuggestedLoggingId;

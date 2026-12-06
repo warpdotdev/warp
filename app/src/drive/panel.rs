@@ -34,8 +34,8 @@ use crate::server::telemetry::SharingDialogSource;
 use crate::workflows::WorkflowViewMode;
 use crate::workflows::manager::WorkflowOpenSource;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::CloudAIFactModel;
 use ai::document::AIDocumentId;
+use cloud_object_models::CloudAIFactModel;
 
 pub const MIN_SIDEBAR_WIDTH: f32 = 250.;
 pub const MAX_SIDEBAR_WIDTH_RATIO: f32 = 0.75;

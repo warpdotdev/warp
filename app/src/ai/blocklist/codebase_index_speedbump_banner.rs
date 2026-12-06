@@ -11,8 +11,8 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
 use crate::terminal::view::{InlineBannerId, TerminalAction};
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 const SPEEDBUMP_HEADER: &str = "Index Codebase?";
 const SPEEDBUMP_TEXT: &str = "Indexing helps agents quickly understand context and provide targeted solutions. Code is never stored on the server.";

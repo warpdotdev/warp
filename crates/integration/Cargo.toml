@@ -45,6 +45,7 @@ warp_core.workspace = true
 warp_features.workspace = true
 warp-command-signatures.workspace = true
 warp_multi_agent_api.workspace = true
+warp_search_core.workspace = true
 warp_terminal.workspace = true
 warp-workflows.workspace = true
 warpui_core.workspace = true

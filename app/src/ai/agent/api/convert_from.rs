@@ -21,37 +21,22 @@ use crate::ai::agent::comment::CodeReview;
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::util::parse_markdown_into_text_and_code_sections;
 use crate::ai::agent::{
-    AIAgentAction,
-    AIAgentAttachment,
-    AIAgentInput,
-    AIAgentOutputMessage,
-    AIAgentText,
-    AIAgentTodo,
-    ArtifactCreatedData,
-    BaseUserQuery,
-    CloneRepositoryURL,
-    InvokeSkillUserQuery,
-    MessageId,
-    SubagentCall,
-    SubagentType,
-    SuggestedAgentModeWorkflow,
-    SuggestedRule,
-    Suggestions,
-    SummarizationType,
-    TodoOperation,
-    UserQueryMode,
-    WebFetchStatus,
-    WebSearchStatus,
+    AIAgentAction, AIAgentAttachment, AIAgentInput, AIAgentOutputMessage, AIAgentText, AIAgentTodo,
+    ArtifactCreatedData, BaseUserQuery, CloneRepositoryURL, InvokeSkillUserQuery, MessageId,
+    SubagentCall, SubagentType, SuggestedAgentModeWorkflow, SuggestedRule, Suggestions,
+    SummarizationType, TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
 };
 use ai::agent::{
     AIAgentCitation,
-    action::{AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest},
+    action::{
+        AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
+    },
 };
 
 use crate::ai::artifact_download::sanitized_basename;
-use ai_types::TaskId;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
+use ai_types::TaskId;
 
 impl TryFrom<api::Attachment> for AIAgentAttachment {
     type Error = anyhow::Error;

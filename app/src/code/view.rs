@@ -139,7 +139,6 @@ pub fn init(app: &mut AppContext) {
 
 const PADDING: f32 = 4.;
 
-pub use warp_util::file_type::is_binary_file;
 /// Determines the `SavePosition` ID for a draggable tab based on its index.
 pub fn tab_position_id(index: usize) -> String {
     format!("file_tab_position_{index}")

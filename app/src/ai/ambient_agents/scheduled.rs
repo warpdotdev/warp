@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-pub use cloud_object_models::{
-    CloudScheduledAmbientAgent, CloudScheduledAmbientAgentModel, ScheduledAmbientAgent,
-};
+use cloud_object_models::{CloudScheduledAmbientAgent, ScheduledAmbientAgent};
 use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Owner, Revision,
 };

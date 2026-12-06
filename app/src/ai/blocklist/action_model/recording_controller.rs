@@ -22,7 +22,7 @@ pub(crate) fn video_recording_enabled() -> bool {
         && (!cfg!(windows) || FeatureFlag::WindowsVideoRecording.is_enabled())
 }
 
-pub(crate) use computer_use::RecordingFinalizeReason as FinalizeReason;
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 
 /// The finalized outcome of a recording, paired with the actual
 /// [`FinalizeReason`] that drove finalization to completion. Callers that only

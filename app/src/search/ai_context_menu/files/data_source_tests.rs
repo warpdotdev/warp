@@ -16,13 +16,13 @@ use crate::search::ai_context_menu::files::data_source::{
     FileSnapshot, file_data_source_for_pwd, fuzzy_match_files,
 };
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-use crate::search::data_source::Query;
 use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
-use crate::search::item::SearchItem;
-use crate::search::mixer::AsyncDataSource;
 use crate::terminal::model::session::Session;
 use crate::workspace::ActiveSession;
+use warp_search_core::data_source::Query;
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::AsyncDataSource;
 struct TestView;
 
 impl Entity for TestView {
@@ -442,7 +442,7 @@ fn test_directory_action_type() {
 
     use crate::search::ai_context_menu::files::search_item::FileSearchItem;
     use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-    use crate::search::item::SearchItem;
+    use warp_search_core::item::SearchItem;
 
     let directory_item = FileSearchItem {
         path: PathBuf::from("src/components/"),

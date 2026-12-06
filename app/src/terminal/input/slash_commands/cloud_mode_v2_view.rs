@@ -16,10 +16,6 @@ use warpui::{
     AppContext, Element, Entity, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::search::data_source::QueryFilter;
-use crate::search::item::SearchItemDetail;
-use crate::search::mixer::{AddAsyncSourceOptions, SearchMixer, SearchMixerEvent};
-use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_menu::{QueryResultRendererExt as _, styles as inline_styles};
@@ -32,6 +28,10 @@ use crate::terminal::input::slash_commands::{
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
+use warp_search_core::data_source::QueryFilter;
+use warp_search_core::item::SearchItemDetail;
+use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 const MENU_WIDTH: f32 = 320.;
 

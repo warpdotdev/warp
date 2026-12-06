@@ -23,6 +23,7 @@ use super::settings_page::{
     LocalOnlyIconState, MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_sub_header,
 };
+use crate::TelemetryEvent;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
@@ -34,7 +35,6 @@ use crate::util::bindings::{
     CommandBinding, filter_bindings_including_keystroke, reset_keybinding_to_default,
     set_custom_keybinding,
 };
-use crate::{TelemetryEvent, themes};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 

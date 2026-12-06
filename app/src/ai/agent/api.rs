@@ -37,9 +37,9 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::settings::AISettings;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use ai::llm_id::LLMId;
 use warp_core::send_telemetry_from_app_ctx;
 
 /// Unique, server-generated conversation-scoped token to be roundtripped to the API when sending

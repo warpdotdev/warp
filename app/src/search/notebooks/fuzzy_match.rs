@@ -9,8 +9,7 @@ use warpui::{AppContext, SingletonEntity};
 
 use crate::cloud_object::CloudObject;
 use crate::notebooks::manager::NotebookManager;
-use crate::search::result_renderer::ItemHighlightState;
-
+use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Clone, Debug)]
 /// Result of fuzzy matching a [`Notebook`].

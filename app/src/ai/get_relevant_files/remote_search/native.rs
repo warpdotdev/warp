@@ -11,11 +11,11 @@ use ::ai::index::full_source_code_embedding::{
     ContentHash, FragmentMetadata as AiFragmentMetadata, FragmentMetadataLocation, RepoMetadata,
 };
 use ::ai::index::locations::CodeContextLocation;
-use itertools::Itertools;
-use remote_server::proto::{
+use ::remote_server::proto::{
     FragmentMetadata as ProtoFragmentMetadata, LineRange, ReadFileContextFile,
     ReadFileContextRequest, ReadFileContextResponse, file_context_proto,
 };
+use itertools::Itertools;
 use string_offset::ByteOffset;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
@@ -73,11 +73,11 @@ pub(super) fn send_request(
         .active_repo_availability(&session_context, requested_codebase_path.as_deref());
     match availability {
         RemoteCodebaseSearchAvailability::Ready(search_context) => {
-            let handle = remote_server::manager::RemoteServerManager::as_ref(ctx)
+            let handle = ::remote_server::manager::RemoteServerManager::as_ref(ctx)
                 .host_request_handle(&search_context.remote_path.host_id);
             if search_context.is_stale {
                 let remote_path = search_context.remote_path.clone();
-                let sync_requested = remote_server::manager::RemoteServerManager::handle(ctx)
+                let sync_requested = ::remote_server::manager::RemoteServerManager::handle(ctx)
                     .update(ctx, |manager, ctx| {
                         manager.trigger_codebase_incremental_sync(remote_path, ctx)
                     });
@@ -126,7 +126,7 @@ async fn execute_remote_codebase_search(
     query: String,
     partial_paths: Option<Vec<String>>,
     search_context: RemoteCodebaseSearchContext,
-    handle: remote_server::manager::HostRequestHandle,
+    handle: ::remote_server::manager::HostRequestHandle,
     store_client: Arc<ServerApi>,
 ) -> Result<SearchCodebaseResult, anyhow::Error> {
     let root_hash = search_context.root_hash;
@@ -380,7 +380,7 @@ fn read_context_locations_request(
 // `remote_server` protocol/client crate should not depend on it just to return typed agent
 // file contexts.
 fn proto_file_context_to_file_context(
-    file_context: remote_server::proto::FileContextProto,
+    file_context: ::remote_server::proto::FileContextProto,
 ) -> Option<FileContext> {
     let content = match file_context.content? {
         file_context_proto::Content::TextContent(text) => AnyFileContent::StringContent(text),

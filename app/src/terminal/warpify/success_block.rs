@@ -19,10 +19,10 @@ use crate::ai::agent::ProgrammingLanguage;
 use crate::ai::blocklist::code_block::{CodeSnippetButtonHandles, render_runnable_code_snippet};
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
 use crate::terminal::shell::{Shell, ShellType};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon as UiIcon;
 use crate::workspace::WorkspaceAction;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UiIcon;
+use warp_core::ui::theme::color::internal_colors;
 
 const VERTICAL_TEXT_MARGIN: f32 = 16.;
 

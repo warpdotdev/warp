@@ -30,8 +30,8 @@ use crate::server::server_api::ServerApi;
 use crate::server::telemetry::TelemetryEvent;
 use crate::workspace::Workspace;
 use crate::{ChannelState, send_telemetry_sync_from_app_ctx};
-use warp_core::send_telemetry_from_ctx;
 use warp_core::channel::Channel;
+use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 
 /// A successfully downloaded and unpacked target update.

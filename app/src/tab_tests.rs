@@ -7,9 +7,9 @@ use super::{
     TAB_ACTIVATE_LAST_BINDING_NAME, TabShortcutModifierState, next_tab_color,
     tab_activate_binding_name, tab_group_menu_entry_flags,
 };
-use warp_core::ui::theme::AnsiColorIdentifier;
 use crate::ui_components::color_dot::TAB_COLOR_OPTIONS;
 use crate::workspace::tab_group::{TabGroup, TabGroupId};
+use warp_core::ui::theme::AnsiColorIdentifier;
 
 /// Build a `tab_groups` map containing exactly the given group ids.
 fn groups(ids: &[TabGroupId]) -> HashMap<TabGroupId, TabGroup> {

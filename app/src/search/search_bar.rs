@@ -13,19 +13,19 @@ use warpui::{
     TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use super::mixer::SearchMixerEvent;
 use crate::editor::{
     AutosuggestionLocation, AutosuggestionType, EditorView, Event as EditorEvent,
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
 };
 use crate::search::QueryFilter;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::SearchMixer;
-use crate::search::result_renderer::{QueryResultIndex, QueryResultRenderer};
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::SearchMixer;
+use warp_search_core::mixer::SearchMixerEvent;
+use warp_search_core::result_renderer::{QueryResultIndex, QueryResultRenderer};
 
 /// Function to create a [`QueryResultRenderer`] from a [`QueryResult`]. Used to specify the styles
 /// and click-action of a a rendered query result.

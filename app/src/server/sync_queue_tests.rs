@@ -10,6 +10,7 @@ use cloud_object_client::{
 use cloud_object_models::{
     Argument, ArgumentType, CloudNotebookModel, CloudWorkflowModel, NotebookId, Workflow,
 };
+use cloud_objects::cloud_object::ServerPermissions;
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, CreateCloudObjectResult, CreatedCloudObject,
     GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner, Revision,
@@ -26,7 +27,6 @@ use warp_server_client::auth::UserAuthenticationError;
 use warpui::{App, Entity, ModelHandle, SingletonEntity};
 
 use super::QueueDependency;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::cloud_object::CloudModelType;
 use crate::server::cloud_objects::update_manager::InitiatedBy;
 use crate::server::server_api::ServerApiProvider;
@@ -36,6 +36,7 @@ use crate::server::sync_queue::{
 use crate::system::SystemStats;
 use crate::test_util::assert_eventually;
 use crate::{NetworkStatus, QueueItem, SyncQueue};
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 #[derive(Default)]
 struct Events(Vec<SyncQueueEvent>);
 

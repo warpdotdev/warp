@@ -25,8 +25,8 @@ use super::{
 // dispatch helpers; gating them keeps the wasm build warning-clean.
 use crate::AIExecutionProfilesModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
+use crate::ai::agent::RenderableAIError;
 use crate::ai::agent::conversation::ConversationStatus;
-use crate::ai::agent::{RenderableAIError};
 use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 #[cfg(feature = "local_fs")]
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
@@ -80,9 +80,9 @@ use crate::{
     },
     terminal::shared_session::IsSharedSessionCreator,
 };
+use ai::agent::action::StartAgentExecutionMode;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use ai::agent::action::StartAgentExecutionMode;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub type TerminalPaneView = PaneView<TerminalView>;

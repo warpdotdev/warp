@@ -17,8 +17,8 @@ use super::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
     RunAgentsPermission, WriteToPtyPermission,
 };
-use cloud_object_models::AgentModeCommandExecutionPredicate;
 use ai::llm_id::LLMId;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
 
 /// Reserved key for the one required default profile.
 const DEFAULT_PROFILE_KEY: &str = "default";

@@ -5,11 +5,12 @@ use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::super::conversation_selection::ConversationSelectionEvent;
 use super::super::input_mode_policy::{InputModePolicy, PolicyConfigUpdate};
-use super::super::input_model::{InputConfig, InputType, InputTypeAutoDetectionSource};
+use super::super::input_model::{InputConfig, InputTypeAutoDetectionSource};
 use super::super::{BlocklistAIContextModel, ConversationSelectionHandle};
 use super::AgentViewEntryOrigin;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
+use input_classifier::InputType;
 
 /// GUI input-mode policy. The surface is either a fullscreen agent view or a
 /// top-level terminal (when `FeatureFlag::AgentView` is enabled), each with its

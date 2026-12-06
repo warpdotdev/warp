@@ -10,8 +10,8 @@
 
 use std::sync::Arc;
 
+use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use instant::Instant;
-use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use warp_core::{SessionId, send_telemetry_from_ctx};
 use warp_util::host_id::HostId;
 use warp_util::remote_path::RemotePath;
@@ -25,8 +25,8 @@ use super::{
 };
 use crate::code_review::telemetry_event::CodeReviewTelemetryEvent;
 use crate::remote_server::diff_state_proto::{try_decode_file_delta, try_decode_snapshot};
-use crate::remote_server::proto;
 use crate::util::git::{BranchEntry, Commit, FileChangeEntry, PrInfo};
+use ::remote_server::proto;
 
 // ── Internal state ────────────────────────────────────────────────
 
@@ -618,7 +618,7 @@ impl RemoteDiffStateModel {
     /// the proto-driven and domain-driven callers stay in sync.
     fn apply_delta_from_proto(
         &mut self,
-        delta: &remote_server::proto::GitOpDelta,
+        delta: &::remote_server::proto::GitOpDelta,
         ctx: &mut ModelContext<Self>,
     ) {
         let commits = delta.unpushed_commits.iter().map(Commit::from).collect();
@@ -627,7 +627,7 @@ impl RemoteDiffStateModel {
 
     fn handle_git_commit_chain_response(
         &mut self,
-        result: &Result<remote_server::manager::CommitChainSuccess, String>,
+        result: &Result<::remote_server::manager::CommitChainSuccess, String>,
         ctx: &mut ModelContext<Self>,
     ) {
         let domain_result = match result {
@@ -659,7 +659,7 @@ impl RemoteDiffStateModel {
 
     fn handle_git_push_response(
         &mut self,
-        result: &Result<remote_server::proto::GitOpDelta, String>,
+        result: &Result<::remote_server::proto::GitOpDelta, String>,
         ctx: &mut ModelContext<Self>,
     ) {
         let domain_result = match result {
@@ -676,7 +676,7 @@ impl RemoteDiffStateModel {
 
     fn handle_create_pr_response(
         &mut self,
-        result: &Result<remote_server::proto::PrInfo, String>,
+        result: &Result<::remote_server::proto::PrInfo, String>,
         ctx: &mut ModelContext<Self>,
     ) {
         let domain_result = match result {
@@ -694,7 +694,7 @@ impl RemoteDiffStateModel {
     /// dialog renders an empty box rather than showing stale data.
     fn handle_get_committed_branch_files_response(
         &self,
-        result: &Result<Vec<remote_server::proto::FileChangeEntry>, String>,
+        result: &Result<Vec<::remote_server::proto::FileChangeEntry>, String>,
         ctx: &mut ModelContext<Self>,
     ) {
         let files = match result {

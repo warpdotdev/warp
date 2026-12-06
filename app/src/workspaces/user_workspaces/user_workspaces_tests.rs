@@ -88,9 +88,9 @@ use crate::workspaces::workspace::{
     MultiAdminPolicy, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings, SplitListSetting,
     TeamByoSettings, TeamLinkSharingSettings, Workspace, WorkspaceMember, WorkspaceMemberUsageInfo,
 };
+use ai::llm_provider::LLMProvider;
 use cloud_object_models::ActionPermission;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
-use ai::llm_provider::LLMProvider;
 
 #[derive(Default)]
 struct CachedResources {

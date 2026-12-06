@@ -7,15 +7,14 @@ use chrono::Local;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::{
-    AIAgentActionResult, };
-use ai::agent::action::{AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest};
+use crate::ai::agent::AIAgentActionResult;
 use crate::ai::blocklist::hooks::test_utils::{
     HookTestApp, action_model, hook_test_app, init_project_action, read_nothing_action, settle,
     shell_action,
 };
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
 use crate::terminal::model::block::BlockId;
+use ai::agent::action::{AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest};
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
 

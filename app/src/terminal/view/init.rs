@@ -1,3 +1,4 @@
+use onboarding::OnboardingIntention;
 use warp_core::context_flag::ContextFlag;
 use warpui::AppContext;
 use warpui::keymap::{
@@ -7,8 +8,7 @@ use warpui::platform::OperatingSystem;
 use warpui::units::IntoLines;
 
 use super::{
-    AgentOnboardingVersion, AskAISource, ContextMenuAction, OnboardingIntention, OnboardingVersion,
-    TerminalAction,
+    AgentOnboardingVersion, AskAISource, ContextMenuAction, OnboardingVersion, TerminalAction,
 };
 use crate::ai::blocklist::agent_view::{
     AgentViewEntryOrigin, ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,

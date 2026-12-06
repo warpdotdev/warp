@@ -12,7 +12,6 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::editor::EditorView;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 
-
 #[derive(Debug, Clone)]
 pub struct ArgumentEditorRowIndex(pub usize);
 

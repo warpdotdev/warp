@@ -15,7 +15,6 @@ use crate::cloud_object::Space;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
-use crate::search::data_source::Query;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
@@ -27,6 +26,7 @@ use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::workspace::Workspace;
+use warp_search_core::data_source::Query;
 
 const IN_WINDOW_TEAM_PROMPT_ID: i64 = 1;
 const OTHER_TEAM_PROMPT_ID: i64 = 2;

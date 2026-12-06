@@ -49,7 +49,6 @@ use crate::code_review::telemetry_event::CodeReviewTelemetryEvent;
 use crate::menu::{Event, Menu, MenuItem, MenuItemFields};
 use crate::notebooks::editor::view::{EditorViewEvent, RichTextEditorView};
 use crate::settings::AISettings;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
     SecondaryTheme,
@@ -58,6 +57,7 @@ use crate::workspace::view::right_panel::ReviewDestination;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Header text for the outdated section when there is exactly one outdated comment.

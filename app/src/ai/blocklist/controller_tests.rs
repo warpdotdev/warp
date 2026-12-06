@@ -28,7 +28,7 @@ use crate::ai::blocklist::{
     ResponseStream, ResponseStreamId,
 };
 use crate::ai::geap_credentials::{GeapPolicy, current_geap_policy_for_any_team};
-use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider};
+use crate::ai::llms::LLMModelHost;
 use crate::server::server_api::AIApiError;
 use crate::terminal::TerminalView;
 use crate::test_util::terminal::{
@@ -40,6 +40,8 @@ use crate::workspaces::workspace::{
     ByoApiKeyPolicy, ByoEndpointPolicy, HostEnablementSetting, LlmHostSettings,
     ManagedByokByoePolicy, TeamByoSettings, Workspace,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;

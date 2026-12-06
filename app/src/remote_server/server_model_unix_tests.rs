@@ -8,7 +8,7 @@ use nix::unistd::Pid;
 use warp_core::SessionId;
 
 use super::*;
-use crate::remote_server::proto::{
+use ::remote_server::proto::{
     Abort, ClientMessage, RunCommandRequest, SessionBootstrapped, notification,
     session_scoped_request,
 };

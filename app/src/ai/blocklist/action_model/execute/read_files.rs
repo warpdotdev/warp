@@ -121,7 +121,7 @@ impl ReadFilesExecutor {
             Some(SessionType::WarpifiedRemote {
                 host_id: Some(host_id),
             }) => Some(
-                remote_server::manager::RemoteServerManager::as_ref(ctx)
+                ::remote_server::manager::RemoteServerManager::as_ref(ctx)
                     .host_request_handle(host_id),
             ),
             _ => None,
@@ -145,7 +145,7 @@ impl ReadFilesExecutor {
         if let Some(handle) = host_request_handle {
             return ActionExecution::Async {
                 execute_future: Box::pin(async move {
-                    let request = remote_server::proto::ReadFileContextRequest {
+                    let request = ::remote_server::proto::ReadFileContextRequest {
                         files: locations
                             .iter()
                             .map(|loc| {
@@ -154,12 +154,12 @@ impl ReadFilesExecutor {
                                     &shell,
                                     &current_working_directory,
                                 );
-                                remote_server::proto::ReadFileContextFile {
+                                ::remote_server::proto::ReadFileContextFile {
                                     path: absolute_path,
                                     line_ranges: loc
                                         .lines
                                         .iter()
-                                        .map(|r| remote_server::proto::LineRange {
+                                        .map(|r| ::remote_server::proto::LineRange {
                                             start: r.start as u32,
                                             end: r.end as u32,
                                         })
@@ -199,10 +199,10 @@ impl ReadFilesExecutor {
                         .into_iter()
                         .filter_map(|fc| {
                             let content = match fc.content? {
-                                remote_server::proto::file_context_proto::Content::TextContent(
+                                ::remote_server::proto::file_context_proto::Content::TextContent(
                                     text,
                                 ) => AnyFileContent::StringContent(text),
-                                remote_server::proto::file_context_proto::Content::BinaryContent(
+                                ::remote_server::proto::file_context_proto::Content::BinaryContent(
                                     bytes,
                                 ) => AnyFileContent::BinaryContent(bytes),
                             };

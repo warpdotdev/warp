@@ -33,11 +33,6 @@ use warpui::{
 };
 
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
-use crate::search::item::IconLocation;
-use crate::search::mixer::{SearchMixer, SearchMixerEvent};
-use crate::search::result_renderer::{
-    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
-};
 use crate::terminal::input::inline_menu::message_bar::{
     InlineMenuMessageBar, InlineMenuMessageBarArgs,
 };
@@ -52,6 +47,11 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::{self, input};
+use warp_search_core::item::IconLocation;
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{
+    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
+};
 
 /// Events emitted by InlineMenuView.
 #[derive(Debug, Clone)]

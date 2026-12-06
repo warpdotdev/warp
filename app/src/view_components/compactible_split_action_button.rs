@@ -3,7 +3,6 @@ use std::sync::Arc;
 use warpui::elements::{ChildView, Flex, ParentElement, SavePosition};
 use warpui::{Action, Element, TypedActionView, View, ViewContext, ViewHandle};
 
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, AdjoinedSide, ButtonSize, KeystrokeSource, NakedTheme, PrimaryRightBiasedTheme,
     PrimaryTheme,
@@ -11,6 +10,7 @@ use crate::view_components::action_button::{
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, RenderCompactibleActionButton,
 };
+use warp_core::ui::icons::Icon;
 
 /// A split button composed of a primary CompactibleActionButton and a trailing
 /// icon-only menu button (chevron-down). The menu button may be used as an anchor

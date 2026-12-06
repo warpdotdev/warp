@@ -17,11 +17,11 @@ use warpui::{
 
 use super::session_config::{SessionConfigSelection, SessionType, is_git_repo};
 use super::session_config_rendering;
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 
 pub fn init(app: &mut warpui::AppContext) {
     app.register_fixed_bindings([FixedBinding::new(

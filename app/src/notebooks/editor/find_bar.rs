@@ -25,12 +25,12 @@ use warpui::{
 use super::model::NotebooksEditorModel;
 use super::view::{EditorViewEvent, RichTextEditorView};
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
-use warp_core::ui::icons::Icon;
 use crate::view_components::find::{
     CASE_SENSITIVE_LABEL, CASE_SENSITIVE_TOOLTIP, FIND_BAR_WIDTH, REGEX_TOGGLE_LABEL,
     REGEX_TOGGLE_TOOLTIP,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// View for the find bar within a notebook.
 pub struct FindBar {

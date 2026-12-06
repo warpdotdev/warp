@@ -10,8 +10,6 @@ use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent_conversations_model::AgentConversationEntryId;
 use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::ai::blocklist::conversation_selection::ConversationSelectionHandle;
-use crate::search::data_source::{Query, QueryFilter};
-use crate::search::mixer::SearchMixer;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::conversations::data_source::ConversationMenuDataSource;
 use crate::terminal::input::conversations::{AcceptConversation, InlineConversationMenuTab};
@@ -24,6 +22,8 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by InlineConversationMenuView.
 #[derive(Debug, Clone)]

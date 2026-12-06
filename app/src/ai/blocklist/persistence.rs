@@ -19,7 +19,6 @@ use crate::ai::agent::{
 };
 use crate::persistence::ModelEvent;
 use crate::terminal::model::block::{BlockId, SerializedBlock};
-use ai_types::AIConversationId;
 use ai::agent::FileLocations;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::AIAgentPtyWriteMode;
@@ -29,6 +28,7 @@ use ai::agent::action::RequestComputerUseRequest;
 use ai::agent::action::SearchCodebaseRequest;
 use ai::agent::action::UseComputerRequest;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 
 /// Data we persist for each [`AIAgentExchange`] for use in history. Does not contain output data.
 #[derive(Debug, Deserialize, Clone)]

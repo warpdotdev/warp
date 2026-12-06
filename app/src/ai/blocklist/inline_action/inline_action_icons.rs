@@ -2,8 +2,8 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::{AppContext, SingletonEntity};
 
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 /// Returns the size for icons in the AI block, scaled to the user's current font size.
 pub fn icon_size(app: &AppContext) -> f32 {

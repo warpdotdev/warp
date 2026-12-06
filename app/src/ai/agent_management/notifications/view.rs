@@ -25,9 +25,9 @@ use crate::ai::agent_management::notifications::{
 };
 use crate::ai::agent_management::{AgentManagementEvent, AgentNotificationsModel};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const ITEM_PADDING: f32 = 12.;
 

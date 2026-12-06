@@ -35,9 +35,7 @@ use crate::settings::{ThemeSettings, respect_system_theme};
 use crate::themes::theme::{
     RespectSystemTheme, SelectedSystemThemes, ThemeKind, WarpThemeConfig, render_preview,
 };
-use warp_core::ui::theme::WarpTheme;
 use crate::ui_components::buttons::{close_button, icon_button};
-use warp_core::ui::icons;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 use crate::user_config::{WarpConfig, WarpConfigUpdateEvent, load_theme_configs, themes_dir};
 use crate::util::traffic_lights::{TrafficLightData, TrafficLightSide, traffic_light_data};
@@ -45,6 +43,8 @@ use crate::window_settings::WindowSettings;
 use crate::workspace::PANEL_HEADER_HEIGHT;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::WarpTheme;
 
 // All units in px
 const THEME_CHOOSER_TITLE: &str = "Themes";

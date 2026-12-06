@@ -16,8 +16,6 @@ use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::ai::blocklist::block::cli_controller::{CLISubagentController, CLISubagentEvent};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::search::data_source::{Query, QueryFilter};
-use crate::search::mixer::{SearchMixer, SearchMixerEvent};
 use crate::settings_view::SettingsSection;
 use crate::terminal::input::buffer_model::InputBufferModel;
 use crate::terminal::input::inline_menu::{
@@ -36,6 +34,8 @@ use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 use ai::llm_id::LLMId;
 use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 
 struct ManageDefaultsTheme;
 

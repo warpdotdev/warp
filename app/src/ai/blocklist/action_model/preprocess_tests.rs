@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::ai::agent::{AIAgentAction};
+use crate::ai::agent::AIAgentAction;
+use ai::agent::action::AIAgentActionType;
 use ai_types::AIAgentActionId;
 use ai_types::TaskId;
-use ai::agent::action::AIAgentActionType;
 fn create_test_action(id: AIAgentActionId) -> AIAgentAction {
     AIAgentAction {
         id,

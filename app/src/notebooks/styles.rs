@@ -10,10 +10,10 @@ use warpui::units::{IntoPixels, Pixels};
 use warpui::{Element, fonts};
 
 use crate::settings::{FontSettings, derived_notebook_font_size};
-use warp_core::ui::theme::Fill;
 use crate::ui_components::buttons::icon_button;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 
 /// Multiplier of the notebook font size for the title. At the default size, this
 /// is 20px.

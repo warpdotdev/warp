@@ -38,10 +38,9 @@ use crate::completer::SessionAgnosticContext;
 use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
 use crate::settings::FontSettings;
-use crate::terminal::input::decorations::{
-    ParsedTokensSnapshot, parse_current_commands_and_tokens,
-};
 use crate::util::bindings::CustomAction;
+use warp_completer::ParsedTokensSnapshot;
+use warp_completer::util::parse_current_commands_and_tokens;
 #[derive(Default)]
 struct MouseStateHandles {
     insert_button_state: MouseStateHandle,

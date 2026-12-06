@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use remote_server::manager::RemoteServerManagerEvent;
+use ::remote_server::manager::RemoteServerManagerEvent;
 use warp_util::host_id::HostId;
 use warp_util::remote_path::RemotePath;
 
@@ -187,7 +187,7 @@ fn get_committed_branch_files_response_emits_domain_files() {
         }
 
         // Success: proto entries are converted to domain entries and emitted.
-        let proto_files = vec![remote_server::proto::FileChangeEntry {
+        let proto_files = vec![::remote_server::proto::FileChangeEntry {
             path: "src/main.rs".to_string(),
             additions: 3,
             deletions: 1,

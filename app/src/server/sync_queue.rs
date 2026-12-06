@@ -13,13 +13,11 @@ use cloud_object_models::{
     CloudMCPServerModel, CloudNotebookModel, CloudPreferenceModel, CloudScheduledAmbientAgentModel,
     CloudTemplatableMCPServerModel, CloudWorkflowEnumModel, CloudWorkflowModel, ServerCloudObject,
 };
-// Re-exported from cloud_objects.
-pub use cloud_objects::cloud_object::SerializedModel;
 use cloud_objects::cloud_object::{
     BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudObjectEventEntrypoint,
     CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, ServerCreationInfo, UpdateCloudObjectResult,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{

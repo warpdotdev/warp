@@ -3,14 +3,14 @@ use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
 use crate::ai::blocklist::agent_view::AgentViewController;
-use crate::search::data_source::Query;
-use crate::search::mixer::SearchMixer;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_menu::{InlineMenuEvent, InlineMenuPositioner, InlineMenuView};
 use crate::terminal::input::prompts::{AcceptPrompt, PromptsMenuDataSource};
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SearchMixer;
 
 #[derive(Debug, Clone)]
 pub enum InlinePromptsMenuEvent {

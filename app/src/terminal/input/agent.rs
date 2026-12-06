@@ -17,7 +17,6 @@ use super::common::{
 };
 use super::{Input, InputAction, InputDropTargetData};
 use crate::BlocklistAIHistoryModel;
-use crate::ai::blocklist::InputType;
 use crate::ai::blocklist::agent_view::AgentViewState;
 use crate::ai::blocklist::agent_view::shortcuts::{
     AgentShortcutsViewContext, render_agent_shortcuts_view,
@@ -30,6 +29,7 @@ use crate::settings::InputModeSettings;
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::view::ambient_agent::HostSelector;
+use input_classifier::InputType;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 

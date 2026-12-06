@@ -315,7 +315,6 @@ use crate::prompt::editor_modal::{
 };
 use crate::quit_warning::UnsavedStateSummary;
 use crate::referral_theme_status::ReferralThemeEvent;
-use crate::remote_server::manager::RemoteServerManager;
 use crate::resource_center::{
     ResourceCenterEvent, ResourceCenterPage, ResourceCenterView, Tip, TipAction, TipsCompleted,
     mark_feature_used_and_write_to_user_defaults, skip_tips_and_write_to_user_defaults,
@@ -546,6 +545,7 @@ use crate::{
     AgentNotificationsModel, BlocklistAIHistoryModel, GlobalResourceHandles, TelemetryEvent,
     autoupdate, settings,
 };
+use ::remote_server::manager::RemoteServerManager;
 use ai::document::AIDocumentId;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use ai::llm_id::LLMId as HandoffLLMId;

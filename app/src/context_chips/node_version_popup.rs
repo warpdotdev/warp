@@ -15,9 +15,9 @@ use warpui::{
 
 use crate::menu::{self, Event as MenuEvent, Menu, MenuItemFields};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
+use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use warp_core::ui::icons;
 use warp_core::ui::theme::color::internal_colors;
-use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 
 const MENU_WIDTH: f32 = 300.0;
 const MENU_MAX_HEIGHT: f32 = 260.0;

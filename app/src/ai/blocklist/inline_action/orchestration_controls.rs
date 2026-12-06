@@ -48,14 +48,14 @@ pub use crate::ai::orchestration::{
 };
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::server::experiments::{ServerExperiment, ServerExperiments};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::FilterableDropdown;
 use crate::view_components::dropdown::{
     Dropdown, DropdownAction, DropdownItemAction, DropdownStyle,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 // ── Shared constants ────────────────────────────────────────────────
 

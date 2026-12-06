@@ -42,6 +42,9 @@ use crate::send_telemetry_sync_from_ctx;
 use crate::server::telemetry::{LoginEventSource, TelemetryEvent};
 use crate::settings::PrivacySettings;
 use crate::util::bindings::CustomAction;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill as ThemeFill;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

@@ -15,7 +15,6 @@ use super::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
     get_server_output_id, is_file_path, is_git_repository,
 };
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::{AIAgentAction, ServerOutputId};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
@@ -32,6 +31,7 @@ use ai::agent::action_result::GrepLineMatch;
 use ai::agent::action_result::GrepResult;
 use ai::paths::{host_native_absolute_path, shell_native_absolute_path};
 use ai_types::AIConversationId;
+use secret_redaction::redact_secrets;
 use warp_core::send_telemetry_from_app_ctx;
 use warp_terminal::shell::shell_quote_arg;
 

@@ -363,7 +363,7 @@ fn determine_agent_source(
 fn daemon_codebase_index_snapshot_storage(launch_mode: &LaunchMode) -> Option<SnapshotStorage> {
     match launch_mode {
         LaunchMode::RemoteServerDaemon { identity_key } => {
-            let data_dir = remote_server::setup::remote_server_daemon_data_dir(identity_key);
+            let data_dir = ::remote_server::setup::remote_server_daemon_data_dir(identity_key);
             let snapshot_dir = PathBuf::from(tilde(&data_dir).into_owned())
                 .join("cache")
                 .join("codebase_index_snapshots");
@@ -2018,7 +2018,7 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(|_ctx| SyncedInputState::new());
 
-    ctx.add_singleton_model(remote_server::manager::RemoteServerManager::new);
+    ctx.add_singleton_model(::remote_server::manager::RemoteServerManager::new);
     #[cfg(not(target_family = "wasm"))]
     ctx.add_singleton_model(remote_server::codebase_index_model::RemoteCodebaseIndexModel::new);
     #[cfg(not(target_family = "wasm"))]
@@ -2166,7 +2166,7 @@ pub(crate) fn initialize_app(
             // metadata snapshots and incremental updates populate the remote
             // sub-model and trigger RepoMetadataEvent emissions.
             {
-                use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
+                use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
                 let mgr = RemoteServerManager::handle(ctx);
                 ctx.subscribe_to_model(&mgr, |me, _, event, ctx| match event {
                     RemoteServerManagerEvent::RepoMetadataSnapshot { host_id, update } => {

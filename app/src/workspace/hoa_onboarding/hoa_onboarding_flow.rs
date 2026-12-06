@@ -27,7 +27,6 @@ use super::{tab_config_step, welcome_banner};
 use crate::settings::AISettings;
 use crate::tab_configs::session_config::{SessionConfigSelection, SessionType, is_git_repo};
 use crate::tab_configs::session_config_rendering;
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, KeystrokeSource,
 };
@@ -37,6 +36,7 @@ use crate::view_components::callout_bubble::{
 };
 use crate::workspace::tab_settings::TabSettings;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const CALLOUT_WIDTH: f32 = 480.;
 

@@ -77,6 +77,7 @@ use action::RememberForWarpification;
 pub use action::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
 use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode};
 use ai::agent::{AIAgentCitation, FileLocations};
+pub use action::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
@@ -118,6 +119,7 @@ use instant::Instant;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::FormattedTextFragment;
+pub use onboarding::OnboardingIntention;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use regex::Regex;
@@ -230,7 +232,6 @@ use super::{CLIAgent, GridType, cli_agent, should_right_click_paste};
 use crate::ai::agent::UserQueryMode;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::todos::popup::{AgentTodosPopupEvent, AgentTodosPopupView};
 use crate::ai::agent::{
     AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTextSection,
@@ -360,9 +361,6 @@ use crate::pane_group::{
 };
 use crate::persistence::{self, FinishedCommandMetadata};
 use crate::projects::ProjectManagementModel;
-use crate::remote_server::manager::{
-    RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
-};
 use crate::resource_center::{
     Tip, TipHint, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
@@ -559,6 +557,9 @@ use crate::workspaces::workspace::{ChargeUnit, CustomerType};
 use crate::{
     AIRequestUsageModel, ActiveSession as WindowActiveSession, send_telemetry_sync_from_ctx,
 };
+use ::remote_server::manager::{
+    RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
+};
 use ai::agent::AIAgentCitation;
 use ai::agent::FileLocations;
 use ai::agent::action::AIAgentActionType;
@@ -583,6 +584,7 @@ use warp_terminal::model::mouse::MouseState;
 use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets, SecretHandle};
 use warp_terminal::model::selection::ExpandedSelectionRange;
 use warp_terminal::model::selection::{SelectAction, SelectionDirection};
+use secret_redaction::redact_secrets;
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from
@@ -4694,7 +4696,7 @@ impl TerminalView {
                         if *was_reconnect_attempt {
                             send_telemetry_from_ctx!(
                                 TelemetryEvent::RemoteServerReconnectExhausted {
-                                    attempts: remote_server::manager::MAX_RECONNECT_ATTEMPTS,
+                                    attempts: ::remote_server::manager::MAX_RECONNECT_ATTEMPTS,
                                     remote_os,
                                     remote_arch,
                                     exit_code: exit_status.as_ref().and_then(|s| s.code),
@@ -13779,7 +13781,7 @@ impl TerminalView {
                 // ssh can exit cleanly instead of hanging.
                 #[cfg(not(target_family = "wasm"))]
                 if FeatureFlag::SshRemoteServer.is_enabled() {
-                    use crate::remote_server::manager::RemoteServerManager;
+                    use ::remote_server::manager::RemoteServerManager;
                     RemoteServerManager::handle(ctx).update(
                         ctx,
                         |mgr: &mut RemoteServerManager, ctx| {

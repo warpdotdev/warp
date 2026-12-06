@@ -21,8 +21,8 @@ use crate::search::external_secrets::external_secret_data_source::ExternalSecret
 use crate::search::external_secrets::searcher::{
     ExternalSecretSearchItemAction, ExternalSecretSearchMixer,
 };
-use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 lazy_static! {
     static ref QUERY_RESULT_RENDERER_STYLES: QueryResultRendererStyles =

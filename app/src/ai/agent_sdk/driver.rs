@@ -78,7 +78,7 @@ use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
 use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
 use crate::ai::blocklist::{
     BlocklistAIControllerEvent, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
-    ConversationStatusUpdate, FinalizeReason, QueuedQueryEvent, QueuedQueryModel,
+    ConversationStatusUpdate, QueuedQueryEvent, QueuedQueryModel,
     finalize_recording_for_conversation,
 };
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
@@ -112,6 +112,7 @@ use ai_types::AmbientAgentTaskId;
 use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_object_models::HarnessModelConfig;
 use warp_terminal::model::BlockId;
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

@@ -9,6 +9,8 @@ use super::model::lifecycle::LifecycleTelemetryEvent;
 use super::model::session::{IsSSHWrapperSession, SessionInfo};
 use super::model::terminal_model::{CommandType, HandlerEvent};
 use crate::remote_server::manager::RemoteServerManager;
+use super::model::session::{IsSSHWrapperSession, SessionId, SessionInfo};
+use super::model::terminal_model::{CommandType, ExitReason, HandlerEvent};
 use crate::server::telemetry::ImageProtocol;
 use crate::terminal::ClipboardType;
 use crate::terminal::event::{
@@ -19,6 +21,7 @@ use crate::terminal::event::{
 use crate::terminal::model::session::Sessions;
 use crate::terminal::shell::ShellType;
 use warp_core::SessionId;
+use ::remote_server::manager::RemoteServerManager;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ExitReason;
 use warp_terminal::model::ansi;

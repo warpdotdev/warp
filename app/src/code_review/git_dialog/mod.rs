@@ -36,12 +36,12 @@ use crate::code_review::telemetry_event::{
 };
 use crate::settings::AISettings;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::icons::Icon;
 use crate::util::git::{Commit, FileChangeEntry};
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, SecondaryTheme};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::icons::Icon;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub(crate) mod commit;

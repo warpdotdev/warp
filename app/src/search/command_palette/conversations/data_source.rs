@@ -14,10 +14,10 @@ use crate::search::command_palette::conversations::search_item::{
 };
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::separator_search_item::SeparatorSearchItem;
-use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::workspace::Workspace;
 use ai_types::AIConversationId;
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 /// Sections for grouping conversations in the command palette.
 #[derive(Debug, PartialEq, Eq, Hash)]

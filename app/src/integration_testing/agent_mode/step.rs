@@ -23,9 +23,9 @@ use crate::integration_testing::step::{
 use crate::integration_testing::terminal::assert_input_is_focused;
 use crate::integration_testing::view_getters::terminal_view;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use cloud_object_models::ActionPermission;
 use ai::agent::action::AIAgentActionType;
 use ai::llm_id::LLMId;
+use cloud_object_models::ActionPermission;
 
 pub const AGENT_MODE_RUNNING_STEP_GROUP_NAME: &str = "Agent mode running";
 

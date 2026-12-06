@@ -13,12 +13,13 @@ use crate::ai::blocklist::{
     action_model::{
         RecordingTelemetryEvent,
         recording_controller::{RecordingController, StopRecordingControllerError},
-        recording_finalize::{FinalizeReason, finalize_recording_by_id},
+        recording_finalize::finalize_recording_by_id,
     },
 };
 use ai::agent::action::AIAgentActionType;
 #[cfg(not(target_family = "wasm"))]
 use ai::agent::action_result::AIAgentActionResultType;
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use warp_core::send_telemetry_from_ctx;
 
 pub struct StopRecordingExecutor;

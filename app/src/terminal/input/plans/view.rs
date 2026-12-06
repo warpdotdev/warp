@@ -5,8 +5,6 @@ use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
 use crate::ai::blocklist::agent_view::AgentViewController;
-use crate::search::data_source::Query;
-use crate::search::mixer::SearchMixer;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_menu::{InlineMenuEvent, InlineMenuPositioner, InlineMenuView};
 use crate::terminal::input::plans::AcceptPlan;
@@ -16,6 +14,8 @@ use crate::terminal::input::suggestions_mode_model::{
 };
 use ai::document::AIDocumentVersion;
 use ai_types::AIConversationId;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by InlinePlanMenuView.
 #[derive(Debug, Clone)]

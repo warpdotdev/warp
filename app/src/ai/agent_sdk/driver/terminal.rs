@@ -26,7 +26,6 @@ use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
 
 use super::AgentDriverError;
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
@@ -45,6 +44,7 @@ use ai_types::AmbientAgentTaskId;
 use warp_terminal::model::grid::RespectDisplayedOutput;
 use warp_terminal::model::index::Point;
 use warp_terminal::model::secrets::RespectObfuscatedSecrets;
+use secret_redaction::redact_secrets;
 
 /// Describes why a terminal session bootstrap failed.
 #[derive(Debug, Clone)]

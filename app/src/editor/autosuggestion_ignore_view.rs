@@ -12,8 +12,8 @@ use warpui::{Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::EditorElement;
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 pub const AUTOSUGGESTION_IGNORE_MINIMUM_HEIGHT: f32 = 12.;
 

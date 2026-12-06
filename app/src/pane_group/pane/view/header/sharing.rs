@@ -3,9 +3,9 @@
 //! This is tightly coupled to the pane header so that different overlays (context menus, the
 //! sharing dialog, and so on) are correctly displayed.
 
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warpui::elements::{ConstrainedBox, MouseStateHandle, ParentElement};
 use warpui::platform::Cursor;
 use warpui::ui_components::components::UiComponent;

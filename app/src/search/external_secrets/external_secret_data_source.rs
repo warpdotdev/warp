@@ -5,8 +5,8 @@ use warpui::AppContext;
 use super::external_secret_fuzzy_match::FuzzyMatchExternalSecretResult;
 use super::external_secret_search_item::ExternalSecretSearchItem;
 use super::searcher::ExternalSecretSearchItemAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 pub struct ExternalSecretDataSource {
     secrets: Vec<ExternalSecret>,

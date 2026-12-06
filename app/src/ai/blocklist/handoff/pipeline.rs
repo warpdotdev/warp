@@ -57,11 +57,11 @@ use crate::server::server_api::ai::{
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::CloudAmbientAgentEnvironment;
-use ai::llm_id::LLMId;
 
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";

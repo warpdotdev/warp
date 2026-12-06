@@ -25,9 +25,7 @@ use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use crate::auth::AuthStateProvider;
-use crate::cloud_object::{
-    CloudModelType, CloudObject, CloudObjectLocation, Space,
-};
+use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation, Space};
 use crate::drive::{
     DriveIndexVariant, should_auto_open_welcome_folder,
     write_has_auto_opened_welcome_folder_to_user_defaults,

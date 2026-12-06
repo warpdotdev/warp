@@ -4,12 +4,12 @@ use warpui::{AppContext, Entity, SingletonEntity};
 
 use super::search_item::BlockSearchItem;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::item::SearchItem;
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use crate::terminal::TerminalView;
 use crate::terminal::model::block::Block;
 use crate::workspace::ActiveSession;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 const MAX_RESULTS: usize = 20;
 const ZERO_STATE_BASE_SCORE: i64 = 1000;

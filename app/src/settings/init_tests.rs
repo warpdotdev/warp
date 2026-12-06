@@ -1,10 +1,10 @@
+use ::settings::macros::define_settings_group;
+use ::settings::{SupportedPlatforms, SyncToCloud};
 use instant::Duration;
 use settings::{PrivatePreferences, PublicPreferences, Setting, SettingsManager};
 use settings_value::SettingsValue;
-use ::settings::macros::define_settings_group;
-use ::settings::{SupportedPlatforms, SyncToCloud};
-use warp_features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences as _;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_extras::user_preferences;
 
@@ -377,9 +377,9 @@ fn test_migration_with_multiple_setting_types() {
 // serde fallback is never reached and values are lost.
 
 mod notifications_migration {
-    use settings::{PrivatePreferences, PublicPreferences, SettingsManager};
     use ::settings::macros::define_settings_group;
     use ::settings::{SupportedPlatforms, SyncToCloud};
+    use settings::{PrivatePreferences, PublicPreferences, SettingsManager};
     use warpui_extras::user_preferences;
 
     use crate::terminal::session_settings::NotificationsSettings;

@@ -48,6 +48,7 @@ use super::{
     DisplayCount, SettingsAction, SettingsSection, ToggleSettingActionPair, features, flags,
     render_beta_chip,
 };
+use crate::GlobalResourceHandles;
 use crate::default_terminal::DefaultTerminal;
 use crate::editor::{
     ACCEPT_AUTOSUGGESTION_KEYBINDING_NAME, EditorView, Event as EditorEvent,
@@ -109,7 +110,6 @@ use crate::util::bindings::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::{NewTabPlacement, TabSettings, TabSettingsChangedEvent};
-use crate::{GlobalResourceHandles, themes};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;

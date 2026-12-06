@@ -66,13 +66,10 @@ use crate::ai::agent_sdk::mcp_config::build_mcp_servers_from_specs;
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
-use crate::ai::ambient_agents::task::{TaskAttachment};
+use crate::ai::ambient_agents::task::TaskAttachment;
 use crate::ai::attachment_utils::attachments_download_dir;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::aws_credentials::{BedrockOidcCredentialsConfig, refresh_aws_credentials_oidc};
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo,
-};
 use crate::ai::skills::ResolvedSkill;
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -88,11 +85,12 @@ use crate::terminal::view::ConversationRestorationInNewPaneType;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspaces::update_manager::{TeamUpdateManager, WorkspaceMetadataRetryPolicy};
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::HarnessConfig;
-use ai::llm_id::LLMId;
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo};
 
 mod admin;
 mod agent_config;

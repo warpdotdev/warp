@@ -3,9 +3,9 @@ use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use ::remote_server::setup::RemoteServerSetupState;
 use cloud_objects::ids::SyncId;
 use instant::Instant;
-pub use remote_server::setup::RemoteServerSetupState;
 pub use warp_terminal::event::{
     ExecutedExecutorCommandEvent, ObservedExitStatus, ParseGeneratorOutputError,
 };

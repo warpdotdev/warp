@@ -1726,7 +1726,7 @@ pub struct Input {
     voltron_view: ViewHandle<Voltron>,
     is_voltron_open: bool,
     command_x_ray_description: Option<Arc<Description>>,
-    last_parsed_tokens: Option<decorations::ParsedTokensSnapshot>,
+    last_parsed_tokens: Option<warp_completer::ParsedTokensSnapshot>,
     debounce_input_background_tx: Sender<InputBackgroundJobOptions>,
     debounce_ai_query_prediction_tx: Sender<()>,
     pending_command: Option<PendingCommand>,

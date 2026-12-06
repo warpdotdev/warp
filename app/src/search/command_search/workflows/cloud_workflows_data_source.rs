@@ -11,12 +11,12 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::QueryFilter;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::command_search::searcher::CommandSearchItemAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::settings::AISettings;
 use crate::workflows::WorkflowSource;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 pub(crate) struct WorkflowMatchCandidate {
     pub id: SyncId,

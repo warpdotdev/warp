@@ -30,7 +30,6 @@ use warpui::{
 };
 
 use crate::GlobalResourceHandlesProvider;
-use crate::ai::blocklist::secret_redaction::find_secrets_in_text;
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, prettify_json, resolve_json};
 use crate::ai::mcp::{TemplatableMCPServerInstallation, TemplatableMCPServerManager};
 use crate::banner::{Banner, BannerTextContent};
@@ -56,6 +55,7 @@ use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::CloudTemplatableMCPServer;
 use cloud_object_models::{MCPServer, TemplatableMCPServer, TransportType};
+use secret_redaction::find_secrets_in_text;
 use warp_core::ui::icons::Icon;
 
 const DEFAULT_JSON_TEXT: &str = r#"{

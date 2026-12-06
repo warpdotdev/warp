@@ -23,8 +23,8 @@ use crate::ai::agent::{AgentReviewCommentBatch, DiffSetHunk};
 use crate::ai::blocklist::CLAUDE_ORANGE;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code_review::comments::AttachedReviewCommentTarget;
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use warp_core::ui::icons::Icon;
 
 /// UID for the Uber team.
 /// See https://warp.metabaseapp.com/dashboard/1454?team_id=46347

@@ -15,9 +15,6 @@ use warpui::{
     AppContext, Element, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _,
 };
 
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::search::result_renderer::ItemHighlightState;
 use crate::search::{SearchItem, SyncDataSource};
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuType, default_navigation_message_items,
@@ -28,6 +25,9 @@ use crate::terminal::input::skills::{SelectableSkill, query_selectable_skills};
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Clone, Debug)]
 pub struct AcceptSkill {

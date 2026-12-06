@@ -10,9 +10,9 @@ use warpui::elements::{
 use warpui::fonts::{Properties, Weight};
 use warpui::{Element, ViewHandle};
 
-use warp_core::ui::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 const BANNER_WIDTH: f32 = 420.;
 const HERO_HEIGHT: f32 = 92.;

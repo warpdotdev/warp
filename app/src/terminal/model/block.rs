@@ -34,7 +34,6 @@ use warpui::units::{IntoLines, Lines};
 use super::bootstrap::BootstrapStage;
 use super::header_grid::{HeaderGrid, PromptEndPoint};
 use super::session::{Sessions, command_executor};
-use crate::ai::agent::redaction::redact_secrets;
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::server::block::DisplaySetting;
 use crate::terminal::block_filter::BlockFilterQuery;
@@ -68,6 +67,7 @@ use warp_terminal::model::kitty::{KittyAction, KittyResponse};
 use warp_terminal::model::secrets::ObfuscateSecrets;
 use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warp_terminal::model::selection::ScrollDelta;
+use secret_redaction::redact_secrets;
 
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;

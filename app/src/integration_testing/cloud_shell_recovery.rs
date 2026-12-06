@@ -9,20 +9,21 @@ use warpui::integration::TestStep;
 use warpui::{App, AppContext, SingletonEntity, WindowId, async_assert};
 
 use crate::ai::agent::{
-    AIAgentAction, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
+    AIAgentAction, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, ResponseStreamId};
 use crate::integration_testing::step::new_step_with_default_assertions;
 use crate::integration_testing::terminal::assert_active_block_received_precmd;
 use crate::integration_testing::view_getters::{single_terminal_view_for_tab, workspace_view};
 use crate::terminal::TerminalView;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::RequestCommandOutputResult;
 use ai::llm_id::LLMId;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
+use ai_types::TaskId;
 
 pub fn add_shared_ambient_bash_tab() -> TestStep {
     new_step_with_default_assertions("Open shared ambient Bash tab").with_action(

@@ -1,6 +1,7 @@
 use regex::Regex;
 use secret_redaction::{
-    SecretLevel, merge_sorted_ranges_with_levels, set_user_and_enterprise_secret_regexes,
+    SecretLevel, find_secrets_in_text, merge_sorted_ranges_with_levels,
+    set_user_and_enterprise_secret_regexes,
 };
 use serial_test::serial;
 use warpui::elements::Text;

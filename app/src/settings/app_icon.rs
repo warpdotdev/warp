@@ -1,8 +1,8 @@
+use ::settings::macros::define_settings_group;
+use ::settings::{SupportedPlatforms, SyncToCloud};
 use enum_iterator::Sequence;
 use serde::{Deserialize, Serialize};
 use warp_core::channel::{Channel, ChannelState};
-use ::settings::macros::define_settings_group;
-use ::settings::{SupportedPlatforms, SyncToCloud};
 
 /// The app icon to use (mac-only).
 ///

@@ -15,7 +15,6 @@ use crate::context_chips::display_chip::{
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::context_chips::{ChipValue, ContextChipKind};
 use crate::search::command_palette::navigation::search::SessionHighlightIndices;
-use crate::search::result_renderer::ItemHighlightState;
 use crate::session_management::{CommandContext, SessionNavigationData};
 use crate::settings::FontSettings;
 use crate::terminal::SizeInfo;
@@ -26,6 +25,7 @@ use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use warp_core::ui::appearance::Appearance;
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::grid::Dimensions;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Renders a navigation session.
 pub fn render_navigation_session(

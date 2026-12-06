@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use pathfinder_geometry::vector::vec2f;
-use warp_features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DEFAULT_UI_LINE_HEIGHT_RATIO, Empty, Fill, Flex, Hoverable, MouseStateHandle,
@@ -371,7 +371,10 @@ impl PlanAndTodoListView {
             appearance.ui_font_family(),
             chip_font_size,
         )
-        .with_color(internal_colors::text_main(appearance.theme(), primary_color))
+        .with_color(internal_colors::text_main(
+            appearance.theme(),
+            primary_color,
+        ))
         .with_line_height_ratio(line_height_ratio)
         .with_style(Properties::default().weight(Weight::Semibold))
         .finish();

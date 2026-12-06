@@ -8,9 +8,9 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::text::Span;
 
 use crate::launch_configs::launch_config::LaunchConfig;
-use crate::search::result_renderer::ItemHighlightState;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 impl LaunchConfig {
     /// Renders a [`LaunchConfig`] using a [`StylesProvider`]. Any character indices of the launch

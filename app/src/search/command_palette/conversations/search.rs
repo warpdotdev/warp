@@ -7,7 +7,7 @@ use crate::search::command_palette::conversations::DataSource;
 use crate::search::command_palette::conversations::search_item::{
     ConversationAction, ConversationSearchItem,
 };
-use crate::search::data_source::QueryResult;
+use warp_search_core::data_source::QueryResult;
 
 /// A conversation that was fuzzy matched against a search term.
 #[derive(Debug)]

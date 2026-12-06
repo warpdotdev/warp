@@ -21,8 +21,8 @@ use crate::server::server_api::{AIApiError, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
 #[cfg(test)]
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
-use ai_types::AIConversationId;
 use ai::agent::convert::ConvertToAPITypeError;
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
 
 /// Maximum number of recovery attempts spent on one request before the failure is

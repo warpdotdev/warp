@@ -22,8 +22,8 @@ use super::session::{self, SessionEnv};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
 use crate::ai::agent::{AIAgentAttachment, AIAgentContext, AIAgentInput};
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 
 /// Reason a halted prompt is reported with when the hook gave none.
 pub(crate) const DEFAULT_HALT_REASON: &str = "An agent hook stopped this prompt from being sent.";

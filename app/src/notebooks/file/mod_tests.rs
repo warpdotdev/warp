@@ -7,9 +7,9 @@ use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use string_offset::CharOffset;
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::render::model::BlockItem;
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
 use warpui::keymap::Keystroke;
@@ -25,7 +25,6 @@ use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::notebooks::context_menu::MenuSource;
 use crate::notebooks::editor::keys::NotebookKeybindings;
-use crate::notebooks::file::is_markdown_file;
 use crate::search::files::model::FileSearchModel;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
@@ -38,6 +37,7 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
+use warp_util::file_type::is_markdown_file;
 
 fn init_app(app: &mut App) {
     initialize_settings_for_tests(app);

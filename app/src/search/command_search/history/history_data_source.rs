@@ -11,12 +11,12 @@ use super::HistorySearchItem;
 use super::rank::{self, RankInputs};
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::command_search::searcher::CommandSearchItemAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::settings::AISettings;
 use crate::terminal;
 use crate::terminal::HistoryEntry;
 use warp_core::SessionId;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 const CHUNK_SIZE: usize = 512;
 

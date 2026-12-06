@@ -15,8 +15,6 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::notebooks::manager::NotebookManager;
 use crate::search::ai_context_menu::rules::data_source::RulesDataSource;
-use crate::search::data_source::Query;
-use crate::search::mixer::SyncDataSource;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
@@ -28,6 +26,8 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
 
 type ServerAIFact = GenericServerObject<GenericStringObjectId, CloudAIFactModel>;
 

@@ -15,11 +15,11 @@ use crate::search::command_palette::mixer::{CommandPaletteItemAction, ItemSummar
 use crate::search::command_palette::new_session::NewSessionDataSource;
 use crate::search::command_palette::repos::RepoDataSource;
 use crate::search::command_palette::{CommandPaletteMixer, files, launch_config, navigation, tabs};
-use crate::search::data_source::QueryResult;
 use crate::search::files::model::FileSearchModel;
-use crate::search::mixer::AddAsyncSourceOptions;
 use crate::session_management::SessionSource;
 use crate::settings::AISettings;
+use warp_search_core::data_source::QueryResult;
+use warp_search_core::mixer::AddAsyncSourceOptions;
 
 /// Store of all of the [`crate::search::DataSource`]s for the command palette.
 pub struct DataSourceStore {

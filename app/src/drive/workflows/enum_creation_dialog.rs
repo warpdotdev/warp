@@ -29,7 +29,6 @@ use crate::editor::{
 };
 use crate::ui_components::buttons::icon_button;
 
-
 const CONTAINER_PADDING: f32 = 16.;
 const CORE_WIDTH: f32 = 400.;
 const CORE_HEIGHT: f32 = 250.;

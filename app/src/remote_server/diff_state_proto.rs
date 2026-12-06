@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use warp_util::standardized_path::StandardizedPath;
 
-use super::proto;
 use crate::code_review::diff_size_limits::{DiffSize, MAX_DIFF_SIZE, UnrenderableReason};
 use crate::code_review::diff_state::{
     CommitChainMode, DiffHunk, DiffLine, DiffLineType, DiffMetadata, DiffMetadataAgainstBase,
@@ -18,6 +17,7 @@ use crate::code_review::diff_state::{
     GitDiffWithBaseContent, GitFileStatus,
 };
 use crate::util::git::{Commit, FileChangeEntry, PrInfo};
+use ::remote_server::proto;
 
 // ── Proto → Rust (for incoming client messages) ────────────────────
 

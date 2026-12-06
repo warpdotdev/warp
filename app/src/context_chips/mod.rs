@@ -36,9 +36,9 @@ use self::context_chip::{ChipFingerprintInput, ChipRuntimePolicy, ContextChip, R
 use self::renderer::RendererStyles;
 use crate::themes::theme::PromptColors;
 use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 
 /// The value of a context chip. Most chips produce plain text, but some
 /// (like `GitDiffStats`) carry structured data to avoid string round-trips.

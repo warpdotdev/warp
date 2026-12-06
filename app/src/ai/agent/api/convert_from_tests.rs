@@ -10,9 +10,6 @@ use super::{
 };
 use crate::ai::agent::{AIAgentActionType, AIAgentOutputMessageType};
 use ai_types::TaskId;
-use ai::agent::{
-    action::{},
-};
 
 fn upload_artifact_tool_call_message(path: &str, description: &str) -> api::Message {
     api::Message {

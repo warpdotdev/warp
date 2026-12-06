@@ -5,8 +5,8 @@ use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 use super::ProjectSearchItem;
 use crate::projects::ProjectManagementModel;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 /// Manages querying projects for Command Search (existing, user-added projects only).
 pub struct ProjectDataSource {

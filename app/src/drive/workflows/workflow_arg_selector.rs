@@ -34,7 +34,6 @@ use crate::editor::{
 };
 use crate::ui_components::buttons::{highlight, icon_button};
 
-
 const ARGUMENT_DEFAULT_VALUE_PLACEHOLDER_TEXT: &str = "Default value (optional)";
 const ARGUMENT_EDITOR_FONT_SIZE: f32 = 14.;
 const DROPDOWN_PADDING: f32 = 8.;

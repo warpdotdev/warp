@@ -5,11 +5,11 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::render_search_item_icon;
-use crate::search::item::{IconLocation, SearchItem as SearchItemTrait};
-use crate::search::result_renderer::ItemHighlightState;
 use crate::session_management::TabNavigationData;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
+use warp_search_core::item::{IconLocation, SearchItem as SearchItemTrait};
+use warp_search_core::result_renderer::ItemHighlightState;
 
 /// These items appear in the ctrl-tab palette only, not the main command palette.
 /// Scoring matches against queries is not supported since only ranking by recency is needed.

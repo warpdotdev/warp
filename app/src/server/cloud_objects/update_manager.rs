@@ -58,9 +58,7 @@ use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
-use crate::cloud_object::{
-    CloudModelType, CloudObject, CloudObjectLocation, Space,
-};
+use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation, Space};
 use crate::drive::drive_helpers::{
     is_feature_gated_anonymous_user_past_env_var_limit,
     is_feature_gated_anonymous_user_past_notebook_limit,

@@ -11,8 +11,8 @@ use warpui::elements::{
 use warpui::platform::Cursor;
 
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill as ThemeFill;
 
 pub struct WarningBoxButtonConfig {
     pub label: String,

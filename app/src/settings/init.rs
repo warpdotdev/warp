@@ -2,9 +2,9 @@ use std::path::Path;
 
 use settings::{Setting as _, SettingsManager};
 use warp_core::channel::ChannelState;
-use warp_features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::rendering::GPUPowerPreference;
 use warpui::{AppContext, SingletonEntity};
 use warpui_extras::user_preferences;

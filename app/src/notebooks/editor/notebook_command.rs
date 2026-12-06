@@ -62,15 +62,14 @@ use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
 use crate::settings::FontSettings;
 use crate::terminal::input::DEBOUNCE_INPUT_DECORATION_PERIOD;
-use crate::terminal::input::decorations::{
-    ParsedTokenData, ParsedTokensSnapshot, parse_current_commands_and_tokens,
-};
 use crate::ui_components::buttons::icon_button;
 use crate::util::bindings::CustomAction;
 use crate::view_components::Dropdown;
 use crate::view_components::dropdown::DropdownAction;
 use crate::workflows::WorkflowType;
 use crate::workspace::WorkspaceAction;
+use warp_completer::util::parse_current_commands_and_tokens;
+use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
 
 lazy_static! {
     static ref SUPPORTED_LANGUAGES: &'static [&'static str] = &[

@@ -16,6 +16,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 pub use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::CodeForge;
+use cloud_object_models::{AgentConfigSnapshot, CodeForge};
 #[cfg(not(feature = "agent_mode_evals"))]
 use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
@@ -191,6 +192,7 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::block::SerializedBlock;
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::workspaces::{gql_convert::PLACEHOLDER_WORKSPACE_UID, workspace::WorkspaceUid};
+use ai_types::WarpAiExecutionContext;
 
 const AI_ASSISTANT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 

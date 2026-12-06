@@ -12,9 +12,8 @@ use warpui::{Entity, ModelContext, SingletonEntity, ViewHandle};
 
 use crate::completer::SessionAgnosticContext;
 use crate::editor::{EditorView, TextStyleOperation};
-use crate::terminal::input::decorations::{
-    ParsedTokenData, ParsedTokensSnapshot, parse_current_commands_and_tokens,
-};
+use warp_completer::util::parse_current_commands_and_tokens;
+use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
 use warp_core::r#async::debounce;
 use warp_core::ui::appearance::Appearance;
 

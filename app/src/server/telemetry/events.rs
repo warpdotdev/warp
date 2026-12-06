@@ -2740,7 +2740,7 @@ pub enum TelemetryEvent {
     /// Emitted when the remote server connection + initialization completes.
     /// `error` is `None` on success, `Some(reason)` on failure.
     RemoteServerInitialization {
-        phase: remote_server::manager::RemoteServerInitPhase,
+        phase: ::remote_server::manager::RemoteServerInitPhase,
         error: Option<String>,
         remote_os: Option<String>,
         remote_arch: Option<String>,
@@ -2760,8 +2760,8 @@ pub enum TelemetryEvent {
     },
     /// Emitted when a client request to the remote server fails.
     RemoteServerClientRequestError {
-        operation: remote_server::manager::RemoteServerOperation,
-        error_type: remote_server::manager::RemoteServerErrorKind,
+        operation: ::remote_server::manager::RemoteServerOperation,
+        error_type: ::remote_server::manager::RemoteServerErrorKind,
         remote_os: Option<String>,
         remote_arch: Option<String>,
     },
@@ -2790,7 +2790,7 @@ pub enum TelemetryEvent {
         remote_arch: Option<String>,
         /// Typed unsupported reason. Converted into stable telemetry
         /// fields in `payload()`.
-        unsupported_reason: remote_server::setup::UnsupportedReason,
+        unsupported_reason: ::remote_server::setup::UnsupportedReason,
         /// Detected libc on the remote host, e.g. `"glibc 2.28"`,
         /// `"musl"`, `"unknown"`.
         detected_libc: String,
@@ -2825,7 +2825,7 @@ pub enum TelemetryEvent {
         has_failure_message: bool,
         progress_completed: Option<u64>,
         progress_total: Option<u64>,
-        mutation_kind: Option<remote_server::manager::RemoteCodebaseIndexUpdateOperation>,
+        mutation_kind: Option<::remote_server::manager::RemoteCodebaseIndexUpdateOperation>,
         source: RemoteCodebaseIndexStatusTelemetrySource,
         remote_os: Option<String>,
         remote_arch: Option<String>,
@@ -4165,20 +4165,20 @@ impl TelemetryEvent {
                 detected_libc,
             } => {
                 let unsupported_os = match unsupported_reason {
-                    remote_server::setup::UnsupportedReason::UnsupportedOs { os } => {
+                    ::remote_server::setup::UnsupportedReason::UnsupportedOs { os } => {
                         Some(os.clone())
                     }
-                    remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
-                    | remote_server::setup::UnsupportedReason::NonGlibc { .. }
-                    | remote_server::setup::UnsupportedReason::UnsupportedArch { .. } => None,
+                    ::remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
+                    | ::remote_server::setup::UnsupportedReason::NonGlibc { .. }
+                    | ::remote_server::setup::UnsupportedReason::UnsupportedArch { .. } => None,
                 };
                 let unsupported_arch = match unsupported_reason {
-                    remote_server::setup::UnsupportedReason::UnsupportedArch { arch } => {
+                    ::remote_server::setup::UnsupportedReason::UnsupportedArch { arch } => {
                         Some(arch.clone())
                     }
-                    remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
-                    | remote_server::setup::UnsupportedReason::NonGlibc { .. }
-                    | remote_server::setup::UnsupportedReason::UnsupportedOs { .. } => None,
+                    ::remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
+                    | ::remote_server::setup::UnsupportedReason::NonGlibc { .. }
+                    | ::remote_server::setup::UnsupportedReason::UnsupportedOs { .. } => None,
                 };
                 Some(json!({
                     "remote_os": remote_os,

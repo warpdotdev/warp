@@ -32,13 +32,13 @@ use crate::ai::outline::{OutlineStatus, RepoOutlines, RepoOutlinesEvent};
 #[cfg(not(target_family = "wasm"))]
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 #[cfg(not(target_family = "wasm"))]
-use crate::search::data_source::{Query, QueryResult};
-#[cfg(not(target_family = "wasm"))]
 use crate::search::files::model::FileSearchModel;
 #[cfg(not(target_family = "wasm"))]
-use crate::search::mixer::{AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper};
-#[cfg(not(target_family = "wasm"))]
 use crate::workspace::ActiveSession;
+#[cfg(not(target_family = "wasm"))]
+use warp_search_core::data_source::{Query, QueryResult};
+#[cfg(not(target_family = "wasm"))]
+use warp_search_core::mixer::{AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper};
 
 const MAX_RESULTS: usize = 200;
 

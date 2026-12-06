@@ -26,9 +26,9 @@ use crate::terminal::cli_agent_sessions::{
     BlockedSource, CLIAgentInputState, CLIAgentSession, CLIAgentSessionStatus,
     CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
+use ai::llm_id::LLMId;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
-use ai::llm_id::LLMId;
 
 /// Helper to assert a (state, Option<TaskStatusUpdate>) tuple.
 fn assert_update(

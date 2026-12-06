@@ -94,7 +94,6 @@ use super::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryModel, BlocklistAIPermissions,
     ResponseStreamId,
 };
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::telemetry::ForTelemetry as _;
 use crate::ai::agent::{
     AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
@@ -207,6 +206,7 @@ use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, 
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
+use ::secret_redaction::redact_secrets;
 use ai::agent::AIAgentCitation;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::CreateDocumentsRequest;

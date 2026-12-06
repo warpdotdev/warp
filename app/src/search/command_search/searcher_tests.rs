@@ -25,10 +25,6 @@ use crate::search::command_search::history::{
 };
 use crate::search::command_search::searcher::CommandSearchMixer;
 use crate::search::command_search::workflows::{WorkflowIdentity, WorkflowSearchItem};
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::item::SearchItem;
-use crate::search::mixer::{AddAsyncSourceOptions, AsyncDataSource, DataSourceRunErrorWrapper};
-use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::search::{QueryFilter, SyncDataSource};
 use crate::server::server_api::ServerApiProvider;
@@ -39,6 +35,10 @@ use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
 use crate::workflows::{WorkflowSource, WorkflowType};
 use warp_core::SessionId;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{AddAsyncSourceOptions, AsyncDataSource, DataSourceRunErrorWrapper};
+use warp_search_core::result_renderer::ItemHighlightState;
 
 #[derive(Clone, Debug)]
 enum TestItemAction {

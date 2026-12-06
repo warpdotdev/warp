@@ -49,16 +49,16 @@ use crate::search::ai_context_menu::rules::data_source::RulesDataSource;
 use crate::search::ai_context_menu::skills::data_source::SkillsDataSource;
 #[cfg(not(target_family = "wasm"))]
 use crate::search::ai_context_menu::workflows::data_source::WorkflowDataSource;
-use crate::search::data_source::{Query, QueryFilter, QueryResult};
-#[cfg(not(target_family = "wasm"))]
-use crate::search::mixer::AddAsyncSourceOptions;
-use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
 use crate::settings::InputSettings;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::ActiveSession;
 use warp_core::r#async::debounce;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+#[cfg(not(target_family = "wasm"))]
+use warp_search_core::mixer::AddAsyncSourceOptions;
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 const CORNER_RADIUS: f32 = 8.0;
 const DEFAULT_PALETTE_WIDTH: f32 = 320.0;

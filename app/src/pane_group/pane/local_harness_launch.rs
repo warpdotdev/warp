@@ -14,10 +14,7 @@ use crate::ai::agent_sdk::driver::harness::{
     remove_claude_externally_managed_listener_env_vars,
 };
 use crate::ai::agent_sdk::{task_env_vars, validate_cli_installed};
-use crate::ai::ambient_agents::AgentConfigSnapshot;
-use crate::ai::ambient_agents::task::{
-    normalize_orchestrator_agent_name,
-};
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::local_harness_setup::local_harness_product_disabled_message;
 use crate::server::server_api::ai::AIClient;
 use crate::server::team_scope::RequestTeamScope;
@@ -26,6 +23,7 @@ use crate::terminal::cli_agent_sessions::plugin_manager::{
 };
 use crate::terminal::shell::ShellType;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::AgentConfigSnapshot;
 use cloud_object_models::{HarnessConfig, HarnessModelConfig};
 
 #[derive(Clone)]

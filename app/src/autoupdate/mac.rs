@@ -25,8 +25,8 @@ use warpui::{AppContext, ModelContext, SingletonEntity};
 use super::{DownloadReady, release_assets_directory_url};
 use crate::appearance::AppearanceManager;
 use crate::autoupdate::{AutoupdateStage, AutoupdateState};
-use warp_core::safe_info;
 use warp_core::channel::{Channel, ChannelState};
+use warp_core::safe_info;
 
 // Relative path to the directory containing old executables from before an autoupdate.
 //

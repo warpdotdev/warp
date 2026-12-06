@@ -19,13 +19,13 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use super::{AIFact, CloudAIFact, CloudAIFactModel};
 use crate::cloud_object::CloudObject;
 use crate::network::NetworkStatus;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::server::sync_queue::SyncQueue;
+use cloud_object_models::{AIFact, CloudAIFact, CloudAIFactModel};
 
 pub mod rule;
 pub mod rule_editor;

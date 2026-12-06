@@ -17,8 +17,8 @@ use warpui::{
 use super::dropdown::{DropdownAction, DropdownItemAction};
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields, MenuVariant};
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::Fill;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 
 #[cfg(test)]
 #[path = "compact_dropdown_tests.rs"]

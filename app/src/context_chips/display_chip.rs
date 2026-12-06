@@ -51,7 +51,6 @@ use crate::terminal::model::session::SessionType;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::util::bindings::keybinding_name_to_display_string;
-use warp_core::ui::icons::Icon;
 use crate::util::truncation::truncate_from_beginning;
 use crate::view_components::action_button::{ActionButtonTheme, NakedTheme};
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
@@ -59,6 +58,7 @@ use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Helper function to render git diff stats content (file icon or +- icons, file count, bullet, +/- counts)
 /// Used by both the context chips and the AI control panel

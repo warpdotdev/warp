@@ -24,11 +24,11 @@ use super::section_views::{
 use super::{KeybindingsView, ResourceCenterMainEvent, ResourceCenterMainView, TipsCompleted};
 use crate::changelog_model::ChangelogModel;
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::icons;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 use crate::util::links;
 use crate::workspace::{PANEL_HEADER_HEIGHT, WorkspaceAction};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 
 // Footer icons
 const DOCS_SVG_PATH: &str = "bundled/svg/gitbook-logo.svg";

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
-use warp_features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{Element, Empty, MouseStateHandle};
 use warpui::keymap::Keystroke;
@@ -59,11 +59,11 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::input::{HandoffComposeState, InputAction, SET_INPUT_MODE_AGENT_ACTION_NAME};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::theme::color::internal_colors;
 use crate::util::bindings::keybinding_name_to_keystroke;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::{TabSettings, TabSettingsChangedEvent};
+use warp_core::ui::theme::color::internal_colors;
 
 const FIGMA_ICON_SIZE: f32 = 14.;
 

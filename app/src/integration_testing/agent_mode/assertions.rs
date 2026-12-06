@@ -18,12 +18,12 @@ use crate::ai::agent::{
 use crate::ai::llms::LLMPreferences;
 use crate::integration_testing::view_getters::terminal_view;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai_types::AIConversationId;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action::FileEdit;
 use ai::agent::action::ReadFilesRequest;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 
 type TextAssertion = Box<dyn Fn(&str) -> bool + 'static>;
 type ActionAssertion = Box<dyn Fn(&AIAgentActionType) -> bool + 'static>;

@@ -21,8 +21,8 @@ use crate::changelog_model::{
 use crate::server::telemetry::TelemetryEvent;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::Fill;
 use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
 
 #[derive(Default)]
 struct ChangelogMouseStateHandles {

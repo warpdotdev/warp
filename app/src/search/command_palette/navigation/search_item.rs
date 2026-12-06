@@ -7,11 +7,11 @@ use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::navigation::render::render_navigation_session;
 use crate::search::command_palette::navigation::search::MatchedSession;
 use crate::search::command_palette::render_util::render_search_item_icon;
-use crate::search::item::IconLocation;
-use crate::search::result_renderer::ItemHighlightState;
 use crate::session_management::SessionNavigationData;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
+use warp_search_core::item::IconLocation;
+use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Search item to render a session within the command palette.
 pub struct SearchItem {
@@ -34,7 +34,7 @@ impl SearchItem {
     }
 }
 
-impl crate::search::item::SearchItem for SearchItem {
+impl warp_search_core::item::SearchItem for SearchItem {
     type Action = CommandPaletteItemAction;
 
     fn is_multiline(&self) -> bool {

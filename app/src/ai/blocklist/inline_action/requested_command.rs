@@ -31,9 +31,7 @@ use warpui::{
 
 use super::inline_action_icons::{self, icon_size};
 use crate::ai::agent::conversation::ConversationStatus;
-use crate::ai::agent::{
-    AIAgentActionResult, AIAgentOutputMessageType, icons,
-};
+use crate::ai::agent::{AIAgentActionResult, AIAgentOutputMessageType, icons};
 use crate::ai::blocklist::action_model::AIActionStatus;
 use crate::ai::blocklist::block::cli_controller::{
     LongRunningCommandControlState, UserTakeOverReason,
@@ -66,7 +64,6 @@ use crate::ui_components::json_tree::{
     CopyJsonFn, JsonTreeColors, JsonTreeState, PathSegment, TREE_FONT_SIZE, ToggleFn,
     ToggleStringFn, render_json_tree,
 };
-use warp_core::ui::theme::color::internal_colors;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::action_button::{ButtonSize, KeystrokeSource, NakedTheme};
 use crate::view_components::compactible_action_button::{
@@ -74,12 +71,13 @@ use crate::view_components::compactible_action_button::{
     RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
-use ai_types::AIAgentActionId;
 use ai::agent::AIAgentCitation;
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::action_result::CallMCPToolResult;
 use ai::agent::action_result::RequestCommandOutputResult;
+use ai_types::AIAgentActionId;
+use warp_core::ui::theme::color::internal_colors;
 
 /// The vertical padding applied to the requested command row's content body.
 /// For horizontal padding, use [`INLINE_ACTION_HORIZONTAL_PADDING`] for consistency.

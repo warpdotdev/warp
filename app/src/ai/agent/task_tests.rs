@@ -6,17 +6,16 @@ use warp_multi_agent_api as api;
 
 use super::{ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError};
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
+    AIAgentActionResult, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
+    AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
 };
-use ai::agent::{
-    action_result::{AIAgentActionResultType, ScreenshotSource, UseComputerResult},
-};
+use ai::agent::action_result::{AIAgentActionResultType, ScreenshotSource, UseComputerResult};
 
 use crate::test_util::ai_agent_tasks::{
     create_api_subtask, create_api_task, create_message, create_subagent_tool_call_message,
 };
-use ai_types::TaskId;
 use ai::llm_id::LLMId;
+use ai_types::TaskId;
 
 /// Creates a Task backed by server data from the given api::Task.
 fn create_server_task(api_task: api::Task) -> Task {

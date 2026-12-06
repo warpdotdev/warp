@@ -31,11 +31,11 @@ use warpui::{
 };
 
 use crate::safe_triangle::SafeTriangle;
-use warp_core::ui::theme::Fill;
 use crate::ui_components::buttons::icon_button_with_color;
-use warp_core::ui::icons;
 use crate::util::time_format::format_approx_duration_from_now_sentence_case;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
 
 pub const CHEVRON_RIGHT_ALIGN_SVG_PATH: &str = "bundled/svg/chevron-right-align.svg";
 

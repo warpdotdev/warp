@@ -8,9 +8,9 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element};
 
 use super::{WarpDriveItem, WarpDriveItemId};
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFact};
 use crate::drive::DriveObjectType;
 use crate::drive::index::DriveIndexAction;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFact};
 #[derive(Clone)]
 pub struct WarpDriveAIFact {
     id: CloudObjectTypeAndId,

@@ -150,8 +150,8 @@ impl FilterChipRenderer for QueryFilter {
 mod styles {
     use warpui::elements::{Border, MouseState};
 
+    use warp_core::ui::color::blend::Blend;
     use warp_core::ui::theme::{Fill, WarpTheme};
-use warp_core::ui::color::blend::Blend;
 
     /// Size of the border when the query filter is hovered.
     const HOVERED_BORDER_SIZE: f32 = 2.;

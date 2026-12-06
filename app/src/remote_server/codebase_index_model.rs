@@ -9,10 +9,6 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use super::manager::{
-    RemoteCodebaseIndexStatusWithPath, RemoteCodebaseIndexUpdateOperation, RemoteServerManager,
-    RemoteServerManagerEvent,
-};
 use crate::TelemetryEvent;
 use crate::ai::blocklist::SessionContext;
 use crate::ai::codebase_auto_indexing::{
@@ -23,6 +19,10 @@ use crate::server::telemetry::{
     RemoteCodebaseAutoIndexTrigger, RemoteCodebaseIndexStatusTelemetrySource,
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use ::remote_server::manager::{
+    RemoteCodebaseIndexStatusWithPath, RemoteCodebaseIndexUpdateOperation, RemoteServerManager,
+    RemoteServerManagerEvent,
+};
 use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Debug)]

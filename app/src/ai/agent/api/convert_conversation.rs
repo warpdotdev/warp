@@ -48,6 +48,7 @@ use ai::agent::action_result::{
 
 use crate::ai::block_context::BlockContext;
 use crate::terminal::model::block::BlockId;
+
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
 use ai::llm_id::LLMId;

@@ -65,7 +65,6 @@ use super::sharing::dialog::{SharingDialog, SharingDialogEvent};
 use super::sharing::{ContentEditability, ShareableObject};
 use super::{DriveObjectType, DriveSortOrder};
 use crate::ObjectActions;
-use crate::ai::facts::{AIFact, AIMemory};
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
 use crate::auth::auth_view_modal::AuthViewVariant;
@@ -98,6 +97,8 @@ use crate::workspace::active_terminal_in_window;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
+use ai::document::AIDocumentId;
+use cloud_object_models::{AIFact, AIMemory};
 const WARP_DRIVE_TITLE: &str = "Warp Drive";
 
 // Team zero state consts

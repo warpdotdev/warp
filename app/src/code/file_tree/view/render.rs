@@ -2,9 +2,9 @@ use warpui::elements::{DraggableState, MouseStateHandle};
 
 use super::FileTreeItem;
 use crate::code::icon_from_file_path;
-use warp_core::ui::icons::Icon;
 use crate::ui_components::item_highlight::ImageOrIcon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 impl FileTreeItem {
     pub(super) fn to_render_state(

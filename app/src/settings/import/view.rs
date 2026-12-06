@@ -26,11 +26,11 @@ use crate::terminal::alt_screen_reporting::AltScreenReporting;
 use crate::terminal::keys_settings::KeysSettings;
 use crate::terminal::session_settings::SessionSettings;
 use crate::themes::theme::{CustomTheme, SelectedSystemThemes, ThemeKind};
-use warp_core::ui::theme::color::internal_colors;
 use crate::user_config::{self, WarpConfig};
 use crate::window_settings::WindowSettings;
 use crate::{GlobalResourceHandlesProvider, TelemetryEvent};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::theme::color::internal_colors;
 
 // UI does not scale, so we set a fixed size for all text.
 const FONT_SIZE: f32 = 14.;

@@ -5,10 +5,10 @@ use warpui::{AppContext, Entity, SingletonEntity};
 use super::search_item::SkillSearchItem;
 use crate::ai::skills::SkillManager;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::ActiveSession;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 const MAX_RESULTS: usize = 50;
 

@@ -18,10 +18,10 @@ use crate::ai::agent::{AIAgentAction, CancellationReason};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::auth::AuthStateProvider;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 use ai::agent::action_result::AIAgentActionResultType;
 use ai::llm_id::LLMId;
+use ai_types::AIAgentActionId;
+use ai_types::AIConversationId;
 
 /// Where the boundary fired from, as far as the envelope builders need to know.
 pub(crate) struct EnvelopeSite<'a> {

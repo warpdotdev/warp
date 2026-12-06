@@ -177,11 +177,11 @@ use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
 use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
+use ai_types::AmbientAgentTaskId;
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;
 pub(crate) use child_agent::materialization::{

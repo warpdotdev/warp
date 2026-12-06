@@ -8,7 +8,6 @@ use warpui::elements::{
 use warpui::{AppContext, SingletonEntity};
 
 use super::{Input, SubshellRenderState, should_render_prompt_using_editor_decorator_elements};
-use crate::ai::blocklist::InputType;
 use crate::context_chips::spacing;
 use crate::settings::{AppEditorSettings, InputModeSettings};
 use crate::terminal::block_list_settings::BlockListSettings;
@@ -22,6 +21,7 @@ use crate::terminal::input::{InputDropTargetData, get_input_box_top_border_width
 use crate::terminal::settings::{SpacingMode, TerminalSettings};
 use crate::terminal::view::TerminalAction;
 use crate::terminal::warpify::render::{render_subshell_flag, render_subshell_flag_pole};
+use input_classifier::InputType;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 

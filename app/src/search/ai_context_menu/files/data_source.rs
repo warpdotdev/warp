@@ -16,12 +16,12 @@ use super::search_item::FileSearchItem;
 use crate::code::opened_files::OpenedFilesModel;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
-use crate::search::data_source::{Query, QueryResult};
 use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
-use crate::search::mixer::DataSourceRunErrorWrapper;
 #[cfg(feature = "local_fs")]
 use crate::workspace::ActiveSession;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 const MAX_RESULTS: usize = 200;
 

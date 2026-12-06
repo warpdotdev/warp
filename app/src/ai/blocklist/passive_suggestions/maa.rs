@@ -32,6 +32,9 @@ use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
+use ai::agent::action_result::FileContext;
+use ai::paths::host_native_absolute_path;
+use ai_types::AIConversationId;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

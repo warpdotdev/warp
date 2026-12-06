@@ -47,13 +47,13 @@ use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamScope, UserWorkspacesEvent,
 };
 use crate::{Appearance, TemplatableMCPServerManager, UserWorkspaces};
+use ai::llm_id::LLMId;
+use ai::paths::host_native_absolute_path;
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_object_models::{
     AIExecutionProfile, ActionPermission, RunAgentsPermission, WriteToPtyPermission,
 };
 use warp_core::ui::icons::Icon;
-use ai::llm_id::LLMId;
-use ai::paths::host_native_absolute_path;
 
 const MODEL_MENU_WIDTH: f32 = 250.;
 

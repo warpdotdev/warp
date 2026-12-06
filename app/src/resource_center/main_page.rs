@@ -28,12 +28,12 @@ use crate::changelog_model::ChangelogModel;
 use crate::resource_center::skip_tips_and_write_to_user_defaults;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::Settings;
-use warp_core::ui::theme::{Fill as FillTheme};
-use warp_core::ui::color::blend::Blend;
 use crate::workspace::WorkspaceAction;
-use warp_core::send_telemetry_from_ctx;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::theme::Fill as FillTheme;
 use warp_features::FeatureFlag;
 
 const SEND_SVG_PATH: &str = "bundled/svg/send.svg";

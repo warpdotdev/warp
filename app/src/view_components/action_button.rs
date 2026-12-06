@@ -26,8 +26,8 @@ use warpui::{
 
 use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChangedNotifier};
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
-use warp_core::ui::icons::Icon;
 use crate::util::bindings::keybinding_name_to_keystroke;
+use warp_core::ui::icons::Icon;
 
 /// Maximum width of a tooltip before it soft-wraps.
 const TOOLTIP_MAX_WIDTH: f32 = 300.;

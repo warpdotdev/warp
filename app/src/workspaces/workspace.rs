@@ -20,6 +20,11 @@ use warp_server_auth::user_uid::UserUid;
 use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
 use crate::ai::llms::{LLMModelHost, LLMProvider, ModelsByFeature};
+use crate::ai::llms::{LLMModelHost, ModelsByFeature};
+use crate::auth::UserUid;
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
 
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub struct WorkspaceUid(ServerId);

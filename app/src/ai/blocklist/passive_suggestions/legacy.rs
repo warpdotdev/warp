@@ -39,8 +39,8 @@ use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::{AgentModePromptSuggestion, PromptSuggestion};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::WarpAiExecutionContext;
 use ai::paths::host_native_absolute_path;
+use ai_types::WarpAiExecutionContext;
 use warp_core::safe_warn;
 
 const NUM_TOP_BLOCK_LINES: usize = 100;

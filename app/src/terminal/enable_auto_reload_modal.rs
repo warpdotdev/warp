@@ -22,10 +22,10 @@ use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
 use crate::server::telemetry::{AutoReloadModalAction, TelemetryEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::create_discount_badge;
-use warp_core::ui::theme::color::internal_colors;
 use crate::view_components::{Dropdown, DropdownAction, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 
 const DENOMINATION_DROPDOWN_WIDTH: f32 = MODAL_WIDTH - 2. * MODAL_PADDING;

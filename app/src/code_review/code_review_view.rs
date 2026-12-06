@@ -124,11 +124,8 @@ use crate::terminal::cli_agent::{
 };
 use crate::terminal::input::MenuPositioning;
 use crate::terminal::view::{CliAgentRouting, InitProjectModel, TerminalAction, TerminalView};
-use warp_core::ui::theme::WarpTheme;
-use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::icons::Icon;
 use crate::ui_components::render_file_search_row::{FileSearchRowOptions, render_file_search_row};
 use crate::util::bindings::{
     CustomAction, custom_tag_to_keystroke, keybinding_name_to_display_string,
@@ -150,6 +147,9 @@ use crate::workspace::view::right_panel::{ReviewDestination, ReviewSubmissionRes
 use crate::workspace::{ToastStack, Workspace, WorkspaceAction};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
+use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub struct CodeReviewHeaderFields {

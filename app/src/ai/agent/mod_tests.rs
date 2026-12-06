@@ -9,33 +9,14 @@ use warp_editor::render::model::LineCount;
 use warp_multi_agent_api::{FileContent, FileContentLineRange};
 
 use crate::ai::agent::{
-    AIAgentAttachment,
-    AIAgentContext,
-    AIAgentOutput,
-    AIAgentOutputMessage,
-    AIAgentOutputMessageType,
-    AIAgentText,
-    AIAgentTextSection,
-    AgentOutputImage,
-    AgentOutputImageLayout,
-    AgentOutputMermaidDiagram,
-    ChatGPTSubscriptionErrorAction,
-    ChatGPTSubscriptionErrorActionKind,
-    CurrentHead,
-    DiffBase,
-    DiffSetHunk,
-    DocumentContentAttachmentSource,
-    DriveObjectPayload,
-    FormattedTextWrapper,
-    ImageContext,
-    MessageId,
-    ProgrammingLanguage,
-    RenderableAIError,
-    TransientNetworkErrorKind,
+    AIAgentAttachment, AIAgentContext, AIAgentOutput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AgentOutputImage,
+    AgentOutputImageLayout, AgentOutputMermaidDiagram, ChatGPTSubscriptionErrorAction,
+    ChatGPTSubscriptionErrorActionKind, CurrentHead, DiffBase, DiffSetHunk,
+    DocumentContentAttachmentSource, DriveObjectPayload, FormattedTextWrapper, ImageContext,
+    MessageId, ProgrammingLanguage, RenderableAIError, TransientNetworkErrorKind,
 };
-use ai::agent::{
-    action_result::{AnyFileContent, FileContext},
-};
+use ai::agent::action_result::{AnyFileContent, FileContext};
 
 use crate::ai::block_context::BlockContext;
 use crate::server::server_api::AIApiError;

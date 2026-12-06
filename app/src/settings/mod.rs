@@ -148,9 +148,9 @@ use warpui::{AppContext, DisplayIdx, SingletonEntity};
 
 use crate::root_view::QuakeModePinPosition;
 use crate::terminal::{BlockListSettings, BlockPadding};
-use crate::themes::theme::{ThemeKind};
-use warp_core::ui::theme::{WarpTheme};
+use crate::themes::theme::ThemeKind;
 use crate::user_config::WarpConfig;
+use warp_core::ui::theme::WarpTheme;
 
 // The following are user preferences keys.
 pub const CHANGELOG_VERSIONS: &str = "ChangelogVersions";

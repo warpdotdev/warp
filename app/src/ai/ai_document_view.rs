@@ -59,9 +59,9 @@ use crate::view_components::action_button::{
     ActionButton, ButtonSize, NakedTheme, PrimaryTheme, SecondaryTheme, TooltipAlignment,
 };
 use crate::workspace::ToastStack;
-use ai_types::AIConversationId;
 use ai::document::AIDocumentId;
 use ai::document::AIDocumentVersion;
+use ai_types::AIConversationId;
 
 pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(

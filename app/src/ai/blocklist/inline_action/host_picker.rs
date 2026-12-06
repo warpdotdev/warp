@@ -29,12 +29,12 @@ use crate::editor::{
     TextOptions,
 };
 use crate::menu::{MenuItem, MenuItemFields};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::icons::Icon;
 use crate::view_components::dropdown::{
     DROPDOWN_PADDING, Dropdown, DropdownAction, DropdownEvent, DropdownStyle,
 };
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 
 // ── Public API types ────────────────────────────────────────────────
 

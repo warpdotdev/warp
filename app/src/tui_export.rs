@@ -216,7 +216,6 @@ pub use crate::terminal::conversation_restoration::{
 };
 pub use crate::terminal::event::{AfterBlockCompletedEvent, BlockType, UserBlockCompleted};
 pub use crate::terminal::input::CommandExecutionSource;
-pub use crate::terminal::input::decorations::parse_current_commands_and_tokens;
 pub use crate::terminal::input::models::{ModelPickerChoice, query_model_picker_choices};
 pub use crate::terminal::input::skills::{
     AcceptSkill, LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE, SelectableSkill,
@@ -294,6 +293,7 @@ pub use crate::workspaces::user_workspaces::{
     UserWorkspaces, UserWorkspacesEvent,
 };
 pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
+pub use warp_completer::util::parse_current_commands_and_tokens;
 pub use warp_terminal::model::BlockIndex;
 pub use warp_terminal::model::blockgrid::BlockGrid;
 pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};

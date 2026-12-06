@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use futures::StreamExt as _;
 
-use super::proto::{
+use ::remote_server::proto::{
     RipgrepSearchError, RipgrepSearchMatch, RipgrepSearchRequest, RipgrepSearchResponse,
     RipgrepSearchSubmatch, RipgrepSearchSuccess, ripgrep_search_response,
 };

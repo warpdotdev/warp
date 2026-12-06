@@ -18,9 +18,9 @@ use crate::notebooks::active_notebook_data::Mode;
 use crate::notebooks::styles;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::{accent_icon_button, icon_button};
-use warp_core::ui::icons::Icon;
 use crate::workspaces::user_profiles::UserProfiles;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 
 /// Component to show details about a notebook:
 /// * Interactive breadcrumbs for its location within Warp Drive

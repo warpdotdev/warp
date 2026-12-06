@@ -11,11 +11,11 @@ use warp::integration_testing::type_getters::get_launch_config_ui_location;
 use warp::integration_testing::window::assert_num_windows_open;
 use warp::integration_testing::workspace::{assert_focused_tab_index, assert_tab_count};
 use warp::integration_testing::{self};
-use warp::search::SyncDataSource;
 use warp::search::command_palette::launch_config;
-use warp::search::data_source::Query;
 use warp::workspace::NEW_TAB_BUTTON_POSITION_ID;
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
 use warpui_core::integration::{AssertionOutcome, TestStep};
 use warpui_core::{ModelHandle, async_assert};
 

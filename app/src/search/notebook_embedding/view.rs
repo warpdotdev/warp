@@ -19,9 +19,9 @@ use super::searcher::{EmbeddingSearchItemAction, EmbeddingSearchMixer};
 use crate::cloud_object::Space;
 use crate::search::notebook_embedding::notebooks::CloudNotebooksDataSource;
 use crate::search::notebook_embedding::workflows::CloudWorkflowsDataSource;
-use crate::search::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 const DEFAULT_PLACEHOLDER_TEXT: &str = "Search for a reference";
 

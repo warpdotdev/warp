@@ -84,6 +84,7 @@ use ai::skills::SkillDescriptor;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
+use cloud_object_models::{GithubRepo, SourceRepo};
 
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 

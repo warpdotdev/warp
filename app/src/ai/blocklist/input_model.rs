@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Local};
 use futures::stream::AbortHandle;
 use input_classifier::util::{is_agent_follow_up_input, is_one_off_natural_language_word};
-pub use input_classifier::{InputClassifierDecisionSource, InputType};
+use input_classifier::{InputClassifierDecisionSource, InputType};
 use instant::Instant;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
@@ -104,10 +104,10 @@ use crate::settings::{AISettings, AISettingsChangedEvent, InputBoxType, InputSet
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputState, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
-use crate::terminal::input::decorations::ParsedTokensSnapshot;
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::{History, TerminalModel};
 use warp_core::SessionId;
+use warp_completer::ParsedTokensSnapshot;
 
 /// Cutoff score for deciding an user input matches a history command entry.
 const HISTORY_ENTRY_MATCH_CUTOFF: f32 = 0.9;

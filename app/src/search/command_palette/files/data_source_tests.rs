@@ -7,9 +7,9 @@ use warpui::App;
 
 use super::*;
 use crate::code::opened_files::OpenedFilesModel;
-use crate::search::data_source::Query;
 use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
+use warp_search_core::data_source::Query;
 
 fn file(path: &str) -> FileSearchResult {
     FileSearchResult {

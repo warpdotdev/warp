@@ -6,9 +6,8 @@ use std::ops::Range;
 
 use settings::Setting as _;
 use string_offset::{ByteOffset, CharOffset};
-pub use warp_completer::completer::SuggestionTypeName;
-pub use warp_completer::util::parse_current_commands_and_tokens;
-pub use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
+use warp_completer::completer::SuggestionTypeName;
+use warp_completer::util::parse_current_commands_and_tokens;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity, ViewContext};
 

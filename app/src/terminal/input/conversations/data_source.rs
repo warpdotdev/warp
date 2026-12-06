@@ -11,12 +11,12 @@ use crate::ai::agent_conversations_model::{
 };
 use crate::ai::blocklist::conversation_selection::ConversationSelectionHandle;
 use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryFilter, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::terminal::input::conversations::AcceptConversation;
 use crate::terminal::input::conversations::search_item::ConversationSearchItem;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContextResolver;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 pub struct ConversationMenuDataSource {
     conversation_selection: ConversationSelectionHandle,

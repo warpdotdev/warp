@@ -29,8 +29,8 @@ use warpui::{
 };
 
 use crate::Appearance;
+use crate::ai::agent::AIAgentActionResult;
 use crate::ai::agent::icons::yellow_stop_icon;
-use crate::ai::agent::{AIAgentActionResult};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
@@ -50,7 +50,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 use crate::ai::blocklist::inline_action::inline_action_icons::{self, icon_size};
 use crate::ai::blocklist::inline_action::requested_action::CTRL_C_KEYSTROKE;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use warp_core::ui::icons::Icon;
 use crate::terminal::input::message_bar::common::{
     render_standard_message, standard_message_bar_height, styles,
 };
@@ -60,11 +59,12 @@ use crate::view_components::action_button::{
 };
 use crate::view_components::compactible_action_button::CompactibleActionButton;
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
+use ai::agent::action_result::AIAgentActionResultType;
 use ai_types::AIAgentActionId;
 use ai_types::AIConversationId;
 use ai_types::TaskId;
 use cloud_object_models::AskUserQuestionPermission;
-use ai::agent::action_result::AIAgentActionResultType;
+use warp_core::ui::icons::Icon;
 
 const ASK_USER_QUESTION_ACTIVE: &str = "AskUserQuestionActive";
 

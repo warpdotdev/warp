@@ -2,9 +2,9 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pathfinder_geometry::vector::vec2f;
 #[cfg(not(target_family = "wasm"))]
-use remote_server::manager::RemoteServerManager;
+use ::remote_server::manager::RemoteServerManager;
+use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::icons::ICON_DIMENSIONS;
 use warp_editor::model::CoreEditorModel;
 use warp_features::FeatureFlag;
@@ -53,10 +53,10 @@ use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::server::telemetry::{NotebookActionEvent, NotebookTelemetryMetadata, TelemetryEvent};
 use crate::settings::FontSettings;
 use crate::terminal::model::session::Session;
-use warp_core::ui::icons::Icon;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 // `renders_in_warp_notebook_viewer` is only consumed by non-wasm views
 // (`code::view` resolves to `view.rs` off-wasm and to `wasm.rs` on-wasm, and the
 // tooltips helper is `local_fs`-gated). Gate the re-export to match, otherwise it
@@ -69,7 +69,7 @@ use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ActiveSession;
 use warp_core::safe_warn;
 use warp_core::send_telemetry_from_ctx;
-pub use warp_util::file_type::{is_jupyter_notebook_file, is_markdown_file};
+use warp_util::file_type::{is_jupyter_notebook_file, is_markdown_file};
 
 /// Display mode for markdown files shown via the header segmented control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -655,12 +655,12 @@ impl FileNotebookView {
         });
 
         let host_id = remote_path.host_id.clone();
-        let manager = remote_server::manager::RemoteServerManager::handle(ctx);
+        let manager = ::remote_server::manager::RemoteServerManager::handle(ctx);
 
         // The disconnection banner appears and disappears with the host's connection state.
         let watched_host_id = host_id.clone();
         ctx.subscribe_to_model(&manager, move |_me, _handle, event, ctx| {
-            use remote_server::manager::RemoteServerManagerEvent;
+            use ::remote_server::manager::RemoteServerManagerEvent;
             match event {
                 RemoteServerManagerEvent::HostDisconnected { host_id }
                 | RemoteServerManagerEvent::HostConnected { host_id }
@@ -671,8 +671,8 @@ impl FileNotebookView {
                 _ => {}
             }
         });
-        let request = remote_server::proto::ReadFileContextRequest {
-            files: vec![remote_server::proto::ReadFileContextFile {
+        let request = ::remote_server::proto::ReadFileContextRequest {
+            files: vec![::remote_server::proto::ReadFileContextFile {
                 path: path_str,
                 line_ranges: vec![],
             }],
@@ -688,7 +688,7 @@ impl FileNotebookView {
                     if let Some(file_ctx) = response.file_contexts.first() {
                         let text = match &file_ctx.content {
                             Some(
-                                remote_server::proto::file_context_proto::Content::TextContent(
+                                ::remote_server::proto::file_context_proto::Content::TextContent(
                                     text,
                                 ),
                             ) => text.as_str(),
