@@ -642,16 +642,11 @@ dependencies = [
 name = "app-installation-detection"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "axum",
- "axum-extra",
- "command",
- "nix 0.26.4",
  "tokio",
  "tower",
  "tower-http",
  "tracing",
- "tracing-subscriber",
  "win32job",
 ]
 
@@ -2101,28 +2096,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
-]
-
-[[package]]
-name = "axum-extra"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45bf463831f5131b7d3c756525b305d40f1185b688565648a92e1392ca35713d"
-dependencies = [
- "axum",
- "axum-core",
- "bytes",
- "futures-util",
- "http 1.4.0",
- "http-body 1.0.1",
- "http-body-util",
- "mime",
- "pin-project-lite",
- "rustversion",
- "serde",
- "tower",
- "tower-layer",
- "tower-service",
 ]
 
 [[package]]
@@ -4330,17 +4303,6 @@ name = "derivative"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fcc3dd5e9e9c0b295d6e1e4d811fb6f157d5ffd784b8d202fc62eac8035a770b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 1.0.109",
-]
-
-[[package]]
-name = "derive-new"
-version = "0.5.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3418329ca0ad70234b9735dc4ceed10af4df60eff9c8e7b06cb5e520d92c3535"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7141,7 +7103,6 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
- "simplelog",
  "strum 0.27.1",
  "strum_macros 0.27.1",
  "sum_tree",
@@ -8269,7 +8230,6 @@ dependencies = [
  "markup5ever_rcdom",
  "nom 7.1.3",
  "serde_yaml 0.8.26",
- "thiserror 2.0.17",
 ]
 
 [[package]]
@@ -8936,7 +8896,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-fs",
- "async-trait",
  "cfg-if",
  "command",
  "flate2",
@@ -10617,7 +10576,6 @@ dependencies = [
 name = "prevent_sleep"
 version = "0.0.0"
 dependencies = [
- "cfg-if",
  "cfg_aliases 0.2.2",
  "futures",
  "itertools 0.14.0",
@@ -12843,7 +12801,6 @@ name = "serve-wasm"
 version = "0.1.0"
 dependencies = [
  "axum",
- "axum-extra",
  "clap",
  "tokio",
  "tower",
@@ -15347,7 +15304,6 @@ dependencies = [
  "dunce",
  "getset",
  "tempfile",
- "typed-path 0.10.0",
 ]
 
 [[package]]
@@ -15625,7 +15581,6 @@ dependencies = [
  "pprof",
  "preview_proxy",
  "prost",
- "prost-build",
  "prost-types",
  "qrcode",
  "rand 0.8.6",
@@ -15857,7 +15812,6 @@ dependencies = [
  "async-trait",
  "clap",
  "command",
- "derive-new",
  "dirs 6.0.0",
  "futures",
  "fuzzy_match",
@@ -15869,7 +15823,6 @@ dependencies = [
  "memo-map",
  "regex",
  "serde",
- "shellexpand",
  "smol_str",
  "string-offset",
  "thiserror 2.0.17",
@@ -15921,7 +15874,6 @@ dependencies = [
  "serde_yaml 0.8.26",
  "settings",
  "settings_value",
- "shellexpand",
  "string-offset",
  "strum 0.27.1",
  "strum_macros 0.27.1",
@@ -16266,14 +16218,11 @@ dependencies = [
  "async-channel",
  "async-trait",
  "base64 0.22.1",
- "bincode",
  "blocking",
  "bounded-vec-deque",
  "bytes",
  "cfg-if",
  "chrono",
- "cloud_object_client",
- "cloud_object_models",
  "cloud_objects",
  "command",
  "cynic",
@@ -16619,7 +16568,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
- "async-broadcast",
  "async-channel",
  "async-executor",
  "async-fs",
@@ -16674,7 +16622,6 @@ dependencies = [
  "serde",
  "serde_json",
  "settings_value",
- "similar",
  "simplelog",
  "smallvec 1.15.1",
  "string-offset",
@@ -17052,8 +16999,6 @@ name = "websocket"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-io",
- "async-net",
  "async-tungstenite",
  "base64 0.22.1",
  "cfg-if",

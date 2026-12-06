@@ -67,7 +67,6 @@ warp_assets.workspace = true
 warp_features.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
-warp_isolation_platform.workspace = true
 warp_util.workspace = true
 warpui_core.workspace = true
 
@@ -91,6 +90,9 @@ nix = { workspace = true, features = [
 ] }
 signal-hook = "0.3.17"
 signal-hook-mio = { version = "0.2.4", features = ["support-v1_0"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+warp_isolation_platform.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 bytemuck.workspace = true

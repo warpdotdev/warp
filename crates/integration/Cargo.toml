@@ -34,7 +34,6 @@ rust-embed.workspace = true
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json.workspace = true
 settings.workspace = true
-simplelog.workspace = true
 strum.workspace = true
 strum_macros.workspace = true
 sum_tree.workspace = true

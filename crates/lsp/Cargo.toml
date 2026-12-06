@@ -18,7 +18,6 @@ anyhow = { workspace = true }
 async-channel = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
-env_logger = { workspace = true }
 futures = { workspace = true }
 globset = { workspace = true }
 itertools.workspace = true
@@ -49,3 +48,6 @@ nix = { workspace = true }
 repo_metadata.workspace = true
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["process"] }
+
+[dev-dependencies]
+env_logger = { workspace = true }
