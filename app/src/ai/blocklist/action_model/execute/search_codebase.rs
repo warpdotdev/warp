@@ -1,11 +1,18 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use ai::agent::action::{AIAgentActionType, SearchCodebaseRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, SearchCodebaseFailureReason, SearchCodebaseResult,
+};
+use ai_types::AIAgentActionId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use itertools::Itertools;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{
@@ -23,14 +30,6 @@ use crate::ai::get_relevant_files::controller::{
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::SearchCodebaseRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::SearchCodebaseFailureReason;
-use ai::agent::action_result::SearchCodebaseResult;
-use ai_types::AIAgentActionId;
-use warp_core::send_telemetry_from_ctx;
-use warp_features::FeatureFlag;
 
 pub struct SearchCodebaseExecutor {
     active_session: ModelHandle<ActiveSession>,

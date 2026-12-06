@@ -1,3 +1,4 @@
+use cloud_object_models::{ActionPermission, WriteToPtyPermission};
 use onboarding::slides::{AgentAutonomy, AgentDevelopmentSettings};
 use onboarding::{SelectedSettings, SessionDefault, UICustomizationSettings};
 use settings::Setting as _;
@@ -11,7 +12,6 @@ use crate::settings::{AISettings, CodeSettings, UsageDisplayUnit};
 use crate::workspace::tab_settings::TabSettings;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::workspaces::workspace::FtueAccountClass;
-use cloud_object_models::{ActionPermission, WriteToPtyPermission};
 
 pub(crate) fn apply_account_first_onboarding_settings(
     selected_settings: &SelectedSettings,

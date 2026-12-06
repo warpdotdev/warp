@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ai::llm_id::LLMId;
 use input_classifier::InputType;
 use session_sharing_protocol::common::{
     CLIAgentSessionState, InputMode, InputType as ProtocolInputType, SelectedAgentModel,
@@ -18,7 +19,6 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::{CLIAgent, TerminalView};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai::llm_id::LLMId;
 
 /// Handles updating the local LLM preferences when a selected agent model update is received.
 /// This function is shared between the viewer and sharer to ensure consistent behavior.

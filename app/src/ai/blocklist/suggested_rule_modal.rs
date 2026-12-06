@@ -1,3 +1,4 @@
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 use cloud_objects::cloud_object::Owner;
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{GenericStringObjectId, SyncId};
@@ -33,7 +34,6 @@ use crate::server::cloud_objects::update_manager::{
 use crate::server::telemetry::TelemetryEvent;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 const HEADER_TEXT: &str = "Suggested rule";
 const MAX_EDITOR_HEIGHT: f32 = 240.;
 

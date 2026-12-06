@@ -1,13 +1,13 @@
 use cloud_object_models::{
     CloudNotebook, CloudNotebookModel, CloudWorkflow, CloudWorkflowModel, Workflow,
 };
-use cloud_objects::cloud_object::ServerPermissions;
 use cloud_objects::cloud_object::{
-    CloudObjectSyncStatus, ObjectIdType, ObjectType, Owner, ServerCreationInfo,
+    CloudObjectSyncStatus, ObjectIdType, ObjectType, Owner, ServerCreationInfo, ServerPermissions,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, ServerIdAndType, SyncId};
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::WindowStyle;
 use warpui::{AddSingletonModel, App, SingletonEntity, TypedActionView, ViewHandle};
 
@@ -32,7 +32,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);

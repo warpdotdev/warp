@@ -7,6 +7,7 @@ use ::settings::Setting;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{ChildView, Container, Flex, MouseStateHandle, ParentElement};
 use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
@@ -24,7 +25,6 @@ use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{ChargeUnit, Workspace};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub struct BillingAndUsageDispatchView {
     page: PageType<Self>,

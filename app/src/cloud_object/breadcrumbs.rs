@@ -1,10 +1,10 @@
 use cloud_object_models::CloudFolder;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use warpui::AppContext;
 
 use super::{CloudObject, Space};
 use crate::drive::items::WarpDriveItemId;
 use crate::ui_components::breadcrumb::Breadcrumb;
-use cloud_objects::drive::CloudObjectTypeAndId;
 
 // Encapsulates an object that can contain other objects, and keeps
 // information necessary to show breadcrumbs.

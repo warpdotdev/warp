@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Expanded, Flex, ParentElement, SavePosition,
@@ -20,9 +23,6 @@ use crate::ai::blocklist::block::view_impl::{
 use crate::terminal::block_list_element::BlockListMenuSource;
 use crate::terminal::view::TerminalAction;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Renders a pending user query block with dimmed text and a "Queued" badge.
 /// Displayed when a follow-up prompt is queued via `/fork-and-compact <prompt>`,

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use futures_util::future::Either;
 use url::Url;
+use warp_util::file_type::is_markdown_file;
 use warp_util::path::{CleanPathResult, LineAndColumnArg};
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
@@ -20,7 +21,6 @@ use crate::util::file::external_editor::EditorSettings;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file, resolve_file_target};
 use crate::workspace::ActiveSession;
-use warp_util::file_type::is_markdown_file;
 
 #[cfg(test)]
 #[path = "link_tests.rs"]

@@ -1,4 +1,7 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::theme::Fill;
 use warpui::elements::{
     Align, Border, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
     Container, CornerRadius, CrossAxisAlignment, DispatchEventResult, Element, EventHandler, Flex,
@@ -18,9 +21,6 @@ use warpui::{
 use super::WELCOME_TIP_FEATURE_LENGTH;
 use crate::resource_center::{Tip, TipAction, TipsCompleted};
 use crate::util::bindings::trigger_to_keystroke;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::blend::Blend;
-use warp_core::ui::theme::Fill;
 
 const CHECK_MARK_WIDTH: f32 = 20.;
 const TIP_VIEW_WIDTH: f32 = 250.;

@@ -10,7 +10,7 @@ use settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud}
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_graphql::mutations::update_user_settings::UpdateUserSettingsInput;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 #[cfg(any(test, feature = "test-util"))]
 use warp_server_client::auth::MockAuthClient;
 use warp_server_client::auth::{AuthClient, SyncedUserSettings};
@@ -23,7 +23,6 @@ use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::workspaces::workspace::EnterpriseSecretRegex;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub const TELEMETRY_ENABLED_DEFAULTS_KEY: &str = "TelemetryEnabled";
 pub const CRASH_REPORTING_ENABLED_DEFAULTS_KEY: &str = "CrashReportingEnabled";

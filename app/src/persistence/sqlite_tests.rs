@@ -12,6 +12,7 @@ use diesel::connection::SimpleConnection;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use persistence::model::ObjectPermissions;
+use warp_core::SessionId;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
@@ -36,7 +37,6 @@ use crate::terminal::model::block::SerializedBlock;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 use crate::workspaces::workspace::Workspace;
-use warp_core::SessionId;
 
 #[test]
 fn app_scope_database_path_matches_app_database_path() {

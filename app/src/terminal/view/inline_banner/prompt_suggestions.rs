@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
+use ai_types::AIConversationId;
 use cloud_objects::ids::ServerId;
+use input_classifier::InputType;
 use pathfinder_geometry::vector::vec2f;
 use serde::Serialize;
 use warp_core::channel::ChannelState;
@@ -37,8 +39,6 @@ use crate::terminal::view::{ContextMenuAction, PromptSuggestion, TerminalAction}
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use input_classifier::InputType;
 
 const INLINE_BANNER_SPACING: f32 = 8.;
 const INLINE_BANNER_BUTTON_PADDING: f32 = 8.;

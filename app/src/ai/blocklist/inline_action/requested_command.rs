@@ -4,6 +4,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::AIAgentCitation;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{
+    AIAgentActionResultType, CallMCPToolResult, RequestCommandOutputResult,
+};
+use ai_types::AIAgentActionId;
 use lazy_static::lazy_static;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::vec2f;
@@ -11,6 +17,7 @@ use settings::Setting as _;
 use uuid::Uuid;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_features::FeatureFlag;
 use warpui::clipboard::ClipboardContent;
@@ -71,13 +78,6 @@ use crate::view_components::compactible_action_button::{
     RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
-use ai::agent::AIAgentCitation;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::CallMCPToolResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai_types::AIAgentActionId;
-use warp_core::ui::theme::color::internal_colors;
 
 /// The vertical padding applied to the requested command row's content body.
 /// For horizontal padding, use [`INLINE_ACTION_HORIZONTAL_PADDING`] for consistency.

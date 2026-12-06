@@ -11,6 +11,8 @@ use settings::manager::SettingsManager;
 use warp_core::context_flag::ContextFlag;
 use warp_core::features::runtime_flags_menu_items;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::path::user_friendly_path;
 use warpui::actions::StandardAction;
 use warpui::keymap::{Keystroke, Trigger};
@@ -36,8 +38,6 @@ use crate::user_config::WarpConfig;
 use crate::util::bindings::{self, CustomAction, trigger_to_keystroke};
 use crate::util::links;
 use crate::workspace::sync_inputs::SyncedInputState;
-use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 type CheckmarkStatusGetter = dyn 'static + Fn(&mut AppContext) -> bool;
 

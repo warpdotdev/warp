@@ -1,14 +1,14 @@
 use std::ops::Deref;
 
 use serde::{Serialize, Serializer};
+use warp_terminal::model::grid::grid_handler::Link;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warpui::ViewContext;
 use warpui::platform::Cursor;
 
 use crate::terminal::TerminalModel;
 use crate::terminal::model::terminal_model::{WithinBlock, WithinModel};
-use warp_terminal::model::grid::grid_handler::Link;
-use warp_terminal::model::index::Point;
-use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

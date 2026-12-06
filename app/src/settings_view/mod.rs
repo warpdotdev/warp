@@ -38,6 +38,7 @@ use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_features::FeatureFlag;
 use warp_terminal::SizeInfo;
+use warp_terminal::model::blockgrid::BlockGrid;
 use warpify_page::{WarpifyPageAction, WarpifyPageView};
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ClippedScrollable,
@@ -73,7 +74,6 @@ use crate::view_components::ToastFlavor;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 use crate::{GlobalResourceHandlesProvider, TelemetryEvent};
-use warp_terminal::model::blockgrid::BlockGrid;
 
 mod about_page;
 mod admin_actions;

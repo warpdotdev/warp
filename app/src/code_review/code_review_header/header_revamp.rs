@@ -6,6 +6,7 @@
 //! Separated into its own module so the two codepaths are easy to distinguish.
 
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex,
@@ -21,7 +22,6 @@ use crate::code_review::code_review_view::{
 use crate::code_review::diff_selector::DiffSelector;
 use crate::menu::Menu;
 use crate::view_components::action_button::ActionButton;
-use warp_core::ui::appearance::Appearance;
 
 impl CodeReviewHeader {
     /// Entry-point for the new header layout (feature-flagged behind

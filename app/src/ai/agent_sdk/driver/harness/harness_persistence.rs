@@ -2,6 +2,7 @@ use std::future::Future;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Error, Result, anyhow};
 use warp_errors::report_if_error;
 use warpui::ModelSpawner;
@@ -13,7 +14,6 @@ use super::usage_reporting::{CaptureIdentity, UsageReporter};
 use super::{AgentDriver, HarnessRunner, SavePoint};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessUsageCapability;
-use ai_types::AmbientAgentTaskId;
 
 pub(crate) struct PersistenceOutcome {
     // Transcript and block persistence determine save success. Usage publication is best-effort

@@ -3,9 +3,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::convert::ConvertToAPITypeError;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local, TimeDelta};
 use futures::channel::oneshot;
 use uuid::Uuid;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
 #[cfg(not(target_family = "wasm"))]
 use warp_multi_agent_api as maa_api;
@@ -21,9 +24,6 @@ use crate::server::server_api::{AIApiError, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
 #[cfg(test)]
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
-use ai::agent::convert::ConvertToAPITypeError;
-use ai_types::AIConversationId;
-use warp_core::send_telemetry_from_ctx;
 
 /// Maximum number of recovery attempts spent on one request before the failure is
 /// surfaced.
@@ -581,11 +581,11 @@ impl ResponseStream {
         #[cfg(not(target_family = "wasm"))]
         {
             use ::ai::api_keys::{ApiKeyManager, GeapRefreshOutcome, GrokRefreshOutcome};
+            use ai::llm_provider::LLMProvider;
             use warpui::r#async::FutureExt as _;
 
             use crate::ai::llms::{LLMModelHost, LLMPreferences};
             use crate::workspaces::user_workspaces::UserWorkspaces;
-            use ai::llm_provider::LLMProvider;
 
             // Only touch the Grok token for requests that actually use the Grok
             // subscription. The subscription is the only client-side source of

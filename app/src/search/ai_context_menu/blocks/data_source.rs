@@ -1,5 +1,8 @@
 use fuzzy_match::FuzzyMatchResult;
 use itertools::Itertools;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use super::search_item::BlockSearchItem;
@@ -7,9 +10,6 @@ use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::terminal::TerminalView;
 use crate::terminal::model::block::Block;
 use crate::workspace::ActiveSession;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::item::SearchItem;
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 const MAX_RESULTS: usize = 20;
 const ZERO_STATE_BASE_SCORE: i64 = 1000;

@@ -8,6 +8,7 @@ use settings::Setting as _;
 use tempfile::tempdir;
 use url::Url;
 use warp_terminal::shell::ShellType;
+use warp_util::file_type::is_markdown_file;
 use warp_util::path::LineAndColumnArg;
 use warpui::{App, ModelHandle, SingletonEntity, WindowId};
 
@@ -18,7 +19,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::util::file::external_editor::EditorSettings;
 use crate::util::openable_file_type::FileTarget;
 use crate::workspace::ActiveSession;
-use warp_util::file_type::is_markdown_file;
 
 fn url(s: &str) -> LinkTarget {
     LinkTarget::Url(Url::parse(s).expect("Invalid URL"))

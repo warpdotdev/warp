@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use secret_redaction::SecretLevel;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, Container, CornerRadius, Flex, MouseStateHandle, ParentElement, Radius, Text,
 };
@@ -11,8 +13,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use crate::settings::PrivacySettings;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 /// A link to be shown in a tooltip
 pub struct TooltipLink<OnClick> {
@@ -243,12 +243,12 @@ where
 ///   different affordance (skips Markdown and, when enabled, Jupyter notebooks)
 #[cfg(feature = "local_fs")]
 pub fn should_show_open_in_warp_link(path: &Path, app: &AppContext) -> bool {
+    use warp_util::file_type::is_binary_file;
     use warpui::SingletonEntity;
 
     use crate::notebooks::file::renders_in_warp_notebook_viewer;
     use crate::util::file::external_editor::EditorSettings;
     use crate::util::file::external_editor::settings::EditorChoice;
-    use warp_util::file_type::is_binary_file;
 
     let settings = EditorSettings::as_ref(app);
 

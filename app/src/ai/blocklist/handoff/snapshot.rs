@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ::remote_server::manager::RemoteServerManager;
 use ::remote_server::proto::UploadHandoffSnapshotResponse;
+use warp_core::SessionId;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{SingletonEntity, ViewContext};
 
@@ -12,8 +14,6 @@ use crate::ai::blocklist::handoff::touched_repos::{TouchedWorkspace, derive_touc
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, InitialSnapshotToken};
 use crate::workspace::Workspace;
-use ::remote_server::manager::RemoteServerManager;
-use warp_core::SessionId;
 
 // ---------------------------------------------------------------------------
 // Types

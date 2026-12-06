@@ -7,6 +7,7 @@ use session_sharing_protocol::common::{
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 use warpui::platform::WindowStyle;
 use warpui::units::Lines;
 use warpui::{App, SingletonEntity, ViewHandle};
@@ -22,7 +23,6 @@ use crate::terminal::shared_session::viewer::event_loop::{
 };
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
-use warp_terminal::model::BlockId;
 
 fn ordered_terminal_event_from_bytes(
     bytes: impl Into<Vec<u8>>,

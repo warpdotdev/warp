@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle, WindowId};
 
@@ -18,7 +19,6 @@ use crate::terminal::cli_agent_sessions::{
 use crate::terminal::{CLIAgent, TerminalView};
 use crate::workspace::util::is_terminal_view_in_same_tab;
 use crate::workspace::{Workspace, WorkspaceRegistry};
-use ai_types::AIConversationId;
 
 /// Singleton model responsible for triggering in-app notifications on blocking conversation
 /// status updates and tracking/storing these notifications for the notifications mailbox.

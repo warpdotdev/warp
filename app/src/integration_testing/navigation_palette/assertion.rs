@@ -1,3 +1,4 @@
+use warp_search_core::data_source::QueryFilter;
 use warpui::integration::{AssertionCallback, AssertionOutcome};
 use warpui::{App, ViewHandle, WindowId, async_assert};
 
@@ -6,7 +7,6 @@ use crate::palette::PaletteMode;
 use crate::pane_group::{PaneId, PaneView};
 use crate::search::command_palette::ItemSummary;
 use crate::terminal::TerminalView;
-use warp_search_core::data_source::QueryFilter;
 
 /// Used to determine which session should be the most recent in Navigation Palette integration tests.
 pub enum RecentSession {

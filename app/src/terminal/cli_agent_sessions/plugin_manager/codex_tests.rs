@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
 
+use warp_features::FeatureFlag;
+
 use super::{CodexPluginManager, MINIMUM_PLATFORM_PLUGIN_VERSION, MINIMUM_PLUGIN_VERSION};
 use crate::terminal::cli_agent_sessions::plugin_manager::CliAgentPluginManager;
-use warp_features::FeatureFlag;
 
 #[test]
 fn can_auto_install_is_true() {

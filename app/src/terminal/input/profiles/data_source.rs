@@ -1,5 +1,7 @@
 use fuzzy_match::match_indices_case_insensitive;
 use ordered_float::OrderedFloat;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, EntityId, SingletonEntity};
 
 use crate::ai::execution_profiles::ExecutionProfileId;
@@ -7,9 +9,6 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::terminal::input::inline_menu::{InlineMenuAction, InlineMenuType};
 use crate::terminal::input::profiles::search_item::ProfileSearchItem;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 #[derive(Clone, Debug)]
 pub enum SelectProfileMenuItem {

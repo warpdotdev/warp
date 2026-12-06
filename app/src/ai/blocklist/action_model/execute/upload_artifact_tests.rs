@@ -6,6 +6,9 @@ use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
 use ai_types::{AIAgentActionId, TaskId};
 use async_channel::unbounded;
 use cloud_object_models::ActionPermission;
+use warp_core::SessionId;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::model::BlockIndex;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::{App, EntityId, ModelHandle};
 
@@ -27,9 +30,6 @@ use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::SessionId;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_terminal::model::BlockIndex;
 
 fn build_upload_artifact_action(file_path: &str) -> AIAgentAction {
     AIAgentAction {

@@ -1,3 +1,5 @@
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, ModelHandle};
 
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
@@ -7,9 +9,6 @@ use crate::search::command_palette::navigation::search::{
 use crate::search::command_palette::navigation::search_item::SearchItem;
 use crate::session_management::{SessionNavigationData, SessionSource};
 use crate::workspace::PaneViewLocator;
-use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 /// Data source that produces possible running sessions a user could navigate to.
 pub struct DataSource {

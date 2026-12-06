@@ -4,12 +4,15 @@ use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgen
 use ai::agent::orchestration_config::{
     OrchestrationConfig, OrchestrationConfigStatus, OrchestrationExecutionMode,
 };
+use ai_types::TaskId;
+use cloud_object_models::RunAgentsPermission;
 use cloud_objects::ids::{ServerId, SyncId};
 use settings::Setting;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::ExecutionMode;
 use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, Entity, EntityId, ModelHandle};
 
 use super::*;
@@ -37,9 +40,6 @@ use crate::workspaces::user_workspaces::{
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, LaunchMode,
 };
-use ai_types::TaskId;
-use cloud_object_models::RunAgentsPermission;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 struct RunAgentsTestState {
     conversation_id: AIConversationId,

@@ -10,6 +10,8 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::{send_telemetry_from_app_ctx, send_telemetry_from_ctx};
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::{QueryFilter, QueryResult};
+use warp_search_core::result_renderer::QueryResultRenderer;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{
     Align, Border, ChildView, Clipped, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
@@ -45,9 +47,6 @@ use crate::settings::CtrlTabBehavior;
 use crate::terminal::keys_settings::KeysSettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ForkedConversationDestination, WorkspaceAction, active_terminal_in_window};
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::data_source::QueryResult;
-use warp_search_core::result_renderer::QueryResultRenderer;
 
 lazy_static! {
     /// Set of hardcoded action names that we want to show in the command palette zero state.

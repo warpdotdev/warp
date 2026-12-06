@@ -6,6 +6,8 @@ use chrono::TimeZone;
 use float_cmp::assert_approx_eq;
 use futures_lite::stream::StreamExt;
 use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::{Attr, Handler};
+use warp_terminal::model::cell::Flags;
 use warp_terminal::test_util::mock_blockgrid;
 
 use super::*;
@@ -14,8 +16,6 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model::test_utils::{
     TestBlockBuilder, create_test_block_with_grids, test_iterm_image,
 };
-use warp_terminal::model::ansi::{Attr, Handler};
-use warp_terminal::model::cell::Flags;
 
 impl float_cmp::ApproxEq for BlockSection {
     type Margin = float_cmp::F64Margin;

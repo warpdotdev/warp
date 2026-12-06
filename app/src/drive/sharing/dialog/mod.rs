@@ -14,6 +14,7 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill as ThemeFill;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_error;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
@@ -63,7 +64,6 @@ use crate::word_block_editor::{
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces, UserWorkspacesEvent};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 mod inheritance;
 

@@ -13,6 +13,7 @@ use warp_core::ui::theme::Fill;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user_uid::UserUid;
 use warpui_core::Element;
 use warpui_core::elements::{
     Align, ChildAnchor, ConstrainedBox, Hoverable, MouseStateHandle, OffsetPositioning,
@@ -22,7 +23,6 @@ use warpui_core::ui_components::components::UiComponent;
 
 use crate::drive::sharing::{SharingAccessLevel, Subject, TeamKind, UserKind};
 use crate::ids::{FolderId, ServerId, SyncId};
-use warp_server_auth::user_uid::UserUid;
 
 mod creation;
 mod generic_cloud_object;

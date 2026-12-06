@@ -1,4 +1,7 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{
     Align, Container, CrossAxisAlignment, Flex, MouseStateHandle, ParentElement, Shrinkable,
@@ -10,9 +13,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
 use super::render_block_banner;
 use crate::terminal::view::{RememberForWarpification, TerminalAction};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::Fill;
-use warp_core::ui::theme::color::internal_colors;
 
 const CLOSE_BUTTON_DIAMETER: f32 = 20.0;
 const STANDARD_PADDING: f32 = 8.0;

@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use ai::hooks::PromptProvenance;
+use ai_types::AIConversationId;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 use uuid::Uuid;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::AgentType;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
@@ -12,8 +14,6 @@ use crate::settings::{
     AISettings, AISettingsChangedEvent, LongRunningCommandSubmissionMode, PromptSubmissionMode,
 };
 use crate::terminal::model::block::Block;
-use ai_types::AIConversationId;
-use warp_features::FeatureFlag;
 
 /// A globally unique identifier for a single queued prompt row.
 /// Used by the queue panel to address rows across reorder, edit, and delete.

@@ -3,6 +3,7 @@
 // and defines state used only for session sharing.
 use std::collections::HashMap;
 
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, EntrypointType};
 use itertools::Itertools;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId, ServerConversationToken};
 use warp_errors::report_error;
@@ -30,9 +31,6 @@ use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
 use crate::server::server_api::ServerApiProvider;
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::{AIAgentActionId, EntrypointType};
 
 /// Resolution of the local conversation a shared-session-injected prompt should target. See
 /// [`BlocklistAIController::resolve_shared_session_prompt_target`].

@@ -1,7 +1,6 @@
 use warp_core::ui::appearance::Appearance;
-use warpui::elements::{Border, CornerRadius, DropShadow, Radius, ScrollbarWidth};
-
 use warp_search_core::result_renderer::QueryResultRendererStyles;
+use warpui::elements::{Border, CornerRadius, DropShadow, Radius, ScrollbarWidth};
 
 pub const SCROLLBAR_WIDTH: ScrollbarWidth = ScrollbarWidth::Auto;
 

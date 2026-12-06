@@ -2,7 +2,10 @@
 
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{ConstrainedBox, Container, Highlight, ParentElement, Shrinkable, Text};
 use warpui::fonts::{Properties, Style, Weight};
 use warpui::prelude::{Align, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize};
@@ -11,13 +14,9 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use crate::ai::agent_conversations_model::AgentConversationEntry;
 use crate::ai::conversation_status_ui::render_status_element;
-
 use crate::terminal::input::conversations::AcceptConversation;
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::util::time_format::format_approx_duration_from_now_utc;
-use warp_core::ui::appearance::Appearance;
-use warp_search_core::item::SearchItem;
-use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Search item for rendering a conversation in the inline conversation menu.
 #[derive(Debug, Clone)]

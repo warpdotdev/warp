@@ -6,6 +6,7 @@ use cloud_objects::cloud_object::{
     Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions,
 };
 use cloud_objects::ids::ServerId;
+use input_classifier::InputType;
 use persistence::model::{ConversationUsageMetadata, PRIMARY_AGENT_CATEGORY};
 use warp_multi_agent_api as api;
 use warp_server_auth::user::TEST_USER_UID;
@@ -29,7 +30,6 @@ use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
-use input_classifier::InputType;
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

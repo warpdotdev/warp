@@ -3,6 +3,7 @@ use std::sync::mpsc::SyncSender;
 
 use async_channel::Receiver;
 use parking_lot::FairMutex;
+use warp_terminal::event::ExitReason;
 use warpui::{AppContext, Entity, ModelHandle, ViewHandle};
 
 use crate::persistence::ModelEvent;
@@ -16,7 +17,6 @@ use crate::terminal::writeable_pty::{
 use crate::terminal::{ModelEventDispatcher, TerminalModel};
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::{TerminalView, view};
-use warp_terminal::event::ExitReason;
 
 /// Wires up bi-directional communication between the PtyController and a terminal surface.
 /// Note that this interaction can't live in the surface itself because the surface must be

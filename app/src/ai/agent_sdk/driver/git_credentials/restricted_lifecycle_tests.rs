@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
+use cloud_object_models::{MCPServer, TransportType};
 use futures::executor::block_on;
 use futures::future::{self, Either};
 use warp_graphql::platform_error::PlatformErrorInfo;
@@ -14,7 +15,6 @@ use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlStream,
     PrewarmedSandboxPreparation, PrewarmedSandboxState,
 };
-use cloud_object_models::{MCPServer, TransportType};
 
 #[test]
 fn expiry_clears_credentials_while_the_original_operation_remains_pending() -> Result<()> {

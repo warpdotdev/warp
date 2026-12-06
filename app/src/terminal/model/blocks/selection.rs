@@ -6,7 +6,10 @@ use std::ops::RangeInclusive;
 use sum_tree::SeekBias;
 use vec1::{Vec1, vec1};
 use warp_core::semantic_selection::SemanticSelection;
+use warp_terminal::model::BlockIndex;
 use warp_terminal::model::grid::CellType;
+use warp_terminal::model::index::{Direction, Point, Side};
+use warp_terminal::model::selection::{ExpandedSelectionRange, Selection, SelectionDirection};
 use warpui::text::{IsRect, SelectionType};
 use warpui::units::{IntoLines as _, Lines};
 use warpui::{AppContext, EntityId, ViewAsRef as _};
@@ -22,9 +25,6 @@ use crate::terminal::event::Event as TerminalEvent;
 use crate::terminal::model::block::BlockSection;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::warpify::success_block::WarpifySuccessBlock;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::index::{Direction, Point, Side};
-use warp_terminal::model::selection::{ExpandedSelectionRange, Selection, SelectionDirection};
 
 /// A selection that can span multiple blocks (and thus grids). Here row is the number of lines from
 /// the top of all blocks.

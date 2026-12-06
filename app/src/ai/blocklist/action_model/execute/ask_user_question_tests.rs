@@ -1,5 +1,10 @@
 use ai::agent::action::AskUserQuestionItem;
-use ai::agent::action_result::{AskUserQuestionAnswerItem, AskUserQuestionResult};
+use ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult,
+};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use cloud_object_models::AskUserQuestionPermission;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
@@ -15,12 +20,6 @@ use crate::server::sync_queue::SyncQueue;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use cloud_object_models::AskUserQuestionPermission;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn build_action(action_id: &str) -> AIAgentAction {
     AIAgentAction {

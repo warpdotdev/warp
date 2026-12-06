@@ -21,9 +21,13 @@ use std::time::Duration;
 use context_chip::PromptGenerator;
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::contrast::{MinimumAllowedContrast, high_enough_contrast};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill, WarpTheme};
+use warp_features::FeatureFlag;
 use warpui::color::ColorU;
 use warpui::elements::Text;
 use warpui::fonts::{Properties, Weight};
@@ -35,10 +39,6 @@ pub use self::context_chip::{
 use self::context_chip::{ChipFingerprintInput, ChipRuntimePolicy, ContextChip, RefreshConfig};
 use self::renderer::RendererStyles;
 use crate::themes::theme::PromptColors;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_features::FeatureFlag;
 
 /// The value of a context chip. Most chips produce plain text, but some
 /// (like `GitDiffStats`) carry structured data to avoid string round-trips.

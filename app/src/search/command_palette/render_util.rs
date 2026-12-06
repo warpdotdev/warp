@@ -1,14 +1,13 @@
 use pathfinder_color::ColorU;
-use warp_core::ui::theme::Fill;
-use warpui::Element;
-use warpui::elements::{Align, ConstrainedBox, Container, Empty};
-
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warp_search_core::result_renderer::ItemHighlightState;
+use warpui::Element;
+use warpui::elements::{Align, ConstrainedBox, Container, Empty};
 
 /// Helper function to render an icon for any search item within the command palette with consistent
 /// styling.

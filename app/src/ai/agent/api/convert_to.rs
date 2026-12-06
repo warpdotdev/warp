@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::convert::ConvertToAPITypeError;
 use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
@@ -13,8 +14,6 @@ use crate::ai::agent::{
     DriveObjectPayload, MCPContext, PassiveSuggestionResultType, PassiveSuggestionTrigger,
     RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
 };
-use ai::agent::action_result::AIAgentActionResultType;
-
 use crate::ai::block_context::BlockContext;
 
 fn local_datetime_to_timestamp(timestamp: DateTime<Local>) -> prost_types::Timestamp {

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -35,8 +37,6 @@ use crate::util::bindings::{
     CommandBinding, filter_bindings_including_keystroke, reset_keybinding_to_default,
     set_custom_keybinding,
 };
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 const FONT_DELTA: f32 = 2.;
 const CANCEL_SAVE_BUTTONS_SPACING: f32 = 4.0;

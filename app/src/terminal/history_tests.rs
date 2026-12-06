@@ -8,6 +8,8 @@ use futures::Future;
 use futures::future::join_all;
 use futures_lite::StreamExt;
 use itertools::Itertools;
+use virtual_fs::{Stub, VirtualFS};
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
 use warp_terminal::shell::ShellType;
 use warpui::{App, ModelHandle};
@@ -21,10 +23,6 @@ use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
 use crate::terminal::model::session::{BootstrapSessionType, Session, SessionInfo};
 use crate::terminal::model::test_utils::TestBlockBuilder;
-
-use virtual_fs::Stub;
-use virtual_fs::VirtualFS;
-use warp_core::SessionId;
 
 impl History {
     /// Returns a Future that completes when `History` is initialized for all sessions with IDs in

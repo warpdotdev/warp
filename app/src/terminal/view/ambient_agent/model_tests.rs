@@ -1,3 +1,4 @@
+use ai::llm_id::LLMId;
 use url::Url;
 use warpui::App;
 
@@ -6,7 +7,6 @@ use crate::ai::llms::{AvailableLLMs, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::server::server_api::ClientError;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
-use ai::llm_id::LLMId;
 
 fn attachment() -> AttachmentInput {
     AttachmentInput {

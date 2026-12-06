@@ -16,7 +16,7 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warp_graphql::billing::{AddonCreditsOption, BonusGrantType};
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, FormattedTextElement, HighlightedHyperlink, MainAxisAlignment, MainAxisSize,
@@ -67,7 +67,6 @@ use crate::view_components::action_button::{ActionButton, PrimaryTheme, Secondar
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{CustomerType, Workspace, WorkspaceUid};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const ADDITIONAL_ADDON_CREDITS_DESCRIPTION_FOR_TEAM: &str =
     "Purchased add-on credits are added to your team's shared credit pool.";

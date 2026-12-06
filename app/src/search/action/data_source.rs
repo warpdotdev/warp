@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::keymap::{BindingId, DescriptionContext};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle};
 
@@ -9,8 +11,6 @@ use crate::search::action::search_item::MatchedBinding;
 use crate::search::binding_source::BindingSource;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::util::bindings::CommandBinding;
-use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 /// Data source for [`CommandBinding`]s. Produces a list of in-app actions a user can currently
 /// perform.
@@ -184,16 +184,16 @@ mod full_text_searcher {
     use std::sync::Arc;
 
     use fuzzy_match::FuzzyMatchResult;
+    use warp_search_core::data_source::QueryResult;
     use warp_search_core::define_search_schema;
+    use warp_search_core::searcher::{
+        DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR, SimpleFullTextSearcher,
+    };
     use warpui::keymap::{BindingId, DescriptionContext};
 
     use crate::search::action::data_source::{ActionSearcher, SearcherAction, is_excluded_binding};
     use crate::search::action::search_item::MatchedBinding;
     use crate::util::bindings::CommandBinding;
-    use warp_search_core::data_source::QueryResult;
-    use warp_search_core::searcher::{
-        DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR, SimpleFullTextSearcher,
-    };
 
     define_search_schema!(
         schema_name: ACTION_SEARCH_SCHEMA,

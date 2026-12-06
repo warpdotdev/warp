@@ -2,12 +2,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ai::agent::action::{AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType};
-use ai::agent::action_result::{AskUserQuestionAnswerItem, AskUserQuestionResult};
+use ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult,
+};
 use ai::agent::{
     AskUserQuestionAction, AskUserQuestionCurrent, AskUserQuestionEffect, AskUserQuestionPhase,
     AskUserQuestionSession, QuestionDraft,
 };
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use cloud_object_models::AskUserQuestionPermission;
 use itertools::Itertools;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -59,12 +64,6 @@ use crate::view_components::action_button::{
 };
 use crate::view_components::compactible_action_button::CompactibleActionButton;
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
-use ai::agent::action_result::AIAgentActionResultType;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use cloud_object_models::AskUserQuestionPermission;
-use warp_core::ui::icons::Icon;
 
 const ASK_USER_QUESTION_ACTIVE: &str = "AskUserQuestionActive";
 

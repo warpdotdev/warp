@@ -2,7 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use ::settings::Setting;
+use ai_types::AIConversationId;
 use anyhow::Result;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AgentModeCommandExecutionPredicate,
+    AskUserQuestionPermission, ComputerUsePermission, WriteToPtyPermission,
+};
 use serde::{Deserialize, Serialize};
 use warp_completer::parsers::simple::{command_without_leading_env_vars, decompose_command};
 use warp_core::execution_mode::AppExecutionMode;
@@ -21,12 +26,6 @@ use crate::ai::mcp::mcp_provider_from_file_path;
 use crate::settings::{AISettings, AgentModeCodingPermissionsType};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::AiAutonomySettings;
-use ai_types::AIConversationId;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{
-    AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ComputerUsePermission,
-    WriteToPtyPermission,
-};
 
 /// Whether or not a command can be auto-executed, along with a detailed reason.
 #[derive(Copy, Clone, Debug, Deserialize, Serialize)]

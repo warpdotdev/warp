@@ -4,6 +4,7 @@ use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_graphql::billing::AiCreditsUsageAndCostType;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DropShadow, Empty, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -41,7 +42,6 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, BillingCycleUsageSummary, MaxPriorCycles, UsageVisibility,
     UsageVisibilityGranularity, Workspace, WorkspaceMember,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const HEADER_FONT_SIZE: f32 = 16.;
 const LEGEND_DOT_SIZE: f32 = 8.;

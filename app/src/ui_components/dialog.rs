@@ -1,12 +1,11 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Element, Flex,
     MainAxisAlignment, MainAxisSize, ParentElement, Shrinkable, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 const DIALOG_PADDING: f32 = 20.;
 

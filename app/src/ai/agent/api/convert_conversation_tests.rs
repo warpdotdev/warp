@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::Utc;
 use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::ServerId;
@@ -10,8 +11,6 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::api::convert_conversation::*;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent::{AIAgentInput, UserQueryMode};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 #[test]
 fn terminal_busy_restores_as_recoverable_error() {
@@ -1691,7 +1690,6 @@ fn test_exchanges_grouped_by_request_id() {
 #[test]
 fn test_multiple_create_documents_get_default_version() {
     use ai::agent::action_result::{AIAgentActionResultType, CreateDocumentsResult};
-
     use ai::document::AIDocumentVersion;
     let doc_id_a = uuid::Uuid::new_v4().to_string();
     let doc_id_b = uuid::Uuid::new_v4().to_string();
@@ -1911,7 +1909,6 @@ fn test_create_then_edit_then_create_version_tracking() {
     use ai::agent::action_result::{
         AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
     };
-
     use ai::document::AIDocumentVersion;
     let doc_id_a = uuid::Uuid::new_v4().to_string();
     let doc_id_b = uuid::Uuid::new_v4().to_string();

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use warp_errors::report_error;
 use warp_graphql::ai::AgentTaskState;
@@ -23,7 +24,6 @@ use crate::server::retry_strategies::{
     MAX_ATTEMPTS, is_transient_graphql_or_http_error, with_bounded_retry_using,
 };
 use crate::server::server_api::ai::TaskStatusUpdate;
-use ai_types::AIConversationId;
 
 const LOCAL_CHILD_HISTORY_INSTALLATION_TIMEOUT: Duration = Duration::from_secs(5);
 

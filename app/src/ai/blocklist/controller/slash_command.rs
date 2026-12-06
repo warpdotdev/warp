@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, EntrypointType};
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, ModelContext, SingletonEntity};
@@ -22,8 +23,6 @@ use crate::ai::blocklist::queued_query::{QueuedQueryId, QueuedQueryModel};
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::terminal::input::slash_commands::SlashCommandTrigger;
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
-use ai_types::AIConversationId;
-use ai_types::EntrypointType;
 
 pub enum SlashCommandRequest {
     CreateNewProject {

@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use parking_lot::Mutex;
+use warpui::text::point::Point;
 use warpui::text_layout;
 
 use crate::editor::view::DisplayPoint;
-use warpui::text::point::Point;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Debug)]
 pub struct SoftWrapPoint(Point);

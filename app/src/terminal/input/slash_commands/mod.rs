@@ -8,6 +8,7 @@ pub(super) mod view;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+use ai_types::AIConversationId;
 pub use cloud_mode_v2_view::{CloudModeV2SlashCommandView, Section as CloudModeV2Section};
 use cloud_objects::ids::SyncId;
 pub use data_source::*;
@@ -70,7 +71,6 @@ use crate::view_components::DismissibleToast;
 use crate::workflows::command_parser::compute_workflow_display_data;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
-use ai_types::AIConversationId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcceptSlashCommandOrSavedPrompt {

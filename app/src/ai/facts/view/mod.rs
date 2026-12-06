@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use cloud_object_models::{AIFact, CloudAIFact, CloudAIFactModel};
 use cloud_objects::cloud_object::{
     CloudObjectSyncStatus, GenericStringObjectFormat, JsonObjectType,
 };
@@ -25,7 +26,6 @@ use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::server::sync_queue::SyncQueue;
-use cloud_object_models::{AIFact, CloudAIFact, CloudAIFactModel};
 
 pub mod rule;
 pub mod rule_editor;

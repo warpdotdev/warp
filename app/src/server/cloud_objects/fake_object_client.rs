@@ -21,11 +21,10 @@ use anyhow::{Result, anyhow};
 use async_channel::Sender;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use cloud_object_client::ObjectPermissionUpdateResult;
 use cloud_object_client::{
     GetCloudObjectResponse, GuestIdentifier, InitialLoadResponse, ObjectActionHistory,
     ObjectActionType, ObjectClient, ObjectDeleteResult, ObjectMetadataUpdateResult,
-    ObjectPermissionsUpdateData, ObjectUpdateMessage,
+    ObjectPermissionUpdateResult, ObjectPermissionsUpdateData, ObjectUpdateMessage,
 };
 use cloud_object_models::{
     CloudPreferenceModel, NotebookId, Platform, Preference, ServerFolder, ServerNotebook,

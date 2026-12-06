@@ -2,6 +2,10 @@
 //! business logic for integrating the terminal view with the pane infra (`crate::pane_group`).
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ConstrainedBox, CrossAxisAlignment, Empty, Flex, MainAxisAlignment, MainAxisSize,
     ParentElement, Shrinkable,
@@ -52,10 +56,6 @@ use crate::util::bindings::keybinding_name_to_display_string;
 use crate::workspace::tab_settings::TabSettings;
 #[cfg(target_arch = "wasm32")]
 use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
-use warp_core::ui::theme::color::internal_colors;
-use warp_features::FeatureFlag;
 
 /// Total size of the agent icon-with-status component rendered in the pane header.
 /// Sub-components (circle, badge, cloud) are derived inside `render_icon_with_status`.

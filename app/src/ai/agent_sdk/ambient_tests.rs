@@ -10,6 +10,7 @@ use warp_cli::scope::TeamSelection;
 use warp_cli::task::{
     ArtifactTypeArg, ExecutionLocationArg, ListTasksArgs, RunSortByArg, RunSourceArg, RunStateArg,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::App;
 
@@ -30,7 +31,6 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 const OTHER_TASK_ID: &str = "00000000-0000-0000-0000-000000000002";

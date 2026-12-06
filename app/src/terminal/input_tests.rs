@@ -25,7 +25,15 @@ use warp_completer::completer::{
 };
 use warp_completer::meta::Span;
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warp_terminal::local_tty::shell::ShellStarter;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
+};
+use warp_terminal::model::grid::Dimensions as _;
+use warp_terminal::model::index::Side;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warp_terminal::shell::{Shell, ShellType};
 use warp_util::standardized_path::StandardizedPath;
 use warp_util::user_input::UserInput;
@@ -54,7 +62,6 @@ use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
 use crate::auth::auth_manager::AuthManager;
-
 use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::context_chips::prompt::Prompt;
@@ -119,15 +126,6 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider,
     ReferralThemeStatus, experiments,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
-};
-use warp_terminal::model::grid::Dimensions as _;
-use warp_terminal::model::index::Side;
 
 fn pending_ctrl_r_handoff() -> PendingShellWidgetHandoff {
     PendingShellWidgetHandoff {

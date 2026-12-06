@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
+use cloud_object_models::TemplatableMCPServer;
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::elements::{ChildView, Container};
 use warpui::ui_components::components::{Coords, UiComponentStyles};
@@ -30,8 +32,6 @@ use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::settings_view::settings_page::{MatchData, PageType, SettingsPageMeta, SettingsWidget};
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
-use cloud_object_models::TemplatableMCPServer;
-use warp_core::ui::appearance::Appearance;
 
 /// Describes where an MCP install request originated.
 ///

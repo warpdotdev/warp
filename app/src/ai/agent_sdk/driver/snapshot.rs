@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, Result};
 use command::Stdio;
 use command::r#async::Command;
@@ -51,7 +52,6 @@ use crate::server::server_api::harness_support::{
     CheckpointGeneration, CommitSnapshotRequest, HarnessSupportClient, SnapshotFileInfo,
     SnapshotUploadRequest, UploadTarget, upload_to_target,
 };
-use ai_types::AmbientAgentTaskId;
 
 /// Default path of the declarations file when neither the env var override nor a task ID
 /// is available. Per-run files use `{DEFAULT_DECLARATIONS_DIR}/<id>/{DEFAULT_DECLARATIONS_FILENAME}`.

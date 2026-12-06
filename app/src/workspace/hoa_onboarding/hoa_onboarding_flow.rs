@@ -5,6 +5,8 @@ use markdown_parser::{
 };
 use pathfinder_color::ColorU;
 use settings::Setting;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::phenomenon::PhenomenonStyle;
 use warpui::elements::{
@@ -35,8 +37,6 @@ use crate::view_components::callout_bubble::{
     callout_checkbox, callout_label_color, callout_title_color, render_callout_bubble,
 };
 use crate::workspace::tab_settings::TabSettings;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const CALLOUT_WIDTH: f32 = 480.;
 

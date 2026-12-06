@@ -12,11 +12,6 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::command::ExitCode;
 use warp_terminal::event_listener::ChannelEventListener;
-use warpui::r#async::executor::Background;
-
-use super::block::{Block, BlockSize};
-use super::blocks::BlockList;
-use super::bootstrap::BootstrapStage;
 use warp_terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PreexecValue, Processor,
     PromptMetadata,
@@ -27,14 +22,17 @@ use warp_terminal::model::kitty::{
     KittyAction, KittyImage, KittyImageMetadata, KittyPixelDataFormat, KittyPlacementData,
     KittyTransmissionMedium, StoreAndDisplay, StoreOnly,
 };
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::{BlockId, BlockIndex};
+use warpui::r#async::executor::Background;
 
 use super::TerminalModel;
+use super::block::{Block, BlockSize};
+use super::blocks::BlockList;
+use super::bootstrap::BootstrapStage;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::color::{self, Colors};
 use crate::terminal::{BlockPadding, SizeInfo};
-use warp_terminal::model::BlockId;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub fn block_size() -> BlockSize {
     BlockSize {

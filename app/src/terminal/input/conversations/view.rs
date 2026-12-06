@@ -3,6 +3,9 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, SingletonEntity, View, ViewContext, ViewHandle};
 
@@ -21,9 +24,6 @@ use crate::terminal::input::suggestions_mode_model::{
 };
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use warp_features::FeatureFlag;
-use warp_search_core::data_source::{Query, QueryFilter};
-use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by InlineConversationMenuView.
 #[derive(Debug, Clone)]

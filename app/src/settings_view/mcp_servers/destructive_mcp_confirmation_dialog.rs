@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{ChildView, Container, Dismiss, Empty};
 use warpui::ui_components::components::UiComponent;
 use warpui::{
@@ -6,7 +7,6 @@ use warpui::{
 
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::view_components::action_button::{ActionButton, DangerPrimaryTheme, NakedTheme};
-use warp_core::ui::appearance::Appearance;
 
 const DIALOG_WIDTH: f32 = 450.;
 pub enum DestructiveMCPConfirmationDialogEvent {

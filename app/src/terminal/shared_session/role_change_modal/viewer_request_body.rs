@@ -1,4 +1,6 @@
 use session_sharing_protocol::common::Role;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle, ParentElement, Text,
 };
@@ -9,8 +11,6 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::{BODY_PADDING, HEADER_FONT_SIZE, MODAL_PADDING, TEXT_FONT_SIZE};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 pub const BUTTON_HEIGHT: f32 = 40.;
 pub const BUTTON_WIDTH: f32 = 352.;

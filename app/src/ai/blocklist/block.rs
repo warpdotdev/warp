@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::secret_redaction::redact_secrets;
 use ai::agent::AIAgentCitation;
 use ai::agent::action::{
     AIAgentActionType, AskUserQuestionItem, CreateDocumentsRequest, DocumentToCreate, FileEdit,
@@ -67,6 +68,9 @@ use warp_editor::content::edit::resolve_asset_source_relative_to_directory;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::ShellFamily;
@@ -167,7 +171,6 @@ use crate::ai::skills::SkillOpenOrigin;
 use crate::ai::skills::{SkillManager, SkillTelemetryEvent};
 use crate::ai::stored_screenshots::stored_screenshot_asset_source;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code::editor::comment_editor::create_readonly_comment_markdown_editor;
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -219,10 +222,6 @@ use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, 
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
-use ::secret_redaction::redact_secrets;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
-use warp_terminal::model::BlockId;
 
 /// The default display name used for the user if they have no associated display name.
 const DEFAULT_USER_DISPLAY_NAME: &str = "User";

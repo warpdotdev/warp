@@ -3,8 +3,10 @@ use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, anyhow};
 use bytes::Bytes;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
 use cloud_objects::ids::{ServerId, SyncId};
 use comfy_table::Cell;
 use futures::{StreamExt, future};
@@ -20,6 +22,7 @@ use warp_cli::task::{
 use warp_cli::{GlobalOptions, SortOrderArg};
 use warp_core::channel::ChannelState;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::r#async::{Spawnable, Timer};
 use warpui::platform::TerminationMode;
@@ -47,10 +50,6 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::shared_session;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, UserWorkspaces};
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::HarnessConfig;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const MAX_LINE_WIDTH: usize = 90;
 const STREAM_RETRY_BACKOFF_STEPS: &[u64] = &[1, 2, 5, 10];

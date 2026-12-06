@@ -7,18 +7,22 @@ use cloud_object_models::{
 use cloud_objects::cloud_object::{GenericStringObjectFormat, ObjectType};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{GenericStringObjectId, ObjectUid, ServerId};
+use input_classifier::InputType;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::{ParticipantId, Role, SessionId as SharedSessionId};
 use session_sharing_protocol::sharer::{SessionEndedReason, SessionSourceType};
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_completer::completer::MatchType;
+use warp_core::SessionId;
 use warp_core::channel::Channel;
 use warp_core::interval_timer::TimingDataPoint;
 use warp_core::telemetry::{
     EnablementState, TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc,
 };
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellType;
 use warpui::keymap::Keystroke;
 use warpui::notification::{NotificationSendError, RequestPermissionsOutcome};
@@ -75,10 +79,6 @@ use crate::util::openable_file_type::FileTarget;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource};
 use crate::workspace::TabMovement;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecorationVisibility};
-use input_classifier::InputType;
-use warp_core::SessionId;
-use warp_search_core::data_source::QueryFilter;
-use warp_terminal::model::BlockId;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BootstrappingInfo {

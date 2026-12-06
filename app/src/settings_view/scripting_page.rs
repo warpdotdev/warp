@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use settings::Setting as _;
 #[cfg(target_os = "macos")]
 use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::{ChildView, Element, MouseStateHandle};
 #[cfg(target_os = "macos")]
 use warpui::ui_components::button::ButtonVariant;
@@ -24,8 +26,6 @@ use crate::view_components::DismissibleToast;
 use crate::view_components::{Dropdown, DropdownItem};
 #[cfg(target_os = "macos")]
 use crate::workspace::{ToastStack, cli_install};
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptingSettingsPageAction {

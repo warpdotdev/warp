@@ -10,6 +10,7 @@ use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_managed_secrets::client::SecretOwner;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{Entity, ModelContext, RequestState, SingletonEntity};
 
 use crate::ai::harness_display;
@@ -22,7 +23,6 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces, UserWorkspacesEvent};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const CACHE_KEY: &str = "AvailableHarnesses";
 const AUTH_SECRET_FETCH_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);

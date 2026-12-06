@@ -13,6 +13,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_errors::report_error;
+use warp_util::file_type::is_markdown_file;
 use warpui::Element;
 use warpui::elements::{
     Align, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable,
@@ -25,7 +26,6 @@ use super::modal_body::{BASE_INDENT, IMPORT_FONT_SIZE, INDENT_MARGIN, ImportModa
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::workflows::export_workflow::export_deserialize;
-use warp_util::file_type::is_markdown_file;
 
 #[cfg(test)]
 #[path = "node_tests.rs"]

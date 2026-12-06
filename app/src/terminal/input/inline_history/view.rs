@@ -1,10 +1,15 @@
 //! Inline history menu view for up-arrow history with conversations, commands and prompts.
 use std::collections::HashSet;
 
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 use warpui::elements::ChildView;
 use warpui::{AppContext, Element, Entity, EntityId, ModelHandle, View, ViewContext, ViewHandle};
 
@@ -25,11 +30,6 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspace::WorkspaceAction;
-use ai_types::AIConversationId;
-use warp_core::ui::icons::Icon;
-use warp_features::FeatureFlag;
-use warp_search_core::data_source::{Query, QueryFilter};
-use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 
 #[derive(Debug, Clone)]
 pub enum InlineHistoryMenuEvent {

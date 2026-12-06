@@ -4,8 +4,10 @@ use onboarding::{
     UICustomizationSettings,
 };
 use session_sharing_protocol::common::SessionId;
+use warp_core::ui::appearance::Appearance;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -27,8 +29,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::themes::onboarding_theme_picker_themes;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::FtueAccountClass;
-use warp_core::ui::appearance::Appearance;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn initialize_app(app: &mut App) {
     app.update(crate::settings::init_and_register_user_preferences);

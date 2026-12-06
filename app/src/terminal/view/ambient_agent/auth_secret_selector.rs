@@ -5,6 +5,7 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_managed_secrets::client::SecretOwner;
@@ -34,7 +35,6 @@ use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces, UserWorkspacesEvent};
-use warp_core::ui::icons::Icon;
 
 const HEADER_FONT_SIZE: f32 = 12.;
 

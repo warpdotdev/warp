@@ -5,7 +5,6 @@ use ::ai::index::full_source_code_embedding::SyncProgress;
 use ::ai::index::full_source_code_embedding::manager::{
     CodebaseIndexFinishedStatus, CodebaseIndexStatus as LocalCodebaseIndexStatus,
 };
-
 use ::remote_server::proto::{CodebaseIndexStatus, CodebaseIndexStatusState};
 
 fn current_epoch_millis() -> u64 {

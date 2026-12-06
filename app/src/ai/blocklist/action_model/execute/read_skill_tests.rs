@@ -2,12 +2,16 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
+use ai::agent::action::{AIAgentActionType, ReadSkillRequest};
+use ai::agent::action_result::{AIAgentActionResultType, ReadSkillResult};
 use ai::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope, parse_skill};
+use ai_types::{AIAgentActionId, TaskId};
 use async_channel::unbounded;
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use tempfile::TempDir;
+use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
 use warp_util::host_id::HostId;
@@ -26,13 +30,6 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{BootstrapSessionType, SessionInfo, Sessions};
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::warp_managed_paths_watcher::WarpManagedPathsWatcher;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadSkillRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::ReadSkillResult;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
-use warp_core::SessionId;
 
 fn initialize_app(app: &mut App) {
     app.add_singleton_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));

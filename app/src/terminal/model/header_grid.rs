@@ -10,12 +10,6 @@ use regex_dfas::RegexDFAs;
 use warp_errors::report_error;
 use warp_terminal::SizeInfo;
 use warp_terminal::event_listener::ChannelEventListener;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
-use warpui::units::{IntoLines as _, Lines};
-
-use super::block::{BlockGridPoint, BlockSize};
-use super::bootstrap::BootstrapStage;
-use crate::terminal::event::Event;
 use warp_terminal::model::ansi::{
     self, Attr, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
 };
@@ -25,6 +19,12 @@ use warp_terminal::model::grid::{Cursor, Dimensions as _, RespectDisplayedOutput
 use warp_terminal::model::index::{Point, VisibleRow};
 use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
 use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warpui::units::{IntoLines as _, Lines};
+
+use super::block::{BlockGridPoint, BlockSize};
+use super::bootstrap::BootstrapStage;
+use crate::terminal::event::Event;
 
 macro_rules! delegate {
     ($self:ident.$method:ident( $( $arg:expr_2021 ),* )) => {

@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::MouseStateHandle;
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
@@ -6,7 +7,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::appearance::Appearance;
 
 const CANCEL_TEXT: &str = "Cancel";
 

@@ -1,3 +1,4 @@
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel, SuggestedLoggingId};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, GenericStringObjectId, SyncId};
 use pathfinder_color::ColorU;
@@ -19,10 +20,7 @@ use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
-
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, SecondaryTheme};
-use cloud_object_models::SuggestedLoggingId;
 const MAX_CHIP_WIDTH: f32 = 316.;
 
 const MAX_PROMPT_TOOLTIP_LENGTH: usize = 200;

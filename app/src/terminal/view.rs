@@ -173,6 +173,9 @@ use warp_server_auth::user_uid::UserUid;
 use warp_terminal::event::{ExitReason, ObservedExitStatus};
 #[cfg(feature = "local_tty")]
 use warp_terminal::local_tty::shell::ShellStarter;
+#[cfg(feature = "local_tty")]
+#[cfg(all(windows, feature = "local_tty"))]
+use warp_terminal::local_tty::windows::get_user_and_system_env_variable;
 use warp_terminal::model::ansi::{ClearMode, Handler};
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::completions::ShellCompletion;
@@ -460,9 +463,6 @@ use crate::terminal::ligature_settings::{LigatureSettings, should_use_ligature_r
 use crate::terminal::links::should_directly_open_link;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_tty::get_shell_starter;
-#[cfg(feature = "local_tty")]
-#[cfg(all(windows, feature = "local_tty"))]
-use warp_terminal::local_tty::windows::get_user_and_system_env_variable;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, Block, BlockMetadata, LONG_RUNNING_BOTTOM_PADDING_LINES,
 };

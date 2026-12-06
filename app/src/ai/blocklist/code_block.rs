@@ -1,7 +1,11 @@
 use std::iter;
 use std::path::Path;
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, HighlightedRange, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -19,10 +23,6 @@ use crate::code::editor::view::CodeEditorView;
 use crate::code::editor_management::CodeSource;
 use crate::search::files::icon::icon_from_file_path;
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_search_core::result_renderer::ItemHighlightState;
 
 const CODE_BLOCK_CORNER_RADIUS: f32 = 8.0;
 

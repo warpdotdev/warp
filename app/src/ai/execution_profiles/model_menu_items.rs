@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
 use itertools::Itertools;
 use warp_core::ui::Icon;
 use warpui::elements::{
@@ -18,7 +19,6 @@ use crate::ai::llms::{
 };
 use crate::menu::{MenuItem, MenuItemFields, MenuTooltipPosition};
 use crate::workspaces::user_workspaces::TeamScope;
-use ai::llm_id::LLMId;
 
 pub fn is_auto(llm: &LLMInfo) -> bool {
     llm.display_name.to_lowercase().contains("auto")

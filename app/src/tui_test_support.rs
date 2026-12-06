@@ -14,6 +14,7 @@ use warp_cli::agent::Harness;
 use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::shell::{Shell, ShellType};
 use warpui::{AppContext, ModelContext, ModelHandle, SingletonEntity as _};
 
@@ -71,7 +72,6 @@ use crate::voice::transcriber::VoiceTranscriber;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::Workspace;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Builds a history model with persisted AI queries for TUI tests.
 pub fn blocklist_ai_history_model_with_queries(queries: Vec<String>) -> BlocklistAIHistoryModel {

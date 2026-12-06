@@ -4,9 +4,11 @@ use std::sync::Arc;
 use dunce::canonicalize;
 use itertools::Itertools;
 use pathfinder_color::ColorU;
-use warp_core::ui::Icon;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::{Icon, icons};
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{
     ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, DragBarSide,
@@ -56,9 +58,6 @@ use crate::view_components::action_button::{NakedTheme, TooltipAlignment};
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
-use warp_core::ui::appearance::{Appearance, AppearanceEvent};
-use warp_core::ui::icons;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Describes which agent destination is available for sending review comments.
 #[derive(Clone, Debug, PartialEq)]

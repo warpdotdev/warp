@@ -15,6 +15,9 @@ use ::remote_server::proto::{
     FragmentMetadata as ProtoFragmentMetadata, LineRange, ReadFileContextFile,
     ReadFileContextRequest, ReadFileContextResponse, file_context_proto,
 };
+use ai::agent::action_result::{
+    AnyFileContent, FileContext, SearchCodebaseFailureReason, SearchCodebaseResult,
+};
 use itertools::Itertools;
 use string_offset::ByteOffset;
 use warpui::{AppContext, ModelContext, SingletonEntity};
@@ -28,10 +31,6 @@ use crate::remote_server::codebase_index_model::{
     RemoteCodebaseIndexModel, RemoteCodebaseSearchAvailability, RemoteCodebaseSearchContext,
 };
 use crate::server::server_api::{ServerApi, ServerApiProvider};
-use ai::agent::action_result::AnyFileContent;
-use ai::agent::action_result::FileContext;
-use ai::agent::action_result::SearchCodebaseFailureReason;
-use ai::agent::action_result::SearchCodebaseResult;
 
 pub(super) enum RemoteSearchRequest {
     Pending(futures_util::stream::AbortHandle),

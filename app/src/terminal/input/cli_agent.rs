@@ -1,6 +1,8 @@
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;
 use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, Clipped, ConstrainedBox, Container, DispatchEventResult, DropTarget, Element,
     EventHandler, Flex, Hoverable, ParentElement, SavePosition, Stack,
@@ -21,8 +23,6 @@ use crate::editor::{EnterAction, EnterSettings, TextColors};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::should_right_click_paste;
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 impl Input {
     /// Renders the CLI rich input (editor + CLI agent footer).

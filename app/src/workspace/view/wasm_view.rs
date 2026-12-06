@@ -1,6 +1,7 @@
 //! WASM-only view functions for the Workspace.
 
 use warp_core::channel::ChannelState;
+use warp_core::ui::icons;
 use warpui::elements::{ChildView, Element};
 use warpui::{AppContext, SingletonEntity, ViewContext, ViewHandle};
 
@@ -18,7 +19,6 @@ use crate::view_components::action_button::{
 use crate::wasm_nux_dialog::{WasmNUXDialog, WasmNUXDialogEvent};
 use crate::workspace::action::WorkspaceAction;
 use crate::workspace::view::{NotebookSource, OpenWarpDriveObjectSettings, Workspace};
-use warp_core::ui::icons;
 
 const TRANSCRIPT_PANEL_WIDTH: f32 = 280.0;
 

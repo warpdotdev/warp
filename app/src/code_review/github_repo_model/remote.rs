@@ -1,10 +1,10 @@
 use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
+use ::remote_server::proto;
 use warp_util::remote_path::RemotePath;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::GitHubRepoEvent;
 use crate::util::git::{PrInfo, RepositoryInfo};
-use ::remote_server::proto;
 
 /// Client-side per-repo GitHub info for a repository on an SSH host.
 ///

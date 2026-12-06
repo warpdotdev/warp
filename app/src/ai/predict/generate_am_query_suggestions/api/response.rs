@@ -5,9 +5,8 @@
 //!
 //! Documentation on the types here is directly borrowed from the documentation on the go schema;
 //! see the go schema for the source-of-truth.
-use serde::{Deserialize, Serialize};
-
 use ai::agent::FileLocations;
+use serde::{Deserialize, Serialize};
 /// Top-level response type for the `GenerateAMQuerySuggestions` API endpoint.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GenerateAMQuerySuggestionsResponse {

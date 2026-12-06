@@ -4,12 +4,12 @@ use ai::LLMId;
 use onboarding::OnboardingAuthState;
 use onboarding::slides::OnboardingModelInfo;
 use warp_core::ui::icons::Icon;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, SingletonEntity};
 
 use super::llms::{LLMInfo, LLMPreferences};
 use crate::pricing::PricingInfoModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 impl From<&LLMInfo> for OnboardingModelInfo {
     fn from(llm: &LLMInfo) -> Self {

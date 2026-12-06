@@ -3,6 +3,7 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{Element, Empty, MouseStateHandle};
@@ -63,7 +64,6 @@ use crate::util::bindings::keybinding_name_to_keystroke;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::{TabSettings, TabSettingsChangedEvent};
-use warp_core::ui::theme::color::internal_colors;
 
 const FIGMA_ICON_SIZE: f32 = 14.;
 

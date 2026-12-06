@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_objects::ids::SyncId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
@@ -30,7 +31,6 @@ use crate::terminal::input::{
 use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 /// Normalizes ambient-agent and handoff environment selection state behind one API.
 #[derive(Clone)]

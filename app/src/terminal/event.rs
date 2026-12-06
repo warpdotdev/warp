@@ -5,7 +5,11 @@ use std::time::Duration;
 
 use cloud_objects::ids::SyncId;
 use instant::Instant;
-use warp_terminal::event::{ExecutedExecutorCommandEvent, ObservedExitStatus};
+use warp_core::SessionId;
+use warp_terminal::event::{ExecutedExecutorCommandEvent, ExitReason, ObservedExitStatus};
+use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warp_terminal::shell::ShellType;
 use warp_terminal::{ClipboardType, ImageProtocol};
 use warp_util::lazy::Lazy;
@@ -16,12 +20,6 @@ use super::model::session::SessionInfo;
 use crate::terminal::model::block::{BlockMetadata, SerializedBlock};
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::terminal_model::HandlerEvent;
-use warp_core::SessionId;
-use warp_terminal::event::ExitReason;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
-use warp_terminal::model::completions::ShellCompletion;
 
 #[derive(Clone)]
 /// Events sent to the main thread by the terminal model & event loop.

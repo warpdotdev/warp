@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::mpsc::SyncSender;
 
+use ai::agent::action::StartAgentExecutionMode;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 #[cfg(not(target_family = "wasm"))]
 use session_sharing_protocol::sharer::SessionSourceType;
 use url::Url;
@@ -10,6 +12,7 @@ use url::Url;
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_errors::report_error;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{
     AppContext, EntityId, ModelHandle, SingletonEntity, ViewContext, ViewHandle, WeakViewHandle,
     WindowId,
@@ -80,10 +83,6 @@ use crate::{
     },
     terminal::shared_session::IsSharedSessionCreator,
 };
-use ai::agent::action::StartAgentExecutionMode;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub type TerminalPaneView = PaneView<TerminalView>;
 

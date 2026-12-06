@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use settings::Setting as _;
 use warp_errors::report_if_error;
 use warpui::{App, SingletonEntity as _};
@@ -8,7 +9,6 @@ use crate::search::slash_command_menu::static_commands::commands;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::SlashCommandDataSource as _;
 use crate::terminal::input::tests::{add_window_with_bootstrapped_terminal, initialize_app};
-use ai_types::AIConversationId;
 
 #[test]
 fn test_parse_input_requires_slash_at_start() {

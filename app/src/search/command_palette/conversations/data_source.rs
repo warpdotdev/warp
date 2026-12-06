@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use itertools::Itertools;
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity};
 
 use crate::ai::agent::conversation::AIConversation;
@@ -14,10 +17,6 @@ use crate::search::command_palette::conversations::search_item::{
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::separator_search_item::SeparatorSearchItem;
 use crate::workspace::Workspace;
-use ai_types::AIConversationId;
-use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 /// Sections for grouping conversations in the command palette.
 #[derive(Debug, PartialEq, Eq, Hash)]

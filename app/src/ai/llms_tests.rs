@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 
 use super::*;
@@ -26,7 +27,6 @@ use crate::workspaces::user_workspaces::{
 };
 use crate::workspaces::workspace::Workspace;
 use crate::{LaunchMode, TuiEntryPoint};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 // -- DisableReason::should_clear_preference tests --
 

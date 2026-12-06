@@ -1,6 +1,9 @@
 //! A reusable warning callout component with optional action button.
 use markdown_parser::{FormattedText, FormattedTextInline, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warpui::EventContext;
 use warpui::color::ColorU;
 use warpui::elements::{
@@ -9,10 +12,6 @@ use warpui::elements::{
     Radius, Text,
 };
 use warpui::platform::Cursor;
-
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::Fill as ThemeFill;
 
 pub struct WarningBoxButtonConfig {
     pub label: String,

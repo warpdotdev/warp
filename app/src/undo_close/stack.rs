@@ -1,4 +1,5 @@
 use uuid::Uuid;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_errors::report_error;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{
@@ -15,7 +16,6 @@ use crate::server::telemetry::{TelemetryEvent, UndoCloseItemType};
 use crate::tab::TabData;
 use crate::window_settings::WindowSettings;
 use crate::workspace::Workspace;
-use warp_core::send_telemetry_from_app_ctx;
 
 /// A unique identifier for an item in the undo close stack.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

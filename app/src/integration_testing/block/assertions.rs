@@ -1,4 +1,5 @@
 use settings::Setting as _;
+use warp_terminal::model::BlockIndex;
 use warpui::integration::{AssertionCallback, AssertionOutcome};
 use warpui::units::{IntoPixels, Lines};
 use warpui::{AppContext, SingletonEntity, WindowId, async_assert, async_assert_eq};
@@ -11,7 +12,6 @@ use crate::settings::InputModeSettings;
 use crate::terminal::block_list_viewport::ViewportState;
 use crate::terminal::view::BlockVisibilityMode;
 use crate::terminal::{TerminalModel, TerminalView, heights_approx_eq};
-use warp_terminal::model::BlockIndex;
 
 /// Specifies a block position either directly by index, or by whether it's first or
 /// last

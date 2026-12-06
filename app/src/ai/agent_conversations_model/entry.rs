@@ -1,8 +1,11 @@
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use cloud_object_models::UserProfileWithUID;
 use session_sharing_protocol::common::SessionId;
 use warp_cli::agent::Harness;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{AppContext, SingletonEntity};
 
 use super::{
@@ -19,14 +22,9 @@ use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::history_model::{AIConversationMetadata, BlocklistAIHistoryModel};
 use crate::ai::blocklist::orchestration_topology::orchestration_aware_conversation_status;
 use crate::ai::conversation_navigation::ConversationNavigationData;
-
 use crate::util::time_format::human_readable_precise_duration;
 use crate::workspace::RestoreConversationLayout;
 use crate::workspaces::user_profiles::UserProfiles;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 
 const SESSION_EXPIRATION_TIME: chrono::Duration = chrono::Duration::weeks(1);
 

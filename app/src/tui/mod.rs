@@ -21,7 +21,7 @@ use telemetry::{
 use url::Url;
 pub use user_info::{TuiUserInfoManager, TuiUserInfoManagerEvent, TuiUserInfoSnapshot};
 use warp_core::telemetry::TelemetryEvent as _;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use crate::TuiMountFn;
@@ -29,7 +29,6 @@ use crate::ai::mcp::FileBasedMCPManager;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::{self};
 use crate::tui_onboarding_markers::TuiOnboardingMarkers;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Login state of the headless TUI, observed by the `warp_tui` root view to
 /// decide whether to show the login placeholder or the input UI.

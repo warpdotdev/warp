@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 
@@ -7,7 +8,6 @@ use super::{
     render_inline_block_list_banner,
 };
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::appearance::Appearance;
 
 pub struct AwsBedrockLoginBannerState {
     pub id: usize,

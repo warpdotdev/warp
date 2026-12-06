@@ -1,4 +1,5 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{Align, Container, CrossAxisAlignment, Dismiss, Flex, ParentElement, Stack};
 use warpui::fonts::Weight;
@@ -10,7 +11,6 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 
 use crate::ui_components::buttons;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

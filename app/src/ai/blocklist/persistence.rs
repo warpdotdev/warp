@@ -4,10 +4,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::FileLocations;
+use ai::agent::action::{
+    AIAgentActionType, AIAgentPtyWriteMode, AskUserQuestionItem, ReadFilesRequest,
+    RequestComputerUseRequest, SearchCodebaseRequest, UseComputerRequest,
+};
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, EntityId, SingletonEntity};
 
 use super::history_model::{
@@ -19,17 +27,6 @@ use crate::ai::agent::{
 };
 use crate::persistence::ModelEvent;
 use crate::terminal::model::block::SerializedBlock;
-use ai::agent::FileLocations;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::AIAgentPtyWriteMode;
-use ai::agent::action::AskUserQuestionItem;
-use ai::agent::action::ReadFilesRequest;
-use ai::agent::action::RequestComputerUseRequest;
-use ai::agent::action::SearchCodebaseRequest;
-use ai::agent::action::UseComputerRequest;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use warp_terminal::model::BlockId;
 
 /// Data we persist for each [`AIAgentExchange`] for use in history. Does not contain output data.
 #[derive(Debug, Deserialize, Clone)]

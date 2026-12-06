@@ -1,9 +1,9 @@
 use warp_graphql::queries::get_user::UserOutput as GqlUserOutput;
 use warp_server_auth::user::User;
+use warp_server_auth::user_uid::UserUid;
 
 use crate::convert_to_server_experiment;
 use crate::server::experiments::ServerExperiment;
-use warp_server_auth::user_uid::UserUid;
 
 /// Intermediate app model state converted from a user response returned by the auth client.
 pub(crate) struct UserProperties {

@@ -1,3 +1,7 @@
+use ai::agent::action::{AIAgentActionType, ReadDocumentsRequest};
+use ai::agent::action_result::{AIAgentActionResultType, ReadDocumentsResult};
+use ai::document::AIDocumentId;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use cloud_object_models::{CloudNotebook, CloudNotebookModel};
 use cloud_objects::cloud_object::{
     CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
@@ -12,14 +16,6 @@ use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadDocumentsRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::ReadDocumentsResult;
-use ai::document::AIDocumentId;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);
     app.add_singleton_model(|_| Appearance::mock());

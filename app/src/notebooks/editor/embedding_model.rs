@@ -6,7 +6,9 @@ use std::sync::Arc;
 use cloud_object_models::{CloudWorkflow, WorkflowId};
 use cloud_objects::ids::{HashableId, ToServerId};
 use string_offset::{ByteOffset, CharOffset};
+use warp_completer::ParsedTokensSnapshot;
 use warp_completer::signatures::CommandRegistry;
+use warp_completer::util::parse_current_commands_and_tokens;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::AnsiColorIdentifier;
@@ -39,8 +41,6 @@ use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
 use crate::settings::FontSettings;
 use crate::util::bindings::CustomAction;
-use warp_completer::ParsedTokensSnapshot;
-use warp_completer::util::parse_current_commands_and_tokens;
 #[derive(Default)]
 struct MouseStateHandles {
     insert_button_state: MouseStateHandle,

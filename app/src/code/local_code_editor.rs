@@ -40,6 +40,7 @@ use warp_util::content_version::ContentVersion;
 use warp_util::file::{FileId, FileLoadError, FileSaveError};
 #[cfg(feature = "local_fs")]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
+use warp_util::local_or_remote_path::LocalOrRemotePath as BufferFileLocation;
 use warp_util::path::to_relative_path;
 use warp_util::sync::Condition;
 use warpui::elements::{
@@ -69,7 +70,6 @@ use crate::code_review::comments::CommentId;
 use crate::menu::{Event, Menu, MenuItem, MenuItemFields};
 use crate::settings::{AISettings, CodeSettings};
 use crate::terminal::TerminalView;
-use warp_util::local_or_remote_path::LocalOrRemotePath as BufferFileLocation;
 
 const DROP_SHADOW_COLOR: ColorU = ColorU {
     r: 0,

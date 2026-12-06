@@ -3,6 +3,7 @@ use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ai::llm_id::LLMId;
 use chrono::Local;
 use cloud_objects::ids::{ServerId, SyncId};
 use futures::channel::oneshot;
@@ -26,7 +27,6 @@ use crate::server::server_api::ai::{ForkConversationResponse, MockAIClient, Spaw
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
-use ai::llm_id::LLMId;
 
 fn task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440000"

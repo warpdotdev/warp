@@ -3,6 +3,8 @@
 use std::cmp;
 
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_editor::editor::NavigationKey;
 use warpui::color::ColorU;
@@ -25,8 +27,6 @@ use crate::code_review::diff_state::DiffMode;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const MENU_WIDTH: f32 = 280.;
 const MENU_MAX_LIST_HEIGHT: f32 = 200.;

@@ -20,7 +20,8 @@ use warp_cli::agent::{
 use warp_completer::completer::CommandExitStatus;
 use warp_core::command::ExitCode;
 use warp_core::{safe_info, safe_warn};
-use warp_terminal::shell::ShellType;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::r#async::{FutureExt, Timer};
 use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 
@@ -39,8 +40,6 @@ use crate::ai::agent_sdk::environment_snapshot::{
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
-use warp_terminal::model::BlockId;
-use warp_terminal::shell::shell_escape_single_quotes;
 
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";

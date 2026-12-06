@@ -23,7 +23,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
+use cloud_object_models::{AgentConfigSnapshot, CloudAmbientAgentEnvironment};
 use cloud_objects::ids::{ServerId, SyncId};
 use futures::channel::oneshot;
 use futures::future::{Either, select};
@@ -57,11 +60,6 @@ use crate::server::server_api::ai::{
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";

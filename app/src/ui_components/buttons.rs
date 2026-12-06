@@ -1,12 +1,12 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{CornerRadius, MouseStateHandle, Radius};
 use warpui::ui_components::button::Button;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
 use super::BORDER_RADIUS;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
-use warp_core::ui::theme::color::internal_colors;
-use warp_core::ui::theme::{Fill, WarpTheme};
 
 const ICON_BUTTON_PADDING: f32 = 4.;
 

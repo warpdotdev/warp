@@ -1,5 +1,4 @@
 use cloud_object_models::{NotebookId, WorkflowId};
-
 use cloud_objects::ids::{ClientId, ServerId, SyncId};
 
 #[test]

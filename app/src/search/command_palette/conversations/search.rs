@@ -1,4 +1,6 @@
 use fuzzy_match::match_indices_case_insensitive;
+use warp_search_core::data_source::QueryResult;
+use warp_search_core::mixer::SyncDataSource;
 use warpui::AppContext;
 
 use crate::ai::conversation_navigation::ConversationNavigationData;
@@ -6,8 +8,6 @@ use crate::search::command_palette::conversations::DataSource;
 use crate::search::command_palette::conversations::search_item::{
     ConversationAction, ConversationSearchItem,
 };
-use warp_search_core::data_source::QueryResult;
-use warp_search_core::mixer::SyncDataSource;
 
 /// A conversation that was fuzzy matched against a search term.
 #[derive(Debug)]

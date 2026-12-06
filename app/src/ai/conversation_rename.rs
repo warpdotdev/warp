@@ -1,10 +1,10 @@
+use ai_types::AIConversationId;
 use warpui::{SingletonEntity, View, ViewContext};
 
 use crate::ai::blocklist::{BeginConversationRenameError, BlocklistAIHistoryModel};
 use crate::server::server_api::ServerApiProvider;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
-use ai_types::AIConversationId;
 
 const CONVERSATION_TITLE_MAX_CHARS: usize = 500;
 

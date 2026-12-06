@@ -18,6 +18,9 @@ use parking_lot::FairMutex;
 use rich_content::FindableRichContentHandle;
 pub use rich_content::{FindableRichContentView, RichContentMatchId};
 use settings::Setting as _;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::GridHandler;
+use warp_terminal::model::index::Point;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle};
 
 use crate::settings::InputModeSettings;
@@ -26,9 +29,6 @@ use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::model::TerminalModel;
 use crate::terminal::settings::TerminalSettings;
 use crate::view_components::find::{FindDirection, FindEvent, FindModel};
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::grid::grid_handler::GridHandler;
-use warp_terminal::model::index::Point;
 
 /// Pre-computed find data for rendering a single block.
 ///

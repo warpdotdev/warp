@@ -15,6 +15,7 @@ use repo_metadata::{
     CanonicalizedPath, DirectoryWatcher, Repository, RepositoryUpdate, RepositoryWatchMode,
 };
 use settings::Setting as _;
+use warp_core::{safe_info, safe_warn, send_telemetry_from_ctx};
 use warp_errors::report_error;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
@@ -26,9 +27,6 @@ use crate::settings::{
     InputSettingsChangedEvent,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::safe_info;
-use warp_core::safe_warn;
-use warp_core::send_telemetry_from_ctx;
 
 /// State for a repository outline, containing both the repository handle and the outline status.
 #[derive(Debug)]

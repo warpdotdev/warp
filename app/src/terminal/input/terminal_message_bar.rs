@@ -3,6 +3,7 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::WarpTheme;
 use warpui::elements::{Container, Element, MouseStateHandle};
 use warpui::keymap::Keystroke;
@@ -30,7 +31,6 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::init::SELECT_PREVIOUS_BLOCK_ACTION_NAME;
 use crate::util::bindings::keybinding_name_to_keystroke;
-use warp_core::ui::appearance::Appearance;
 
 /// Renders contextual hint text at the bottom of the terminal input when `FeatureFlag::AgentView`
 /// is enabled.

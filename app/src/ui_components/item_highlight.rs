@@ -1,11 +1,10 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{CornerRadius, MouseState, Radius};
-
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 /// Shared item highlight state for left-panel style lists (file tree, global search results,
 /// warp drive rows, etc.).

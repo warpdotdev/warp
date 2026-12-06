@@ -2,8 +2,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use ai::agent::action::{AIAgentActionType, ReadFilesRequest};
 use ai::hooks::test_util::{RecordingAdapter, RecordingMessenger, ScriptedRunner};
 use ai::hooks::{ActiveBinding, DeclaredBinding, HookDiagnostic, HookRegistry, HookRunner};
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use async_channel::unbounded;
 use chrono::Local;
 use parking_lot::FairMutex;
@@ -14,6 +17,7 @@ use warp_multi_agent_api::response_event::{StreamFinished, StreamInit, stream_fi
 use warp_multi_agent_api::{
     ClientAction, Message, ResponseEvent, Task, client_action, response_event,
 };
+use warp_terminal::model::BlockIndex;
 use warpui::r#async::Timer;
 use warpui::{
     App, AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, ViewHandle,
@@ -37,13 +41,6 @@ use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadFilesRequest;
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use warp_terminal::model::BlockIndex;
 
 /// A terminal view in a window with the hook doubles installed, for tests that drive the
 /// controller the way a person or a response stream would.

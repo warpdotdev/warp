@@ -1,13 +1,12 @@
-use ai::agent::action_result::AIAgentActionResultType;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, UseComputerResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action_result::UseComputerResult;
-use warp_features::FeatureFlag;
 
 pub struct UseComputerExecutor;
 

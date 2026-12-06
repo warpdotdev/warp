@@ -8,6 +8,7 @@ use serde::Serialize;
 use warp_errors::report_error;
 use warp_terminal::bootstrap::init_shell_script_for_shell;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::Processor;
 use warp_terminal::shell::ShellType;
 use warp_terminal::writeable_pty::Message as EventLoopMessage;
 use warpui::{Entity, ModelContext, SingletonEntity};
@@ -15,7 +16,6 @@ use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
 
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::{SizeInfo, TerminalModel};
-use warp_terminal::model::ansi::Processor;
 
 const CREATE_SESSION_ENDPOINT: &str = "ws://127.0.0.1:3030/create";
 

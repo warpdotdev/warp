@@ -11,8 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ai::api_keys::{ApiKeyManager, AwsCredentialsRefreshStrategy};
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context;
-use cloud_object_models::Workflow;
+use cloud_object_models::{
+    AgentConfigSnapshot, AmbientAgentEnvironment, CloudAmbientAgentEnvironment, HarnessConfig,
+    SourceRepo, Workflow,
+};
 use cloud_objects::ids::{ServerId, SyncId};
 pub use driver::AgentDriver;
 use driver::AgentDriverError;
@@ -51,6 +56,7 @@ use warp_isolation_platform::IsolationPlatformError;
 #[cfg(not(target_family = "wasm"))]
 use warp_logging::log_file_path;
 use warp_managed_secrets::{ManagedSecretValue, convert_task_secrets};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::iap::{IapManager, IapManagerEvent};
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, Entity, ModelSpawner, SingletonEntity};
@@ -84,13 +90,6 @@ use crate::terminal::view::ConversationRestorationInNewPaneType;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspaces::update_manager::{TeamUpdateManager, WorkspaceMetadataRetryPolicy};
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::HarnessConfig;
-use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 mod admin;
 mod agent_config;

@@ -15,7 +15,9 @@ use cloud_objects::ids::{GenericStringObjectId, ServerId, ServerIdAndType, SyncI
 use settings::Setting as _;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::user::{TEST_USER_UID, User};
+use warp_server_auth::user_uid::UserUid;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, SingletonEntity};
 
@@ -27,7 +29,6 @@ use crate::ai::execution_profiles::{
 };
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::network::NetworkStatus;
@@ -41,8 +42,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::{LaunchMode, TuiEntryPoint};
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.
 fn test_scope() -> TeamContextForOperation {

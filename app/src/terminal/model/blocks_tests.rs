@@ -1,6 +1,8 @@
+use ai_types::AIAgentActionId;
 use float_cmp::{approx_eq, assert_approx_eq};
 use parking_lot::FairMutex;
 use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::Handler;
 use warpui::App;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::units::IntoLines;
@@ -13,8 +15,6 @@ use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::model::{TerminalModel, test_utils};
 use crate::terminal::view::{InlineBannerItem, InlineBannerType};
 use crate::terminal::{BlockListSettings, SizeUpdateReason};
-use ai_types::AIAgentActionId;
-use warp_terminal::model::ansi::Handler;
 
 pub fn input_string(block_list: &mut BlockList, input: &str) {
     for c in input.chars() {

@@ -10,6 +10,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ::ai::api_keys::ApiKeyManager;
+use ai::llm_id::LLMId;
+use ai::paths::host_native_absolute_path;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AgentModeCommandExecutionPredicate, WriteToPtyPermission,
+};
 use cloud_objects::cloud_object::GenericStringObjectFormat::Json;
 use cloud_objects::cloud_object::{JsonObjectType, ObjectType};
 use itertools::Itertools;
@@ -23,6 +28,7 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CrossAxisAlignment, Dismiss, Element, Flex,
     FormattedTextElement, HighlightedHyperlink, HyperlinkLens, HyperlinkUrl, MainAxisAlignment,
@@ -83,11 +89,6 @@ use crate::view_components::{
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::{TelemetryEvent, UserWorkspaces};
-use ai::llm_id::LLMId;
-use ai::paths::host_native_absolute_path;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{AIExecutionProfile, ActionPermission, WriteToPtyPermission};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;

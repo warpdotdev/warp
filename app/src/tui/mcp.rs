@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 
+use cloud_object_models::{MCPServer, MCPServerState, TemplatableMCPServer, TransportType};
 use uuid::Uuid;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
@@ -13,7 +14,6 @@ use crate::ai::mcp::{
     FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServerExt,
     TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
 };
-use cloud_object_models::{MCPServer, MCPServerState, TemplatableMCPServer, TransportType};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TuiMcpServerId {

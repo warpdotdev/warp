@@ -1,24 +1,13 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use ai_types::WarpAiExecutionContext;
 use async_trait::async_trait;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use serde_json::json;
-use warp_core::ui::builder;
-use warpui::elements::{ConstrainedBox, Container, Text};
-use warpui::{AppContext, Element, SingletonEntity};
-use warpui_core::r#async::BoxFuture;
-
-use super::workflows::{WorkflowIdentity, WorkflowSearchItem};
-use crate::ai::AIRequestUsageModel;
-use crate::ai_assistant::{AI_ASSISTANT_LOGO_COLOR, GenerateCommandsFromNaturalLanguageError};
-use crate::search::command_search::searcher::CommandSearchItemAction;
-use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::server::server_api::ai::AIClient;
-use crate::workflows::{AIWorkflowOrigin, WorkflowSource, WorkflowType};
-use ai_types::WarpAiExecutionContext;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::builder;
 use warp_core::ui::color::ContrastingColor;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::contrast::MinimumAllowedContrast;
@@ -30,6 +19,17 @@ use warp_search_core::mixer::{
     AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper, SyncDataSource,
 };
 use warp_search_core::result_renderer::ItemHighlightState;
+use warpui::elements::{ConstrainedBox, Container, Text};
+use warpui::{AppContext, Element, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
+
+use super::workflows::{WorkflowIdentity, WorkflowSearchItem};
+use crate::ai::AIRequestUsageModel;
+use crate::ai_assistant::{AI_ASSISTANT_LOGO_COLOR, GenerateCommandsFromNaturalLanguageError};
+use crate::search::command_search::searcher::CommandSearchItemAction;
+use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
+use crate::server::server_api::ai::AIClient;
+use crate::workflows::{AIWorkflowOrigin, WorkflowSource, WorkflowType};
 
 const OPEN_WARP_AI_ITEM_BODY_TEXT: &str = "Ask Warp AI for command suggestions";
 const TRANSLATE_WITH_WARP_AI_ITEM_BODY_TEXT: &str = "Translate into shell command using Warp AI";

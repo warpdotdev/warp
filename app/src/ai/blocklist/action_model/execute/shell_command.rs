@@ -23,6 +23,7 @@ use warp_core::execution_mode::AppExecutionMode;
 use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellType;
 use warp_util::path::ShellFamily;
 use warpui::r#async::{Spawnable, Timer};
@@ -43,7 +44,6 @@ use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::workspaces::user_workspaces::TeamContext;
-use warp_terminal::model::BlockId;
 
 pub struct ShellCommandExecutor {
     active_session: ModelHandle<ActiveSession>,

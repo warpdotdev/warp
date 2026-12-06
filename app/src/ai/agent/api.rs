@@ -9,6 +9,8 @@ use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ai::api_keys::ApiKeyManager;
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 pub(crate) use convert_from::convert_user_query_mode;
 pub use convert_from::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
@@ -22,6 +24,7 @@ use mcp::TemplatableMCPServerInfo;
 use serde::Serialize;
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::execution_mode::AppExecutionMode;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
@@ -37,10 +40,6 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::settings::AISettings;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use warp_core::send_telemetry_from_app_ctx;
 
 /// Unique, server-generated conversation-scoped token to be roundtripped to the API when sending
 /// requests that follow-up within a given conversation.

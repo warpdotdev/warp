@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use warp_cli::agent::Harness;
 use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext, ViewHandle};
@@ -17,7 +18,6 @@ use crate::terminal::TerminalView;
 use crate::terminal::view::load_ai_conversation::{
     RestoreConversationEntryBehavior, RestoredAIConversation,
 };
-use ai_types::AIConversationId;
 
 impl PaneGroup {
     pub(in crate::pane_group) fn install_local_child_history(

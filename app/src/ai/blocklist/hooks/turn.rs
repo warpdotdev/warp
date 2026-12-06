@@ -41,6 +41,7 @@ use ai::hooks::{
     HookBindingId, HookBoundary, HookDiagnostic, HookEnvelope, HookMessenger, HookVerdict,
     MergedEffects, PromptProvenance, TurnStopStatus,
 };
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
@@ -54,7 +55,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
 
 /// How much longer than its hooks' timeout a run exit waits for an ended turn's stop, which
 /// covers the time between the status change and the dispatch's start.

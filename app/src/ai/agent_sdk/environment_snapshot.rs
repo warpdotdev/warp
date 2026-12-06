@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 use cloud_object_models::CodeForge;
 use warpui::r#async::executor::Background;
@@ -10,7 +11,6 @@ use crate::server::retry_strategies::{backoff_after_attempts, is_transient_http_
 use crate::server::server_api::ai::{
     AIClient, AgentRunEnvironmentSnapshotRequest, AgentRunRepositoryRevision,
 };
-use ai_types::AmbientAgentTaskId;
 
 const REPORT_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
 const REPORT_MAX_ATTEMPTS: usize = 3;

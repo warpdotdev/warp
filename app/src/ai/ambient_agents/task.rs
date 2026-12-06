@@ -1,5 +1,6 @@
 //! Ambient agent task types and utilities.
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use cloud_object_models::AgentConfigSnapshot;
 use iso8601_duration::Duration as Iso8601Duration;
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::SessionId;
 use url::Url;
 use warp_cli::agent::Harness;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_errors::report_error;
 use warpui::color::ColorU;
@@ -17,8 +19,6 @@ use crate::ai::artifacts::{Artifact, deserialize_artifacts};
 use crate::server::server_api::ServerApiProvider;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
-use ai_types::AmbientAgentTaskId;
-use warp_core::ui::icons::Icon;
 
 fn parse_session_id_from_link(session_link: &str) -> Option<SessionId> {
     Url::parse(session_link).ok().and_then(|url| {

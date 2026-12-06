@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use cloud_object_client::{MockObjectClient, ObjectClient};
 use settings::manager::SettingsManager;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::update_manager::UpdateManager;
@@ -21,7 +22,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// The size of the bounded channel that we use to queue persistence/sqlite-related events.
 const CHANNEL_SIZE: usize = 128;

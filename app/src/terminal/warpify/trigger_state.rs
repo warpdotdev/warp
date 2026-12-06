@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+use warp_core::SessionId;
 use warp_core::ui::appearance::Appearance;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellType;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{EntityId, SingletonEntity as _, ViewContext, ViewHandle};
@@ -11,8 +13,6 @@ use super::success_block::WarpifySuccessBlock;
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::{TerminalModel, TerminalView};
-use warp_core::SessionId;
-use warp_terminal::model::BlockId;
 
 /// A unique identifier for a subshell separator.
 pub type SeparatorId = usize;

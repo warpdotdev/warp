@@ -4,6 +4,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow, bail};
 use blocking::unblock;
 use warp_cli::artifact::UploadArtifactArgs;
@@ -19,7 +20,6 @@ use crate::server::server_api::ai::{
 use crate::server::server_api::harness_support::FileUploadBody;
 use crate::server::server_api::presigned_upload::upload_file_to_target;
 use crate::util::image::{MIME_SNIFF_BYTES, infer_mime_type};
-use ai_types::AmbientAgentTaskId;
 
 const OZ_RUN_ID_ENV_VAR: &str = "OZ_RUN_ID";
 

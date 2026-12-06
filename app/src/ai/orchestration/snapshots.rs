@@ -6,6 +6,7 @@
 //! option lists cannot drift between the GUI and the TUI.
 
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_cli::agent::Harness;
 use warpui::{AppContext, SingletonEntity};
 
@@ -25,7 +26,6 @@ use crate::ai::local_harness_setup::{
 };
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::workspaces::user_workspaces::TeamScope;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 const DEFAULT_MODEL_LABEL: &str = "Default model";
 /// Label shown in the auth secret picker when no secret is selected

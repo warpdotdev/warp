@@ -1,8 +1,8 @@
+use warp_core::SessionId;
 use warpui::{AppContext, EntityId, SingletonEntity};
 
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::terminal::history::{History, LinkedWorkflowData, UpArrowHistoryConfig};
-use warp_core::SessionId;
 
 /// An owned history item for the TUI up-arrow menu.
 #[derive(Clone, Debug, PartialEq, Eq)]

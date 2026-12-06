@@ -4,6 +4,8 @@ use std::time::Duration;
 use async_channel::Sender;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::r#async::debounce;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::render::model::{AutoScrollMode, Decoration};
 use warp_editor::search::{SearchEvent, Searcher};
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
@@ -29,8 +31,6 @@ use crate::view_components::find::{
     CASE_SENSITIVE_LABEL, CASE_SENSITIVE_TOOLTIP, FIND_BAR_WIDTH, REGEX_TOGGLE_LABEL,
     REGEX_TOGGLE_TOOLTIP,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 /// View for the find bar within a notebook.
 pub struct FindBar {

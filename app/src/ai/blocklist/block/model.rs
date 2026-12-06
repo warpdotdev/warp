@@ -1,6 +1,8 @@
 mod helper;
 mod model_impl;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, PassiveSuggestionTriggerType};
 use chrono::{DateTime, Local, TimeDelta};
 pub use helper::AIBlockModelHelper;
 pub use model_impl::*;
@@ -12,9 +14,6 @@ use crate::ai::agent::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutput, CancellationReason, PassiveSuggestionTrigger,
     RenderableAIError, ServerOutputId, Shared,
 };
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::PassiveSuggestionTriggerType;
 #[derive(Debug, Clone, Copy)]
 pub enum PassiveRequestType {
     UnitTestSuggestion,
@@ -221,6 +220,8 @@ pub trait AIBlockModel {
 
 #[cfg(any(test, feature = "integration_tests"))]
 pub mod testing {
+    use ai::llm_id::LLMId;
+    use ai_types::{AIConversationId, PassiveSuggestionTriggerType};
     use warpui::{AppContext, ViewContext};
 
     use super::{AIBlockModel, AIBlockOutputStatus, OutputStatusUpdateCallback};
@@ -229,9 +230,6 @@ pub mod testing {
     };
     use crate::ai::blocklist::AIBlock;
     use crate::ai::blocklist::model::{AIRequestType, PassiveRequestType};
-    use ai::llm_id::LLMId;
-    use ai_types::AIConversationId;
-    use ai_types::PassiveSuggestionTriggerType;
     /// The output shape a [`FakeAIBlockModel`] reports, mirroring the streaming,
     /// successful, and cancelled states of a live block.
     enum FakeOutput {

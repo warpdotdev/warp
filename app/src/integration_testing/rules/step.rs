@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use cloud_object_models::AIMemory;
 use cloud_objects::ids::{ClientId, SyncId};
 use warpui::integration::TestStep;
 use warpui::windowing::WindowManager;
@@ -11,7 +12,6 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::integration_testing::view_getters::workspace_view;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::AIMemory;
 
 /// Create a personal rule and save its sync ID into the step data.
 pub fn create_a_personal_rule(

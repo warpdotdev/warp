@@ -24,8 +24,11 @@ use warpui::{
 const SIDECAR_HORIZONTAL_GAP: f32 = 8.;
 const SIDECAR_POSITION_ID: &str = "model_sidecar_panel";
 
+use ai::llm_id::LLMId;
 use warp_cli::agent::Harness;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::{Opacity, coloru_with_opacity};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
@@ -66,9 +69,6 @@ use crate::view_components::action_button::{
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspaces};
-use ai::llm_id::LLMId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const MENU_WIDTH: f32 = 280.;
 const NEW_MODEL_CHOICES_POPUP_DELAY: Duration = Duration::from_millis(500);

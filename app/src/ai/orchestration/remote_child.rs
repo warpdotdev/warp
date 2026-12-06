@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_family = "wasm"))]
 use std::str::FromStr;
 
+use ai::skills::SkillReference;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
 use prost::Message as _;
 use warp_cli::agent::Harness;
 #[cfg(not(target_family = "wasm"))]
@@ -33,8 +35,6 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::settings::PrivacySettings;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::AdminEnablementSetting;
-use ai::skills::SkillReference;
-use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
 
 /// Remote execution fields carried by [`ai::agent::action::StartAgentExecutionMode`].
 #[derive(Clone, Debug, PartialEq, Eq)]

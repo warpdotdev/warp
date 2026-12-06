@@ -1,12 +1,11 @@
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, Container, CrossAxisAlignment, Element, Empty, Fill, Flex, MouseStateHandle,
     ParentElement,
 };
 use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
-
-use warp_core::ui::theme::color::internal_colors;
 
 pub struct SettingsTab {
     pub label: String,

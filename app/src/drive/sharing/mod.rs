@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local};
 use cloud_object_client::GuestIdentifier;
 use cloud_objects::ids::ServerId;
@@ -19,7 +20,6 @@ use crate::terminal::shared_session::manager::Manager;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
 
 pub mod dialog;
 mod qr_code;

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use ai::skills::SkillProvider;
+use ai::skills::{SkillDescriptor, SkillProvider};
 use cloud_object_models::CloudWorkflow;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
@@ -38,7 +38,6 @@ use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessi
 use crate::workspaces::user_workspaces::{
     TeamContext, TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
 };
-use ai::skills::SkillDescriptor;
 
 /// Event emitted when the set of active slash commands changes.
 #[derive(Debug, Clone, Copy)]

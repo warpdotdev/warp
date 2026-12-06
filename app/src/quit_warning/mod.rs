@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use itertools::Itertools;
 use settings::ToggleableSetting as _;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_errors::report_if_error;
 use warpui::modals::{AlertDialogWithCallbacks, AppModalCallback, ModalButton};
 use warpui::{
@@ -18,7 +19,6 @@ use crate::session_management::{RunningSessionSummary, SessionNavigationData};
 use crate::settings::CodeSettings;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::workspace::Workspace;
-use warp_core::send_telemetry_from_app_ctx;
 
 /// Scope of what's being quit/closed.
 #[derive(Clone)]

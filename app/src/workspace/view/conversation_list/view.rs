@@ -2,9 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
+use ai_types::AIConversationId;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::editor::NavigationKey;
 use warp_features::FeatureFlag;
 use warpui::elements::{
@@ -51,8 +53,6 @@ use crate::workspace::view::conversation_list::item::{
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
 
 const VIEW_ALL_LABEL: &str = "View all";
 /// Maximum number of past items to show before the user toggles "view all".

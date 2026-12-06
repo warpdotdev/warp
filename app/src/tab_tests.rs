@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::platform::keyboard::KeyCode;
 
 use super::{
@@ -9,7 +10,6 @@ use super::{
 };
 use crate::ui_components::color_dot::TAB_COLOR_OPTIONS;
 use crate::workspace::tab_group::{TabGroup, TabGroupId};
-use warp_core::ui::theme::AnsiColorIdentifier;
 
 /// Build a `tab_groups` map containing exactly the given group ids.
 fn groups(ids: &[TabGroupId]) -> HashMap<TabGroupId, TabGroup> {

@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use ::settings::Setting;
 use ai::document::AIDocumentId;
-use cloud_object_models::{CloudEnvVarCollection, CloudFolder, CloudNotebookModel, CloudWorkflow};
+use cloud_object_models::{
+    AIFact, AIMemory, CloudEnvVarCollection, CloudFolder, CloudNotebookModel, CloudWorkflow,
+};
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, CloudObjectSyncStatus, GenericCloudObject,
     GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectType,
@@ -24,7 +26,7 @@ use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warp_util::sync::Condition;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -96,8 +98,6 @@ use crate::workspace::active_terminal_in_window;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-use cloud_object_models::{AIFact, AIMemory};
-use warp_server_auth::auth_state::AuthStateProvider;
 const WARP_DRIVE_TITLE: &str = "Warp Drive";
 
 // Team zero state consts

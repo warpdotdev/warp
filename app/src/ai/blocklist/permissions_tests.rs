@@ -1,9 +1,16 @@
 use std::path::PathBuf;
 
 use ::settings::Setting as _;
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::ComputerUsePermission;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, WriteToPtyPermission,
+};
 use cloud_objects::ids::ServerId;
 use uuid::Uuid;
 use warp_core::execution_mode::ExecutionMode;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
@@ -29,12 +36,6 @@ use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, LaunchMode,
 };
-use ai_types::AIConversationId;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-#[cfg(not(target_family = "wasm"))]
-use cloud_object_models::ComputerUsePermission;
-use cloud_object_models::{ActionPermission, WriteToPtyPermission};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// The team [`UserWorkspaces::setup_test_workspace`] puts in the test workspace. Tests that
 /// never create one resolve this scope to no team, which is what a real teamless window does.

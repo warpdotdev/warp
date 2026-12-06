@@ -4,13 +4,17 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::paths::host_native_absolute_path;
+use ai_types::WarpAiExecutionContext;
 use chrono::Utc;
 #[cfg(not(target_family = "wasm"))]
 use command::r#async::Command;
 use parking_lot::FairMutex;
 use serde_json::json;
+use warp_core::safe_warn;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warpui::r#async::{FutureExt as AsyncFutureExt, SpawnedFutureHandle, Timer};
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
@@ -38,10 +42,6 @@ use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::{AgentModePromptSuggestion, PromptSuggestion};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::paths::host_native_absolute_path;
-use ai_types::WarpAiExecutionContext;
-use warp_core::safe_warn;
-use warp_terminal::model::BlockId;
 
 const NUM_TOP_BLOCK_LINES: usize = 100;
 const NUM_BOTTOM_BLOCK_LINES: usize = 200;

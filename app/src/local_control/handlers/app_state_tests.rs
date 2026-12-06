@@ -1,10 +1,10 @@
 use ::local_control::{ActionKind, ErrorCode};
+use warp_features::FeatureFlag;
 
 #[cfg(feature = "local_fs")]
 use super::resolve_against_working_directory;
 use super::{ensure_surface_available, validate_staged_input_text};
 use crate::local_control::handlers::metadata::SurfaceDestination;
-use warp_features::FeatureFlag;
 
 #[test]
 fn staged_input_rejects_line_breaks_and_control_sequences() {

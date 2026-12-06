@@ -16,6 +16,9 @@ use ai::index::full_source_code_embedding::manager::CodebaseIndexManagerEvent;
 use git2::Repository as GitRepository;
 use pathfinder_color::ColorU;
 use warp_core::paths::home_relative_path;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -38,9 +41,6 @@ use crate::view_components::action_button::{
     ActionButton, ButtonSize, PrimaryTheme, SecondaryTheme,
 };
 use crate::workspace::ToastStack;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::blend::Blend;
-use warp_core::ui::icons::Icon;
 
 const DIALOG_WIDTH: f32 = 600.;
 const AVAILABLE_LIST_MAX_HEIGHT: f32 = 260.;

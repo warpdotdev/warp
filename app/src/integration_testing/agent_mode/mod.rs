@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::Write;
 use std::sync::Mutex;
 
+use ai::agent::action::AIAgentActionType;
 pub use assertions::*;
 pub use step::*;
 pub use user_defaults::*;
@@ -19,7 +20,6 @@ use warpui::{App, SingletonEntity as _, WindowId};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::{AIAgentOutputStatus, FinishedAIAgentOutput};
 pub use crate::integration_testing::view_getters::terminal_view;
-use ai::agent::action::AIAgentActionType;
 
 pub const TOTAL_REQUEST_COST_PREFIX: &str = "Total request cost: ";
 pub const TOTAL_EXCHANGES_PREFIX: &str = "Total number of exchanges: ";

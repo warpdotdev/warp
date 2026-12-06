@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::document::AIDocumentId;
 use anyhow::Context;
 use async_channel::Sender;
 use cloud_object_models::CloudNotebook;
@@ -10,6 +11,7 @@ use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use futures_util::stream::AbortHandle;
 use lazy_static::lazy_static;
 use regex::Regex;
+use secret_redaction::find_secrets_in_text;
 use settings::Setting as _;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
@@ -93,8 +95,6 @@ use crate::view_components::{DismissibleToast, ToastType};
 use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::document::AIDocumentId;
-use secret_redaction::find_secrets_in_text;
 
 mod details_bar;
 

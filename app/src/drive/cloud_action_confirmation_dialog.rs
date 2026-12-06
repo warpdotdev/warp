@@ -1,3 +1,5 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{Container, CornerRadius, Dismiss, MouseStateHandle, Radius};
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
@@ -6,8 +8,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 const BUTTON_PADDING: f32 = 12.;
 const BUTTON_FONT_SIZE: f32 = 14.;

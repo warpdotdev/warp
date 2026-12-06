@@ -10,11 +10,15 @@ use itertools::Itertools;
 use lazy_static::lazy_static;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
-use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::{SessionId, send_telemetry_from_ctx};
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_search_core::data_source::QueryFilter;
+use warp_search_core::mixer::AddAsyncSourceOptions;
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+use warp_server_auth::user_uid::UserUid;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Align, AnchorPair, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -40,7 +44,6 @@ use super::zero_state::{CommandSearchZeroStateEvent, CommandSearchZeroStateView}
 use crate::ai_assistant::GenerateCommandsFromNaturalLanguageError;
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-
 use crate::completer::SessionContext;
 use crate::drive::settings::WarpDriveSettings;
 use crate::search::command_search::searcher::{CommandSearchItemAction, CommandSearchMixer};
@@ -52,12 +55,6 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{DEFAULT_UNIVERSAL_SEARCH_WIDTH, ModalType, ResizableData};
 use crate::terminal::{History, HistoryEvent};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::SessionId;
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::mixer::AddAsyncSourceOptions;
-use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 
 const DEFAULT_PLACEHOLDER_TEXT: &str = "Search your history, workflows, and more";
 const PANEL_POSITION_ID: &str = "CommandSearchViewPanel";

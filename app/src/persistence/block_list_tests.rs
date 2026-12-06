@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Duration, Local};
 use diesel::sqlite::SqliteConnection;
 use diesel::{Connection, ExpressionMethods, QueryDsl, RunQueryDsl};
@@ -16,8 +18,6 @@ use super::{
 };
 use crate::ai::agent::{AIAgentExchangeId, AIAgentInput, UserQueryMode};
 use crate::ai::blocklist::{AIQueryHistoryOutputStatus, PersistedAIInput, PersistedAIInputType};
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
 /// Builds an in-memory SQLite database with all migrations applied.
 fn test_connection() -> SqliteConnection {
     let mut conn =

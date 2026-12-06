@@ -1,4 +1,11 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::blend::Blend;
+use warp_core::ui::theme::Fill as FillTheme;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, ClippedScrollStateHandle, ClippedScrollable, Container, CornerRadius, Element, Empty,
     Fill, Flex, Hoverable, Icon, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
@@ -28,13 +35,6 @@ use crate::resource_center::skip_tips_and_write_to_user_defaults;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::Settings;
 use crate::workspace::WorkspaceAction;
-use warp_core::channel::ChannelState;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::blend::Blend;
-use warp_core::ui::theme::Fill as FillTheme;
-use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const SEND_SVG_PATH: &str = "bundled/svg/send.svg";
 

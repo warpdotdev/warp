@@ -3,6 +3,8 @@ use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_search_core::item::{IconLocation, SearchItem};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex, Highlight, MainAxisAlignment,
     MainAxisSize, ParentElement, Shrinkable, Text,
@@ -17,8 +19,6 @@ use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::search::notebook_embedding::embedded_fuzzy_match::FuzzyMatchEmbeddedObjectResult;
 use crate::search::notebook_embedding::searcher::EmbeddingSearchItemAction;
 use crate::search::notebook_embedding::view::styles;
-use warp_search_core::item::{IconLocation, SearchItem};
-use warp_search_core::result_renderer::ItemHighlightState;
 
 /// The size of the object type icons, in pixels.
 const ICON_SIZE: f32 = 16.;

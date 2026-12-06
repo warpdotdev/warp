@@ -1,6 +1,5 @@
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
-
 use warp_core::channel::ChannelState;
 
 unsafe extern "C" {

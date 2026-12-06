@@ -21,6 +21,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use ai::agent::FileLocations;
+use ai::agent::action_result::{
+    AnyFileContent, FileContext, RequestFileEditsResult, UpdatedFileContext,
+};
 use futures::FutureExt;
 use futures::future::{BoxFuture, join_all};
 use itertools::Itertools;
@@ -31,11 +35,6 @@ use warpui::AppContext;
 use crate::ai::blocklist::diff_types::{DiffSessionType, FileDiff};
 use crate::code::DiffResult;
 use crate::code::editor::compute_unified_diff;
-use ai::agent::FileLocations;
-use ai::agent::action_result::AnyFileContent;
-use ai::agent::action_result::FileContext;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::agent::action_result::UpdatedFileContext;
 
 const APPLY_DIFF_RESULT_CONTEXT_LINES: usize = 10;
 

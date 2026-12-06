@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ::remote_server::protocol::RequestId;
 use itertools::Itertools;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::SpawnedFutureHandle;
@@ -19,7 +20,6 @@ use crate::code_review::diff_state::{
     BackendOrigin, DiffMetadata, DiffMode, DiffState, DiffStateModelEvent, FileDiffAndContent,
     GitDiffWithBaseContent, LocalDiffStateModel,
 };
-use ::remote_server::protocol::RequestId;
 
 // ── Key type ────────────────────────────────────────────────────────
 

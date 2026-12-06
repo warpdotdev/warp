@@ -11,6 +11,7 @@ use cloud_objects::ids::ServerId;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
 use warp_features::FeatureFlag;
 use warp_graphql::billing::{AddonCreditsOption, OveragesPricing, PricingInfo};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, ModelHandle};
 
 use super::*;
@@ -30,7 +31,6 @@ use crate::workspaces::workspace::{
     LlmHostSettings, ManagedByokByoePolicy, PurchaseAddOnCreditsPolicy, TeamByoSettings, Workspace,
     WorkspaceUid,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn create_test_workspace() -> (WorkspaceUid, Workspace) {
     let server_id: cloud_objects::ids::ServerId = 1_i64.into();

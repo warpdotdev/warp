@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 
 use super::editor::AgentToolbarEditorMode;
@@ -7,8 +9,6 @@ use crate::settings::{AISettings, CodeSettings};
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
-use warp_core::ui::icons::Icon;
-use warp_features::FeatureFlag;
 
 /// Declares which footer(s) a toolbar item is available in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

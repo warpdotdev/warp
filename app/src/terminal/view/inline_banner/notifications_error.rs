@@ -1,4 +1,5 @@
 use serde::Serialize;
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 use warpui::notification::NotificationSendError;
@@ -8,7 +9,6 @@ use super::{
     InlineBannerTextButton, InlineBannerTextButtonVariant, render_inline_block_list_banner,
 };
 use crate::terminal::view::{InlineBannerId, TerminalAction};
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub enum NotificationsErrorBannerAction {

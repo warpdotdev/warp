@@ -1,5 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use ai::agent::action::{AIAgentActionType, ReadFilesRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, AnyFileContent, FileContext, ReadFilesFailedFile, ReadFilesResult,
+};
+use ai::paths::host_native_absolute_path;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
@@ -13,13 +18,6 @@ use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadFilesRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::ReadFilesFailedFile;
-use ai::agent::action_result::ReadFilesResult;
-use ai::agent::action_result::{AnyFileContent, FileContext};
-use ai::paths::host_native_absolute_path;
 
 pub struct ReadFilesExecutor {
     active_session: ModelHandle<ActiveSession>,

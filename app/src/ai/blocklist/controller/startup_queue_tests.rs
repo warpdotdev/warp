@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use async_channel::unbounded;
 use chrono::Utc;
 use futures::executor::block_on;
@@ -12,6 +14,7 @@ use warp_multi_agent_api::request::input::UserQuery as ApiUserQuery;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warp_multi_agent_api::user_query_origin::Variant as UserQueryOriginVariant;
 use warp_multi_agent_api::{AgentType, ResponseEvent, UserQueryOrigin, response_event};
+use warp_terminal::model::BlockId;
 use warpui::{App, ModelContext};
 
 use super::*;
@@ -27,12 +30,6 @@ use crate::ai::blocklist::orchestration_events::{
 use crate::ai::blocklist::{BlocklistAIControllerEvent, QueuedQueryOrigin};
 use crate::terminal::view::Event as TerminalEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai_types::AIAgentActionId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use warp_terminal::model::BlockId;
 fn start_injection_command(
     controller: &mut BlocklistAIController,
     ctx: &mut ModelContext<BlocklistAIController>,

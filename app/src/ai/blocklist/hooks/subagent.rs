@@ -9,6 +9,7 @@ use ai::hooks::{
     DispatchOutcome, HookBoundary, HookNotice, HookNoticeKind, HookPermissionPolicy,
     PermissionDecision, PermissionFloors, RunFacts, SubagentLaunch, WarpPermissionResult,
 };
+use ai_types::{AIAgentActionId, AIConversationId};
 use futures::FutureExt;
 use futures::future::{BoxFuture, join_all};
 use warpui::{AppContext, ModelHandle, SingletonEntity};
@@ -16,8 +17,6 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 use super::envelope::{EnvelopeSite, envelope_for_subagent_start};
 use super::{HookRuntime, report_denial};
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 
 /// Reason a child is kept back with when a hook asked for a confirmation nobody can give.
 pub(crate) const ASK_UNAVAILABLE_REASON: &str = "An agent hook asked for confirmation before launching this child agent, which is not \

@@ -25,6 +25,7 @@ use warp_editor::render::model::viewport::SizeInfo;
 use warp_editor::render::model::{BlockItem, RenderEvent};
 use warp_editor::selection::{TextDirection, TextUnit};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::{FutureId, Timer, block_on};
 use warpui::elements::ListIndentLevel;
 use warpui::platform::WindowStyle;
@@ -54,7 +55,6 @@ use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Container for a [`RichTextEditorView`] in unit tests.
 struct TestView {

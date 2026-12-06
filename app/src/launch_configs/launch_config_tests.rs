@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use warp_core::ui::theme::AnsiColorIdentifier;
+
 use super::{CommandTemplate, LaunchConfig, PaneMode, PaneTemplateType, TabTemplate};
 use crate::app_state::{
     AppState, BranchSnapshot, LeafContents, LeafSnapshot, NotebookPaneSnapshot, PaneFlex,
@@ -9,7 +11,6 @@ use crate::app_state::{
 use crate::drive::OpenWarpDriveObjectSettings;
 use crate::tab::SelectedTabColor;
 use crate::workspace::tab_group::TabGroupId;
-use warp_core::ui::theme::AnsiColorIdentifier;
 
 fn single_tab_snapshot(root: PaneNodeSnapshot) -> AppState {
     AppState {

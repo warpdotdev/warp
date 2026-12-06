@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warp_editor::editor::NavigationKey;
 use warp_editor::model::RichTextEditorModel;
 use warp_editor::render::model::RenderState;
@@ -18,7 +19,6 @@ use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
-use warp_core::ui::appearance::Appearance;
 
 const EDITOR_WIDTH: f32 = 368.;
 const EDITOR_VERTICAL_PADDING: f32 = 12.;

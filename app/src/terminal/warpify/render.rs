@@ -3,6 +3,7 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{
     Align, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, FormattedTextElement,
@@ -16,7 +17,6 @@ use warpui::{AppContext, Element, EventContext, PaintContext, SingletonEntity as
 use super::SubshellSource;
 use super::settings::WarpifySettings;
 use crate::ai::blocklist::inline_action::inline_action_icons;
-use warp_core::ui::theme::color::internal_colors;
 
 /// The flag font size varies with the monospace font width, but if it gets too big it will start
 /// to overlap with the prompt grid. This should eventually be fixed by growing the block height to

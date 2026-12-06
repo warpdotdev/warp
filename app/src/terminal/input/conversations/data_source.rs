@@ -2,6 +2,8 @@
 use std::collections::HashSet;
 
 use ordered_float::OrderedFloat;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, ModelHandle, SingletonEntity};
 
 use crate::AgentConversationsModel;
@@ -14,9 +16,6 @@ use crate::terminal::input::conversations::AcceptConversation;
 use crate::terminal::input::conversations::search_item::ConversationSearchItem;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContextResolver;
-use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 pub struct ConversationMenuDataSource {
     conversation_selection: ConversationSelectionHandle,

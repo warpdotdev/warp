@@ -8,13 +8,14 @@ use cloud_object_client::{
     MockObjectClient, ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
 };
 use cloud_object_models::{
-    Argument, ArgumentType, CloudNotebookModel, CloudWorkflowModel, NotebookId, Workflow,
+    AIFact, AIMemory, Argument, ArgumentType, CloudAIFactModel, CloudNotebookModel,
+    CloudWorkflowModel, NotebookId, Workflow,
 };
-use cloud_objects::cloud_object::ServerPermissions;
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, CreateCloudObjectResult, CreatedCloudObject,
     GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, ServerPermissions,
+    UpdateCloudObjectResult,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
@@ -35,7 +36,6 @@ use crate::server::sync_queue::{
 use crate::system::SystemStats;
 use crate::test_util::assert_eventually;
 use crate::{NetworkStatus, QueueItem, SyncQueue};
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 #[derive(Default)]
 struct Events(Vec<SyncQueueEvent>);
 

@@ -4,6 +4,8 @@ use ::settings::Setting;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use sharing::SharedPaneContent;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warpui::elements::{
@@ -37,8 +39,6 @@ use crate::tab::tab_position_id;
 use crate::terminal::view::TerminalAction;
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
 use crate::workspace::{TabBarDropTargetData, TabBarLocation, VerticalTabsPaneDropTargetData};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 mod sharing;
 

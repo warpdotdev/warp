@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use futures::channel::oneshot;
 use instant::Instant;
 use regex_dfas::RegexDFAs;
+use secret_redaction::redact_secrets;
 use session_sharing_protocol::common::{Role, SessionId};
 use session_sharing_protocol::sharer::SessionRetentionReason;
 use uuid::Uuid;
@@ -21,7 +22,10 @@ use warp_completer::completer::CommandOutput;
 use warp_core::command::ExitCode;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
-use warp_terminal::model::grid::Dimensions;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::path::ShellFamily;
 use warpui::r#async::FutureExt;
@@ -40,11 +44,6 @@ use crate::terminal::shared_session::{
 };
 use crate::terminal::view::{ConversationRestorationInNewPaneType, Event};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
-use secret_redaction::redact_secrets;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::grid::RespectDisplayedOutput;
-use warp_terminal::model::index::Point;
-use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 
 /// Describes why a terminal session bootstrap failed.
 #[derive(Debug, Clone)]

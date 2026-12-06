@@ -3,14 +3,21 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action::{AIAgentActionType, CreateDocumentsRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+};
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ai_types::AIConversationId;
 use itertools::Itertools;
+use persistence::model::AgentConversationData;
 use prost::Message;
 use vec1::Vec1;
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockIndex;
 use warpui::units::IntoPixels;
 use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext};
 
@@ -51,14 +58,6 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::CreateDocumentsRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::CreateDocumentsResult;
-use ai::agent::action_result::EditDocumentsResult;
-use ai_types::AIConversationId;
-use persistence::model::AgentConversationData;
-use warp_terminal::model::BlockIndex;
 
 /// Describes restore-context setup state for directory reconciliation and hinting.
 #[derive(Clone, Debug, PartialEq, Eq)]

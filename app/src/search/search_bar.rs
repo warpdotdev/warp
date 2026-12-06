@@ -1,7 +1,13 @@
 use std::collections::HashSet;
 
 use itertools::{Either, Itertools};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{QueryResultIndex, QueryResultRenderer};
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex, ParentElement, Shrinkable, Text,
@@ -18,14 +24,6 @@ use crate::editor::{
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::SearchMixer;
-use warp_search_core::mixer::SearchMixerEvent;
-use warp_search_core::result_renderer::{QueryResultIndex, QueryResultRenderer};
 
 /// Function to create a [`QueryResultRenderer`] from a [`QueryResult`]. Used to specify the styles
 /// and click-action of a a rendered query result.

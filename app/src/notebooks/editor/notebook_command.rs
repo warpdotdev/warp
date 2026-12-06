@@ -16,6 +16,8 @@ use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 use ui_components::lightbox::{LightboxImage, LightboxImageSource};
 use warp_completer::signatures::CommandRegistry;
+use warp_completer::util::parse_current_commands_and_tokens;
+use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
 use warp_core::r#async::debounce;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;
@@ -68,8 +70,6 @@ use crate::view_components::Dropdown;
 use crate::view_components::dropdown::DropdownAction;
 use crate::workflows::WorkflowType;
 use crate::workspace::WorkspaceAction;
-use warp_completer::util::parse_current_commands_and_tokens;
-use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
 
 lazy_static! {
     static ref SUPPORTED_LANGUAGES: &'static [&'static str] = &[

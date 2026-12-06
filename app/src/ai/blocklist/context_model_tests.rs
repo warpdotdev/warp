@@ -10,6 +10,7 @@ use parking_lot::FairMutex;
 #[cfg(feature = "local_fs")]
 use repo_metadata::DirectoryWatcher;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 #[cfg(feature = "local_fs")]
 use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::executor::Background;
@@ -37,7 +38,6 @@ use crate::terminal::model::TerminalModel;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::util::git::{PrInfo, RepositoryInfo};
-use warp_terminal::model::BlockId;
 
 impl BlocklistAIContextModel {
     pub(crate) fn append_pending_attachments_for_test(

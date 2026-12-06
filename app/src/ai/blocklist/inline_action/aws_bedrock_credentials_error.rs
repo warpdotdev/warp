@@ -1,5 +1,6 @@
 use settings::Setting as _;
 use warp_core::ui::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_if_error;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment,
@@ -17,7 +18,6 @@ use crate::Appearance;
 use crate::ai::blocklist::view_util::error_color;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, PrimaryTheme};
-use warp_core::ui::theme::color::internal_colors;
 
 #[derive(Clone, Debug)]
 pub enum AwsBedrockCredentialsErrorAction {

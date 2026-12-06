@@ -3,15 +3,14 @@ use instant::Duration;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::{Role, Scrollback, ScrollbackBlock, SessionId};
 use session_sharing_protocol::sharer::SessionSourceType;
+use warp_core::channel::{Channel, ChannelState};
+use warp_features::FeatureFlag;
 use warpui::keymap::ContextPredicate;
 use warpui::{AppContext, WindowId, id};
 
 use super::model::block::SerializedBlock;
-
 use super::{GridType, TerminalModel};
 use crate::editor::{InteractionState, ReplicaId};
-use warp_core::channel::{Channel, ChannelState};
-use warp_features::FeatureFlag;
 
 pub mod ai_agent;
 pub mod manager;

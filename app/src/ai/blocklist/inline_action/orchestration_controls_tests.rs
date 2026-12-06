@@ -1,9 +1,9 @@
+use warp_features::FeatureFlag;
 use warpui::App;
 
 use super::runner_controls_enabled;
 use crate::server::experiments::{ServerExperiment, ServerExperiments};
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-use warp_features::FeatureFlag;
 
 fn initialize_app(app: &mut App) {
     app.update(crate::settings::init_and_register_user_preferences);

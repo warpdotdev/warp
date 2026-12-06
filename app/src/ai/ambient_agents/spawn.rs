@@ -5,6 +5,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::anyhow;
 use futures::{FutureExt, Stream, StreamExt, select};
 use session_sharing_protocol::common::SessionId;
@@ -16,7 +17,6 @@ use crate::server::server_api::ai::{
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::shared_session;
-use ai_types::AmbientAgentTaskId;
 
 /// How long to poll for the agent to be ready.
 /// This should be long enough that the shared session will be joinable.

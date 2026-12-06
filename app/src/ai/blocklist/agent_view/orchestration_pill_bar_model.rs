@@ -5,11 +5,11 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use ai_types::AIConversationId;
 use warpui::elements::ClippedScrollStateHandle;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use ai_types::AIConversationId;
 
 /// Toggle `id` in `pinned` — insert when absent, remove when present.
 /// Returns the new membership state (`true` = now pinned).

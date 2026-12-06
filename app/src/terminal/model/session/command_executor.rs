@@ -148,6 +148,7 @@ fn new_command_executor_for_local_tty_session(
     parent_session_info: Option<&SessionInfo>,
     ctx: &mut ModelContext<Sessions>,
 ) -> Arc<dyn CommandExecutor> {
+    use ::remote_server::manager::RemoteServerManager;
     use msys2_command_executor::MSYS2CommandExecutor;
     use remote_server_executor::RemoteServerCommandExecutor;
     use settings::Setting as _;
@@ -160,7 +161,6 @@ fn new_command_executor_for_local_tty_session(
     use crate::settings::DebugSettings;
     use crate::terminal::available_shells::AvailableShells;
     use crate::terminal::model::session::BootstrapSessionType;
-    use ::remote_server::manager::RemoteServerManager;
 
     // When the remote server feature flag is enabled and the session is an
     // SSH wrapper session, use the remote server executor *if* the manager

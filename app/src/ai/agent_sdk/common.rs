@@ -5,7 +5,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
 use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_objects::cloud_object::Owner;
 use cloud_objects::ids::{ServerId, SyncId};
 use futures::TryFutureExt;
@@ -32,8 +34,6 @@ use crate::workspaces::user_workspaces::team_workspace_settings::{
     HeadlessTeamScope, NotATeamMemberError, TeamScopeForCliError,
 };
 use crate::workspaces::user_workspaces::{SoleTeamError, TeamScope, UserWorkspaces};
-use ai::llm_id::LLMId;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 /// How long to wait for workspace metadata to refresh.
 pub const WORKSPACE_METADATA_REFRESH_TIMEOUT: Duration = Duration::from_secs(10);

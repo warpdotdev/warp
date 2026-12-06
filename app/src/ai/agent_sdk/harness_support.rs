@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, Result};
 #[cfg(target_os = "linux")]
 use command::blocking::Command;
@@ -37,7 +38,6 @@ use crate::server::server_api::harness_support::{
 };
 use crate::server::server_api::presigned_upload::{FileUploadBody, upload_to_target};
 use crate::util::image::{MIME_SNIFF_BYTES, infer_mime_type};
-use ai_types::AmbientAgentTaskId;
 
 /// Run harness-support commands.
 pub fn run(

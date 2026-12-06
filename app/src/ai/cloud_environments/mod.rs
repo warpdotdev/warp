@@ -8,6 +8,7 @@ use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment}
 use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Owner, Revision,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, SingletonEntity as _, ViewContext};
 
 use crate::cloud_object::CloudObject;
@@ -15,7 +16,6 @@ use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
 use crate::server::sync_queue::QueueItem;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Oz web app page for viewing and creating cloud environments.
 #[cfg(feature = "tui")]

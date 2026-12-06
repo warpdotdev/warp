@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
@@ -27,8 +28,6 @@ use crate::ai::blocklist::{
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
 use crate::{AIAgentTodoList, BlocklistAIHistoryModel};
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
 
 const TODO_BUTTON_SAVE_POSITION_ID: &str = "plan_and_todo_list::todo_button";
 

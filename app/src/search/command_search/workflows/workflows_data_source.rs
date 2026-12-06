@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use cloud_object_models::Workflow;
 use itertools::Itertools;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, SingletonEntity};
 
 use super::{WorkflowIdentity, WorkflowSearchItem};
@@ -14,8 +16,6 @@ use crate::workflows::local_workflows::LocalWorkflows;
 #[cfg(feature = "local_fs")]
 use crate::workflows::local_workflows::UseCache;
 use crate::workflows::{WorkflowSource, WorkflowType};
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 pub struct WorkflowsDataSource {
     /// Contains workflows keyed by WorkflowSource.

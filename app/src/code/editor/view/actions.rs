@@ -14,6 +14,7 @@ use warp_editor::model::{CoreEditorModel, PlainTextEditorModel};
 use warp_editor::render::element::RichTextAction;
 use warp_editor::render::model::{ExpansionType, LineCount, Location};
 use warp_editor::selection::{TextDirection, TextUnit};
+use warp_features::FeatureFlag;
 use warp_util::user_input::UserInput;
 use warpui::actions::StandardAction;
 use warpui::elements::Axis;
@@ -30,7 +31,6 @@ use crate::code_review::comments::CommentId;
 use crate::editor::InteractionState;
 use crate::notebooks::editor::model::word_unit;
 use crate::util::bindings::CustomAction;
-use warp_features::FeatureFlag;
 
 /// Limit the keybindings that conflict with the Agent Mode embedded editor.
 const NON_EDITABLE_KEYMAP_CONTEXT: &str = "NonEditableKeymapContext";

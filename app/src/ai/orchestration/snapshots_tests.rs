@@ -1,4 +1,7 @@
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
 use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions, Owner};
 use cloud_objects::ids::{ServerId, SyncId};
 use warp_cli::agent::Harness;
@@ -15,9 +18,6 @@ use crate::ai::local_harness_setup::LocalHarnessSetupState;
 use crate::ai::orchestration::config_state::{AuthSecretSelection, OrchestrationConfigState};
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
-use cloud_object_models::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
 
 fn entry(harness: Harness, display_name: &str, enabled: bool) -> HarnessEntryInput {
     HarnessEntryInput {

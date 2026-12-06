@@ -5,6 +5,7 @@ pub use content_section::ContentSectionView;
 use warp_features::FeatureFlag;
 pub mod changelog_section;
 pub use changelog_section::ChangelogSectionView;
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Hoverable, Icon,
     MouseStateHandle, ParentElement, ScrollbarWidth, Shrinkable,
@@ -15,7 +16,6 @@ use warpui::{AppContext, ViewContext, ViewHandle};
 
 use crate::resource_center::TipAction;
 use crate::resource_center::section_views::feature_section::FeatureSection;
-use warp_core::ui::appearance::Appearance;
 
 pub const HEADER_FONT_SIZE: f32 = 16.;
 pub const SECTION_HEADER_FONT_SIZE: f32 = 16.;

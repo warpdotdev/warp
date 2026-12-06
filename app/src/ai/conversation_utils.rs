@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
@@ -6,7 +7,6 @@ use warpui::{AppContext, EntityId, SingletonEntity};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
-use ai_types::AIConversationId;
 
 /// Delete a conversation from the blocklist, local storage, and the cloud.
 pub fn delete_conversation(

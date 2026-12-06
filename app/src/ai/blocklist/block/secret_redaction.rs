@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
-use secret_redaction::SecretLevel;
-use secret_redaction::{SECRET_REDACTION_REPLACEMENT_CHARACTER, find_secrets_in_text_with_levels};
+use secret_redaction::{
+    SECRET_REDACTION_REPLACEMENT_CHARACTER, SecretLevel, find_secrets_in_text_with_levels,
+};
 use similar::DiffableStr;
 use string_offset::StringRange;
 use warpui::elements::{MouseStateHandle, PartialClickableElement};

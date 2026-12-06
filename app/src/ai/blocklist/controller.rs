@@ -39,6 +39,7 @@ use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentType, Task, ToolType, message};
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellLaunchData;
 use warp_util::host_id::HostId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -100,7 +101,6 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextResolver, TeamScope, UserWorkspaces,
 };
-use warp_terminal::model::BlockId;
 const AGENT_SHELL_INTERRUPT_GRACE_PERIOD: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone)]

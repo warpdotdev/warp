@@ -1,9 +1,8 @@
 use std::ops::Range;
 
 use regex::Regex;
-use warpui::keymap::Keystroke;
-
 use warp_terminal::model::escape_sequences::C0;
+use warpui::keymap::Keystroke;
 
 lazy_static::lazy_static! {
     /// Matches control code values specified in hex format delimited by angle brackets, e.g. <0x1B>.

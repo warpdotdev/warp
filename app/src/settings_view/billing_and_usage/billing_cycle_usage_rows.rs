@@ -11,6 +11,7 @@ use warp_graphql::billing::{
     AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
     AiCreditsUsageSource,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DropShadow,
     Empty, Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -32,7 +33,6 @@ use crate::workspaces::workspace::{
     BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
     WorkspaceMember,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const BAR_HEIGHT: f32 = 8.;
 const MIN_FILL_RATIO: f32 = 0.05;

@@ -6,6 +6,10 @@
 
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Empty, Expanded, Fill as UiFill, Flex, FormattedTextElement,
@@ -41,10 +45,6 @@ use crate::view_components::action_button::{
 };
 use crate::view_components::dropdown::DropdownAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub const HEADER_TEXT: &str = "Router Editor";
 

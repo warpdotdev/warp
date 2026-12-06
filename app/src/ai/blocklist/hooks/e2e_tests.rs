@@ -30,11 +30,13 @@ use cloud_object_models::{
 use instant::Instant;
 use serde_json::{Value, json};
 use warp_cli::agent::OutputFormat;
+use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_multi_agent_api::message::{AgentReasoning, Message as MessageKind};
 use warp_multi_agent_api::request::input::tool_call_result::Result as WireResult;
 use warp_multi_agent_api::request::input::user_inputs::user_input::Input as WireInput;
 use warp_multi_agent_api::{self as api, Message};
+use warp_terminal::model::BlockIndex;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
@@ -64,8 +66,6 @@ use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model_events::ModelEvent;
-use warp_core::SessionId;
-use warp_terminal::model::BlockIndex;
 
 /// The `PATH` every hook in these tests runs with. The fixture scripts need only POSIX tools.
 const HOOK_PATH: &str = "/usr/bin:/bin";

@@ -5,6 +5,8 @@ use std::ops::RangeInclusive;
 
 use itertools::Itertools;
 use regex_dfas::{FindConfig, RegexDFAs};
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::index::Point;
 use warpui::units::Lines;
 use warpui::{AppContext, EntityId};
 
@@ -17,8 +19,6 @@ use crate::terminal::model::blocks::{
 };
 use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::view_components::find::FindDirection;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::index::Point;
 
 /// Runs a find operation on the blocklist using the given `options` and returns a
 /// `BlockListFindRun` with the results.

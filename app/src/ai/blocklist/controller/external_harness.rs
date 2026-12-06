@@ -2,6 +2,7 @@
 // conversation: the harness translates its own protocol into MAA response events, which flow
 // through the same controller path as events from the MAA server. The conversation stays owned
 // by this client (so task status syncing keeps working); only the turn itself is the harness's.
+use ai_types::AIConversationId;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 use uuid::Uuid;
 use warp_errors::report_error;
@@ -16,7 +17,6 @@ use crate::ai::agent::{BaseUserQuery, CancellationReason};
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryModel, UpdateHistoryError};
 use crate::ai::blocklist::{QueuedQuery, QueuedQueryId, QueuedQueryModel};
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
-use ai_types::AIConversationId;
 
 /// Identifiers for one harness-driven turn.
 #[derive(Clone, Debug)]

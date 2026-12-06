@@ -1,5 +1,6 @@
 //! Generic next-prompt conversation-selection behavior.
 
+use ai_types::AIConversationId;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
@@ -10,7 +11,6 @@ use crate::ai::agent_conversations_model::AgentConversationListPolicy;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationListEntryState,
 };
-use ai_types::AIConversationId;
 
 /// Handle to a terminal surface's conversation-selection implementation.
 pub type ConversationSelectionHandle = ModelHandle<Box<dyn ConversationSelection>>;

@@ -3,6 +3,8 @@ use std::sync::Arc;
 use cloud_object_models::CloudWorkflowModel;
 use cloud_objects::ids::SyncId;
 use futures_lite::future::yield_now;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 use warpui::{AppContext, SingletonEntity, WindowId};
 use warpui_core::r#async::BoxFuture;
 
@@ -14,9 +16,6 @@ use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::settings::AISettings;
 use crate::workflows::WorkflowSource;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 pub(crate) struct WorkflowMatchCandidate {
     pub id: SyncId,

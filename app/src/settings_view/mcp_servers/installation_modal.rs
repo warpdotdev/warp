@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 
+use cloud_object_models::{TemplatableMCPServer, TemplateVariable};
 use markdown_parser::parse_markdown;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Align, Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Flex, FormattedTextElement, HighlightedHyperlink, Hoverable, MainAxisAlignment,
@@ -30,9 +33,6 @@ use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
-use cloud_object_models::{TemplatableMCPServer, TemplateVariable};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 pub enum InstallationModalBodyEvent {
     Cancel,

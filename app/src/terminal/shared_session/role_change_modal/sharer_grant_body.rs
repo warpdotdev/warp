@@ -1,3 +1,5 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle, ParentElement, Text,
 };
@@ -9,8 +11,6 @@ use warpui::ui_components::text::Span;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::{MODAL_PADDING, TEXT_FONT_SIZE};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 const BUTTON_HEIGHT: f32 = 40.;
 const BUTTON_WIDTH: f32 = 172.;
 

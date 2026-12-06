@@ -36,11 +36,16 @@ pub use voice_input::{
 pub use warp_cli::agent::Harness;
 use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensitivity};
 use warp_completer::signatures::CommandRegistry;
+pub use warp_completer::util::parse_current_commands_and_tokens;
 pub use warp_core::SessionId;
 pub use warp_core::ui::appearance::Appearance;
 pub use warp_graphql::billing::{AiCreditsUsageAndCostType, BonusGrantType};
 pub use warp_server_auth::auth_state::AuthStateProvider;
 pub use warp_terminal::SizeInfo;
+pub use warp_terminal::model::blockgrid::BlockGrid;
+pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
+pub use warp_terminal::model::grid::grid_handler::{GridHandler, TermMode};
+pub use warp_terminal::model::{BlockId, BlockIndex};
 pub use warp_terminal::shell::ShellLaunchData;
 use warpui::SingletonEntity as _;
 
@@ -293,12 +298,6 @@ pub use crate::workspaces::user_workspaces::{
     UserWorkspaces, UserWorkspacesEvent,
 };
 pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
-pub use warp_completer::util::parse_current_commands_and_tokens;
-pub use warp_terminal::model::BlockId;
-pub use warp_terminal::model::BlockIndex;
-pub use warp_terminal::model::blockgrid::BlockGrid;
-pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
-pub use warp_terminal::model::grid::grid_handler::{GridHandler, TermMode};
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

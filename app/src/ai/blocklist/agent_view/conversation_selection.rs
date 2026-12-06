@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use warp_errors::report_error;
 use warpui::{AppContext, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
@@ -15,7 +16,6 @@ use crate::ai::blocklist::conversation_selection::{
 };
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::workspace::RestoreConversationLayout;
-use ai_types::AIConversationId;
 
 /// GUI conversation selection backed unconditionally by Agent View.
 pub(crate) struct AgentViewConversationSelection {

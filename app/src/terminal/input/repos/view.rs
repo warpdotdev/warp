@@ -7,6 +7,8 @@ use std::path::PathBuf;
 #[cfg(feature = "local_fs")]
 use std::sync::{Arc, Mutex};
 
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer};
 #[cfg(feature = "local_fs")]
 use warpui::SingletonEntity;
 use warpui::elements::ChildView;
@@ -24,8 +26,6 @@ use crate::terminal::input::repos::data_source::RepoMenuDataSource;
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use warp_search_core::data_source::{Query, QueryFilter};
-use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer};
 
 /// Events emitted by InlineReposMenuView.
 #[derive(Debug, Clone)]

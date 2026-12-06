@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::{MouseStateHandle, Text};
 
@@ -10,7 +11,6 @@ use super::{
 };
 use crate::terminal::view::inline_banner::InlineBannerIcon;
 use crate::terminal::view::{InlineBannerId, TerminalAction};
-use warp_core::ui::appearance::Appearance;
 
 const SPEEDBUMP_HEADER: &str = "Optimize Warp for this codebase?";
 const SPEEDBUMP_TEXT: &str = "Unlock smarter, more consistent responses by letting the Agent understand your codebase and generate rules for it. You can also do this at any point by running /init";

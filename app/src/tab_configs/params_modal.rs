@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
@@ -31,7 +32,6 @@ use crate::tab_configs::{PickerStyle, TabConfig, TabConfigParam, TabConfigParamT
 use crate::view_components::action_button::{
     ActionButton, DisabledTheme, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
-use warp_core::ui::appearance::Appearance;
 
 pub fn init(app: &mut AppContext) {
     app.register_fixed_bindings(vec![

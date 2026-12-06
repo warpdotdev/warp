@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+use ai_types::AIConversationId;
 use cloud_object_models::Workflow;
 use cloud_objects::ids::SyncId;
 use command_corrections::Correction;
@@ -10,6 +11,12 @@ use onboarding::OnboardingIntention;
 use pathfinder_geometry::vector::Vector2F;
 use session_sharing_protocol::common::Role;
 use session_sharing_protocol::sharer::RoleUpdateReason;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::mouse::MouseState;
+use warp_terminal::model::secrets::SecretHandle;
+use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 use warp_util::user_input::UserInput;
 use warpui::EntityId;
 use warpui::elements::HyperlinkUrl;
@@ -40,13 +47,6 @@ use crate::terminal::shared_session::SharedSessionActionSource;
 use crate::terminal::view::RichContentSecretTooltipInfo;
 use crate::terminal::view::inline_banner::AgentModeSetupSpeedbumpBannerAction;
 use crate::terminal::view::passive_suggestions::PromptSuggestionResolution;
-use ai_types::AIConversationId;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::completions::ShellCompletion;
-use warp_terminal::model::index::Point;
-use warp_terminal::model::mouse::MouseState;
-use warp_terminal::model::secrets::SecretHandle;
-use warp_terminal::model::selection::{SelectAction, SelectionDirection};
 
 /// Version of the agent onboarding flow (non-legacy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

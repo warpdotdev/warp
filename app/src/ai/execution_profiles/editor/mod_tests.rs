@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::AIExecutionProfile;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 
 use super::ui_helpers::context_window_snap_values;
@@ -23,9 +26,6 @@ use crate::server::sync_queue::SyncQueue;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::llm_provider::LLMProvider;
-use cloud_object_models::AIExecutionProfile;
-use warp_server_auth::auth_state::AuthStateProvider;
 fn configurable_model(provider: LLMProvider) -> LLMInfo {
     LLMInfo {
         display_name: "test model".to_string(),

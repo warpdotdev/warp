@@ -8,6 +8,8 @@ use fuzzy_match::FuzzyMatchResult;
 use itertools::Itertools;
 #[cfg(feature = "local_fs")]
 use repo_metadata::repositories::DetectedRepositories;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 use warpui::{AppContext, SingletonEntity};
 use warpui_core::r#async::BoxFuture;
 
@@ -20,8 +22,6 @@ use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
 #[cfg(feature = "local_fs")]
 use crate::workspace::ActiveSession;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 const MAX_RESULTS: usize = 200;
 

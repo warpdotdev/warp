@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use chrono::{Duration, Local};
 use settings::Setting;
 use warp_core::SessionId;
@@ -16,8 +18,6 @@ use crate::terminal::model::session::command_executor::NoOpCommandExecutor;
 use crate::terminal::model::session::{Session, SessionInfo};
 use crate::terminal::{History, HistoryEntry, LinkedWorkflowData};
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
 
 #[derive(Debug, PartialEq, Eq)]
 enum TestHistoryItem {

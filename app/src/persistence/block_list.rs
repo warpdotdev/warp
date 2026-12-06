@@ -3,6 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ::persistence::model::{self, Block};
+use ::persistence::schema;
+use ::persistence::schema::ai_queries;
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use diesel::prelude::*;
 use diesel::result::Error;
@@ -12,9 +15,6 @@ use itertools::Itertools;
 use crate::ai::blocklist::{PersistedAIInput, PersistedAIInputType, SerializedBlockListItem};
 use crate::app_state::PaneUuid;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
-use ::persistence::model::{self, Block};
-use ::persistence::schema;
-use ::persistence::schema::ai_queries;
 
 const MAX_TERMINAL_BLOCKS_TO_PERSIST_PER_SESSION: i64 = 100;
 

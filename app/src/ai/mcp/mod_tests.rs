@@ -1,5 +1,9 @@
 use std::collections::HashMap;
 
+use cloud_object_models::{
+    CLIServer, JsonTemplate, MCPServer, ServerSentEvents, StaticEnvVar, StaticHeader,
+    TemplatableMCPServer, TemplateVariable, TransportType,
+};
 use serde_json;
 use warp_managed_secrets::ManagedSecretValue;
 
@@ -9,10 +13,6 @@ use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::{
     MCPProvider, MCPServerExt, ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation,
     VariableType, VariableValue, mcp_provider_from_file_path,
-};
-use cloud_object_models::{
-    CLIServer, JsonTemplate, MCPServer, ServerSentEvents, StaticEnvVar, StaticHeader,
-    TemplatableMCPServer, TemplateVariable, TransportType,
 };
 
 #[test]

@@ -24,6 +24,7 @@ use strum_macros::EnumIter;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::OperatingSystem;
 use warpui::platform::keyboard::KeyCode;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel, WeakViewHandle};
@@ -33,7 +34,6 @@ use crate::ai::request_usage_model::RequestLimitInfo;
 use crate::settings::PrivacySettings;
 use crate::terminal::{CLIAgent, TerminalView};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub enum FocusedTerminalInfoEvent {
     TerminalInfoUpdated,

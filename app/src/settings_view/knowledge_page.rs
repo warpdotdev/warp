@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use ::settings::ToggleableSetting as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     Container, Element, Flex, FormattedTextElement, HighlightedHyperlink, HyperlinkUrl,
@@ -24,7 +25,6 @@ use super::settings_page::{
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
 use crate::settings::{AISettings, MemoryEnabled, RuleSuggestionsEnabled, WarpDriveContextEnabled};
 use crate::util::bindings;
-use warp_core::ui::appearance::Appearance;
 
 const PAGE_TITLE: &str = "Knowledge";
 

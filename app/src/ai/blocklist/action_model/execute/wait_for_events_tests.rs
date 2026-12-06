@@ -4,6 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai_types::{AIAgentActionId, TaskId};
 use warpui::{App, EntityId};
 
 use super::{
@@ -16,9 +18,6 @@ use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
-use ai::agent::action::AIAgentActionType;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
 
 #[test]
 fn watchdog_timeout_constants_match_documented_values() {

@@ -1,6 +1,8 @@
 use asset_macro::bundled_or_fetched_asset;
 use markdown_parser::{FormattedTextFragment, FormattedTextLine};
+use onboarding::OnboardingIntention;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::{AppContext, SingletonEntity};
 
@@ -10,8 +12,6 @@ use crate::workspace::action::WorkspaceAction;
 use crate::workspace::view::OnboardingTutorial;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{AdminEnablementSetting, UgcCollectionEnablementSetting};
-use onboarding::OnboardingIntention;
-use warp_core::ui::icons::Icon;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OzLaunchSlide {

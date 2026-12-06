@@ -1,11 +1,14 @@
 use ai::LLMId;
 use chrono::{DateTime, Utc};
-use cloud_object_models::ServerAIExecutionProfile;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, ServerAIExecutionProfile,
+};
 use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::{ServerId, SyncId};
 use onboarding::slides::{AgentAutonomy, AgentDevelopmentSettings};
 use onboarding::{SelectedSettings, UICustomizationSettings};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use crate::LaunchMode;
@@ -25,8 +28,6 @@ use crate::workspace::tab_settings::TabSettings;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::workspaces::workspace::FtueAccountClass;
-use cloud_object_models::{AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// These tests run on a mocked `UserWorkspaces` with no teams, so no team's autonomy policy
 /// can apply and the scope only has to exist. Which team it names is asserted nowhere here;

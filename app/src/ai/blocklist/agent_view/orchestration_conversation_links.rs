@@ -1,7 +1,10 @@
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Expanded, Flex, Hoverable,
     MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable, Text,
@@ -20,9 +23,6 @@ use crate::ai::agent_conversations_model::{
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::terminal::view::TerminalAction;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction, WorkspaceRegistry};
-use ai_types::AIConversationId;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 /// True if the conversation is open in some other visible pane. Hidden
 /// child-agent panes are excluded so unopened children don't look

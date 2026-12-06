@@ -66,6 +66,7 @@ use tracing::subscriber;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use url::{Host, Url};
+use warp_core::channel::ChannelState;
 use warpui::AppContext;
 
 use super::Initialization;
@@ -76,7 +77,6 @@ use super::cloud_agent_auth::{
 };
 use crate::server::server_api::managed_secrets::AppManagedSecretsClient;
 use crate::tracing::install_no_subscriber;
-use warp_core::channel::ChannelState;
 
 /// The tag used to mark spans related to cloud agents, which we use to filter out
 /// spans we don't care about (e.g.: ones from dependencies).

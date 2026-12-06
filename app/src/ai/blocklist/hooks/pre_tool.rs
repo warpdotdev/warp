@@ -4,12 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ai::agent::action::FileEdit;
+use ai::agent::action::{AIAgentActionType, FileEdit};
 use ai::hooks::{
     DispatchOutcome, HookBoundary, HookExecutionHost, HookNotice, HookNoticeKind,
     HookPermissionPolicy, MergedEffects, PermissionDecision, PermissionFloors, RunFacts,
     WarpPermissionResult,
 };
+use ai::paths::host_native_absolute_path;
+use ai_types::{AIAgentActionId, AIConversationId};
+use cloud_object_models::ActionPermission;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warp_util::path::ShellFamily;
@@ -27,11 +30,6 @@ use crate::ai::blocklist::permissions::{
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamScope;
-use ai::agent::action::AIAgentActionType;
-use ai::paths::host_native_absolute_path;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use cloud_object_models::ActionPermission;
 
 /// What a cached verdict is keyed by: the action within its conversation (tool call ids are
 /// only unique within a conversation, and the cache is shared by every conversation in the

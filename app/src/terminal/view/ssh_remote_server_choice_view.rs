@@ -18,6 +18,7 @@
 //! deregistered) is the parent's responsibility.
 use settings::Setting;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::{SessionId, send_telemetry_from_ctx};
 use warp_errors::report_error;
 use warpui::elements::{
     Border, ChildView, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable,
@@ -39,8 +40,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 };
 use crate::server::telemetry::TelemetryEvent;
 use crate::terminal::warpify::settings::{SshExtensionInstallMode, WarpifySettings};
-use warp_core::SessionId;
-use warp_core::send_telemetry_from_ctx;
 
 const PROMPT_BORDER_RADIUS: f32 = 8.;
 

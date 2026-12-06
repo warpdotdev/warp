@@ -9,6 +9,11 @@ use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::Fill;
 use warp_features::FeatureFlag;
 use warp_search_core::inline_menu::{InlineMenuResultsUpdate, InlineMenuSelection};
+use warp_search_core::item::IconLocation;
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{
+    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
+};
 use warpui::color::ColorU;
 use warpui::elements::drag_resize::drag_resize_handle;
 use warpui::elements::{
@@ -47,11 +52,6 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::{self, input};
-use warp_search_core::item::IconLocation;
-use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
-use warp_search_core::result_renderer::{
-    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
-};
 
 /// Events emitted by InlineMenuView.
 #[derive(Debug, Clone)]

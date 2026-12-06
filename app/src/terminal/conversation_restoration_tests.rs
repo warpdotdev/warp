@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use chrono::{Local, TimeZone};
 use warp_multi_agent_api as api;
 use warp_terminal::model::BlockIndex;
@@ -7,7 +8,6 @@ use warp_terminal::model::BlockIndex;
 use super::find_block_indices_for_exchange_timestamps;
 use crate::ai::agent::conversation::AIConversation;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
-use ai_types::AIConversationId;
 
 /// Helper: create a `DateTime<Local>` from a unix timestamp in seconds.
 fn ts(secs: i64) -> chrono::DateTime<Local> {

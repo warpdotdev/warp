@@ -1,4 +1,8 @@
+use input_classifier::InputType;
 use settings::Setting;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildView, Container, CornerRadius, DropTarget, Element, Flex, Hoverable,
     ParentElement, Radius, SavePosition, Stack,
@@ -17,10 +21,6 @@ use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::input::{InputAction, InputDropTargetData};
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::view::TerminalAction;
-use input_classifier::InputType;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
-use warp_features::FeatureFlag;
 
 impl Input {
     /// Renders the universal input. This is used when `FeatureFlag::AgentView` is disabled and the

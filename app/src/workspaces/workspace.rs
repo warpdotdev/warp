@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::path::PathBuf;
 
+use ai::llm_provider::LLMProvider;
 use chrono::Utc;
 use cloud_object_models::{
     ActionPermission, AgentModeCommandExecutionPredicate, ComputerUsePermission,
@@ -20,7 +21,6 @@ use warp_server_auth::user_uid::UserUid;
 use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
 use crate::ai::llms::{LLMModelHost, ModelsByFeature};
-use ai::llm_provider::LLMProvider;
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub struct WorkspaceUid(ServerId);
 impl From<String> for WorkspaceUid {

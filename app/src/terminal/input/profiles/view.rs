@@ -1,3 +1,5 @@
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 use warpui::elements::ChildView;
 use warpui::{
     Element, Entity, EntityId, ModelHandle, SingletonEntity as _, View, ViewContext, ViewHandle,
@@ -16,8 +18,6 @@ use crate::terminal::input::profiles::data_source::{
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
 
 #[derive(Debug, Clone)]
 pub enum InlineProfileSelectorEvent {

@@ -9,6 +9,7 @@ use cloud_objects::ids::ServerId;
 use futures::channel::oneshot::{self, Receiver};
 use futures::stream::AbortHandle;
 use warp_errors::{report_error, report_if_error};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::{Spawnable, Timer};
 use warpui::{
     Entity, ModelContext, ModelHandle, RequestState, SingletonEntity, duration_with_jitter,
@@ -29,7 +30,6 @@ use crate::server::retry_strategies::{
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::TeamClient;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub enum TeamUpdateManagerEvent {
     LeaveSuccess,

@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Expanded,
@@ -21,8 +23,6 @@ use crate::view_components::callout_bubble::{
     phenomenon_body_text_color, phenomenon_disabled_label_text_color, phenomenon_foreground_color,
     phenomenon_subtle_border_color,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 const PILL_GAP: f32 = 8.;
 

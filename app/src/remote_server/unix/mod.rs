@@ -16,13 +16,13 @@ pub(super) mod proxy;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 
+use warp_core::send_telemetry_from_app_ctx;
 use warp_errors::report_error;
 use warpui::SingletonEntity;
 use warpui::r#async::executor;
 
 use super::server_model::{ConnectionId, ServerModel};
 use crate::TelemetryEvent;
-use warp_core::send_telemetry_from_app_ctx;
 
 /// Run the `remote-server-daemon` subcommand.
 ///

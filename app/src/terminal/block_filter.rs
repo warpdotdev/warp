@@ -6,6 +6,7 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
+use warp_terminal::model::BlockIndex;
 use warp_terminal::model::block_filter::{
     BlockFilterQuery, ContextLines, DEFAULT_CONTEXT_LINES_VALUE,
 };
@@ -28,7 +29,6 @@ use crate::editor::{
     SingleLineEditorOptions, TextOptions, ValidInputType,
 };
 use crate::server::telemetry::TelemetryEvent;
-use warp_terminal::model::BlockIndex;
 
 const FILTER_BLOCK_PLACEHOLDER_TEXT: &str = "Filter block output";
 

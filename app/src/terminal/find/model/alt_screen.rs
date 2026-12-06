@@ -2,11 +2,11 @@
 use std::ops::RangeInclusive;
 
 use regex_dfas::{FindConfig, RegexDFAs};
+use warp_terminal::model::index::Point;
 
 use super::FindOptions;
 use crate::terminal::model::alt_screen::AltScreen;
 use crate::view_components::find::FindDirection;
-use warp_terminal::model::index::Point;
 
 /// Runs a find operation on the blocklist using the given `options` and returns an
 /// `AltScreenFindRun` with the results.

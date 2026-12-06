@@ -1,5 +1,7 @@
 use std::marker::PhantomData;
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CornerRadius,
@@ -25,8 +27,6 @@ use crate::editor::{
     TextOptions,
 };
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuVariant};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
 
 const EMPTY_DROPDOWN_HEIGHT: f32 = 50.0;
 

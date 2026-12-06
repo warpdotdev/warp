@@ -5,13 +5,16 @@ use std::sync::Arc;
 #[cfg(not(target_family = "wasm"))]
 use ::remote_server::manager::RemoteServerManager;
 use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::icons::ICON_DIMENSIONS;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
+use warp_core::{safe_warn, send_telemetry_from_ctx};
 use warp_editor::model::CoreEditorModel;
 use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_files::{FileModel, FileModelEvent};
 #[cfg(feature = "local_fs")]
 use warp_util::file::FileId;
+use warp_util::file_type::{is_jupyter_notebook_file, is_markdown_file};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::user_friendly_path;
 use warp_util::remote_path::RemotePath;
@@ -37,6 +40,11 @@ use super::editor::view::{EditorViewEvent, RichTextEditorConfig, RichTextEditorV
 use super::link::{NotebookLinks, SessionSource};
 use super::telemetry::NotebookTelemetryAction;
 use super::{NotebookLocation, styles};
+// `renders_in_warp_notebook_viewer` is only consumed by non-wasm views
+// (`code::view` resolves to `view.rs` off-wasm and to `wasm.rs` on-wasm, and the
+// tooltips helper is `local_fs`-gated). Gate the re-export to match, otherwise it
+// is flagged as an unused import on the wasm build where those consumers are absent.
+use crate::cmd_or_ctrl_shift;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::editor::InteractionState;
@@ -55,21 +63,11 @@ use crate::settings::FontSettings;
 use crate::terminal::model::session::Session;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-// `renders_in_warp_notebook_viewer` is only consumed by non-wasm views
-// (`code::view` resolves to `view.rs` off-wasm and to `wasm.rs` on-wasm, and the
-// tooltips helper is `local_fs`-gated). Gate the re-export to match, otherwise it
-// is flagged as an unused import on the wasm build where those consumers are absent.
-use crate::cmd_or_ctrl_shift;
 #[cfg(not(target_family = "wasm"))]
 pub use crate::util::openable_file_type::renders_in_warp_notebook_viewer;
 use crate::view_components::{MarkdownToggleEvent, MarkdownToggleView};
 use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ActiveSession;
-use warp_core::safe_warn;
-use warp_core::send_telemetry_from_ctx;
-use warp_util::file_type::{is_jupyter_notebook_file, is_markdown_file};
 
 /// Display mode for markdown files shown via the header segmented control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

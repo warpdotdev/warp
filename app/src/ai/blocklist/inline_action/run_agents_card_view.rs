@@ -7,12 +7,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
-use ai::agent::action_result::{RunAgentsAgentOutcomeKind, RunAgentsResult};
+use ai::agent::action_result::{
+    AIAgentActionResultType, RunAgentsAgentOutcomeKind, RunAgentsResult,
+};
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::skills::SkillReference;
+use ai_types::{AIAgentActionId, AIConversationId};
 use pathfinder_geometry::vector::vec2f;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_graphql::queries::get_runners::RunnerSortBy;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, Container, CornerRadius, CrossAxisAlignment, Empty, Flex,
@@ -71,13 +78,6 @@ use crate::view_components::{FilterableDropdownEvent, FilterableDropdownOrientat
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };
-use ai::agent::action_result::AIAgentActionResultType;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
-use warp_features::FeatureFlag;
 
 const RUN_AGENTS_CARD_TITLE: &str = "Can I start additional agents for this task?";
 const SPAWN_AGENTS_CANCELLED_LABEL: &str = "Spawn agents cancelled";

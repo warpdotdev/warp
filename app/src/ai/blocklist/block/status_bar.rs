@@ -2,10 +2,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use instant::Instant;
 use markdown_parser::FormattedTextFragment;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_core::ui::Icon as CoreIcon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
@@ -68,8 +70,6 @@ use crate::terminal::{
     TOGGLE_HIDE_CLI_RESPONSES_KEYBINDING, TOGGLE_QUEUE_NEXT_PROMPT_KEYBINDING, TerminalModel,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
-use ai_types::AIConversationId;
-use warp_core::send_telemetry_from_app_ctx;
 
 pub fn init(app: &mut AppContext) {
     summarization_cancel_dialog::init(app);

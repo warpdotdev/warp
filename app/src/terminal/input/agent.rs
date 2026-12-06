@@ -1,6 +1,9 @@
 use ::settings::Setting;
+use input_classifier::InputType;
 use warp_cli::agent::Harness;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, AnchorPair, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, DropTarget, Element, Empty, EventHandler, Expanded, Flex, Hoverable,
@@ -29,9 +32,6 @@ use crate::settings::InputModeSettings;
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::view::TerminalAction;
 use crate::terminal::view::ambient_agent::HostSelector;
-use input_classifier::InputType;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 pub(super) const CLOUD_MODE_V2_MAX_WIDTH: f32 = 720.;
 

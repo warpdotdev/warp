@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message;
 use warp_multi_agent_api::{self as api};
@@ -12,7 +13,6 @@ use super::envelope::{
 use super::{HookRuntime, owns_turn_lifecycle};
 use crate::ai::blocklist::ResponseStreamId;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
 
 /// How one client action changes a message's text.
 #[derive(Debug, Clone, PartialEq, Eq)]

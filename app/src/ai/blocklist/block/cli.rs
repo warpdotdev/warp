@@ -21,6 +21,7 @@ use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellLaunchData;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::clipboard::ClipboardContent;
@@ -96,7 +97,6 @@ use crate::view_components::compactible_action_button::{
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::WorkspaceAction;
 use crate::{BlocklistAIHistoryModel, ToastStack};
-use warp_terminal::model::BlockId;
 const MENU_WIDTH: f32 = 200.0;
 const MAX_HEIGHT: f32 = 320.0;
 const MIN_RESIZABLE_WIDTH: f32 = 360.0;

@@ -6,6 +6,9 @@ use std::sync::Arc;
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use tempfile::tempdir;
+use warp_search_core::data_source::Query;
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::AsyncDataSource;
 use warpui::r#async::block_on;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
@@ -20,9 +23,6 @@ use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
 use crate::terminal::model::session::Session;
 use crate::workspace::ActiveSession;
-use warp_search_core::data_source::Query;
-use warp_search_core::item::SearchItem;
-use warp_search_core::mixer::AsyncDataSource;
 struct TestView;
 
 impl Entity for TestView {
@@ -439,10 +439,10 @@ fn test_directory_search_support() {
 #[test]
 fn test_directory_action_type() {
     use fuzzy_match::FuzzyMatchResult;
+    use warp_search_core::item::SearchItem;
 
     use crate::search::ai_context_menu::files::search_item::FileSearchItem;
     use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-    use warp_search_core::item::SearchItem;
 
     let directory_item = FileSearchItem {
         path: PathBuf::from("src/components/"),

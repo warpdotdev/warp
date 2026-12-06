@@ -7,9 +7,13 @@ use pathfinder_geometry::vector::vec2f;
 use serde::{Deserialize, Serialize};
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::UiBuilder;
-use warp_core::ui::theme::AnsiColors;
+use warp_core::ui::color::{Opacity, coloru_with_opacity};
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColorIdentifier, AnsiColors, Fill as ThemeFill, VerticalGradient};
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::{
     Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container, CornerRadius,
@@ -54,11 +58,6 @@ use crate::workspace::tab_settings::{
 use crate::workspace::{
     PaneViewLocator, TabBarDropTargetData, TabBarLocation, TabContextMenuAnchor, WorkspaceAction,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::{Opacity, coloru_with_opacity};
-use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
-use warp_core::ui::theme::{AnsiColorIdentifier, Fill as ThemeFill, VerticalGradient};
-use warp_features::FeatureFlag;
 
 pub const TAB_BAR_BORDER_HEIGHT: f32 = 1.0;
 pub(crate) const TAB_INDICATOR_HEIGHT: f32 = 14.0;

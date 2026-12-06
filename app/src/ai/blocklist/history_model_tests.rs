@@ -14,7 +14,10 @@ use persistence::model::{
 };
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_core::SessionId;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::model::BlockId;
 use warpui::{App, EntityId, ModelHandle};
 
 use super::{
@@ -47,9 +50,6 @@ use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-use warp_core::SessionId;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_terminal::model::BlockId;
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
     query_text: &str,

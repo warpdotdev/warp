@@ -1,6 +1,7 @@
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::UiBuilder;
 use warp_core::ui::color::blend::Blend;
-use warp_core::ui::color::darken;
+use warp_core::ui::color::{darken, lighten};
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::color::ColorU;
 use warpui::elements::{
@@ -16,8 +17,6 @@ use warpui::{
 };
 
 use crate::modal::MODAL_CORNER_RADIUS;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::lighten;
 
 const MODAL_PADDING: f32 = 32.;
 

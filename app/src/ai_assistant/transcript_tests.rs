@@ -1,3 +1,4 @@
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity};
 
@@ -13,7 +14,6 @@ use crate::appearance;
 use crate::server::server_api::ServerApiProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 // Mocked data to make it easy to test.
 lazy_static::lazy_static! {

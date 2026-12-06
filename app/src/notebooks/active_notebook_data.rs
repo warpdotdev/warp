@@ -1,3 +1,4 @@
+use ai::document::AIDocumentId;
 use cloud_object_models::CloudNotebook;
 use cloud_objects::cloud_object::Owner;
 use cloud_objects::drive::sharing::SharingAccessLevel;
@@ -13,7 +14,6 @@ use crate::drive::sharing::ContentEditability;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use ai::document::AIDocumentId;
 
 #[derive(Default, Clone)]
 pub enum ActiveNotebook {

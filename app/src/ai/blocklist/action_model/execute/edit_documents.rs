@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
+use ai::agent::action::{AIAgentActionType, EditDocumentsRequest};
+use ai::agent::action_result::{DocumentContext, EditDocumentsResult};
 use ai::diff_validation::DiffDelta;
+use ai::document::AIDocumentId;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, ModelContext, SingletonEntity};
@@ -8,11 +11,6 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::agent::AIAgentAction;
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentUpdateSource};
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::EditDocumentsRequest;
-use ai::agent::action_result::DocumentContext;
-use ai::agent::action_result::EditDocumentsResult;
-use ai::document::AIDocumentId;
 pub struct EditDocumentsExecutor;
 
 impl EditDocumentsExecutor {

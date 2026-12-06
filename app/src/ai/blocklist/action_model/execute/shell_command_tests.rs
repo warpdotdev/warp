@@ -3,11 +3,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::{AIAgentActionType, ShellCommandDelay};
+use ai::agent::action_result::{
+    AIAgentActionResultType, ReadShellCommandOutputResult, RequestCommandOutputResult,
+    ShellCommandError, TransferShellCommandControlToUserResult,
+};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use async_channel::unbounded;
 use futures::channel::oneshot;
 use futures_lite::future::poll_once;
 use parking_lot::FairMutex;
 use warp_terminal::event::ObservedExitStatus;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warpui::{App, EntityId, ModelHandle};
 
 use super::{
@@ -23,18 +30,6 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ShellCommandDelay;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::ReadShellCommandOutputResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai::agent::action_result::ShellCommandError;
-use ai::agent::action_result::TransferShellCommandControlToUserResult;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::BlockIndex;
 
 #[test]
 fn polling_snapshot_exposes_continuation_prompt_and_cursor() {

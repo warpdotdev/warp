@@ -1,15 +1,13 @@
-use ai::agent::action_result::{AnyFileContent, FileContext};
+use ai::agent::action::{AIAgentActionType, ReadSkillRequest};
+use ai::agent::action_result::{AnyFileContent, FileContext, ReadSkillResult};
 use futures::future::{BoxFuture, FutureExt};
+use warp_core::send_telemetry_from_ctx;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::blocklist::SessionContext;
 use crate::ai::skills::{SkillManager, SkillTelemetryEvent};
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadSkillRequest;
-use ai::agent::action_result::ReadSkillResult;
-use warp_core::send_telemetry_from_ctx;
 
 pub struct ReadSkillExecutor {
     active_session: ModelHandle<ActiveSession>,

@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
-use warpui::{Action, AppContext};
-use warpui_core::r#async::BoxFuture;
-
 use warp_search_core::data_source::{Query, QueryResult};
 use warp_search_core::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
+use warpui::{Action, AppContext};
+use warpui_core::r#async::BoxFuture;
 
 type SnapshotFn<S> = dyn Fn(&Query, &AppContext) -> S + Send + Sync;
 

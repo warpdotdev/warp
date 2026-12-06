@@ -16,6 +16,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::index::Point;
 use warpui::r#async::Timer;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::MouseStateHandle;
@@ -69,7 +70,6 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::view_components::{DismissibleToast, ToastFlavor};
-use warp_terminal::model::index::Point;
 
 impl TerminalView {
     pub fn sharer_session_kind(&self) -> Option<&Kind> {

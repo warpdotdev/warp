@@ -6,6 +6,9 @@ use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use sum_tree::{Cursor, SeekBias};
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::index::Point as IndexPoint;
+use warp_terminal::model::selection::SelectionPoint;
 use warpui::elements::ClippedScrollStateHandle;
 use warpui::units::{IntoLines, IntoPixels, Lines, Pixels};
 use warpui::{AppContext, ModelHandle};
@@ -26,9 +29,6 @@ use super::{
 };
 use crate::terminal::input::inline_menu::InlineMenuPositioner;
 use crate::terminal::model::blocks::RichContentItem;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::index::Point as IndexPoint;
-use warp_terminal::model::selection::SelectionPoint;
 
 /// Wraps a scroll position for the purposes of centralizing update logic.
 pub struct ScrollState {

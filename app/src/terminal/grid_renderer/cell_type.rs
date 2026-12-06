@@ -3,13 +3,13 @@
 // under the Apache license; see: crates/warp_terminal/src/model/LICENSE-ALACRITTY.
 
 use pathfinder_color::ColorU;
-
-use super::{BLOCK_FILTER_MATCH_COLOR, FOCUSED_MATCH_COLOR, MATCH_COLOR, URL_COLOR};
-use crate::terminal::color;
 use warp_core::ui::color::OPAQUE;
 use warp_terminal::model::ansi::{Color, NamedColor, color_index};
 use warp_terminal::model::cell::{Cell, Flags};
 use warp_terminal::model::secrets::ObfuscateSecrets;
+
+use super::{BLOCK_FILTER_MATCH_COLOR, FOCUSED_MATCH_COLOR, MATCH_COLOR, URL_COLOR};
+use crate::terminal::color;
 
 #[derive(PartialEq)]
 pub(super) struct Secret {

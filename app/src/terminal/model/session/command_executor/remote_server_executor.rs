@@ -2,6 +2,8 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ::remote_server::client::RemoteServerClient;
+use ::remote_server::proto::{RunCommandErrorCode, run_command_response};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use warp_completer::completer::{CommandExitStatus, CommandOutput};
@@ -10,8 +12,6 @@ use warp_core::command::ExitCode;
 use warp_terminal::shell::Shell;
 
 use crate::terminal::model::session::command_executor::{CommandExecutor, ExecuteCommandOptions};
-use ::remote_server::client::RemoteServerClient;
-use ::remote_server::proto::{RunCommandErrorCode, run_command_response};
 
 /// `CommandExecutor` implementation that executes commands via a persistent
 /// `warp remote-server` process running on the remote host over SSH.

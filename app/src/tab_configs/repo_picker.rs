@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use warp_core::ui::appearance::Appearance;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{Border, ChildView, Container, Hoverable, MouseStateHandle, Text};
 use warpui::platform::Cursor;
@@ -12,7 +13,6 @@ use warpui::{
 use crate::ai::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
 use crate::tab_configs::PickerStyle;
 use crate::view_components::{DropdownItem, FilterableDropdown};
-use warp_core::ui::appearance::Appearance;
 
 const DEFAULT_DROPDOWN_WIDTH: f32 = 380.;
 

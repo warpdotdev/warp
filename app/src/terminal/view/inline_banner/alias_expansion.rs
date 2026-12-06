@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::{MouseStateHandle, Text};
 
@@ -7,7 +8,6 @@ use super::{
 };
 use crate::terminal::alias::AliasedCommand;
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug)]
 pub enum AliasExpansionBannerAction {

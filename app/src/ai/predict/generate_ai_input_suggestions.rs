@@ -5,6 +5,7 @@ mod api;
 
 use std::sync::Arc;
 
+use ai_types::WarpAiExecutionContext;
 pub use api::*;
 use chrono::NaiveDateTime;
 use itertools::Itertools;
@@ -13,7 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::terminal::TerminalModel;
 use crate::terminal::model::block::BlockState;
-use ai_types::WarpAiExecutionContext;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandContext {

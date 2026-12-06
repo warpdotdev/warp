@@ -9,6 +9,8 @@ use secret_redaction::set_user_and_enterprise_secret_regexes;
 use serial_test::serial;
 use session_sharing_protocol::sharer::SessionRetentionReason;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{Handler, PreexecValue};
 use warpui::{App, SingletonEntity as _};
 
 use super::{ShareSessionError, TerminalDriver, WaitingCommand};
@@ -20,8 +22,6 @@ use crate::terminal::view::{Event, ExecuteCommandEvent};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, UserWorkspaces};
-use warp_terminal::model::BlockId;
-use warp_terminal::model::ansi::{Handler, PreexecValue};
 
 #[test]
 fn prewarmed_binding_updates_controller_and_waits_for_real_sharing() {

@@ -1,6 +1,9 @@
 #[cfg(feature = "local_fs")]
 use std::path::PathBuf;
 
+use ai::llm_id::LLMId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment,
     MainAxisSize, ParentElement, Text,
@@ -14,9 +17,6 @@ use crate::settings::AISettings;
 use crate::view_components::action_button::ActionButton;
 #[cfg(feature = "local_fs")]
 use crate::view_components::action_button::{ButtonSize, DangerSecondaryTheme, SecondaryTheme};
-use ai::llm_id::LLMId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 #[cfg(feature = "local_fs")]
 const HEADER_BUTTON_HEIGHT: f32 = 28.;
 

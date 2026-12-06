@@ -24,6 +24,7 @@
 
 use std::collections::HashMap;
 
+use persistence::model::{ModelTokenUsage, PRIMARY_AGENT_CATEGORY};
 use warp_core::ui::appearance::Appearance;
 use warpui::App;
 use warpui::platform::WindowStyle;
@@ -34,7 +35,6 @@ use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
-use persistence::model::{ModelTokenUsage, PRIMARY_AGENT_CATEGORY};
 
 fn placeholder_usage_info() -> ConversationUsageInfo {
     ConversationUsageInfo {

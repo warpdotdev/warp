@@ -12,6 +12,9 @@ use warp_command_signatures::IconType;
 use warp_completer::completer::{
     MatchType, PathSeparators, PreparedSuggestion, Suggestion, SuggestionResults, SuggestionType,
 };
+use warp_core::SessionId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UIComponentsIcon;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
@@ -35,9 +38,6 @@ use crate::terminal::HistoryEntry;
 use crate::terminal::history::LinkedWorkflowData;
 use crate::terminal::rich_history::{render_ai_query_rich_history, render_rich_history};
 use crate::util::time_format::format_approx_duration_from_now;
-use warp_core::SessionId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon as UIComponentsIcon;
 
 /// This enum allows the parent view to indicate which type of details panel is shown.
 #[derive(Clone, Debug)]

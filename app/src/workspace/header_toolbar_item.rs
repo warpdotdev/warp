@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 use settings::Setting as _;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::settings::AISettings;
 use crate::workspace::tab_settings::TabSettings;
-use warp_core::ui::icons::Icon;
-use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// A configurable item in the vertical tabs header toolbar.
 ///

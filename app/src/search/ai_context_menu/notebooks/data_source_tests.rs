@@ -6,6 +6,9 @@ use cloud_object_models::{CloudNotebookModel, ServerNotebook};
 use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::{ServerId, SyncId};
 use settings::manager::SettingsManager;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
@@ -23,9 +26,6 @@ use crate::system::SystemStats;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::SyncDataSource;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn mock_server_notebook_with_revision(id: i64, title: &str, revision: Revision) -> ServerNotebook {
     ServerNotebook::new(

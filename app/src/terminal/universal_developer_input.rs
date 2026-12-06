@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use cloud_objects::ids::ServerId;
+use input_classifier::InputType;
 use pathfinder_color::ColorU;
 #[cfg(not(target_family = "wasm"))]
 use settings::Setting as _;
@@ -64,7 +65,6 @@ use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, NakedTheme, TooltipAlignment,
 };
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use input_classifier::InputType;
 
 pub enum AtContextMenuDisabledReason {
     #[cfg(target_family = "wasm")]

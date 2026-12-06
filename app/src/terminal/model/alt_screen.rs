@@ -12,32 +12,29 @@ use vec1::Vec1;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_error;
 use warp_terminal::event_listener::ChannelEventListener;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::model::ansi::{
+    Attr, CharsetIndex, ClearMode, CommandFinishedValue, CursorShape, CursorStyle, LineClearMode,
+    Mode, PrecmdValue, PreexecValue, StandardCharset, TabulationClearMode,
+};
+use warp_terminal::model::grid::grid_handler::{
+    FragmentBoundary, GridHandler, Link, PerformResetGridChecks, PossiblePath, TermMode,
+};
+use warp_terminal::model::grid::{Dimensions, GridStorage, RespectDisplayedOutput};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Direction, Point, Side, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
+use warp_terminal::model::selection::{
+    ExpandedSelectionRange, ScrollDelta, Selection, SelectionRange,
+};
+use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior, ansi};
 use warpui::text::SelectionType;
 use warpui::units::Lines;
 
 use crate::terminal::event::Event as TerminalEvent;
 use crate::terminal::grid_renderer::ColorSampler;
 use crate::terminal::{SizeInfo, SizeUpdate};
-use warp_terminal::model::ansi;
-use warp_terminal::model::ansi::{
-    Attr, CharsetIndex, ClearMode, CommandFinishedValue, CursorShape, CursorStyle, LineClearMode,
-    Mode, PrecmdValue, PreexecValue, StandardCharset, TabulationClearMode,
-};
-use warp_terminal::model::grid::RespectDisplayedOutput;
-use warp_terminal::model::grid::grid_handler::{
-    FragmentBoundary, GridHandler, Link, PerformResetGridChecks, PossiblePath, TermMode,
-};
-use warp_terminal::model::grid::{Dimensions, GridStorage};
-use warp_terminal::model::image_map::StoredImageMetadata;
-use warp_terminal::model::index::Direction;
-use warp_terminal::model::index::{Point, Side, VisibleRow};
-use warp_terminal::model::iterm_image::ITermImage;
-use warp_terminal::model::kitty::{KittyAction, KittyResponse};
-use warp_terminal::model::secrets::ObfuscateSecrets;
-use warp_terminal::model::secrets::RespectObfuscatedSecrets;
-use warp_terminal::model::selection::{ExpandedSelectionRange, ScrollDelta};
-use warp_terminal::model::selection::{Selection, SelectionRange};
 
 pub struct AltScreen {
     grid_handler: GridHandler,

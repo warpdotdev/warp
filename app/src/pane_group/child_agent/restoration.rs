@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use instant::Instant;
 use warp_errors::report_error;
 use warpui::r#async::Timer;
@@ -25,8 +26,6 @@ use crate::terminal::shared_session::IsSharedSessionCreator;
 use crate::terminal::view::load_ai_conversation::{
     RestoreConversationEntryBehavior, RestoredAIConversation,
 };
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 /// How long to wait before retrying a parent's ancestor-list fetch after a
 /// transient error (network blip, 5xx, 408, 429), so a parent isn't left

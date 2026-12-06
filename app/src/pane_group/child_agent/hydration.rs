@@ -1,3 +1,4 @@
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use session_sharing_protocol::common::SessionId;
 use uuid::Uuid;
 use warp_errors::report_error;
@@ -20,8 +21,6 @@ use crate::terminal::view::{
     CompletedChildPresentation, ConversationAccess, completed_child_conversation_access,
     completed_child_presentation,
 };
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 impl PaneGroup {
     /// Materializes the pane for a placeholder child conversation from its

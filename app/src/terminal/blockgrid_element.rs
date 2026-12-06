@@ -1,4 +1,8 @@
 use pathfinder_geometry::vector::{Vector2F, vec2f};
+use warp_core::ui::appearance::Appearance;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::Dimensions;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warpui::elements::{
     AfterLayoutContext, AppContext, Element, EventContext, LayoutContext, PaintContext, Point,
     SizeConstraint,
@@ -10,10 +14,6 @@ use super::blockgrid_renderer::{BlockGridRenderer, GridRenderParams};
 use crate::settings::EnforceMinimumContrast;
 use crate::terminal::blockgrid_renderer::BlockGridParams;
 use crate::terminal::{SizeInfo, color};
-use warp_core::ui::appearance::Appearance;
-use warp_terminal::model::blockgrid::BlockGrid;
-use warp_terminal::model::grid::Dimensions;
-use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub struct BlockGridElement {
     block_grid: BlockGrid,

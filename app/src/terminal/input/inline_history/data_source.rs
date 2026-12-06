@@ -6,9 +6,13 @@
 //! - Commands are deduplicated, keeping the most recent occurrence
 //! - The result is that current session items appear at the bottom (closer to input)
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local};
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::SessionId;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, EntityId, ModelHandle, SingletonEntity};
 
 use crate::ai::agent::conversation::ConversationStatus;
@@ -21,11 +25,6 @@ use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuClickBehavior, InlineMenuType,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
-use warp_core::SessionId;
-use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 #[derive(Clone, Debug)]
 pub enum AcceptHistoryItem {

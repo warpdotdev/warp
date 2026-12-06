@@ -2,6 +2,7 @@
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_editor::model::CoreEditorModel;
 use warpui::elements::{
@@ -21,7 +22,6 @@ use super::model::{CodeEditorModel, CodeEditorModelEvent};
 use crate::editor::InteractionState;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::view_components::find::FIND_BAR_PADDING;
-use warp_core::ui::icons::Icon;
 
 const NAV_BAR_HEIGHT: f32 = 40.;
 const NAV_BAR_ICON_SIZE: f32 = 16.;

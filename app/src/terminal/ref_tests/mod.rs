@@ -9,15 +9,15 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json as json;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi;
+use warp_terminal::model::grid::{Dimensions, GridStorage};
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warp_terminal::shell::{ShellName, ShellType};
 use warpui::r#async::executor::Background;
 
 use crate::terminal::color::Colors;
 use crate::terminal::model::block::BlockSize;
 use crate::terminal::{BlockPadding, ShellLaunchState, SizeInfo, TerminalModel, color};
-use warp_terminal::model::ansi;
-use warp_terminal::model::grid::{Dimensions, GridStorage};
-use warp_terminal::model::secrets::ObfuscateSecrets;
 
 macro_rules! ref_tests {
     ($($name:ident)*) => {

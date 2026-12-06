@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, DropShadow, Radius,
 };
@@ -22,8 +24,6 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-use warp_search_core::data_source::{Query, QueryFilter};
-use warp_search_core::mixer::SearchMixer;
 
 const MENU_MAX_HEIGHT: f32 = 168.;
 

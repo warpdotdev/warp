@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use ::remote_server::manager::RemoteServerManagerEvent;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::host_id::HostId;
 use warp_util::remote_path::RemotePath;
 
@@ -13,7 +14,6 @@ use crate::code_review::diff_state::{
 };
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::util::git::Commit;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 impl RemoteDiffStateModel {
     fn new_for_test(

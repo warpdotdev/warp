@@ -5,7 +5,11 @@ mod telemetry;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
 use ai::diff_validation::AIRequestedCodeDiff;
+use ai::paths::host_native_absolute_path;
+use ai_types::{AIAgentActionId, AIConversationId};
 use apply_diff_model::ApplyDiffModel;
 use diff_application::DiffApplicationError;
 pub(crate) use diff_application::{FileReadResult, apply_edits};
@@ -21,7 +25,7 @@ pub use telemetry::{
     RequestFileEditsTelemetryEvent,
 };
 use vec1::{Vec1, vec1};
-use warp_core::send_telemetry_from_ctx;
+use warp_core::{safe_warn, send_telemetry_from_ctx};
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
@@ -35,13 +39,6 @@ use crate::ai::blocklist::{BlocklistAIPermissions, RequestedEditResolution};
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::paths::host_native_absolute_path;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use warp_core::safe_warn;
 
 pub struct RequestFileEditsExecutor {
     active_session: ModelHandle<ActiveSession>,

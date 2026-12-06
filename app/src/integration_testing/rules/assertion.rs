@@ -1,3 +1,4 @@
+use cloud_object_models::CloudAIFactModel;
 use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use warpui::integration::{AssertionCallback, AssertionWithDataCallback};
 use warpui::{AppContext, SingletonEntity, async_assert, async_assert_eq};
@@ -5,7 +6,6 @@ use warpui::{AppContext, SingletonEntity, async_assert, async_assert_eq};
 use crate::ai::facts::view::AIFactPage;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::integration_testing::view_getters::workspace_view;
-use cloud_object_models::CloudAIFactModel;
 
 /// Assert that a specific AI fact exists with the given content
 pub fn assert_rule_exists(

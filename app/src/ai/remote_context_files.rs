@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ::remote_server::manager::RemoteServerManager;
 use ::remote_server::proto::{
     FileContextProto, ReadFileContextFile, ReadFileContextRequest, file_context_proto,
 };
@@ -7,8 +8,6 @@ use futures::future::{BoxFuture, FutureExt as _};
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, SingletonEntity};
-
-use ::remote_server::manager::RemoteServerManager;
 
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) const REMOTE_CONTEXT_MAX_FILE_BYTES: u32 = 1024 * 1024;

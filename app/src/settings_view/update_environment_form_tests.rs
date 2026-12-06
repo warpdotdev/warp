@@ -1,6 +1,8 @@
+use cloud_object_models::{BaseImage, GithubRepo};
 use cloud_objects::ids::{ClientId, SyncId};
 use url::Url;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{Empty, MouseStateHandle};
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -26,8 +28,6 @@ use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
-use cloud_object_models::{BaseImage, GithubRepo};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 #[test]
 fn test_parse_repo_input_owner_repo() {

@@ -27,6 +27,7 @@ use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 use warpui::color::ColorU;
@@ -61,7 +62,6 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const POLLING_INTERVAL: Duration = Duration::from_secs(30);
 const RTC_TASK_REFRESH_THROTTLE: Duration = Duration::from_secs(5);

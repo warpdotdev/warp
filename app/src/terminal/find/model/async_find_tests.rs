@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::AbsolutePoint;
+use warp_terminal::model::index::Point;
 use warpui::{App, EntityId};
 
 use super::{
@@ -20,9 +23,6 @@ use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::view_components::find::FindDirection;
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::grid::grid_handler::AbsolutePoint;
-use warp_terminal::model::index::Point;
 
 /// Helper to create an AbsoluteMatch at a given row with default column span.
 fn make_match(row: u64) -> AbsoluteMatch {

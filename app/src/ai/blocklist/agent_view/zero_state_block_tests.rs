@@ -3,6 +3,11 @@ use std::sync::Arc;
 
 use warp_core::command::ExitCode;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
+    PromptMetadata, SSHValue,
+};
 use warpui::r#async::executor::Background;
 
 use super::{
@@ -14,11 +19,6 @@ use crate::terminal::color::{self, Colors};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::session::Session;
 use crate::terminal::model::test_utils::block_size;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, InitShellValue, PreexecValue,
-    PromptMetadata, SSHValue,
-};
 
 fn terminal_with_startup_path(startup_path: Option<&str>) -> TerminalModel {
     TerminalModel::new_for_test(

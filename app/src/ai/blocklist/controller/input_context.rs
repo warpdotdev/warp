@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::document::AIDocumentId;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use ai_types::AIConversationId;
 use chrono::Local;
+use cloud_object_models::CloudAIFactModel;
 use cloud_objects::cloud_object::{
     GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectType,
 };
@@ -11,6 +14,7 @@ use lazy_static::lazy_static;
 use regex::Regex;
 use warp_features::FeatureFlag;
 use warp_graphql::generic_string_object::GenericStringObjectFormat as GraphQLFormat;
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::ai::agent::{
@@ -26,10 +30,6 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::remote_server::codebase_index_model::RemoteCodebaseIndexModel;
 use crate::terminal::TerminalView;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai::document::AIDocumentId;
-use ai_types::AIConversationId;
-use cloud_object_models::CloudAIFactModel;
-use warp_terminal::model::BlockId;
 
 lazy_static! {
     // Regex to match <block:[block_id]> patterns

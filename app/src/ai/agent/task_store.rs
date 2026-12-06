@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use ai::skills::SkillDescriptor;
+use ai_types::TaskId;
 use hashbrown::HashMap;
 use indexmap::IndexMap;
 use warp_multi_agent_api as api;
@@ -9,8 +11,6 @@ use super::task::Task;
 use super::task::helper::{MessageExt, ToolCallExt};
 use super::{AIAgentExchange, AIAgentExchangeId, AIAgentOutputMessageType, MessageId};
 use crate::ai::agent::{AIAgentContext, AIAgentInput};
-use ai::skills::SkillDescriptor;
-use ai_types::TaskId;
 #[derive(Debug, Clone)]
 struct ExchangeRef {
     task_id: TaskId,
@@ -456,8 +456,9 @@ impl TaskStore {
 
 #[cfg(test)]
 mod testing {
-    use super::TaskStore;
     use ai_types::TaskId;
+
+    use super::TaskStore;
 
     impl TaskStore {
         pub fn contains(&self, task_id: &TaskId) -> bool {

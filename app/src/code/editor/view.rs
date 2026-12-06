@@ -14,6 +14,7 @@ use string_offset::CharOffset;
 use vec1::{Vec1, vec1};
 use vim::vim::{Direction, InsertPosition, VimMode, VimModel, VimState, VimSubscriber};
 use warp_core::platform::SessionPlatform;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::{
     Buffer, BufferEditAction, EditOrigin, InitialBufferState, ToBufferCharOffset as _,
     ToBufferPoint,
@@ -31,6 +32,7 @@ use warp_editor::render::model::{
     ExpansionType, LineCount, ParagraphStyles, RichTextStyles,
 };
 use warp_editor::search::{MATCH_FILL, SELECTED_MATCH_FILL, SearchEvent, Searcher};
+use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::elements::new_scrollable::{
@@ -77,8 +79,6 @@ use crate::editor::InteractionState;
 use crate::notebooks::editor::rich_text_styles;
 use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, FontSettings};
 use crate::view_components::find::FindDirection;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 mod actions;
 pub(super) use actions::CodeEditorViewAction;

@@ -2,12 +2,14 @@
 // app/src/ai/request_usage_model duplicates much of this logic.
 use std::sync::Arc;
 
+use ai_types::WarpAiExecutionContext;
 use anyhow::Result;
 use chrono::{OutOfRangeError, Utc};
 use cloud_objects::ids::ServerId;
 use futures::stream::AbortHandle;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::user_preferences::GetUserPreferences as _;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::utils::{FormattedTranscriptMessage, TranscriptPart, markdown_segments_from_text};
@@ -17,8 +19,6 @@ use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::AIClient;
 use crate::server::telemetry::{TelemetryEvent, WarpAIRequestResult};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::WarpAiExecutionContext;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// The key for the corresponding entry in UserDefaults.
 /// Not wiring through Settings for now since this data is only needed by the panel view.

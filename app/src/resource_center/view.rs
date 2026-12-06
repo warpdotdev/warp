@@ -1,5 +1,7 @@
 use vec1::{Vec1, vec1};
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::AnimatedButtonOptions;
+use warp_core::ui::icons;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Icon,
@@ -27,8 +29,6 @@ use crate::ui_components::buttons::icon_button;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 use crate::util::links;
 use crate::workspace::{PANEL_HEADER_HEIGHT, WorkspaceAction};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
 
 // Footer icons
 const DOCS_SVG_PATH: &str = "bundled/svg/gitbook-logo.svg";

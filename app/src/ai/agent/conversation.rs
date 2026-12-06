@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::document::AIDocumentId;
-use ai::skills::SkillPathOrigin;
-use ai_types::AIConversationId;
+use ai::skills::{SkillDescriptor, SkillPathOrigin};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
 use cloud_object_models::{NotebookId, UserProfileWithUID};
@@ -28,6 +28,7 @@ use warp_features::FeatureFlag;
 use warp_multi_agent_api::response_event::stream_finished;
 use warp_multi_agent_api::response_event::stream_finished::TokenUsage;
 use warp_multi_agent_api::{self as api};
+use warp_terminal::model::BlockId;
 use warpui::color::ColorU;
 use warpui::{AppContext, EntityId, ModelContext, SingletonEntity};
 
@@ -78,11 +79,6 @@ use crate::terminal::model::block::{
     AgentInteractionMetadata, AgentViewVisibility, SerializedAIMetadata, SerializedBlock,
 };
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
-use ai::skills::SkillDescriptor;
-use ai_types::AIAgentActionId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use warp_terminal::model::BlockId;
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

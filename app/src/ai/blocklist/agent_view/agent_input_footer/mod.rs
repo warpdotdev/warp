@@ -40,6 +40,7 @@ use warp_core::ui::theme::{AnsiColorIdentifier, Fill};
 use warp_errors::report_error;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 #[cfg(not(target_family = "wasm"))]
 use warp_terminal::shell::ShellLaunchData;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -121,7 +122,6 @@ use crate::workspace::WorkspaceAction;
 use crate::workspace::view::TOGGLE_PROJECT_EXPLORER_BINDING_NAME;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::ChargeUnit;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const ENABLE_NLD_TOOLTIP: &str = "Enable terminal command autodetection";
 const DISABLE_NLD_TOOLTIP: &str = "Disable terminal command autodetection";

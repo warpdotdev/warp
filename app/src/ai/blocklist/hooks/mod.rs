@@ -35,6 +35,7 @@ use ai::hooks::{
     HookRegistry, HookRunner, HookSurface, HookTurnId, MergedEffects, RegistrySnapshot,
     RunMetadata,
 };
+use ai_types::{AIAgentActionId, AIConversationId};
 #[cfg(feature = "local_tty")]
 use futures::FutureExt as _;
 #[cfg(feature = "local_tty")]
@@ -59,8 +60,6 @@ use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 use crate::process_environment::InitialProcessEnvironment;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_shell::LocalShellState;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 
 /// Which kind of headless run this process is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

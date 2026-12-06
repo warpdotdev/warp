@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::convert::ConvertToAPITypeError;
 use futures_util::StreamExt;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
@@ -12,7 +13,6 @@ use crate::ai::blocklist::video_recording_enabled;
 use crate::server::server_api::{AIApiError, ServerApi};
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::SessionType;
-use ai::agent::convert::ConvertToAPITypeError;
 
 pub async fn generate_multi_agent_output(
     server_api: Arc<ServerApi>,

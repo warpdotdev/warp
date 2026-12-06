@@ -4,6 +4,8 @@ use cloud_object_models::{CloudEnvVarCollection, CloudFolder, CloudNotebook, Clo
 use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
 use cloud_objects::ids::{ObjectUid, ServerId, SyncId};
 use warp_errors::report_error;
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
 use super::env_var_collection_search_item::EnvVarCollectionSearchItem;
@@ -17,9 +19,6 @@ use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 /// The Warp Drive spaces a window can see: its team, plus the user's personal and
 /// shared-with-me objects.
@@ -663,6 +662,9 @@ mod full_text_searcher {
     use fuzzy_match::FuzzyMatchResult;
     use itertools::Itertools;
     use warp_search_core::define_search_schema;
+    use warp_search_core::searcher::{
+        AsyncSearcher, DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR,
+    };
     use warpui::r#async::executor::Background;
     use warpui::{AppContext, SingletonEntity};
 
@@ -678,9 +680,6 @@ mod full_text_searcher {
     use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionResult;
     use crate::search::notebooks::fuzzy_match::FuzzyMatchNotebookResult;
     use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-    use warp_search_core::searcher::{
-        AsyncSearcher, DEFAULT_MEMORY_BUDGET, SCORE_CONVERSION_FACTOR,
-    };
 
     /// Memory budget for the search index of warp drive.
     /// Warp could potentially have a lot of objects, so we increase it from the default of 50MB to 100MB

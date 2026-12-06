@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
@@ -13,8 +14,6 @@ use crate::ai::blocklist::orchestration_event_streamer::{
     register_agent_event_consumer, unregister_agent_event_consumer,
 };
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 /// Contains the handles needed to track an active agent view.
 struct ActiveAgentViewHandles {

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use vec1::vec1;
 use warp_errors::report_error;
 use warp_managed_secrets::client::{IdentityTokenOptions, TaskIdentityToken};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::Timer;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
@@ -17,7 +18,6 @@ use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::workspaces::user_workspaces::{
     GeminiEnterpriseBackgroundHost, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const GEAP_IDENTITY_TOKEN_DURATION: Duration = Duration::from_secs(60 * 60);
 

@@ -3,6 +3,7 @@ use pathfinder_color::ColorU;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, CacheOption, Clipped, Container, CornerRadius, DEFAULT_UI_LINE_HEIGHT_RATIO, Element,
     FormattedTextElement, Hoverable, Image, ParentElement, Radius, Wrap, WrapFill,
@@ -15,7 +16,6 @@ use warpui::{AppContext, SingletonEntity};
 use crate::ai::blocklist::agent_view::shortcuts::render_keystroke_with_color_overrides;
 use crate::terminal;
 use crate::terminal::input::message_bar::{ChipHorizontalAlignment, Message, MessageItem};
-use warp_core::ui::theme::color::internal_colors;
 
 pub fn standard_message_bar_height(app: &AppContext) -> f32 {
     let appearance = Appearance::as_ref(app);

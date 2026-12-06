@@ -3,6 +3,8 @@ use markdown_parser::{
 };
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::phenomenon::PhenomenonStyle;
 use warpui::assets::asset_cache::AssetSource;
@@ -19,8 +21,6 @@ use warpui::{
 };
 
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const MODAL_WIDTH: f32 = 420.;
 const HERO_HEIGHT: f32 = 92.;

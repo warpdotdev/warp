@@ -1,6 +1,8 @@
 use pathfinder_geometry::rect::RectF;
 use regex::Regex;
 use settings::Setting as _;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::TermMode;
 use warp_util::path::user_friendly_path;
 use warpui::integration::{AssertionCallback, AssertionOutcome};
 use warpui::units::Lines;
@@ -19,8 +21,6 @@ use crate::terminal::model::blocks::BlockFilter;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::view::TerminalViewState;
 use crate::workspace::{ActiveSession, Workspace};
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::grid::grid_handler::TermMode;
 
 lazy_static::lazy_static! {
     /// When a python interpreter is ready for user input,

@@ -37,16 +37,12 @@ mod windows_only {
     pub(super) const WINDOWS_BUTTON_PADDING_HORIZONTAL: f32 = 12.;
 }
 
+#[cfg(target_os = "windows")]
+use warp_core::ui::icons::Icon as IconComponent;
+use warp_core::ui::theme::WarpTheme;
 #[cfg(not(target_os = "windows"))]
 use warpui::elements::Empty;
 use warpui::elements::MouseStateHandle;
-use warpui::platform::FullscreenState;
-use warpui::{AppContext, Element, WindowId};
-#[cfg(target_os = "windows")]
-use windows_only::*;
-
-#[cfg(target_os = "windows")]
-use warp_core::ui::icons::Icon as IconComponent;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, Flex, Hoverable, Icon,
@@ -57,8 +53,10 @@ use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, Hoverable,
     OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Rect, Stack,
 };
-
-use warp_core::ui::theme::WarpTheme;
+use warpui::platform::FullscreenState;
+use warpui::{AppContext, Element, WindowId};
+#[cfg(target_os = "windows")]
+use windows_only::*;
 
 #[cfg(any(target_os = "windows", any(target_os = "linux", target_os = "freebsd")))]
 const BUTTON_ICON_SIZE: f32 = 22.;

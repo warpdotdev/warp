@@ -4,6 +4,10 @@ use std::sync::LazyLock;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_search_core::data_source::QueryFilter;
+use warp_search_core::item::SearchItemDetail;
+use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use warpui::elements::{
     Border, ChildAnchor, Clipped, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
     Container, CornerRadius, CrossAxisAlignment, DispatchEventResult, DropShadow, EventHandler,
@@ -28,10 +32,6 @@ use crate::terminal::input::slash_commands::{
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::item::SearchItemDetail;
-use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer, SearchMixerEvent};
-use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 const MENU_WIDTH: f32 = 320.;
 

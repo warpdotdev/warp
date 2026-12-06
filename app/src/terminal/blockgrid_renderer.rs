@@ -2,6 +2,14 @@ use std::collections::HashMap;
 use std::ops::{Neg, RangeInclusive};
 
 use pathfinder_color::ColorU;
+use warp_core::ui::theme::WarpTheme;
+use warp_terminal::model::ansi::{CursorShape, CursorStyle};
+use warp_terminal::model::blockgrid::{BlockGrid, CursorDisplayPoint};
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::grid::grid_handler::Link;
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::{ObfuscateSecrets, SecretHandle};
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::{Vector2F, vec2f};
@@ -10,15 +18,6 @@ use warpui::{AppContext, Element, EntityId, PaintContext};
 use crate::settings::EnforceMinimumContrast;
 use crate::terminal::grid_renderer::{CellGlyphCache, render_cursor, render_grid};
 use crate::terminal::{SizeInfo, color};
-use warp_core::ui::theme::WarpTheme;
-use warp_terminal::model::ansi::{CursorShape, CursorStyle};
-use warp_terminal::model::blockgrid::{BlockGrid, CursorDisplayPoint};
-use warp_terminal::model::grid::RespectDisplayedOutput;
-use warp_terminal::model::grid::grid_handler::Link;
-use warp_terminal::model::image_map::StoredImageMetadata;
-use warp_terminal::model::index::Point;
-use warp_terminal::model::secrets::ObfuscateSecrets;
-use warp_terminal::model::secrets::SecretHandle;
 
 pub struct GridRenderParams {
     pub warp_theme: WarpTheme,

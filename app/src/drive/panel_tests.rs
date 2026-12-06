@@ -1,4 +1,5 @@
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 use warpui::platform::WindowStyle;
 
@@ -21,7 +22,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{ASSETS, ObjectActions};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);

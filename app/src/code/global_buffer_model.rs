@@ -21,13 +21,13 @@ use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
 use warp_util::file::{FileId, FileLoadError, FileSaveError};
 use warp_util::host_id::HostId;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle};
 
 use super::buffer_location::SyncClock;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

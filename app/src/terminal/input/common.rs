@@ -3,6 +3,8 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::vec2f;
 use vim::vim::{VimMode, VimState};
 use warp_completer::completer::Description;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     AnchorPair, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -24,8 +26,6 @@ use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPosit
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 /// Whether the terminal input message bar should be shown.
 ///

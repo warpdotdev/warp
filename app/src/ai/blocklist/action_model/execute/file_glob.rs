@@ -13,7 +13,7 @@ use futures::future::BoxFuture;
 use itertools::Itertools;
 use warp_core::send_telemetry_from_app_ctx;
 use warp_features::FeatureFlag;
-use warp_terminal::shell::{ShellLaunchData, ShellType};
+use warp_terminal::shell::{ShellLaunchData, ShellType, shell_quote_arg};
 use warpui::r#async::FutureExt as AsyncFutureExt;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
@@ -23,7 +23,6 @@ use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::workspaces::user_workspaces::TeamContext;
-use warp_terminal::shell::shell_quote_arg;
 
 const FILE_GLOB_TIMEOUT: Duration = Duration::from_secs(10);
 

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use warp_core::SessionId;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, EntityId, SingletonEntity};
 
@@ -9,7 +10,6 @@ use crate::ai::blocklist::{BlocklistAIHistoryModel, InputConfig};
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::settings::AISettings;
 use crate::suggestions::ignored_suggestions_model::{IgnoredSuggestionsModel, SuggestionType};
-use warp_core::SessionId;
 
 /// Controls which item types are included in up-arrow history results.
 #[derive(Copy, Clone, Debug)]

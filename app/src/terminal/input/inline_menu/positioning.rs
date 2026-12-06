@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::units::{IntoPixels, Pixels};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
@@ -16,7 +17,6 @@ use crate::terminal::input::inline_menu::view::QUERY_RESULT_RENDERER_STYLES;
 use crate::terminal::input::message_bar::common::standard_message_bar_height;
 use crate::terminal::input::suggestions_mode_model::InputSuggestionsModeModel;
 use crate::terminal::{SizeInfo, element_size_at_last_frame};
-use warp_core::ui::appearance::Appearance;
 
 const DEFAULT_VISIBLE_RESULT_COUNT: f32 = 9.;
 const MIN_VISIBLE_RESULT_COUNT: f32 = 3.;

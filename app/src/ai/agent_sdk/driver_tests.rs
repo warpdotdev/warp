@@ -1,4 +1,3 @@
-use cloud_object_models::{GithubRepo, SourceRepo};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -7,11 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
 use ai::hooks::test_util::{LatencyRunner, ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{HookBoundary, HookRegistry};
-use ai::skills::{SkillReference, SkillScope};
+use ai::llm_id::LLMId;
+use ai::skills::{SkillDescriptor, SkillReference, SkillScope};
+use ai_types::{AIConversationId, AmbientAgentTaskId, TaskId};
 use chrono::Local;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{CodeForge, GithubRepo, SourceRepo};
 use command::blocking::Command as ProcessCommand;
 use futures::channel::oneshot;
 use futures::executor::block_on;
@@ -77,13 +79,6 @@ use crate::terminal::cli_agent_sessions::{
 use crate::test_util::assert_eventually;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspace::view::tests::initialize_app as initialize_workspace_test_app;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::UploadArtifactResult;
-use ai::llm_id::LLMId;
-use ai::skills::SkillDescriptor;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 
 #[test]

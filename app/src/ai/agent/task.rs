@@ -3,6 +3,7 @@ pub mod transaction;
 
 use std::collections::{HashMap, HashSet};
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::skills::SkillPathOrigin;
 use ai_types::TaskId;
 use anyhow::Context as _;
@@ -15,6 +16,7 @@ use warp_errors::report_error;
 use warp_multi_agent_api::message::Message;
 use warp_multi_agent_api::message::tool_call::subagent::Metadata;
 use warp_multi_agent_api::{self as api};
+use warp_terminal::model::BlockId;
 
 use super::api::convert_conversation::convert_tool_call_result_to_input;
 use super::api::{
@@ -28,9 +30,6 @@ use super::{
     Shared,
 };
 use crate::AIAgentTodoList;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use warp_terminal::model::BlockId;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateTaskError {

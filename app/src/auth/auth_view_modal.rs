@@ -9,6 +9,7 @@ use warp_core::{safe_anyhow, safe_error};
 use warp_errors::{ErrorExt, report_error};
 use warp_features::FeatureFlag;
 use warp_server_auth::credentials::RefreshToken;
+use warp_server_auth::user_uid::UserUid;
 use warp_server_client::auth::UserAuthenticationError;
 use warpui::actions::StandardAction;
 use warpui::elements::{
@@ -29,7 +30,6 @@ use crate::auth::auth_view_body::AuthViewBody;
 use crate::modal::Modal;
 use crate::root_view::unthemed_window_border;
 use crate::util::bindings::CustomAction;
-use warp_server_auth::user_uid::UserUid;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

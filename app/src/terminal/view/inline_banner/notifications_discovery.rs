@@ -1,4 +1,5 @@
 use serde::Serialize;
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 use warpui::notification::RequestPermissionsOutcome;
@@ -9,7 +10,6 @@ use super::{
 };
 use crate::terminal::session_settings::NotificationsMode;
 use crate::terminal::view::{InlineBannerId, NotificationsTrigger, TerminalAction};
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub enum NotificationsDiscoveryBannerAction {

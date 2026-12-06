@@ -9,6 +9,8 @@ use futures_lite::FutureExt;
 use fuzzy_match::FuzzyMatchResult;
 use instant::Instant;
 use itertools::Itertools;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 use warp_util::path::CleanPathResult;
 use warpui::{AppContext, Entity, SingletonEntity};
 use warpui_core::r#async::BoxFuture;
@@ -18,8 +20,6 @@ use crate::code::opened_files::{OpenedFilesInRepo, OpenedFilesModel};
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::files::model::FileSearchModel;
 use crate::search::files::search_item::FileSearchResult;
-use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
-use warp_search_core::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 
 const MAX_RESULTS: usize = 100;
 

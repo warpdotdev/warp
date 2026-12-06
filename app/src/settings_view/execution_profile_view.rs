@@ -1,6 +1,11 @@
 use std::path::PathBuf;
 
+use cloud_object_models::{
+    ActionPermission, AskUserQuestionPermission, RunAgentsPermission, WriteToPtyPermission,
+};
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize,
@@ -22,11 +27,6 @@ use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::settings::AISettings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 use crate::{TemplatableMCPServerManager, UserWorkspaces};
-use cloud_object_models::{
-    ActionPermission, AskUserQuestionPermission, RunAgentsPermission, WriteToPtyPermission,
-};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 #[derive(Debug, Clone)]
 pub enum ExecutionProfileViewAction {

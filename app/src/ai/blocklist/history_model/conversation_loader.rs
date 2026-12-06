@@ -5,9 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use itertools::Itertools as _;
-use persistence::model::AgentConversationRecord;
+use persistence::model::{
+    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
+};
 use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
@@ -27,8 +30,6 @@ use crate::persistence::agent::read_agent_conversation_by_id;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::terminal::model::block::SerializedBlock;
-use ai_types::AIConversationId;
-use persistence::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
 
 /// A conversation transcript from a CLI agent harness (e.g. Claude Code).
 #[derive(Debug, Clone)]

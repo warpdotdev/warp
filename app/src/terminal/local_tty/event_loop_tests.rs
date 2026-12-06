@@ -12,7 +12,6 @@ use warp_terminal::local_tty::event_loop::{EventLoop, PTY_TOKEN, SIGNALS_TOKEN};
 use warp_terminal::local_tty::{ChildEvent, EventedPty, EventedReadWrite, mio_channel};
 use warp_terminal::writeable_pty::Message;
 
-use super::*;
 use crate::terminal::TerminalModel;
 
 struct TestPty {

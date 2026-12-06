@@ -7,14 +7,14 @@ use session_sharing_protocol::common::{
 };
 use warp_core::command::ExitCode;
 use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::ansi::{
+    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
+};
 use warpui::App;
 
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::shared_session::presence_manager::{PRESET_COLORS, PresenceManager};
-use warp_terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
-};
 
 fn viewer_with_uid(uid: &str, is_present: bool) -> Viewer {
     Viewer {

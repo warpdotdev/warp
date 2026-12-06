@@ -5,7 +5,7 @@ use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, Owner};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ServerId, SyncId};
 use pathfinder_geometry::vector::{Vector2F, vec2f};
-use secret_redaction::SecretLevel;
+use secret_redaction::{SecretLevel, find_secrets_in_text_with_levels};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
@@ -58,7 +58,6 @@ use crate::view_components::alert::AlertConfig;
 use crate::view_components::{Alert, DismissibleToast, ToastType};
 use crate::workspace::ToastStack;
 use crate::{Appearance, TelemetryEvent};
-use secret_redaction::find_secrets_in_text_with_levels;
 // Universal
 pub(super) const CORE_HORIZONATAL_MARGIN: f32 = 24.;
 pub(super) const CORE_MAX_WIDTH: f32 = 800.;

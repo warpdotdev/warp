@@ -22,8 +22,9 @@ use uuid::Uuid;
 use warp_core::SessionId;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warp_terminal::SizeInfo;
+use warp_terminal::event::ExitReason;
 use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::local_tty::event_loop::EventLoop;
 use warp_terminal::local_tty::shell::{ShellStarter, ShellStarterSource};
@@ -33,6 +34,8 @@ use warp_terminal::local_tty::terminal_attributes::Event as TerminalAttributesPo
 #[cfg(unix)]
 use warp_terminal::local_tty::terminal_attributes::TerminalAttributesPoller;
 use warp_terminal::local_tty::{Pty, PtyOptions, mio_channel, recorder};
+#[cfg(unix)]
+use warp_terminal::model::BlockIndex;
 use warp_terminal::shell::ShellName;
 use warp_terminal::writeable_pty::Message;
 use warpui::r#async::Timer;
@@ -72,10 +75,6 @@ use crate::terminal::{
     PTY_READS_BROADCAST_CHANNEL_SIZE, ShellLaunchState, TerminalManager as TerminalManagerTrait,
     TerminalModel, terminal_manager,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_terminal::event::ExitReason;
-#[cfg(unix)]
-use warp_terminal::model::BlockIndex;
 
 type PtyController = writeable_pty::PtyController<mio_channel::Sender<Message>>;
 type RemoteServerController =

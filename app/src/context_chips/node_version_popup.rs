@@ -1,6 +1,8 @@
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Dismiss, DropShadow, Flex, MainAxisAlignment, MainAxisSize,
@@ -16,8 +18,6 @@ use warpui::{
 use crate::menu::{self, Event as MenuEvent, Menu, MenuItemFields};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
-use warp_core::ui::icons;
-use warp_core::ui::theme::color::internal_colors;
 
 const MENU_WIDTH: f32 = 300.0;
 const MENU_MAX_HEIGHT: f32 = 260.0;

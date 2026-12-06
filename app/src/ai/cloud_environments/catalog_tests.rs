@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use chrono::{Duration, Utc};
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel};
 use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions};
 use cloud_objects::ids::{ClientId, SyncId};
 use warpui::{App, SingletonEntity as _};
@@ -9,7 +10,6 @@ use warpui::{App, SingletonEntity as _};
 use super::*;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::test_util::settings::initialize_settings_for_tests;
-use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel};
 
 fn environment(sync_id: SyncId, name: &str) -> CloudAmbientAgentEnvironment {
     let environment = AmbientAgentEnvironment::new(

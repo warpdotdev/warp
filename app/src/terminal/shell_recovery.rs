@@ -2,13 +2,12 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use ai_types::AIAgentActionId;
 use chrono::{DateTime, Local};
 use instant::Instant;
 use uuid::Uuid;
-use warp_terminal::event::ObservedExitStatus;
-
-use ai_types::AIAgentActionId;
 use warp_core::SessionId;
+use warp_terminal::event::ObservedExitStatus;
 use warp_terminal::model::BlockId;
 
 #[derive(Clone)]

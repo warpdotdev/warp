@@ -13,6 +13,7 @@ use warp_core::ui::Icon;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::agent::conversation::AIConversation;
@@ -24,7 +25,6 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 #[cfg(feature = "agent_mode_evals")]
 use crate::workspaces::user_workspaces::ResolvedTeamScope;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces, UserWorkspacesEvent};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Checks if a user's' API key is being used for the given provider.
 /// Returns `true` if BYO API key is enabled and a key exists for the provider.

@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ChildView, Container, CornerRadius, Dismiss, Empty, Flex, ParentElement, Radius, Text,
@@ -10,7 +11,6 @@ use warpui::{
 
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::view_components::action_button::{ActionButton, DangerPrimaryTheme, NakedTheme};
-use warp_core::ui::appearance::Appearance;
 
 const DIALOG_WIDTH: f32 = 450.;
 

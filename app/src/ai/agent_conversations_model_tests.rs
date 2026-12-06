@@ -13,6 +13,7 @@ use persistence::model::{AgentConversationData, ChargedUsageTotals, Conversation
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
@@ -44,7 +45,6 @@ use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Creates a test task with specified creator UID and updated_at time
 fn create_test_task(

@@ -1,3 +1,4 @@
+use input_classifier::InputType;
 use pathfinder_geometry::vector::Vector2F;
 use warpui::SingletonEntity;
 use warpui::integration::TestStep;
@@ -18,7 +19,6 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::input::models::InlineModelSelectorTab;
 use crate::terminal::view::TerminalAction;
-use input_classifier::InputType;
 
 /// Opens the CLI-agent Rich Input for the terminal view at `tab_index`.
 pub fn open_cli_agent_rich_input(tab_index: usize) -> TestStep {

@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 
 use ai::api_keys::{ApiKeyManager, CustomEndpointParams, CustomEndpointSchema};
+use ai_types::AIConversationId;
+use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
 use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use super::{
@@ -17,9 +20,6 @@ use crate::network::NetworkStatus;
 use crate::server::server_api::ServerApiProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn restored_conversation(conversation_data: Option<AgentConversationData>) -> AIConversation {
     AIConversation::new_restored(

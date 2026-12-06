@@ -1,8 +1,13 @@
 use std::sync::Arc;
 
+use ::remote_server::manager::RemoteServerManager;
 use async_channel::Receiver;
+use warp_core::SessionId;
 use warp_features::FeatureFlag;
-use warp_terminal::event::{ExecutedExecutorCommandEvent, ObservedExitStatus};
+use warp_terminal::event::{ExecutedExecutorCommandEvent, ExitReason, ObservedExitStatus};
+use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::model::{BlockId, ansi};
 use warp_terminal::shell::ShellType;
 use warp_terminal::{ClipboardType, ImageProtocol};
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
@@ -17,13 +22,6 @@ use crate::terminal::event::{
     TerminalMode,
 };
 use crate::terminal::model::session::Sessions;
-use ::remote_server::manager::RemoteServerManager;
-use warp_core::SessionId;
-use warp_terminal::event::ExitReason;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::ansi;
-use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
-use warp_terminal::model::completions::ShellCompletion;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SshRemoteServerSupport {
     Enabled,

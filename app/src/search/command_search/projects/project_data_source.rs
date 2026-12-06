@@ -1,12 +1,12 @@
 use fuzzy_match::match_indices_case_insensitive;
 use itertools::Itertools;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::ProjectSearchItem;
 use crate::projects::ProjectManagementModel;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 /// Manages querying projects for Command Search (existing, user-added projects only).
 pub struct ProjectDataSource {

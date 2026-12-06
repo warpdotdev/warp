@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::r#async::Timer;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Flex, MouseStateHandle, ParentElement, Text,
@@ -14,7 +15,6 @@ use warpui::{
 };
 
 use crate::modal::Modal;
-use warp_core::ui::theme::color::internal_colors;
 
 pub const MODAL_WIDTH: f32 = 400.;
 pub const MODAL_PADDING: f32 = 24.;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, Owner};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, ServerId, SyncId};
@@ -66,7 +67,6 @@ use crate::view_components::{
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 mod new_environment_button;
 use new_environment_button::NewEnvironmentButtonView;

@@ -8,6 +8,9 @@
 //! so the user can pick up items captured since the pane was opened. The
 //! pane header also exposes a refresh icon that reloads the snapshot in
 //! place.
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_server_client::network_logging::NetworkLogModel;
@@ -27,9 +30,6 @@ use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view::{self, HeaderContent, StandardHeader, StandardHeaderOptions};
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent, PaneHeaderAction};
 use crate::ui_components::buttons::icon_button_with_color;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Header text for the network log pane.
 pub const NETWORK_LOG_HEADER_TEXT: &str = "Network log";

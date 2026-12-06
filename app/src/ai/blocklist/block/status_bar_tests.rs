@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ai_types::AIConversationId;
 use warp_features::FeatureFlag;
 use warpui::{App, EntityId, SingletonEntity};
 
@@ -13,7 +14,6 @@ use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-use ai_types::AIConversationId;
 
 #[test]
 fn inactive_exchange_updates_do_not_close_summarization_dialog() {

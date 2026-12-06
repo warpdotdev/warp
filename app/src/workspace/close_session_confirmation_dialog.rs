@@ -1,4 +1,5 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -17,7 +18,6 @@ use warpui::{
 use crate::pane_group::PaneId;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::workspace::TabMovement;
-use warp_core::ui::appearance::Appearance;
 
 #[allow(clippy::enum_variant_names)]
 #[derive(Copy, Clone)]

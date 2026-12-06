@@ -1,3 +1,4 @@
+use cloud_object_models::AIMemory;
 use cloud_objects::cloud_object::Revision;
 use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use warp_core::ui::appearance::Appearance;
@@ -26,7 +27,6 @@ use crate::editor::{
 use crate::network::NetworkStatus;
 use crate::ui_components::buttons::icon_button;
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme, PrimaryTheme};
-use cloud_object_models::AIMemory;
 
 const RULE_NAME_PLACEHOLDER_TEXT: &str = "e.g. Rust rules";
 const RULE_DESCRIPTION_PLACEHOLDER_TEXT: &str = "e.g. Never use unwrap in Rust";

@@ -1,5 +1,6 @@
-use super::*;
 use persistence::model::{AgentConversation, AgentConversationRecord};
+
+use super::*;
 
 fn persisted_conversation(conversation_id: AIConversationId) -> AgentConversation {
     let task_id = format!("task-{conversation_id}");

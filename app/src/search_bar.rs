@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Border, ChildView, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, EventHandler, Flex, Icon, ParentElement, Radius, Shrinkable,
@@ -6,7 +7,6 @@ use warpui::ui_components::components::{Coords, UiComponentStyles};
 use warpui::{Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
 
 use crate::editor::EditorView;
-use warp_core::ui::appearance::Appearance;
 
 const SEARCH_ICON_PATH: &str = "bundled/svg/search.svg";
 const ICON_SIZE: f32 = 12.;

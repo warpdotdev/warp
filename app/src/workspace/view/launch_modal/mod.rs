@@ -9,7 +9,9 @@ use markdown_parser::{FormattedText, FormattedTextLine, parse_markdown};
 pub use oz_launch::OzLaunchSlide;
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{
     Align, Border, CacheOption, ChildAnchor, Clipped, ConstrainedBox, Container, CornerRadius,
@@ -30,8 +32,6 @@ use warpui::{
 use crate::settings::PrivacySettings;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
 use crate::workspace::view::launch_modal::cta_button::{CTAButton, CTAButtonAction};
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 pub fn init<S: Slide>(app: &mut AppContext) {
     use warpui::keymap::macros::*;

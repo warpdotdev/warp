@@ -1,5 +1,7 @@
+use cloud_object_models::{CloudTemplatableMCPServer, MCPServerState};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::AnsiColorIdentifier;
@@ -26,9 +28,6 @@ use crate::settings_view::mcp_servers::{ServerCardItemId, style};
 use crate::ui_components::avatar::{Avatar, AvatarContent, StatusElementTypes};
 use crate::ui_components::buttons::icon_button;
 use crate::ui_components::red_notification_dot::RedNotificationDot;
-use cloud_object_models::CloudTemplatableMCPServer;
-use cloud_object_models::MCPServerState;
-use warp_core::ui::appearance::Appearance;
 
 /// A chip displayed inline with the server card title, optionally with a leading icon.
 #[derive(Debug, Clone)]

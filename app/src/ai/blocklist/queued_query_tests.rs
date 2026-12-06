@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use ai::hooks::test_util::{test_binding_id, test_source_id};
 use ai::hooks::{FollowUpChainId, PromptProvenance};
+use ai_types::AIConversationId;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 use warpui::{App, SingletonEntity};
 
@@ -18,7 +19,6 @@ use super::{
 use crate::ai::agent::ImageContext;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, PendingAttachment};
 use crate::test_util::settings::initialize_history_persistence_for_tests;
-use ai_types::AIConversationId;
 
 /// Helper to drive the singleton `QueuedQueryModel` (plus its required `BlocklistAIHistoryModel`
 /// singleton) inside a test app and capture emitted events.

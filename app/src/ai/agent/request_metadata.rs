@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
+use persistence::model::ChargedUsageTotals;
 use warp_multi_agent_api as api;
 
 use super::api::convert_conversation::proto_timestamp_to_local_datetime;
-use persistence::model::ChargedUsageTotals;
 
 /// How a model's inference was paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

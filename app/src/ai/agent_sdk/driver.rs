@@ -17,6 +17,7 @@ use anyhow::{Context as _, anyhow};
 use chrono::{DateTime, Utc};
 use cloud_object_models::{CloudAmbientAgentEnvironment, HarnessModelConfig};
 use cloud_objects::ids::{ServerId, SyncId};
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::{self, Either, FusedFuture};
@@ -35,7 +36,9 @@ use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
@@ -102,9 +105,6 @@ use crate::terminal::cli_agent_sessions::{
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
-use computer_use::RecordingFinalizeReason as FinalizeReason;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_terminal::model::BlockId;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

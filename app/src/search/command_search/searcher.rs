@@ -1,9 +1,9 @@
 use cloud_object_models::CloudEnvVarCollection;
+use cloud_objects::ids::SyncId;
+use warp_search_core::mixer::SearchMixer;
 
 use crate::terminal::history::LinkedWorkflowData;
 use crate::workflows::{WorkflowSource, WorkflowType};
-use cloud_objects::ids::SyncId;
-use warp_search_core::mixer::SearchMixer;
 
 pub type CommandSearchMixer = SearchMixer<CommandSearchItemAction>;
 

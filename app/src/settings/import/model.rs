@@ -3,6 +3,9 @@ use std::collections::HashMap;
 use serde::Serialize;
 use strum::IntoEnumIterator;
 use strum_macros::{EnumDiscriminants, EnumIter};
+use warp_core::interval_timer::IntervalTimer;
+#[cfg(target_os = "macos")]
+use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
@@ -12,9 +15,6 @@ use super::config::{SettingType, ThemeType};
 #[cfg(target_os = "macos")]
 use crate::TelemetryEvent;
 use crate::settings::import::config::{Config, ConfigError};
-use warp_core::interval_timer::IntervalTimer;
-#[cfg(target_os = "macos")]
-use warp_core::send_telemetry_from_ctx;
 
 #[derive(Clone, Copy, Debug, EnumDiscriminants, Eq, Hash, PartialEq)]
 #[strum_discriminants(derive(EnumIter, Hash, Serialize))]

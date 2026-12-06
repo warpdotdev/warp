@@ -6,6 +6,8 @@ use warp_core::send_telemetry_from_ctx;
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DropShadow, Flex, FormattedTextElement, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -21,8 +23,6 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 use crate::settings_view::SettingsSection;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::ui::theme::color::internal_colors;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const MODAL_WIDTH: f32 = 480.;
 const CORNER_RADIUS: f32 = 12.;

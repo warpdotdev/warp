@@ -1,13 +1,13 @@
 use std::collections::HashSet;
 
 use fuzzy_match::FuzzyMatchResult;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, SingletonEntity};
 
 use super::search_item::CommandSearchItem;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::terminal::History;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 const MAX_RESULTS: usize = 50;
 

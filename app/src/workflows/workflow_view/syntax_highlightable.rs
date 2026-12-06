@@ -6,16 +6,16 @@ use async_channel::Sender;
 use string_offset::ByteOffset;
 use warp_completer::completer::SuggestionTypeName;
 use warp_completer::signatures::CommandRegistry;
+use warp_completer::util::parse_current_commands_and_tokens;
+use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
+use warp_core::r#async::debounce;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, ModelContext, SingletonEntity, ViewHandle};
 
 use crate::completer::SessionAgnosticContext;
 use crate::editor::{EditorView, TextStyleOperation};
-use warp_completer::util::parse_current_commands_and_tokens;
-use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
-use warp_core::r#async::debounce;
-use warp_core::ui::appearance::Appearance;
 
 /// Debounce for syntax highlighting workflow
 pub const DEBOUNCE_INPUT_DECORATION_PERIOD: Duration = Duration::from_millis(500);

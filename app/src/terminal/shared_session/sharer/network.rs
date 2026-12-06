@@ -43,6 +43,9 @@ use session_sharing_protocol::sharer::{
 };
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 use warpui::r#async::{FutureExt as _, Spawnable, SpawnableOutput, Timer};
 use warpui::{Entity, ModelContext, RetryOption, SingletonEntity};
 use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
@@ -58,9 +61,6 @@ use crate::terminal::shared_session::{
     EventNumber, SELECTION_THROTTLE_PERIOD, SharedSessionSource, connect_endpoint,
 };
 use crate::throttle::throttle;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
-use warp_terminal::model::BlockId;
 
 /// The amount of time we will wait to batch consecutive PTY read events before sending an event to the server.
 #[cfg(not(any(test, feature = "integration_tests")))]

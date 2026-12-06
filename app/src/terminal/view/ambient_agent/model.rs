@@ -1,5 +1,10 @@
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use cloud_object_models::{
+    AgentConfigSnapshot, CloudAmbientAgentEnvironment, HarnessAuthSecretsConfig, HarnessConfig,
+};
 use cloud_objects::ids::{ServerId, SyncId};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use futures::channel::oneshot;
@@ -43,12 +48,6 @@ use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::view::ambient_agent::{SetupCommandGroupId, SetupCommandState};
 use crate::terminal::{CLIAgent, TerminalView};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::CloudAmbientAgentEnvironment;
-use cloud_object_models::{HarnessAuthSecretsConfig, HarnessConfig};
 
 /// Tracks progress timestamps for each step during ambient agent spawning.
 #[derive(Debug, Clone)]

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::SyncId;
 use strum_macros::IntoStaticStr;
+use warp_search_core::mixer::SearchMixer;
 use warp_util::path::LineAndColumnArg;
 use warpui::keymap::BindingId;
 use warpui::{EntityId, WindowId};
@@ -11,8 +13,6 @@ use crate::launch_configs::launch_config::LaunchConfig;
 use crate::search::command_palette::new_session::{NewSessionOption, NewSessionOptionId};
 use crate::util::bindings::CommandBinding;
 use crate::workspace::PaneViewLocator;
-use ai_types::AIConversationId;
-use warp_search_core::mixer::SearchMixer;
 
 pub type CommandPaletteMixer = SearchMixer<CommandPaletteItemAction>;
 

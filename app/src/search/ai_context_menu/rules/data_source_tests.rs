@@ -2,11 +2,15 @@ use std::sync::Arc;
 
 use chrono::{Duration, Utc};
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 use cloud_objects::cloud_object::{
     GenericServerObject, GenericStringModel, Owner, Revision, ServerMetadata, ServerPermissions,
 };
 use cloud_objects::ids::{GenericStringObjectId, ServerId, SyncId};
 use settings::manager::SettingsManager;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
@@ -24,10 +28,6 @@ use crate::system::SystemStats;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::SyncDataSource;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 type ServerAIFact = GenericServerObject<GenericStringObjectId, CloudAIFactModel>;
 

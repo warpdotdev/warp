@@ -1,5 +1,6 @@
 use enum_iterator::{Sequence, all};
 use itertools::{Either, Itertools};
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Align, Border, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Element, Fill, Flex, MainAxisSize, MouseStateHandle,
@@ -33,7 +34,6 @@ use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChange
 use crate::util::bindings::{CommandBinding, filter_bindings_including_keystroke};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::TabSettings;
-use warp_core::ui::appearance::Appearance;
 
 const KEYBINDINGS_PAGE_SHORTCUT: &str = "workspace:toggle_keybindings_page";
 const LINK_WIDTH: f32 = 30.;

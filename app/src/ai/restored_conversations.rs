@@ -4,8 +4,11 @@ use std::collections::{HashMap, HashSet};
 #[cfg(feature = "local_fs")]
 use std::sync::{Arc, Mutex};
 
+use ai_types::AIConversationId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
+#[cfg(test)]
+use persistence::model::AgentConversation;
 use warpui::{Entity, SingletonEntity};
 
 use crate::ai::agent::conversation::AIConversation;
@@ -13,9 +16,6 @@ use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::history_model::convert_persisted_conversation_to_ai_conversation_with_metadata;
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
-use ai_types::AIConversationId;
-#[cfg(test)]
-use persistence::model::AgentConversation;
 
 /// Singleton model that restores agent conversations on demand.
 ///

@@ -39,6 +39,7 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     is_sandboxed: bool,
     is_headless: bool,
 ) {
+    use settings::manager::SettingsManager;
     use warp_core::execution_mode::AppExecutionMode;
     use warp_core::semantic_selection::SemanticSelection;
 
@@ -68,7 +69,6 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     use crate::user_config::WarpConfig;
     use crate::window_settings::WindowSettings;
     use crate::workspace::tab_settings::TabSettings;
-    use settings::manager::SettingsManager;
     app.add_singleton_model(|ctx| {
         AppExecutionMode::new_with_headlessness(mode, is_sandboxed, is_headless, ctx)
     });

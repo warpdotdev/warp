@@ -1,9 +1,8 @@
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer, SyncDataSource};
 use warpui::{Entity, ModelContext, ModelHandle};
 
 use crate::terminal::input::slash_commands::AcceptSlashCommandOrSavedPrompt;
-use warp_search_core::data_source::{Query, QueryFilter};
-use warp_search_core::mixer::SyncDataSource;
-use warp_search_core::mixer::{AddAsyncSourceOptions, SearchMixer};
 
 pub type SlashCommandMixer = SearchMixer<AcceptSlashCommandOrSavedPrompt>;
 

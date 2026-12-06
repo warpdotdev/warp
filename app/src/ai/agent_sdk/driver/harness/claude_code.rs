@@ -16,6 +16,7 @@ use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
@@ -45,7 +46,6 @@ use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::model::session::ExecuteCommandOptions;
-use warp_terminal::model::BlockId;
 mod parent_bridge;
 mod wake_driver;
 

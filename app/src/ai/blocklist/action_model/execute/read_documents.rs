@@ -1,3 +1,6 @@
+use ai::agent::action::{AIAgentActionType, ReadDocumentsRequest};
+use ai::agent::action_result::{DocumentContext, ReadDocumentsResult};
+use ai::document::AIDocumentId;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
@@ -5,11 +8,6 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::agent::AIAgentAction;
 use crate::ai::document::ai_document_model::AIDocumentModel;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadDocumentsRequest;
-use ai::agent::action_result::DocumentContext;
-use ai::agent::action_result::ReadDocumentsResult;
-use ai::document::AIDocumentId;
 pub struct ReadDocumentsExecutor;
 
 impl ReadDocumentsExecutor {

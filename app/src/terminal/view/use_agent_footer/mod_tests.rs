@@ -2,6 +2,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ::settings::Setting as _;
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, TaskId};
+use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::{BootstrappedValue, Handler as _, InitShellValue};
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START};
 use warpui::{App, AppContext, SingletonEntity, ViewContext};
 
@@ -23,11 +27,6 @@ use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::{CLIAgent, Event};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use warp_features::FeatureFlag;
-use warp_terminal::model::ansi::{BootstrappedValue, Handler as _, InitShellValue};
 
 struct PendingAIBlockModel {
     conversation_id: AIConversationId,

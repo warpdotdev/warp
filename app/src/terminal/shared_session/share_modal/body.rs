@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use byte_unit::Byte;
 use parking_lot::FairMutex;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     Container, Flex, MainAxisSize, MouseStateHandle, ParentElement, Shrinkable, Text,
@@ -24,7 +25,6 @@ use crate::terminal::shared_session::role_change_modal::TEXT_FONT_SIZE;
 use crate::terminal::shared_session::{
     SharedSessionActionSource, SharedSessionScrollbackType, max_session_size,
 };
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Default)]
 struct ButtonMouseStateHandles {

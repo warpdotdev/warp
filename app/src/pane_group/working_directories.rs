@@ -15,6 +15,7 @@ use repo_metadata::repositories::DetectedRepositories;
 use warp_core::SessionId;
 #[cfg(feature = "local_fs")]
 use warp_errors::report_error;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::remote_path::RemotePath;
 #[cfg(feature = "local_fs")]
@@ -29,7 +30,6 @@ use crate::code_review::comments::{
 };
 use crate::code_review::diff_state::{DiffMode, DiffStateModel};
 use crate::workspace::view::global_search::view::GlobalSearchView;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 /// Type-safe wrapper around the map of `LocalOrRemotePath` → `DiffStateModel`.
 ///

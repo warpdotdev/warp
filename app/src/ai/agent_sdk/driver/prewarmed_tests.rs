@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use chrono::TimeDelta;
+use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 #[cfg(not(feature = "skip_login"))]
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
@@ -19,7 +20,6 @@ use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::prewarmed_sandbox::PrewarmedSandboxControlEvent;
 use crate::terminal::model::blocks::BlockHeightItem;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 
 const TASK_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
 

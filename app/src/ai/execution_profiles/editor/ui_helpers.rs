@@ -1,6 +1,8 @@
+use cloud_object_models::{AIExecutionProfile, ActionPermission};
 use pathfinder_geometry::vector::vec2f;
 use thousands::Separable;
 use uuid::Uuid;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildAnchor, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Dismiss, Flex,
@@ -23,8 +25,6 @@ use crate::view_components::{
     render_warning_box,
 };
 use crate::{Appearance, TemplatableMCPServerManager};
-use cloud_object_models::{AIExecutionProfile, ActionPermission};
-use warp_core::ui::icons::Icon;
 
 const CONTEXT_WINDOW_SLIDER_WIDTH: f32 = 220.;
 const CONTEXT_WINDOW_INPUT_BOX_WIDTH: f32 = 120.;

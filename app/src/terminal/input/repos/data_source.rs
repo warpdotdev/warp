@@ -6,6 +6,8 @@ use std::path::PathBuf;
 #[cfg(feature = "local_fs")]
 use std::sync::{Arc, Mutex};
 
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 use warpui::{AppContext, Entity, SingletonEntity};
 use warpui_core::r#async::BoxFuture;
 
@@ -13,8 +15,6 @@ use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::terminal::input::repos::AcceptRepo;
 #[cfg(feature = "local_fs")]
 use crate::util::git::RepoGitSummary;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 
 /// Cache of per-repo git summaries (branch + diff stats) keyed by repo path.
 ///

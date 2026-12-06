@@ -30,7 +30,7 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warp_core::{safe_error, send_telemetry_from_app_ctx, send_telemetry_from_ctx};
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
-use warp_server_auth::auth_state::AuthState;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warp_server_client::auth::UserAuthenticationError;
 use warp_terminal::shell::ShellType;
 use warpui::clipboard::ClipboardContent;
@@ -117,7 +117,6 @@ use crate::workspaces::workspace::FtueAccountClass;
 use crate::{
     ChannelState, GlobalResourceHandles, GlobalResourceHandlesProvider, UpdateQuakeModeEventArg,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const WINDOW_TITLE: &str = "Warp";
 

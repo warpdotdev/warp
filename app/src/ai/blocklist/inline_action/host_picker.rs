@@ -8,7 +8,10 @@
 //! marked as disconnected if it is not currently connected, then a
 //! "Custom host…" entry.
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
@@ -32,9 +35,6 @@ use crate::menu::{MenuItem, MenuItemFields};
 use crate::view_components::dropdown::{
     DROPDOWN_PADDING, Dropdown, DropdownAction, DropdownEvent, DropdownStyle,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 // ── Public API types ────────────────────────────────────────────────
 

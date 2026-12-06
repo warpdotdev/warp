@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{CornerRadius, Fill as UiFill, Radius};
 use warpui::presenter::ChildView;
 use warpui::ui_components::components::UiComponentStyles;
@@ -9,7 +10,6 @@ use warpui::{
 };
 
 use crate::notebooks::file::MarkdownDisplayMode;
-use warp_core::ui::appearance::Appearance;
 
 #[derive(Debug, Clone)]
 pub enum MarkdownToggleEvent {

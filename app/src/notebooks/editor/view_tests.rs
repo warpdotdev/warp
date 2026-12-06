@@ -12,6 +12,7 @@ use warp_editor::render::model::{
     BlockItem, BlockSpacing, HitTestBlockType, ImageBlockConfig, Location, RenderEvent,
 };
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::user_input::UserInput;
 use warpui::assets::asset_cache::{AssetCache, AssetState};
@@ -44,7 +45,6 @@ use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Container for a [`RichTextEditorView`] in unit tests.
 struct TestView {

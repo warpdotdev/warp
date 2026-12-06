@@ -1,5 +1,9 @@
 //! Renders the AI block "header", which includes a version of the AI "prompt" as it was rendered
 //! when the query was submitted.
+use ai_types::AIConversationId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
@@ -18,10 +22,6 @@ use crate::ai::blocklist::{
 use crate::terminal::block_list_element::render_hoverable_block_button;
 use crate::terminal::view::{TerminalAction, WARP_PROMPT_HEIGHT_LINES};
 use crate::view_components::action_button::ActionButton;
-use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Data required to render the AI block header.
 pub(super) struct Props<'a> {

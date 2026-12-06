@@ -15,8 +15,11 @@ use ::channel_versions::{ParsedVersion, VersionInfo};
 use anyhow::{Context as _, Result, anyhow};
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use rand::Rng as _;
+use warp_core::channel::Channel;
 use warp_core::execution_mode::AppExecutionMode;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::r#async::Timer;
 use warpui::platform::TerminationMode;
@@ -30,9 +33,6 @@ use crate::server::server_api::ServerApi;
 use crate::server::telemetry::TelemetryEvent;
 use crate::workspace::Workspace;
 use crate::{ChannelState, send_telemetry_sync_from_app_ctx};
-use warp_core::channel::Channel;
-use warp_core::send_telemetry_from_ctx;
-use warp_features::FeatureFlag;
 
 /// A successfully downloaded and unpacked target update.
 #[derive(Clone, Debug)]

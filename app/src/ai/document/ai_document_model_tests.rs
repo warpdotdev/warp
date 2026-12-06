@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use ai::diff_validation::DiffDelta;
+use ai_types::AIConversationId;
 use chrono::Local;
 use cloud_object_models::{CloudNotebook, CloudNotebookModel};
 use cloud_objects::cloud_object::{
@@ -13,7 +14,6 @@ use warpui::{App, SingletonEntity};
 use super::*;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai_types::AIConversationId;
 fn initialize_app_for_ai_document_tests(app: &mut App) {
     initialize_settings_for_tests(app);
     app.add_singleton_model(|_| Appearance::mock());

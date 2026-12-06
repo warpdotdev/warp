@@ -27,6 +27,7 @@ use warp_core::telemetry::TelemetryEvent;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentTaskState;
 use warp_graphql::client::GraphQLError;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::user::{PrincipalType, User};
 use warpui::{App, SingletonEntity, WindowId};
 
@@ -60,7 +61,6 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 

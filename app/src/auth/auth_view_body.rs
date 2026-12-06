@@ -1,9 +1,13 @@
 use anyhow::anyhow;
 use lazy_static::lazy_static;
-use warp_core::ui::appearance::DEFAULT_COMMAND_PALETTE_FONT_SIZE;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, DEFAULT_COMMAND_PALETTE_FONT_SIZE};
 use warp_core::ui::builder::UiBuilder;
+use warp_core::ui::color::{darken, lighten};
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::clipboard::ClipboardContent;
 use warpui::color::ColorU;
@@ -36,11 +40,6 @@ use crate::network::NetworkStatus;
 use crate::send_telemetry_sync_from_ctx;
 use crate::server::telemetry::{AnonymousUserSignupEntrypoint, LoginEventSource, TelemetryEvent};
 use crate::settings::{AISettings, PrivacySettings};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::{darken, lighten};
-use warp_core::ui::theme::Fill as ThemeFill;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 

@@ -15,12 +15,16 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_objects::ids::ServerId;
 use regex::Regex;
 use settings::Setting;
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::scope::{ObjectScope, TeamSelection};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
 
 #[cfg(not(target_family = "wasm"))]
@@ -38,10 +42,6 @@ use crate::workspaces::workspace::{
     AdminEnablementSetting, AiAutonomySettings, HostEnablementSetting, LlmHostSettings,
     LlmSettings, TeamByoSettings, Workspace,
 };
-use ai::llm_id::LLMId;
-use ai::llm_provider::LLMProvider;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 mod sealed {
     pub trait Sealed {}

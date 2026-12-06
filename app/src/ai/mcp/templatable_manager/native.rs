@@ -3,6 +3,10 @@ use std::sync::Arc;
 
 use ::settings::Setting as _;
 use async_compat::CompatExt as _;
+use cloud_object_models::{
+    CloudMCPServer, CloudTemplatableMCPServer, GalleryData, JsonTemplate, MCPServer, StaticEnvVar,
+    TemplatableMCPServer, TransportType,
+};
 use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, ServerId, SyncId};
@@ -25,6 +29,7 @@ use warp_core::execution_mode::AppExecutionMode;
 use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::auth::AuthEvent;
 use warpui::windowing::WindowManager;
 use warpui::{AppContext, ModelContext, SingletonEntity};
@@ -60,11 +65,6 @@ use crate::settings::AISettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::{
-    CloudMCPServer, JsonTemplate, MCPServer, StaticEnvVar, TemplatableMCPServer, TransportType,
-};
-use cloud_object_models::{CloudTemplatableMCPServer, GalleryData};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {

@@ -141,6 +141,7 @@ use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use settings::Setting as _;
+use warp_core::ui::theme::WarpTheme;
 use warp_features::FeatureFlag;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::keymap::Keystroke;
@@ -150,7 +151,6 @@ use crate::root_view::QuakeModePinPosition;
 use crate::terminal::{BlockListSettings, BlockPadding};
 use crate::themes::theme::ThemeKind;
 use crate::user_config::WarpConfig;
-use warp_core::ui::theme::WarpTheme;
 
 // The following are user preferences keys.
 pub const CHANGELOG_VERSIONS: &str = "ChangelogVersions";

@@ -21,6 +21,7 @@ use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warp_server_client::graphql_helpers::is_auth_rejection;
 use warpui::r#async::{FutureExt as _, Timer};
@@ -32,7 +33,6 @@ use crate::ai::mcp::parsing::resolve_json;
 use crate::server::retry_strategies::{is_auth_error, is_transient_graphql_or_http_error};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_mcp::{ManagedMcpClient, ManagedMcpClientConfigRejected};
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// How long before a credential expires its replacement is requested.
 const REFRESH_LEAD_TIME: Duration = Duration::from_secs(15 * 60);

@@ -5,7 +5,17 @@ use num_traits::Float as _;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::vec2f;
 use vec1::Vec1;
+use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
+use warp_terminal::model::escape_sequences::{
+    KeystrokeWithDetails, ToEscapeSequence, maybe_kitty_keyboard_escape_sequence,
+};
+use warp_terminal::model::grid::grid_handler::{Link, TermMode};
+use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
+use warp_terminal::model::index::Point;
+use warp_terminal::model::mouse::{MouseAction, MouseButton, MouseState};
+use warp_terminal::model::secrets::SecretHandle;
+use warp_terminal::model::selection::{SelectAction, SelectionPoint};
 use warp_util::user_input::UserInput;
 use warpui::elements::new_scrollable::{NewScrollableElement, ScrollableAxis};
 use warpui::elements::{Axis, Point as UiPoint, ScrollData, ScrollableElement};
@@ -40,16 +50,6 @@ use crate::terminal::view::{
 use crate::terminal::{
     SizeInfo, TerminalModel, grid_renderer, heights_approx_eq, should_right_click_paste,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_terminal::model::escape_sequences::{
-    KeystrokeWithDetails, ToEscapeSequence, maybe_kitty_keyboard_escape_sequence,
-};
-use warp_terminal::model::grid::grid_handler::{Link, TermMode};
-use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
-use warp_terminal::model::index::Point;
-use warp_terminal::model::mouse::{MouseAction, MouseButton, MouseState};
-use warp_terminal::model::secrets::SecretHandle;
-use warp_terminal::model::selection::{SelectAction, SelectionPoint};
 
 const CLI_SUBAGENT_HORIZONTAL_MARGIN: f32 = 8.;
 const CLI_SUBAGENT_VERTICAL_MARGIN: f32 = 8.;

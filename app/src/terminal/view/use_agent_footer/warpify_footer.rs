@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Expanded, Flex, MainAxisSize, ParentElement,
 };
@@ -12,7 +13,6 @@ use crate::terminal::view::{PADDING_LEFT, TerminalModel};
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, TooltipAlignment,
 };
-use warp_core::ui::icons::Icon;
 
 /// Footer view rendered for detected subshell commands, offering both
 /// "Warpify" and "Use agent" buttons in a horizontal row.

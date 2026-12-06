@@ -14,6 +14,9 @@ use std::time::Duration;
 use background_task::spawn_find_task;
 use parking_lot::FairMutex;
 use sum_tree::SeekBias;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
+use warp_terminal::model::index::Point;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{EntityId, ModelContext};
 use work_queue::FindWorkQueue;
@@ -29,9 +32,6 @@ use crate::terminal::model::blocks::{
 use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::throttle::throttle;
 use crate::view_components::find::{FindDirection, FindEvent};
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
-use warp_terminal::model::index::Point;
 
 /// Status of an async find operation.
 #[derive(Default, Debug, Clone, PartialEq, Eq)]

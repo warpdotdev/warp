@@ -1,5 +1,8 @@
 //! Shared styles for notebooks.
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, Hoverable, MainAxisAlignment, MouseStateHandle,
     ParentElement,
@@ -11,9 +14,6 @@ use warpui::{Element, fonts};
 
 use crate::settings::{FontSettings, derived_notebook_font_size};
 use crate::ui_components::buttons::icon_button;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::Fill;
 
 /// Multiplier of the notebook font size for the title. At the default size, this
 /// is 20px.

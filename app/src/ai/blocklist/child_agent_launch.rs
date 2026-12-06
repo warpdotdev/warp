@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::future::Future;
 
 #[cfg(not(target_family = "wasm"))]
+use ai::llm_id::LLMId;
+#[cfg(not(target_family = "wasm"))]
 use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 #[cfg(not(target_family = "wasm"))]
@@ -19,8 +21,6 @@ use {
 use crate::AIExecutionProfilesModel;
 use crate::ai::llms::LLMPreferences;
 use crate::workspaces::user_workspaces::TeamScope;
-#[cfg(not(target_family = "wasm"))]
-use ai::llm_id::LLMId;
 
 /// Server-side state prepared before a frontend creates the child's surface.
 #[cfg(not(target_family = "wasm"))]

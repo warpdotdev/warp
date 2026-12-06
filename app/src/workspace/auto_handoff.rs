@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use ai_types::AIConversationId;
 use warp_core::send_telemetry_from_ctx;
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, SingletonEntity, TypedActionView, ViewHandle,
@@ -21,7 +22,6 @@ use crate::system::{SystemStats, SystemStatsEvent};
 use crate::terminal::view::TerminalView;
 use crate::view_components::DismissibleToast;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai_types::AIConversationId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AutoCloudHandoffSkipReason {

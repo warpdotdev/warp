@@ -1,3 +1,5 @@
+use ai_types::AIConversationId;
+use warp_terminal::model::BlockIndex;
 use warpui::prelude::ChildView;
 use warpui::{Element, EntityId, View, ViewContext, ViewHandle};
 
@@ -18,8 +20,6 @@ use crate::terminal::view::ssh_remote_server_choice_view::SshRemoteServerChoiceV
 use crate::terminal::view::ssh_remote_server_failed_banner::SshRemoteServerFailedBanner;
 use crate::terminal::view::ssh_tmux_deprecation_banner::SshTmuxDeprecationBanner;
 use crate::terminal::warpify::success_block::WarpifySuccessBlock;
-use ai_types::AIConversationId;
-use warp_terminal::model::BlockIndex;
 
 /// Specifies where to insert rich content in the blocklist.
 #[derive(Clone, Copy, Debug)]

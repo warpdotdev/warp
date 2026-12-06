@@ -2,6 +2,9 @@ use std::default::Default;
 use std::fs;
 use std::fs::remove_file;
 
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::WarpTheme;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{
     Container, CornerRadius, CrossAxisAlignment, Flex, MainAxisSize, MouseStateHandle,
@@ -18,9 +21,6 @@ use crate::settings::{ThemeSettings, active_theme_kind};
 use crate::themes::theme::ThemeKind;
 use crate::user_config;
 use crate::user_config::util::from_yaml;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::WarpTheme;
 
 const BUTTON_PADDING: f32 = 12.;
 const BUTTON_FONT_SIZE: f32 = 14.;

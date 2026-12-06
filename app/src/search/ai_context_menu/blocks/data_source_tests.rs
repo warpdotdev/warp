@@ -1,6 +1,10 @@
 use chrono::{Duration, Local};
 use fuzzy_match::FuzzyMatchResult;
 use warp_core::command::ExitCode;
+use warp_search_core::data_source::Query;
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::SyncDataSource;
+use warp_terminal::model::BlockId;
 use warpui::{App, SingletonEntity};
 
 use crate::search::ai_context_menu::blocks::data_source::BlockDataSource;
@@ -9,10 +13,6 @@ use crate::test_util::terminal::{
     add_window_with_id_and_terminal, add_window_with_terminal, initialize_app_for_terminal_view,
 };
 use crate::workspace::ActiveSession;
-use warp_search_core::data_source::Query;
-use warp_search_core::item::SearchItem;
-use warp_search_core::mixer::SyncDataSource;
-use warp_terminal::model::BlockId;
 
 /// Helper to create a `BlockSearchItem` with the given parameters.
 fn make_block_search_item(

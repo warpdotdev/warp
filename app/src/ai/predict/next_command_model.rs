@@ -3,6 +3,7 @@ use std::sync::Arc;
 #[cfg(feature = "local_fs")]
 use std::time::Duration;
 
+use ai_types::WarpAiExecutionContext;
 use futures::stream::AbortHandle;
 use itertools::Itertools;
 #[cfg_attr(not(feature = "local_fs"), allow(unused_imports))]
@@ -40,7 +41,6 @@ use crate::terminal::input::{CompleterData, IntelligentAutosuggestionResult};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::{History, HistoryEntry, TerminalModel};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::WarpAiExecutionContext;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

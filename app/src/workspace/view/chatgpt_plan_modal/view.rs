@@ -4,6 +4,8 @@ use serde_json::Value;
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::send_telemetry_from_ctx;
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{
     Align, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -18,8 +20,6 @@ use warpui::{
 
 use crate::ai::llms::CHATGPT_USAGE_URL;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const MODAL_WIDTH: f32 = 420.;
 const LOGO_SIZE: f32 = 32.;

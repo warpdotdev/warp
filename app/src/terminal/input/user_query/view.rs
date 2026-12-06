@@ -1,5 +1,8 @@
 //! View for the user query menu.
 
+use ai_types::AIConversationId;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
@@ -11,9 +14,6 @@ use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
 use crate::terminal::input::user_query::data_source::{SelectUserQuery, UserQueryDataSource};
-use ai_types::AIConversationId;
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by UserQueryMenuView.
 #[derive(Debug, Clone)]

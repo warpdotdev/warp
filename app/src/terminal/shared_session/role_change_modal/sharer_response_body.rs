@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use session_sharing_protocol::common::{ParticipantId, Role, RoleRequestId};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle,
@@ -16,8 +18,6 @@ use super::{BODY_PADDING, HEADER_FONT_SIZE, MODAL_PADDING, TEXT_FONT_SIZE};
 use crate::terminal::shared_session::render_util::{
     ParticipantAvatarParams, non_hoverable_participant_avatar,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 
 pub const BUTTON_HEIGHT: f32 = 32.;
 pub const BUTTON_WIDTH: f32 = 75.;

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use settings::Setting;
 use warp_core::context_flag::ContextFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::elements::{
@@ -29,7 +30,6 @@ use super::settings_page::{
 };
 use crate::ai::blocklist::agent_view::agent_input_footer::editor::AgentToolbarInlineEditor;
 use crate::editor::{EditorView, InteractionState};
-use warp_core::ui::appearance::Appearance;
 
 pub fn should_show_mcp_servers() -> bool {
     FeatureFlag::McpServer.is_enabled() && ContextFlag::ShowMCPServers.is_enabled()

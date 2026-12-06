@@ -22,6 +22,7 @@ use session_sharing_protocol::sharer::{
     ReconnectPayload, ReconnectToken, ReconnectionFailedReason, SessionEndedReason,
     SessionSourceType, SessionTerminatedReason, UpstreamMessage,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 #[cfg(not(target_family = "wasm"))]
 use warpui::r#async::executor::Foreground;
 use warpui::r#async::{FutureExt as _, Timer};
@@ -44,7 +45,6 @@ use crate::terminal::shared_session::{
     MAX_BYTES_SHAREABLE, SELECTION_THROTTLE_PERIOD, SharedSessionSource,
 };
 use crate::test_util::assert_eventually;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 fn is_upstream_message_pty_bytes_read(
     message: UpstreamMessage,

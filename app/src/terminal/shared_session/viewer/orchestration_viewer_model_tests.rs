@@ -2,6 +2,7 @@
 //! registration, streamer-driven discovery, and the pending-metadata poll.
 
 use chrono::Utc;
+use cloud_object_models::AgentConfigSnapshot;
 use warpui::{App, ModelHandle, ViewHandle};
 
 use super::*;
@@ -9,7 +10,6 @@ use crate::ai::agent::conversation::AIConversation;
 use crate::terminal::TerminalView;
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
-use cloud_object_models::AgentConfigSnapshot;
 
 // ---- Task-state mapping -----------------------------------------------------
 

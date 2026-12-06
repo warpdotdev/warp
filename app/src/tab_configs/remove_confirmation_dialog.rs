@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -17,7 +18,6 @@ use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::view_components::action_button::{
     ActionButton, DangerPrimaryTheme, KeystrokeSource, NakedTheme,
 };
-use warp_core::ui::appearance::Appearance;
 
 pub(crate) fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

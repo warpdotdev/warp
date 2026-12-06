@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use ai::diff_validation::DiffDelta;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{DraggableState, Empty, MouseStateHandle};
 use warpui::{
@@ -12,7 +13,6 @@ use super::local_code_editor::LocalCodeEditorView;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view::{HeaderContent, HeaderRenderContext};
 use crate::pane_group::{BackingView, CodePane, PaneConfiguration, PaneEvent};
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 // Keybinding constants - exported so AI document view can reuse
 pub const SAVE_FILE_BINDING_NAME: &str = "code_view:save";

@@ -12,6 +12,8 @@ use warp_editor::render::model::BlockItem;
 use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_util::file_type::is_markdown_file;
 use warpui::keymap::Keystroke;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, View};
@@ -36,8 +38,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_util::file_type::is_markdown_file;
 
 fn init_app(app: &mut App) {
     initialize_settings_for_tests(app);

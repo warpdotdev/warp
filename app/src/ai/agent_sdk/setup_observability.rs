@@ -2,6 +2,7 @@ use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 use enum_iterator::Sequence;
 use futures::FutureExt as _;
@@ -13,7 +14,6 @@ use warpui::r#async::executor::Background;
 use crate::server::server_api::ai::{
     AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest,
 };
-use ai_types::AmbientAgentTaskId;
 
 /// Records setup spans and optional run events, with an agent-only scope for standby.
 #[derive(Clone)]

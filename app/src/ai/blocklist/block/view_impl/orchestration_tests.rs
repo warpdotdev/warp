@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use warp_cli::agent::Harness;
 use warpui::{App, EntityId};
 
@@ -7,7 +8,6 @@ use super::{
 };
 use crate::BlocklistAIHistoryModel;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
-use ai_types::AIConversationId;
 
 #[test]
 fn agent_display_name_from_id_returns_child_agent_name() {
@@ -110,9 +110,8 @@ fn participant_for_agent_id_uses_pill_style_child_agent_avatar() {
 #[test]
 fn participant_for_restored_child_run_id_resolves_to_agent_name() {
     use chrono::Utc;
-    use uuid::Uuid;
-
     use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
+    use uuid::Uuid;
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();

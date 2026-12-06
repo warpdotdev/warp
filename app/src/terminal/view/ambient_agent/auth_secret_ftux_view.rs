@@ -1,5 +1,6 @@
 use warp_cli::agent::Harness;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UiIcon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
@@ -34,7 +35,6 @@ use crate::terminal::view::ambient_agent::auth_secret_ftux_dropdown::{
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use warp_core::ui::icons::Icon as UiIcon;
 
 const DESCRIPTION_FONT_SIZE: f32 = 14.;
 

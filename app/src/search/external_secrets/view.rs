@@ -5,6 +5,7 @@ use cloud_object_models::ExternalSecret;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 use warpui::elements::{
     Align, ConstrainedBox, Container, CornerRadius, Dismiss, Empty, Fill, Flex, ParentElement,
     Radius, SavePosition, ScrollStateHandle, Scrollable, ScrollableElement, Shrinkable,
@@ -22,7 +23,6 @@ use crate::search::external_secrets::searcher::{
     ExternalSecretSearchItemAction, ExternalSecretSearchMixer,
 };
 use crate::search::search_bar::{SearchBar, SearchBarEvent, SearchBarState, SearchResultOrdering};
-use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};
 
 lazy_static! {
     static ref QUERY_RESULT_RENDERER_STYLES: QueryResultRendererStyles =

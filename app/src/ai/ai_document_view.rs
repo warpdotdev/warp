@@ -2,7 +2,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ai::document::{AIDocumentId, AIDocumentVersion, DEFAULT_PLANNING_DOCUMENT_TITLE};
+use ai_types::AIConversationId;
 use cloud_objects::drive::CloudObjectTypeAndId;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::send_telemetry_from_ctx;
@@ -59,9 +60,6 @@ use crate::view_components::action_button::{
     ActionButton, ButtonSize, NakedTheme, PrimaryTheme, SecondaryTheme, TooltipAlignment,
 };
 use crate::workspace::ToastStack;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai_types::AIConversationId;
 
 pub fn init(app: &mut AppContext) {
     app.register_editable_bindings([EditableBinding::new(

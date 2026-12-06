@@ -1,3 +1,7 @@
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::{AIAgentActionResultType, ReadMCPResourceResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]
@@ -12,10 +16,6 @@ use crate::ai::blocklist::BlocklistAIPermissions;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::terminal::model::session::active_session::ActiveSession;
-#[cfg(not(target_family = "wasm"))]
-use ai::agent::action::AIAgentActionType;
-#[cfg(not(target_family = "wasm"))]
-use ai::agent::action_result::{AIAgentActionResultType, ReadMCPResourceResult};
 
 pub struct ReadMCPResourceExecutor {
     _active_session: ModelHandle<ActiveSession>,

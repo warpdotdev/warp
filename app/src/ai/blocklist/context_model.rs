@@ -5,9 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
+use ai::document::AIDocumentId;
 use ai::project_context::model::ProjectContextModel;
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
@@ -32,11 +36,6 @@ use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
 use crate::workspaces::user_workspaces::{TeamContextResolver, UserWorkspaces};
-use ai::agent::action_result::AnyFileContent;
-use ai::agent::action_result::FileContext;
-use ai::document::AIDocumentId;
-use ai_types::AIConversationId;
-use warp_terminal::model::BlockId;
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 use warpui::integration::TestStep;
 use warpui::{SingletonEntity, TypedActionView, async_assert_eq};
@@ -19,8 +21,6 @@ use crate::terminal::view::load_ai_conversation::{
     RestoreConversationEntryBehavior, RestoredAIConversation,
 };
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
-use ai_types::AIConversationId;
-use warp_features::FeatureFlag;
 
 fn restored_conversation(task_id: &str, output: &str) -> AIConversation {
     AIConversation::new_restored(

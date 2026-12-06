@@ -3,6 +3,7 @@ use std::time::Duration;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::{
     ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult,
@@ -21,7 +22,6 @@ use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChange
 use crate::terminal::view::TerminalAction;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::{Workspace, WorkspaceAction};
-use warp_core::ui::appearance::Appearance;
 
 const AGENT_TOAST_WIDTH: f32 = 260.;
 const AGENT_TOAST_PADDING: f32 = 12.;
@@ -431,9 +431,8 @@ impl AgentToast {
         appearance: &Appearance,
         keystroke: Keystroke,
     ) -> Box<dyn Element> {
-        use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
-
         use warp_core::ui::theme::color::internal_colors;
+        use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
 
         let theme = appearance.theme();
 

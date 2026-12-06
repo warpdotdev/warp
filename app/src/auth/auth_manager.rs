@@ -19,10 +19,11 @@ use warp_graphql::mutations::create_anonymous_user::{
     AnonymousUserType, CreateAnonymousUserResult,
 };
 use warp_server_auth::API_KEY_PREFIX;
-use warp_server_auth::auth_state::{AuthState, PersistAction};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider, PersistAction};
 use warp_server_auth::credentials::{Credentials, FirebaseToken, LoginToken};
 use warp_server_auth::user::User;
 use warp_server_auth::user::persistence::PersistedUser;
+use warp_server_auth::user_uid::UserUid;
 use warp_server_client::auth::{
     AuthClient, FetchUserResult, MintCustomTokenError, UserAuthenticationError,
 };
@@ -32,7 +33,6 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel};
 
 use super::auth_view_modal::{AuthRedirectPayload, AuthViewVariant};
 use super::user_properties::UserProperties;
-
 use crate::ai::AIRequestUsageModel;
 use crate::ai::llms::LLMPreferences;
 use crate::ai::persisted_workspace::PersistedWorkspace;
@@ -53,8 +53,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::{
     GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_sync_from_ctx,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 
 #[derive(Debug)]
 pub enum AuthManagerEvent {

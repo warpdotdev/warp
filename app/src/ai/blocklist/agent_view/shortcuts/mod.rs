@@ -5,6 +5,7 @@ use std::borrow::Cow;
 pub use model::*;
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, Container, CrossAxisAlignment, Expanded, Flex, ParentElement, Text,
@@ -22,7 +23,6 @@ use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::view::{
     TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME, TOGGLE_RIGHT_PANEL_BINDING_NAME,
 };
-use warp_core::ui::theme::color::internal_colors;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct AgentShortcutsViewContext {

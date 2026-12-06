@@ -16,6 +16,10 @@ use itertools::Itertools;
 #[cfg(not(target_family = "wasm"))]
 use repo_metadata::repositories::DetectedRepositories;
 #[cfg(not(target_family = "wasm"))]
+use warp_search_core::data_source::{Query, QueryResult};
+#[cfg(not(target_family = "wasm"))]
+use warp_search_core::mixer::{AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper};
+#[cfg(not(target_family = "wasm"))]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::AppContext;
 #[cfg(not(target_family = "wasm"))]
@@ -35,10 +39,6 @@ use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::files::model::FileSearchModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::ActiveSession;
-#[cfg(not(target_family = "wasm"))]
-use warp_search_core::data_source::{Query, QueryResult};
-#[cfg(not(target_family = "wasm"))]
-use warp_search_core::mixer::{AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper};
 
 const MAX_RESULTS: usize = 200;
 

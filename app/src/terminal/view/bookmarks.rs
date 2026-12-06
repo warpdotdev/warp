@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, Flex, ParentElement, Radius,
@@ -7,7 +8,6 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 
 use crate::terminal::model::block::Block;
 use crate::terminal::view::WARP_PROMPT_HEIGHT_LINES;
-use warp_core::ui::appearance::Appearance;
 
 pub(super) fn render_floating_block_snapshot(
     block: &Block,

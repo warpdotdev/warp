@@ -1,5 +1,8 @@
 //! View for the rewind menu.
 
+use ai_types::AIConversationId;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
@@ -11,9 +14,6 @@ use crate::terminal::input::rewind::data_source::{RewindDataSource, SelectRewind
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use ai_types::AIConversationId;
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by RewindMenuView.
 #[derive(Debug, Clone)]

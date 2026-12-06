@@ -1,4 +1,5 @@
 use regex::Regex;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Empty, Expanded, Flex, MainAxisSize,
@@ -15,7 +16,6 @@ use crate::editor::{
     TextOptions,
 };
 use crate::modal::{Modal, ModalViewState};
-use warp_core::ui::appearance::Appearance;
 
 const LABEL_FONT_SIZE: f32 = 12.;
 

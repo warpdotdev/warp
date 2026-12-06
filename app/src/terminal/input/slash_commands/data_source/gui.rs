@@ -2,8 +2,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[cfg(not(target_family = "wasm"))]
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::core::subscribe_to_shared_dependencies;
@@ -27,11 +31,6 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::terminal::view::is_retained_setup_failure_debug_editable_for_task;
 use crate::workspaces::user_workspaces::TeamContextResolver;
-#[cfg(not(target_family = "wasm"))]
-use ai_types::AIConversationId;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
-use warp_search_core::mixer::SyncDataSource;
 
 pub struct GuiDataSourceArgs {
     pub active_session: ModelHandle<ActiveSession>,

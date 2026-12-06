@@ -1,3 +1,4 @@
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon as CoreIcon;
 use warp_core::ui::theme::color::internal_colors::neutral_2;
@@ -14,8 +15,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
 use crate::ai::document::ai_document_model::AIDocumentModel;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
 pub struct CreateOrEditDocumentAction {
     document_id: AIDocumentId,
     document_title: String,

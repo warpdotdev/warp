@@ -6,17 +6,25 @@ use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use chrono::{Local, Utc};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
 use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions};
 use cloud_objects::ids::{ClientId, SyncId};
 use futures::channel::oneshot;
+use input_classifier::InputType;
 use parking_lot::FairMutex;
 use session_sharing_protocol::common::CLIAgentSessionState;
 use warp_cli::agent::Harness;
 use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
 use warp_features::FeatureFlag;
 use warp_server_auth::user_uid::TEST_USER_UID;
+use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START, C0};
+use warp_terminal::model::grid::Dimensions as _;
 use warpui::r#async::FutureExt as _;
 use warpui::notification::UserNotification;
 use warpui::platform::WindowStyle;
@@ -95,16 +103,6 @@ use crate::workspace::view::tests::{initialize_app as initialize_workspace_app, 
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
 use crate::workspaces::workspace::ChargeUnit;
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use cloud_object_models::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
-use input_classifier::InputType;
-use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
-use warp_terminal::model::grid::Dimensions as _;
 
 fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView> {
     let tips_model = app.add_model(|_| Default::default());

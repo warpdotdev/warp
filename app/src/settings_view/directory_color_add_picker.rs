@@ -5,6 +5,8 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use settings::Setting;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Flex, Hoverable,
@@ -22,8 +24,6 @@ use crate::workspace::tab_settings::{
     DirectoryTabColor, DirectoryTabColors, TabSettings, TabSettingsChangedEvent,
     canonical_directory_key,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons;
 
 const ADD_DIRECTORY_LABEL: &str = "+ Add directory…";
 const BUTTON_LABEL: &str = "Add directory color";

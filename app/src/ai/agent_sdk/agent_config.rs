@@ -1,5 +1,6 @@
 //! Commands to interact with available agents via the public API.
 
+use cloud_object_models::GithubRepo;
 use warp_cli::agent::ListAgentSkillsArgs;
 use warp_graphql::queries::get_oauth_connect_tx_status::OauthConnectTxStatus;
 use warp_graphql::queries::user_repo_auth_status::UserRepoAuthStatusEnum;
@@ -10,7 +11,6 @@ use crate::ai::agent_sdk::oauth_flow::poll_oauth_until_terminal;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AgentSkillItem;
 use crate::server::team_scope::RequestTeamScope;
-use cloud_object_models::GithubRepo;
 
 const MAX_LINE_WIDTH: usize = 90;
 const MAX_AUTH_ATTEMPTS: u32 = 8;

@@ -4,6 +4,9 @@ use ai::agent::action::AIAgentPtyWriteMode;
 use async_channel::Sender;
 use uuid::Uuid;
 use warp_completer::meta::Span;
+#[cfg(unix)]
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::shell::ShellLaunchData;
 #[cfg(unix)]
 use warpui::AppContext;
@@ -14,9 +17,6 @@ use crate::terminal::SizeUpdate;
 #[cfg(unix)]
 use crate::terminal::event::AfterBlockCompletedEvent;
 use crate::terminal::view::ExecuteCommandEvent;
-#[cfg(unix)]
-use warp_terminal::model::BlockIndex;
-use warp_terminal::model::completions::ShellCompletion;
 
 /// A normalized request from a terminal UI surface to the PTY controller.
 ///

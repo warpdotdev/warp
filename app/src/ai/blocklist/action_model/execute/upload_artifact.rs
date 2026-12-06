@@ -5,6 +5,12 @@ use std::path::PathBuf;
 #[path = "upload_artifact_tests.rs"]
 mod tests;
 
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
+#[cfg(not(target_family = "wasm"))]
+use ai::paths::host_native_absolute_path;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]
@@ -23,12 +29,6 @@ use crate::{
     },
     server::server_api::ServerApiProvider,
 };
-#[cfg(not(target_family = "wasm"))]
-use ai::agent::action::AIAgentActionType;
-#[cfg(not(target_family = "wasm"))]
-use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
-#[cfg(not(target_family = "wasm"))]
-use ai::paths::host_native_absolute_path;
 
 #[cfg(not(target_family = "wasm"))]
 fn format_upload_artifact_error(err: &anyhow::Error) -> String {

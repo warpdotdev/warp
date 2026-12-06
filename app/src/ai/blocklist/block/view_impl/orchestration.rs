@@ -1,8 +1,13 @@
 //! Rendering functions for orchestration-related output items (messaging & agent management).
 
+use ai::agent::action_result::{AIAgentActionResultType, SendMessageToAgentResult};
+use ai_types::{AIAgentActionId, AIConversationId};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warpui::elements::{
     ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Flex,
@@ -39,13 +44,6 @@ use crate::ai::blocklist::orchestration_topology::{
     OrchestrationParticipantKind, orchestrator_agent_id_for_conversation,
     resolve_orchestration_participant,
 };
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::SendMessageToAgentResult;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 const ORCHESTRATION_COLLAPSED_MAX_HEIGHT: f32 = 200.;
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -17,8 +17,12 @@ use rand::distributions::Alphanumeric;
 use string_offset::CharOffset;
 use vec1::Vec1;
 use warp_core::channel::{Channel, ChannelState};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::{SessionId, safe_error, safe_info};
+use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
+use warp_core::{SessionId, safe_error, safe_info, send_telemetry_from_ctx};
 use warp_editor::content::buffer::{AutoScrollBehavior, InitialBufferState, SelectionOffsets};
 use warp_editor::model::CoreEditorModel;
 use warp_editor::render::element::VerticalExpansionBehavior;
@@ -27,6 +31,7 @@ use warp_editor::render::model::AutoScrollMode;
 use warp_editor::render::model::LineCount;
 use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::clipboard::ClipboardContent;
@@ -145,12 +150,6 @@ use crate::view_components::action_button::{
 use crate::view_components::find::{Event as FindViewEvent, Find, FindEvent, FindWithinBlockState};
 use crate::workspace::view::right_panel::{ReviewDestination, ReviewSubmissionResult};
 use crate::workspace::{ToastStack, Workspace, WorkspaceAction};
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::WarpTheme;
-use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 pub struct CodeReviewHeaderFields {
     pub is_in_split_pane: bool,

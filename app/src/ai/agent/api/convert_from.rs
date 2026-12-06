@@ -3,13 +3,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::agent::UnknownCitationTypeError;
-use ai::agent::action::ReadSkillRequest;
+use ai::agent::action::{
+    AIAgentActionType, ReadSkillRequest, RunAgentsAgentRunConfig, RunAgentsExecutionMode,
+    RunAgentsRequest,
+};
 use ai::agent::convert::ToolToAIAgentActionError;
+use ai::agent::{AIAgentCitation, UnknownCitationTypeError};
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::skills::{
     ParsedSkill, SkillPathOrigin, skill_reference_from_api_skill_ref,
     skill_reference_from_read_skill_ref,
 };
+use ai_types::TaskId;
 use api::ask_user_question::question::QuestionType;
 use warp_core::channel::ChannelState;
 use warp_multi_agent_api as api;
@@ -26,17 +31,7 @@ use crate::ai::agent::{
     SubagentCall, SubagentType, SuggestedAgentModeWorkflow, SuggestedRule, Suggestions,
     SummarizationType, TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
 };
-use ai::agent::{
-    AIAgentCitation,
-    action::{
-        AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
-    },
-};
-
 use crate::ai::artifact_download::sanitized_basename;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai_types::TaskId;
 
 impl TryFrom<api::Attachment> for AIAgentAttachment {
     type Error = anyhow::Error;

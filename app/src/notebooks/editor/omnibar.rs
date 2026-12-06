@@ -4,6 +4,8 @@
 use itertools::Itertools;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_editor::content::text::{
     BlockType as ContentBlockType, BufferBlockStyle, BufferTextStyle, TextStyles,
     TextStylesWithMetadata,
@@ -29,8 +31,6 @@ use super::view::EditorViewAction;
 use crate::menu::MenuVariant;
 use crate::ui_components::buttons::icon_button;
 use crate::view_components::{CompactDropdown, CompactDropdownEvent, CompactDropdownItem};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const OMNIBAR_HEIGHT: f32 = 32.;
 const OMNIBAR_PADDING: f32 = 4.;

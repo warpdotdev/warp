@@ -9,16 +9,28 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ai::agent::action_result::{
-    AskUserQuestionAnswerItem, AskUserQuestionResult, FetchConversationResult, ReadSkillResult,
-    RecordingStarted, RecordingStopped, RequestComputerUseResult, ScreenshotSource,
-    SendMessageToAgentResult, StartRecordingResult, StopRecordingResult, UseComputerResult,
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult, CallMCPToolResult,
+    CreateDocumentsResult, DocumentContext, EditDocumentsResult, FetchConversationResult,
+    FileContext, FileGlobResult, FileGlobV2Match, FileGlobV2Result, GrepFileMatch, GrepLineMatch,
+    GrepResult, InsertReviewCommentsResult, ReadDocumentsResult, ReadFilesFailedFile,
+    ReadFilesResult, ReadMCPResourceResult, ReadShellCommandOutputResult, ReadSkillResult,
+    RecordingStarted, RecordingStopped, RequestCommandOutputResult, RequestComputerUseResult,
+    RequestFileEditsResult, ScreenshotSource, SearchCodebaseFailureReason, SearchCodebaseResult,
+    SendMessageToAgentResult, ShellCommandError, StartRecordingResult, StopRecordingResult,
+    SuggestNewConversationResult, SuggestPromptResult, TransferShellCommandControlToUserResult,
+    UpdatedFileContext, UploadArtifactResult, UseComputerResult,
+    WriteToLongRunningShellCommandResult,
 };
+use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin};
+use ai_types::{AIConversationId, TaskId, WarpAiExecutionContext, WarpAiOsContext};
 use chrono::{DateTime, Local, TimeZone};
 use persistence::model::AgentConversationData;
 use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
 use warp_multi_agent_api::ask_user_question_result::answer_item::Answer as AskUserQuestionAnswer;
+use warp_terminal::model::{BlockId, BlockIndex};
 
 use crate::ai::agent::api::convert_from::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
@@ -35,27 +47,7 @@ use crate::ai::agent::{
     PassiveSuggestionResultType, PassiveSuggestionTrigger, ServerOutputId, Shared,
     ShellCommandCompletedTrigger, UserQueryMode,
 };
-use ai::agent::action_result::{
-    AIAgentActionResultType, CallMCPToolResult, CreateDocumentsResult, DocumentContext,
-    EditDocumentsResult, FileContext, FileGlobResult, FileGlobV2Match, FileGlobV2Result,
-    GrepFileMatch, GrepLineMatch, GrepResult, InsertReviewCommentsResult, ReadDocumentsResult,
-    ReadFilesFailedFile, ReadFilesResult, ReadMCPResourceResult, ReadShellCommandOutputResult,
-    RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseFailureReason,
-    SearchCodebaseResult, ShellCommandError, SuggestNewConversationResult, SuggestPromptResult,
-    TransferShellCommandControlToUserResult, UpdatedFileContext, UploadArtifactResult,
-    WriteToLongRunningShellCommandResult,
-};
-
 use crate::ai::block_context::BlockContext;
-use warp_terminal::model::BlockId;
-
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
-use warp_terminal::model::BlockIndex;
 
 /// How to restore a conversation from the cloud.
 pub enum RestorationMode {

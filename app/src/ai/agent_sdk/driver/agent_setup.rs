@@ -19,6 +19,7 @@ use warp_cli::mcp::MCPSpec;
 use warp_cli::skill::SkillSpec;
 use warp_core::safe_info;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_terminal::shell::ShellType;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{Entity, ModelSpawner, SingletonEntity};
@@ -44,7 +45,6 @@ use crate::ai::skills::{
     read_skills_from_directories, resolve_skill_repos,
 };
 use crate::server::server_api::ServerApiProvider;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 pub(crate) mod configured_skills;
 impl AgentDriver {

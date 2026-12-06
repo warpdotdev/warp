@@ -28,6 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ai_types::AmbientAgentTaskId;
 use session_sharing_protocol::common::SessionId;
 use warp_multi_agent_api as api;
 use warpui::{ModelContext, SingletonEntity};
@@ -43,7 +44,6 @@ use crate::ai::agent::conversation::ConversationStatus;
 #[cfg(not(test))]
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
-use ai_types::AmbientAgentTaskId;
 
 /// Every way a child run can become known funnels into
 /// [`OrchestrationChildTracker::observe_child`].

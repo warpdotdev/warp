@@ -1,10 +1,10 @@
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 
 use super::*;
 use crate::auth::auth_manager::AuthManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 #[test]
 // Tests behavior based on which query parameters are required.

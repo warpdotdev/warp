@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use ai_types::AmbientAgentTaskId;
 use base64::Engine as _;
 use futures::io::AsyncReadExt as _;
 use mime_guess::mime;
@@ -26,7 +27,6 @@ use crate::server::server_api::ai::AIClient;
 use crate::util::image::{
     MAX_IMAGE_SIZE_BYTES, MIME_SNIFF_BYTES, infer_mime_type, is_supported_image_mime_type,
 };
-use ai_types::AmbientAgentTaskId;
 
 /// Largest text file embedded inline in the prompt. Larger files are linked instead, so a
 /// stray log or fixture does not consume the agent's context on its own.

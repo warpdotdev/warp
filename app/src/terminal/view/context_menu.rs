@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use warpui::{SingletonEntity, UpdateView};
 
 use super::{
@@ -9,7 +10,6 @@ use super::{
     TerminalView, Tip, TipHint, Vector2F, ViewContext, fork_label_for_query,
     mark_feature_used_and_write_to_user_defaults,
 };
-use ai_types::AIConversationId;
 
 impl TerminalView {
     pub(super) fn ai_block_copying_menu_items(

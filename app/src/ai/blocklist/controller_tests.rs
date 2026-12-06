@@ -6,6 +6,9 @@ use ai::api_keys::{
     ApiKeyManager, AwsCredentials, AwsCredentialsState, CustomEndpointParams, GeapCredentials,
     GeapCredentialsState,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
+use ai_types::{AIConversationId, AmbientAgentTaskId, TaskId};
 use chrono::Local;
 use cloud_objects::ids::ServerId;
 use uuid::Uuid;
@@ -40,11 +43,6 @@ use crate::workspaces::workspace::{
     ByoApiKeyPolicy, ByoEndpointPolicy, HostEnablementSetting, LlmHostSettings,
     ManagedByokByoePolicy, TeamByoSettings, Workspace,
 };
-use ai::llm_id::LLMId;
-use ai::llm_provider::LLMProvider;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
 
 /// A workload identity provider resource name shaped like a real one, used only to satisfy
 /// [`current_geap_policy_for_any_team`]'s non-empty-audience check.
@@ -1084,6 +1082,7 @@ fn passive_suggestions_request_params_scope_member_byo_credentials_by_the_window
 mod hooks {
     use ai::hooks::test_util::{test_binding, test_source_id};
     use ai::hooks::{FollowUpChainId, HookBoundary, HookPayload, PromptProvenance, TurnStopStatus};
+    use ai_types::AIConversationId;
     use warpui::{App, SingletonEntity};
 
     use super::{register_mock_response_stream, stream_init_event};
@@ -1098,7 +1097,6 @@ mod hooks {
         BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
     };
     use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-    use ai_types::AIConversationId;
 
     /// Hooks installed for every boundary the controller fires, so a missing call shows up as a
     /// missing envelope rather than an inactive boundary.

@@ -14,10 +14,12 @@ use cloud_objects::ids::{ObjectUid, ServerId};
 use settings::manager::SettingsManager;
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
+use warp_search_core::data_source::Query;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::*;
-
 use crate::cloud_object::model::persistence::{CloudModel, UpdateSource};
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::network::NetworkStatus;
@@ -35,9 +37,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
-use warp_search_core::data_source::Query;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 
 fn mock_server_metadata() -> ServerMetadata {
     ServerMetadata {

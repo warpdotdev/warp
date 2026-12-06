@@ -2,13 +2,13 @@ use std::fs;
 use std::io::Write;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use mockito::{Matcher, Server};
 use tempfile::{Builder as TempDirBuilder, NamedTempFile, TempDir};
 
 use super::*;
 use crate::ai::agent_sdk::test_support::build_test_http_client;
 use crate::server::server_api::ai::MockAIClient;
-use ai_types::AmbientAgentTaskId;
 
 #[test]
 fn process_attachment_text_file() {

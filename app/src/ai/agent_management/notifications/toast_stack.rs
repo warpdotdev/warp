@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -27,7 +28,6 @@ use crate::terminal::session_settings::SessionSettings;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::WorkspaceAction;
 use crate::workspace::view::JUMP_TO_LATEST_TOAST_BINDING_NAME;
-use warp_core::ui::appearance::Appearance;
 
 const CLOSE_BUTTON_SIZE: f32 = 20.;
 

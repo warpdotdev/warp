@@ -1,5 +1,6 @@
 use chrono::{Local, TimeZone};
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
@@ -25,7 +26,6 @@ use crate::util::time_format::format_approx_duration_from_now;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
-use warp_core::ui::appearance::Appearance;
 
 pub enum UpdateModalBodyEvent {
     Cancel,

@@ -1,5 +1,8 @@
+use input_classifier::InputType;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, Clipped, Container, DropTarget, Element, Empty, Flex,
     Hoverable, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, SavePosition,
@@ -21,9 +24,6 @@ use crate::terminal::input::{InputDropTargetData, get_input_box_top_border_width
 use crate::terminal::settings::{SpacingMode, TerminalSettings};
 use crate::terminal::view::TerminalAction;
 use crate::terminal::warpify::render::{render_subshell_flag, render_subshell_flag_pole};
-use input_classifier::InputType;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 impl Input {
     /// Renders the classic input. This is used when the user has 'Honor PS1' enabled in settings,

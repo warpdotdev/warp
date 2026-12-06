@@ -1,6 +1,8 @@
 use ::settings::ToggleableSetting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Container, Element, Flex, MouseStateHandle, ParentElement, Shrinkable, Text,
 };
@@ -23,8 +25,6 @@ use super::{
 };
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::drive::settings::WarpDriveSettings;
-use warp_core::ui::appearance::Appearance;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 #[derive(Debug, Clone)]
 pub enum WarpDriveSettingsPageAction {

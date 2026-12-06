@@ -4,12 +4,12 @@ use warp_editor::model::CoreEditorModel;
 use warp_editor::render::model::{
     BlockItem, HitTestOptions, LineCount, Location, RenderLineLocation,
 };
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::units::Pixels;
 use warpui::{AppContext, ViewContext};
 
 use super::{CodeReviewView, CodeReviewViewState, FILE_HEADER_HEIGHT};
 use crate::code::editor::line::EditorLineLocation;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeReviewVisibleAnchorForTest {

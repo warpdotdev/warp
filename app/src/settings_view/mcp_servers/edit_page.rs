@@ -3,16 +3,21 @@ use std::path::Path;
 #[cfg(feature = "local_fs")]
 use std::sync::Arc;
 
+use cloud_object_models::{
+    CloudTemplatableMCPServer, MCPServer, TemplatableMCPServer, TransportType,
+};
 #[cfg(feature = "local_fs")]
 #[cfg(not(target_family = "wasm"))]
 use diesel::SqliteConnection;
 #[cfg(feature = "local_fs")]
 use parking_lot::Mutex;
 use pathfinder_geometry::vector::vec2f;
+use secret_redaction::find_secrets_in_text;
 use settings::Setting as _;
 use uuid::Uuid;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
@@ -53,10 +58,6 @@ use crate::view_components::action_button::{
 };
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::CloudTemplatableMCPServer;
-use cloud_object_models::{MCPServer, TemplatableMCPServer, TransportType};
-use secret_redaction::find_secrets_in_text;
-use warp_core::ui::icons::Icon;
 
 const DEFAULT_JSON_TEXT: &str = r#"{
     "": {

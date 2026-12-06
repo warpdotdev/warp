@@ -3,6 +3,7 @@ use std::rc::Rc;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
+use warp_core::ui::appearance::Appearance;
 use warp_managed_secrets::client::SecretOwner;
 use warpui::elements::{Align, ChildView, Container, Dismiss, DropShadow, Empty};
 use warpui::ui_components::components::UiComponent;
@@ -13,7 +14,6 @@ use warpui::{
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::view_components::action_button::{ActionButton, DangerPrimaryTheme, NakedTheme};
 use crate::workspaces::user_workspaces::TeamContextForOperation;
-use warp_core::ui::appearance::Appearance;
 
 const DIALOG_WIDTH: f32 = 450.;
 

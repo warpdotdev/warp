@@ -13,10 +13,10 @@ use warp_graphql::ai::{
     RequestLimitRefreshDuration as RequestLimitRefreshDurationGraphql,
 };
 use warp_graphql::mutations::generate_commands::{GenerateCommandsFailureType, GeneratedCommand};
+use warp_terminal::model::BlockIndex;
 
 use crate::ai::{RequestLimitInfo, RequestLimitRefreshDuration};
 use crate::server::telemetry::OpenedWarpAISource;
-use warp_terminal::model::BlockIndex;
 
 pub mod execution_context;
 pub mod panel;

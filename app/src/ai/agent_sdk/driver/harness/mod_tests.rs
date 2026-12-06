@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use cloud_object_models::HarnessModelConfig;
 use futures::channel::oneshot;
 use tempfile::TempDir;
 use warp_cli::agent::{Harness, HarnessTransport};
@@ -27,7 +28,6 @@ use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionsModel,
 };
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-use cloud_object_models::HarnessModelConfig;
 
 fn assert_harness_setup_failed(err: &AgentDriverError) -> (&str, &str) {
     match err {

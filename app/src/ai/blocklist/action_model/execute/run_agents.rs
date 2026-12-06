@@ -7,14 +7,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
+use ai::agent::action::{
+    AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
+    StartAgentExecutionMode,
+};
 use ai::agent::action_result::{
-    RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
-    RunAgentsResult,
+    AIAgentActionResultType, RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind,
+    RunAgentsLaunchedExecutionMode, RunAgentsResult,
 };
 use ai::agent::orchestration_config::OrchestrationConfig;
 use ai::hooks::{SubagentExecutionMode, SubagentLaunch};
 use ai::skills::SkillReference;
+use ai_types::{AIAgentActionId, AIConversationId};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use uuid::Uuid;
@@ -22,6 +26,7 @@ use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::telemetry::TelemetryEvent as _;
 use warp_core::{send_telemetry_from_app_ctx, send_telemetry_from_ctx};
+use warp_features::FeatureFlag;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::start_agent::{StartAgentExecutor, StartAgentOutcome};
@@ -46,12 +51,6 @@ use crate::workspaces::user_workspaces::{
     TeamContextForOperation, TeamContextForOperationResolver, TeamContextResolver, TeamScope,
     UserWorkspaces,
 };
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::StartAgentExecutionMode;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use warp_features::FeatureFlag;
 
 /// Per-child spawn timeout. If a child agent doesn't report back within
 /// this window (e.g. binary not found, server error), the slot is failed

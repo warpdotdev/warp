@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use cloud_object_client::MockObjectClient;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{App, AppContext, Element, Entity, TypedActionView, View, ViewContext};
@@ -21,7 +22,6 @@ use crate::test_util::settings::initialize_settings_for_tests;
 use crate::{
     NetworkStatus, SyncQueue, TeamTesterStatus, UpdateManager, UserProfiles, UserWorkspaces,
 };
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// A dummy view that is also a backing pane view for testing purposes.
 struct TestView {

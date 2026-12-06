@@ -4,6 +4,7 @@ use std::ops::Range;
 use ai::agent::action::{AIAgentActionType, ReadFilesRequest};
 use string_offset::ByteOffset;
 use urlocator::{UrlLocation, UrlLocator};
+use warp_terminal::model::grid::grid_handler::{is_file_link_separator, is_url_link_separator};
 use warp_terminal::shell::ShellLaunchData;
 use warpui::Action;
 use warpui::elements::{MouseStateHandle, PartialClickableElement};
@@ -14,7 +15,6 @@ use crate::ai::agent::{AIAgentOutput, AIAgentTextSection};
 use crate::ai::blocklist::block::TextLocation;
 use crate::ai::blocklist::block::view_impl::output::LinkActionConstructors;
 use crate::terminal::links::should_directly_open_link;
-use warp_terminal::model::grid::grid_handler::{is_file_link_separator, is_url_link_separator};
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

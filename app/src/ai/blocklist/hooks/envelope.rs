@@ -1,15 +1,19 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ai::agent::action_result::AIAgentActionResultType;
 use ai::hooks::{
     ENVELOPE_SCHEMA_VERSION, HOOK_PROTOCOL_VERSION, HookEnvelope, HookExecutionHost, HookPayload,
     HookSurface, PermissionFacts, PromptAttachment, PromptProvenance, SubagentLaunch,
     TurnStopStatus,
 };
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AIConversationId};
 use repo_metadata::repositories::DetectedRepositories;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
@@ -17,11 +21,6 @@ use super::{HookRuntime, RunSurface};
 use crate::ai::agent::{AIAgentAction, CancellationReason};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Where the boundary fired from, as far as the envelope builders need to know.
 pub(crate) struct EnvelopeSite<'a> {

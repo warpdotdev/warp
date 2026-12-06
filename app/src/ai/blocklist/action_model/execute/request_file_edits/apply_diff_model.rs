@@ -8,9 +8,11 @@
 //! - **Local**: calls [`apply_edits`] with a `std::fs`-backed closure.
 //! - **Remote**: calls [`apply_edits`] with a [`RemoteServerClient`]-backed closure.
 
+use ai::agent::action::FileEdit;
 use ai::diff_validation::AIRequestedCodeDiff;
 use futures::FutureExt;
 use vec1::Vec1;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::BoxFuture;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity as _};
 
@@ -18,8 +20,6 @@ use super::diff_application::{DiffApplicationError, FileReadResult, apply_edits}
 use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
 use crate::terminal::model::session::active_session::ActiveSession;
-use ai::agent::action::FileEdit;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 /// Entity submodel that encapsulates filesystem access for diff application.
 ///

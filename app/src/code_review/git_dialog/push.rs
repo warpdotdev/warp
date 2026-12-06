@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
 use warpui::ViewContext;
 use warpui::elements::{
@@ -28,7 +29,6 @@ use crate::code_review::telemetry_event::{
     CodeReviewTelemetryEvent, GitDialogStatus, GitOperationKind,
 };
 use crate::util::git::Commit;
-use warp_core::ui::icons::Icon;
 
 /// Push-specific sub-actions, dispatched wrapped in `GitDialogAction::Push`.
 #[derive(Clone, Debug, PartialEq)]

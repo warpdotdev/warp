@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
+use ::remote_server::proto;
 use instant::Instant;
 use warp_core::{SessionId, send_telemetry_from_ctx};
 use warp_util::host_id::HostId;
@@ -26,7 +27,6 @@ use super::{
 use crate::code_review::telemetry_event::CodeReviewTelemetryEvent;
 use crate::remote_server::diff_state_proto::{try_decode_file_delta, try_decode_snapshot};
 use crate::util::git::{BranchEntry, Commit, FileChangeEntry, PrInfo};
-use ::remote_server::proto;
 
 // ── Internal state ────────────────────────────────────────────────
 

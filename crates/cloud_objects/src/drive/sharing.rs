@@ -3,10 +3,10 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::{ProfileData as SessionSharingProfileData, Role};
 use warp_graphql::object_permissions::AccessLevel;
+use warp_server_auth::user_uid::UserUid;
 
 use crate::cloud_object::Owner;
 use crate::ids::ServerId;
-use warp_server_auth::user_uid::UserUid;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SharingAccessLevel {

@@ -1,6 +1,6 @@
-use super::*;
 use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
 
+use super::*;
 use crate::terminal::cli_agent_sessions::event::{CLIAgentEventSource, CLIAgentEventType};
 
 #[test]

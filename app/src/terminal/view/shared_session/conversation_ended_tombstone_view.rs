@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use cloud_objects::ids::SyncId;
 use warp_core::paths::home_relative_path;
 use warp_core::send_telemetry_from_ctx;
@@ -29,8 +30,6 @@ use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::util::time_format::human_readable_precise_duration;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspace::WorkspaceAction;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 /// Metadata collected for display in the tombstone.
 #[derive(Default)]

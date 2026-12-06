@@ -17,15 +17,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action_result::{LrcActivity, LrcProcessActivity, LrcProcessState};
 use instant::Instant;
 use parking_lot::{FairMutex, Mutex};
+use warp_terminal::model::BlockId;
 
 use self::sampler::Sampler;
 use crate::terminal::TerminalModel;
-use ai::agent::action_result::LrcActivity;
-use ai::agent::action_result::LrcProcessActivity;
-use ai::agent::action_result::LrcProcessState;
-use warp_terminal::model::BlockId;
 
 /// How often liveness signals are sampled while a monitored command is active.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);

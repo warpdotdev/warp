@@ -306,10 +306,11 @@ fn multi_key_object_all_entries_preserved() {
 
 #[test]
 fn mcp_result_success_with_structured_content_returns_tree() {
+    use ai::agent::action_result::CallMCPToolResult;
+
     use crate::ai::blocklist::inline_action::requested_command::{
         McpRenderable, mcp_result_to_renderable,
     };
-    use ai::agent::action_result::CallMCPToolResult;
 
     let value = serde_json::json!({"count": 42, "files": ["a.rs", "b.rs"]});
     let result = rmcp::model::CallToolResult::structured(value.clone());
@@ -323,10 +324,11 @@ fn mcp_result_success_with_structured_content_returns_tree() {
 
 #[test]
 fn mcp_result_success_with_json_text_content_returns_parsed_tree() {
+    use ai::agent::action_result::CallMCPToolResult;
+
     use crate::ai::blocklist::inline_action::requested_command::{
         McpRenderable, mcp_result_to_renderable,
     };
-    use ai::agent::action_result::CallMCPToolResult;
 
     let json_str = r#"{"status": "ok", "value": 7}"#;
     let content = vec![rmcp::model::ContentBlock::text(json_str)];
@@ -342,10 +344,11 @@ fn mcp_result_success_with_json_text_content_returns_parsed_tree() {
 
 #[test]
 fn mcp_result_success_with_non_json_text_returns_string_tree() {
+    use ai::agent::action_result::CallMCPToolResult;
+
     use crate::ai::blocklist::inline_action::requested_command::{
         McpRenderable, mcp_result_to_renderable,
     };
-    use ai::agent::action_result::CallMCPToolResult;
 
     let plain_text = "just some plain text output";
     let content = vec![rmcp::model::ContentBlock::text(plain_text)];
@@ -362,10 +365,11 @@ fn mcp_result_success_with_non_json_text_returns_string_tree() {
 
 #[test]
 fn mcp_result_error_returns_error_variant() {
+    use ai::agent::action_result::CallMCPToolResult;
+
     use crate::ai::blocklist::inline_action::requested_command::{
         McpRenderable, mcp_result_to_renderable,
     };
-    use ai::agent::action_result::CallMCPToolResult;
 
     let msg = "tool not found".to_string();
     let renderable = mcp_result_to_renderable(&CallMCPToolResult::Error(msg.clone()));
@@ -378,10 +382,11 @@ fn mcp_result_error_returns_error_variant() {
 
 #[test]
 fn mcp_result_cancelled_returns_cancelled_variant() {
+    use ai::agent::action_result::CallMCPToolResult;
+
     use crate::ai::blocklist::inline_action::requested_command::{
         McpRenderable, mcp_result_to_renderable,
     };
-    use ai::agent::action_result::CallMCPToolResult;
 
     let renderable = mcp_result_to_renderable(&CallMCPToolResult::Cancelled);
 

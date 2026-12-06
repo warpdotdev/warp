@@ -4,7 +4,9 @@ use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::{DateTime, Local, TimeZone as _};
 use serde::{Deserialize, Serialize};
 use serde_bytes_repr::{ByteFmtDeserializer, ByteFmtSerializer};
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
+use warp_terminal::model::BlockId;
 use warp_terminal::util::extensions::TrimStringExt;
 
 use super::AgentInteractionMetadata;
@@ -14,8 +16,6 @@ use crate::terminal::model::block::{
     AgentViewVisibility, Block, BlockState, MAX_SERIALIZED_STYLIZED_OUTPUT_LINES, PromptInfo,
     has_block_failed,
 };
-use warp_core::SessionId;
-use warp_terminal::model::BlockId;
 
 /// Serialization-stable representation of [`AgentViewVisibility`].
 ///

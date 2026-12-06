@@ -10,6 +10,7 @@
 //!
 //! Adding a new canonical state is a one-enum-variant + one `expected` arm + one `*_inputs`
 //! arm change; the table test below enforces every surface agrees.
+use ai_types::AIConversationId;
 use chrono::Utc;
 use warp_cli::agent::Harness;
 
@@ -29,7 +30,6 @@ use crate::ai::agent_conversations_model::{
 use crate::ai::ambient_agents::ExecutionLocation;
 use crate::terminal::CLIAgent;
 use crate::ui_components::icon_with_status::IconWithStatusVariant;
-use ai_types::AIConversationId;
 
 /// Projection of the fields we care about for cross-surface equivalence.
 /// [`IconWithStatusVariant`] itself can't derive `PartialEq` because `NeutralElement`

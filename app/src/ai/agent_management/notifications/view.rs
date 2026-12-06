@@ -1,3 +1,5 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warpui::elements::new_scrollable::{ScrollableAppearance, SingleAxisConfig};
@@ -26,8 +28,6 @@ use crate::ai::agent_management::notifications::{
 use crate::ai::agent_management::{AgentManagementEvent, AgentNotificationsModel};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const ITEM_PADDING: f32 = 12.;
 

@@ -1,4 +1,8 @@
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_search_core::item::IconLocation;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::Container;
 use warpui::{AppContext, Element, SingletonEntity};
 
@@ -8,10 +12,6 @@ use crate::search::command_palette::navigation::render::render_navigation_sessio
 use crate::search::command_palette::navigation::search::MatchedSession;
 use crate::search::command_palette::render_util::render_search_item_icon;
 use crate::session_management::SessionNavigationData;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_search_core::item::IconLocation;
-use warp_search_core::result_renderer::ItemHighlightState;
 
 /// Search item to render a session within the command palette.
 pub struct SearchItem {

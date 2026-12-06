@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use ai_types::AIConversationId;
 use chrono::TimeZone;
 use warpui::{AppContext, EntityId, SingletonEntity, WindowId};
 
@@ -10,7 +11,6 @@ use crate::ai::blocklist::history_model::{AIConversationMetadata, BlocklistAIHis
 use crate::terminal::view::blocklist_filter;
 use crate::undo_close::UndoCloseStack;
 use crate::workspace::{PaneViewLocator, WorkspaceRegistry};
-use ai_types::AIConversationId;
 
 /// Result from matching a conversation.
 /// terminal_view_id and window_id are optional because, when we add restored conversations,

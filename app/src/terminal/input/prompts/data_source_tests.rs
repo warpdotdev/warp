@@ -7,6 +7,8 @@ use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermiss
 use cloud_objects::ids::ServerId;
 use itertools::Itertools;
 use settings::manager::SettingsManager;
+use warp_search_core::data_source::Query;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use super::*;
@@ -25,8 +27,6 @@ use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::workspace::Workspace;
-use warp_search_core::data_source::Query;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const IN_WINDOW_TEAM_PROMPT_ID: i64 = 1;
 const OTHER_TEAM_PROMPT_ID: i64 = 2;

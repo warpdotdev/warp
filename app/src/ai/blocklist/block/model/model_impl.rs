@@ -1,5 +1,7 @@
 use std::marker::PhantomData;
 
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use anyhow::{Result, anyhow};
 use chrono::{DateTime, Local, TimeDelta};
 use history_model::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
@@ -15,8 +17,6 @@ use crate::ai::agent::{
 use crate::ai::blocklist::history_model;
 use crate::ai::blocklist::model::{AIRequestType, PassiveRequestType};
 use crate::util::time_format::is_trustworthy_message_timestamp;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
 
 /// Standard [`AIBlock`] impl for live outputs corresponding to an `OutputStream`.
 pub struct AIBlockModelImpl<V> {

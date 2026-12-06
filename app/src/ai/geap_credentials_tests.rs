@@ -3,6 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use ai::api_keys::ApiKeyManager;
 use settings::{PrivatePreferences, PublicPreferences};
+use warp_features::FeatureFlag;
 use warpui::{AddSingletonModel, App};
 use warpui_extras::user_preferences;
 
@@ -13,7 +14,6 @@ use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::workspace::{HostEnablementSetting, LlmHostSettings, Workspace};
-use warp_features::FeatureFlag;
 
 // ── pure helpers ────────────────────────────────────────────────
 

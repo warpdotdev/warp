@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
 use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{DeclaredBinding, HookBoundary, HookNoticeKind, HookPayload, PromptProvenance};
 use warpui::{App, SingletonEntity};
@@ -15,8 +16,6 @@ use crate::ai::blocklist::hooks::test_utils::{
     let_background_work_settle, settle,
 };
 use crate::ai::blocklist::{BlocklistAIControllerEvent, BlocklistAIHistoryModel};
-use ai::agent::action_result::AnyFileContent;
-use ai::agent::action_result::FileContext;
 
 fn prompt_binding() -> DeclaredBinding {
     test_binding(

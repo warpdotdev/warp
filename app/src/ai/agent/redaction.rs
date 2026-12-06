@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
+use ai::agent::action_result::{
+    AIAgentActionResultType, AnyFileContent, AskUserQuestionAnswerItem, AskUserQuestionResult,
+    RequestCommandOutputResult, TransferShellCommandControlToUserResult,
+};
 use secret_redaction::redact_secrets;
 
 use crate::ai::agent::{
     AIAgentAttachment, AIAgentContext, AIAgentInput, BlockContext, PassiveSuggestionResultType,
     PassiveSuggestionTrigger,
-};
-use ai::agent::action_result::{
-    AIAgentActionResultType, AnyFileContent, AskUserQuestionAnswerItem, AskUserQuestionResult,
-    RequestCommandOutputResult, TransferShellCommandControlToUserResult,
 };
 
 /// Redact secrets in-place for all user-provided text fields inside the inputs that will be

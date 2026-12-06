@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warp_cli::agent::Harness;
 use warp_errors::report_error;
 use warpui::{EntityId, SingletonEntity, ViewContext, ViewHandle};
@@ -22,8 +23,6 @@ use crate::pane_group::{PaneGroup, PaneId};
 use crate::terminal::TerminalView;
 use crate::terminal::shared_session::IsSharedSessionCreator;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 pub(crate) struct HiddenChildAgentConversation {
     pub terminal_view: ViewHandle<TerminalView>,

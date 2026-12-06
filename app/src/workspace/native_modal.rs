@@ -1,4 +1,5 @@
 use settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{Align, Container, Empty, Flex, MouseStateHandle, ParentElement};
 use warpui::fonts::Weight;
@@ -14,7 +15,6 @@ use warpui::{
 
 use crate::terminal::general_settings::{GeneralSettings, GeneralSettingsChangedEvent};
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use warp_core::ui::appearance::Appearance;
 
 pub(super) fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

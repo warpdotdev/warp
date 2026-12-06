@@ -15,6 +15,7 @@ use lazy_static::lazy_static;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::color::internal_colors::neutral_2;
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex,
@@ -32,7 +33,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
     INLINE_ACTION_VERTICAL_PADDING,
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
-use warp_core::ui::theme::color::internal_colors;
 
 lazy_static! {
     pub static ref ENTER_KEYSTROKE: Keystroke = Keystroke {

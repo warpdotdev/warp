@@ -1,3 +1,6 @@
+use ai::agent::action::{AIAgentActionType, SuggestPromptRequest};
+use ai::agent::action_result::{AIAgentActionResultType, SuggestPromptResult};
+use ai_types::{AIAgentActionId, AIConversationId};
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
@@ -8,12 +11,6 @@ use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::execute::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
 };
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::SuggestPromptRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::SuggestPromptResult;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 
 pub struct PromptSuggestionExecutor {
     suggest_prompt_result_tx: Option<oneshot::Sender<SuggestPromptResult>>,

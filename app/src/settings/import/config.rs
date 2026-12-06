@@ -6,6 +6,7 @@ use pathfinder_color::ColorU;
 use serde::Serialize;
 use strum_macros::EnumIter;
 use thiserror::Error;
+use warp_core::interval_timer::IntervalTimer;
 use warp_core::ui::color::hex_color::HexColorError as UiHexColorError;
 use warp_core::ui::theme::{AnsiColors, WarpTheme};
 use warpui::DisplayIdx;
@@ -22,7 +23,6 @@ use crate::terminal::session_settings::{StartupShell, WorkingDirectoryConfig};
 use crate::themes::theme_creator::pick_accent_color_from_options;
 #[cfg(feature = "local_fs")]
 use crate::{themes::theme_creator_body::ThemeCreatorBody, user_config};
-use warp_core::interval_timer::IntervalTimer;
 
 #[derive(Debug)]
 pub enum ThemeType {

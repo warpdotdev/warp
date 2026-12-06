@@ -20,6 +20,7 @@ use warp_cli::{Args, Command};
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{
     AMBIENT_WORKLOAD_TOKEN_HEADER, PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER,
@@ -35,7 +36,6 @@ use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::view::Event;
 use crate::workspace::view::tests::initialize_app;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 const CHILD_ENV: &str = "WARP_TEST_STANDBY_BOOTSTRAP";
 const STEP_TIMEOUT: Duration = Duration::from_secs(10);

@@ -15,10 +15,14 @@ use repo_metadata::local_model::IndexedRepoState;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::{FileTreeEntry, RepoMetadataModel};
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
+use warp_util::file_type::{is_file_content_binary, is_jupyter_notebook_file, is_markdown_file};
 use warp_util::host_id::HostId;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::clipboard::ClipboardContent;
@@ -56,10 +60,6 @@ use crate::util::openable_file_type::{EditorLayout, FileTarget};
 use crate::util::openable_file_type::{
     resolve_file_target_to_open_in_warp, resolve_file_target_with_editor_choice,
 };
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_util::file_type::{is_file_content_binary, is_jupyter_notebook_file, is_markdown_file};
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 mod editing;
 mod render;

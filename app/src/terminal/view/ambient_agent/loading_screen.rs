@@ -4,6 +4,7 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::shimmering_text::ShimmeringTextStateHandle;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex,
@@ -22,7 +23,6 @@ use crate::ai::loading::shimmering_warp_loading_text;
 use crate::ai::orchestration::{CloudAgentStartupAuthFlow, CloudAgentStartupPresentation};
 use crate::terminal::view::ambient_agent::CloudModeTip;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_core::ui::theme::color::internal_colors;
 
 /// Icon size for the error icon
 const ERROR_ICON_SIZE: f32 = 24.;

@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use lazy_static::lazy_static;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::QueryFilter;
 use warpui::elements::{
     Container, CornerRadius, Flex, Hoverable, MouseStateHandle, ParentElement, Radius, Text, Wrap,
 };
@@ -12,8 +14,6 @@ use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View
 use crate::drive::settings::{WarpDriveSettings, WarpDriveSettingsChangedEvent};
 use crate::search::FilterChipRenderer;
 use crate::settings::{AISettings, AISettingsChangedEvent};
-use warp_core::ui::appearance::Appearance;
-use warp_search_core::data_source::QueryFilter;
 
 lazy_static! {
     /// Map of sample queries to the [`QueryFilter`]s they employ.

@@ -7,18 +7,17 @@ use cloud_objects::drive::sharing::SharingAccessLevel;
 use cloud_objects::ids::{ObjectUid, SyncId};
 use warp_core::safe_info;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::persistence::{CloudModel, CloudModelEvent};
-
 use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
 use crate::drive::sharing::ContentEditability;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
 use crate::workspaces::user_profiles::UserProfiles;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_server_auth::user_uid::UserUid;
 
 pub const EDITOR_TIMEOUT_DURATION_MINUTES: i64 = 15;
 

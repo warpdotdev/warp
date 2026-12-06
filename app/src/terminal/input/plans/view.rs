@@ -1,6 +1,9 @@
 //! Inline plan menu view for selecting among multiple AI document plans.
 
-use ai::document::AIDocumentId;
+use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai_types::AIConversationId;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, ModelHandle, View, ViewContext, ViewHandle};
 
@@ -12,10 +15,6 @@ use crate::terminal::input::plans::data_source::PlanMenuDataSource;
 use crate::terminal::input::suggestions_mode_model::{
     InputSuggestionsModeEvent, InputSuggestionsModeModel,
 };
-use ai::document::AIDocumentVersion;
-use ai_types::AIConversationId;
-use warp_search_core::data_source::Query;
-use warp_search_core::mixer::SearchMixer;
 
 /// Events emitted by InlinePlanMenuView.
 #[derive(Debug, Clone)]

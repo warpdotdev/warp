@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use warp_core::context_flag::ContextFlag;
 use warp_features::FeatureFlag;
+use warp_search_core::data_source::{QueryFilter, QueryResult};
+use warp_search_core::mixer::AddAsyncSourceOptions;
 use warpui::keymap::BindingId;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
@@ -17,9 +19,6 @@ use crate::search::command_palette::{CommandPaletteMixer, files, launch_config, 
 use crate::search::files::model::FileSearchModel;
 use crate::session_management::SessionSource;
 use crate::settings::AISettings;
-use warp_search_core::data_source::QueryFilter;
-use warp_search_core::data_source::QueryResult;
-use warp_search_core::mixer::AddAsyncSourceOptions;
 
 /// Store of all of the [`crate::search::DataSource`]s for the command palette.
 pub struct DataSourceStore {

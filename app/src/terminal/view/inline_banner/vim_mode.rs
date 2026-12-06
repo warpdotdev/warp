@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 
@@ -6,7 +7,6 @@ use super::{
     InlineBannerTextButton, InlineBannerTextButtonVariant, render_inline_block_list_banner,
 };
 use crate::terminal::view::TerminalAction;
-use warp_core::ui::appearance::Appearance;
 
 pub struct VimModeBannerState {
     pub id: usize,

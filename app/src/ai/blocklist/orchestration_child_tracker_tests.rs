@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use warp_multi_agent_api as api;
 use warpui::{App, ModelContext, ModelHandle};
 
@@ -16,7 +17,6 @@ use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
-use ai_types::AmbientAgentTaskId;
 
 const PARENT_RUN_ID: &str = "11111111-1111-1111-1111-111111111111";
 const CHILD_A_RUN_ID: &str = "22222222-2222-2222-2222-222222222222";
@@ -26,10 +26,11 @@ fn replayed_lifecycle_preserves_local_child_failure_and_updates_passive_sibling(
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use ai_types::AIConversationId;
+
     use crate::ai::agent::RenderableAIError;
     use crate::ai::agent::conversation::{AIConversation, LocalChildRestorationStatus};
     use crate::test_util::terminal::initialize_app_for_terminal_view;
-    use ai_types::AIConversationId;
 
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);

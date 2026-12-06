@@ -24,6 +24,7 @@ use warp_core::channel::ChannelState;
 use warp_core::send_telemetry_from_ctx;
 #[cfg(feature = "local_fs")]
 use warp_core::sync_queue::SyncQueue;
+use warp_features::FeatureFlag;
 use warp_util::git::run_git_command;
 #[cfg(not(target_arch = "wasm32"))]
 use warpui::AppContext;
@@ -45,7 +46,6 @@ use crate::util::git::{
 };
 #[cfg(feature = "local_fs")]
 use crate::util::git::{get_all_branches, git_operation_in_progress};
-use warp_features::FeatureFlag;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

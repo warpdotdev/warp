@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{Container, CornerRadius, Dismiss, MouseStateHandle, Radius};
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
@@ -9,7 +10,6 @@ use warpui::{
 };
 
 use crate::editor::{EditorOptions, EditorView, Event as EditorEvent, TextOptions};
-use warp_core::ui::appearance::Appearance;
 
 /// This View is a text that can be hovered over. Upon clicking,
 /// the text becomes a text input that can be submitted

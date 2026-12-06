@@ -1,10 +1,10 @@
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::integration::AssertionCallback;
 use warpui::{async_assert, async_assert_eq};
 
 use crate::integration_testing::view_getters::workspace_view;
 use crate::tab::SelectedTabColor;
 use crate::workspace::tab_group::TabGroupId;
-use warp_core::ui::theme::AnsiColorIdentifier;
 
 pub fn assert_focused_tab_index(tab_index: usize) -> AssertionCallback {
     Box::new(move |app, window_id| {

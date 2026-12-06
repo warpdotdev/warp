@@ -7,6 +7,8 @@ use warp_core::channel::ChannelState;
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
 use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warpui::r#async::executor::Background;
 use warpui::units::Lines;
 
@@ -18,8 +20,6 @@ use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::model::test_utils::block_size;
 use crate::themes::default_themes::dark_theme;
 use crate::uri::web_intent_parser::maybe_rewrite_web_url_to_intent;
-use warp_terminal::model::BlockId;
-use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub const MAX_BYTES_SHAREABLE: usize = 5000;
 

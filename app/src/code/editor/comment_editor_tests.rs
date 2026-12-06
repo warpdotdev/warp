@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
+use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::WindowStyle;
 use warpui::presenter::ChildView;
 use warpui::{App, Element, Entity, TypedActionView, View, ViewHandle, WindowId};
@@ -19,8 +21,6 @@ use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
-use warp_core::ui::appearance::Appearance;
-use warp_server_auth::auth_state::AuthStateProvider;
 
 struct TestView {
     editor: ViewHandle<RichTextEditorView>,

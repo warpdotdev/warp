@@ -9,6 +9,8 @@ use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_editor::render::model::LineCount;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::{Empty, MouseStateHandle};
 use warpui::platform::WindowStyle;
 use warpui::{App, ViewHandle};
@@ -42,8 +44,6 @@ use crate::vim_registers::VimRegisters;
 use crate::workspace::ActiveSession;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_server_auth::auth_state::AuthStateProvider;
-use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 #[derive(Default)]
 struct TestView;

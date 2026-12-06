@@ -1,4 +1,6 @@
 use fuzzy_match::FuzzyMatchResult;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, SingletonEntity};
 
 use super::search_item::WorkflowSearchItem;
@@ -7,8 +9,6 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::safe_truncate;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 
 const MAX_RESULTS: usize = 50;
 /// Base score for zero-state results. Each item gets an additional bonus based on

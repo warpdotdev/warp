@@ -1,6 +1,7 @@
 #[cfg(not(target_family = "wasm"))]
 use std::collections::HashMap;
 
+use cloud_object_models::{AmbientAgentEnvironment, GithubRepo};
 use cloud_objects::ids::SyncId;
 use instant::{Duration, Instant};
 use log::debug;
@@ -49,7 +50,6 @@ use crate::view_components::{
     render_warning_box,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use cloud_object_models::{AmbientAgentEnvironment, GithubRepo};
 
 const SUBMIT_BUTTON_FOCUSED: &str = "SubmitButtonFocused";
 

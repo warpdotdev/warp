@@ -3,6 +3,10 @@
 // `assert!` causes the app to crash before debug info can be exported. Use `integration_assert!` instead.
 #![deny(clippy::assertions_on_constants)]
 
+use ai::agent::action::{AIAgentActionType, FileEdit, ReadFilesRequest};
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use warp_multi_agent_api as api;
 use warpui::integration::{AssertionCallback, AssertionOutcome, TestStep};
 use warpui::{EntityId, SingletonEntity as _, integration_assert};
@@ -18,12 +22,6 @@ use crate::ai::agent::{
 use crate::ai::llms::LLMPreferences;
 use crate::integration_testing::view_getters::terminal_view;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::FileEdit;
-use ai::agent::action::ReadFilesRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
 
 type TextAssertion = Box<dyn Fn(&str) -> bool + 'static>;
 type ActionAssertion = Box<dyn Fn(&AIAgentActionType) -> bool + 'static>;

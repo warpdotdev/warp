@@ -5,6 +5,8 @@ use cloud_objects::ids::SyncId;
 use futures_lite::future::yield_now;
 use ordered_float::OrderedFloat;
 use warp_core::ui::appearance::Appearance;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 use warpui::fonts::FamilyId;
 use warpui::{AppContext, SingletonEntity};
 use warpui_core::r#async::BoxFuture;
@@ -15,8 +17,6 @@ use crate::search::FuzzyMatchWorkflowResult;
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{AcceptSlashCommandOrSavedPrompt, InlineItem};
-use warp_search_core::data_source::{Query, QueryResult};
-use warp_search_core::mixer::DataSourceRunErrorWrapper;
 
 pub(super) struct SavedPromptCandidate {
     pub(super) id: SyncId,

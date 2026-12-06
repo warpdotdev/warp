@@ -6,6 +6,7 @@ use settings::Setting as _;
 use thousands::Separable;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::billing::{AddonCreditsOption, StripeSubscriptionPlan};
 use warpui::elements::{
     Align, Border, CacheOption, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
@@ -29,7 +30,6 @@ use crate::terminal::general_settings::GeneralSettings;
 use crate::view_components::{Dropdown, DropdownEvent, DropdownItem, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::CustomerType;
-use warp_core::ui::theme::color::internal_colors;
 
 const BUTTON_DIAMETER: f32 = 20.;
 const DROPDOWN_WIDTH: f32 = 160.;

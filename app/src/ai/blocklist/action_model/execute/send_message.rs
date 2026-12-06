@@ -1,6 +1,9 @@
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, SendMessageToAgentResult};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::anyhow;
 use futures::FutureExt;
@@ -22,11 +25,6 @@ use crate::ai::blocklist::telemetry::{
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{SendAgentMessageRequest, SendAgentMessageResponse};
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::SendMessageToAgentResult;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 #[cfg(not(target_family = "wasm"))]
 const SEND_AGENT_MESSAGE_TIMEOUT: Duration = Duration::from_secs(15);

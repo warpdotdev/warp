@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use futures::channel::mpsc;
@@ -32,8 +33,6 @@ use crate::ai::ambient_agents::discovery::list_direct_children;
 use crate::server::retry_strategies::is_transient_http_error;
 use crate::server::server_api::ai::{AIClient, AgentRunEvent, AgentRunEventKind};
 use crate::server::server_api::{ServerApi, ServerApiProvider};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 mod restored_children;
 

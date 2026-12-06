@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use enclose::enclose;
 use pathfinder_geometry::vector::Vector2F;
 use vec1::Vec1;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::accessibility::AccessibilityContent;
 use warpui::elements::{
@@ -45,7 +46,6 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{DEFAULT_VOLTRON_WIDTH, ModalType, ResizableData};
 use crate::util::bindings::{self, CustomAction};
 use crate::workflows::categories::CategoriesView;
-use warp_core::ui::appearance::Appearance;
 
 const DROPDOWN_BUTTON_WIDTH: f32 = 200.;
 const DROPDOWN_PADDING: f32 = 6.;

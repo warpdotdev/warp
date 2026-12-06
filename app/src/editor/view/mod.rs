@@ -23,6 +23,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose;
 use element::CommandXRayMouseStateHandle;
 use figma_utils::is_figma_png;
+use input_classifier::InputType;
 use itertools::{Either, Itertools};
 use mime_guess::from_path;
 use model::{
@@ -50,9 +51,17 @@ use vim::{
     vim_word_iterator_from_offset,
 };
 use warp_completer::completer::Description;
+use warp_core::channel::{Channel, ChannelState};
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
+use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
 use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_editor::editor::NavigationKey;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warp_util::path::ShellFamily;
 use warp_util::user_input::UserInput;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
@@ -68,6 +77,7 @@ use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystr
 use warpui::platform::keyboard::KeyCode;
 use warpui::platform::{Cursor, FilePickerConfiguration, OperatingSystem};
 use warpui::text::TextBuffer;
+use warpui::text::point::Point;
 use warpui::text::word_boundaries::WordBoundariesPolicy;
 use warpui::text_layout::TextStyle;
 use warpui::ui_components::button::ButtonTooltipPosition;
@@ -124,16 +134,6 @@ use crate::view_components::DismissibleToast;
 use crate::view_components::FeaturePopup;
 use crate::vim_registers::{RegisterContent, VimRegisters};
 use crate::workspace::{ToastStack, Workspace};
-use input_classifier::InputType;
-use warp_core::channel::{Channel, ChannelState};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::ContrastingColor;
-use warp_core::ui::color::contrast::MinimumAllowedContrast;
-use warp_core::ui::icons;
-use warp_core::ui::theme::Fill;
-use warp_features::FeatureFlag;
-use warp_terminal::model::BlockId;
-use warpui::text::point::Point;
 
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const DEFAULT_TAB_SIZE: usize = 4;

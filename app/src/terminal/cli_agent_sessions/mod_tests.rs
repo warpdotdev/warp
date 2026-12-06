@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use input_classifier::InputType;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warpui::r#async::Timer;
 use warpui::{App, EntityId};
@@ -13,7 +14,6 @@ use super::{
 };
 use crate::ai::blocklist::InputConfig;
 use crate::terminal::CLIAgent;
-use input_classifier::InputType;
 
 #[test]
 fn parse_stop_notification() {

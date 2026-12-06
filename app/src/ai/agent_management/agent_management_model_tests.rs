@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use settings::Setting as _;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
@@ -15,7 +16,6 @@ use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::settings::AISettings;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai_types::AIConversationId;
 
 fn setup_app(
     app: &mut App,

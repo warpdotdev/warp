@@ -1,4 +1,7 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warpui::elements::{
     ConstrainedBox, Container, Element, Empty, Flex, MouseStateHandle, ParentElement, Shrinkable,
 };
@@ -10,9 +13,6 @@ use super::{
     SectionAction, SectionView,
 };
 use crate::resource_center::{ContentItem, ContentSectionData};
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::ContrastingColor;
-use warp_core::ui::color::contrast::MinimumAllowedContrast;
 
 #[derive(Default)]
 struct ContentMouseStateHandles {

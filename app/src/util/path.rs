@@ -1,7 +1,6 @@
+use ::remote_server::manager::RemoteServerManager;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, SingletonEntity};
-
-use ::remote_server::manager::RemoteServerManager;
 
 /// Fallback label used when a `RemotePath`'s host is not currently tracked.
 /// Matches the fallback in `terminal::writeable_pty::remote_server_controller::connection_label_from_user_and_host`.

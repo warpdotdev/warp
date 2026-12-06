@@ -5,14 +5,17 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use ai::skills::SkillPathOrigin;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use anyhow::anyhow;
 use chrono::{DateTime, Local, NaiveDateTime};
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
 use itertools::Itertools as _;
+use persistence::model::{AgentConversation, AgentConversationData};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_core::ui::icons::Icon;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api::RequestCharges;
 use warp_multi_agent_api::client_action::{Action, StartNewConversation};
@@ -20,6 +23,7 @@ use warp_multi_agent_api::message::tool_call::Tool;
 use warp_multi_agent_api::response_event::stream_finished::{
     ConversationUsageMetadata, TokenUsage,
 };
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::RequestInput;
@@ -47,12 +51,6 @@ use crate::persistence::ModelEvent;
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::view::blocklist_filter;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use persistence::model::{AgentConversation, AgentConversationData};
-use warp_core::ui::icons::Icon;
-use warp_terminal::model::BlockId;
 
 mod conversation_loader;
 pub use conversation_loader::{

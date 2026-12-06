@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use ai::skills::parse_skill;
+use ai::agent::action::StartAgentExecutionMode;
+use ai::skills::{SkillReference, parse_skill};
 use anyhow::anyhow;
 use tempfile::TempDir;
 use warpui::{App, SingletonEntity as _};
@@ -11,14 +12,11 @@ use super::{
     classify_cloud_agent_startup_error, prepare_remote_child_launch,
 };
 use crate::ai::agent::UserQueryMode;
-use ai::agent::action::StartAgentExecutionMode;
-
 use crate::ai::blocklist::StartAgentRequest;
 use crate::ai::skills::{BundledSkillActivation, SkillManager};
 use crate::server::server_api::{AIApiError, ClientError, CloudAgentCapacityError};
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
-use ai::skills::SkillReference;
 
 fn request_team_scope() -> RequestTeamScope {
     RequestTeamScope::from_scope(&TeamContextForOperation::new_for_test(7.into()))

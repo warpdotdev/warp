@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use cloud_object_models::AgentModeCommandExecutionPredicate;
 use serde_json::json;
 use warp_util::path::EscapeChar;
 use warpui::{App, SingletonEntity};
@@ -8,7 +9,6 @@ use super::super::protocol::ToolCallFields;
 use super::{PolicyDecision, PolicyRequest};
 use crate::ai::blocklist::BlocklistAIPermissions;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
-use cloud_object_models::AgentModeCommandExecutionPredicate;
 
 fn tool_call(value: serde_json::Value) -> ToolCallFields {
     serde_json::from_value(value).expect("fixture should deserialize")

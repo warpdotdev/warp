@@ -9,7 +9,13 @@ use warp_completer::completer::MatchedSuggestion;
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
 use warp_terminal::event_listener::ChannelEventListener;
-use warp_terminal::model::ansi::ClearMode;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{ClearMode, CompletionMetadata, Handler, Processor};
+use warp_terminal::model::grid::Dimensions as _;
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::Side;
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::selection::ExpandedSelectionRange;
 use warpui::r#async::executor::Background;
 use warpui::text::{SelectionType, str_to_byte_vec};
 
@@ -18,13 +24,6 @@ use crate::terminal::color;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::test_utils::block_size;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
-use warp_terminal::model::BlockId;
-use warp_terminal::model::ansi::{CompletionMetadata, Handler, Processor};
-use warp_terminal::model::grid::Dimensions as _;
-use warp_terminal::model::image_map::StoredImageMetadata;
-use warp_terminal::model::index::Side;
-use warp_terminal::model::secrets::ObfuscateSecrets;
-use warp_terminal::model::selection::ExpandedSelectionRange;
 
 /// Helper function to create a SerializedBlock with default values,
 /// including the new is_local field.

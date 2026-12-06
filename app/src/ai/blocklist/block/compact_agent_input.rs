@@ -1,4 +1,5 @@
 //! Compact free-form text input used by inline AI block actions.
+use warp_core::ui::appearance::Appearance;
 use warpui::presenter::ChildView;
 use warpui::{
     AppContext, Element, Entity, FocusContext, SingletonEntity, View, ViewContext, ViewHandle,
@@ -8,7 +9,6 @@ use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpEscapeKey,
     PropagateAndNoOpNavigationKeys, PropagateHorizontalNavigationKeys, TextOptions,
 };
-use warp_core::ui::appearance::Appearance;
 
 /// Wraps an [`EditorView`] for inline prompts that need a lightweight text input.
 ///

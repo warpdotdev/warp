@@ -1,5 +1,6 @@
 use ai::api_keys::{ApiKeyManager, GeapCredentialsState};
 use warp_core::ui::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, ConstrainedBox, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize,
     ParentElement, Shrinkable, SizeConstraintCondition, SizeConstraintSwitch, Text,
@@ -12,7 +13,6 @@ use super::inline_action_icons::icon_size;
 use crate::Appearance;
 use crate::ai::blocklist::view_util::error_color;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, PrimaryTheme};
-use warp_core::ui::theme::color::internal_colors;
 
 #[derive(Clone, Debug)]
 pub enum GeminiEnterpriseCredentialsErrorAction {
