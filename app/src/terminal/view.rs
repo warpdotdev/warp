@@ -180,7 +180,7 @@ use warp_terminal::model::ansi::{ClearMode, Handler};
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::model::escape_sequences::{
-    self, C1, EscCodes, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
+    self, C1, EscCodes, KeystrokeWithDetails, ToEscapeSequence, alt_screen_scroll_to_pty_bytes,
 };
 use warp_terminal::model::grid::grid_handler::{FragmentBoundary, TermMode};
 use warp_terminal::model::index::{Point, Side};
@@ -652,6 +652,8 @@ const BOOKMARK_INDICATOR_HEIGHT: f32 = 4.;
 
 const BRACKETED_PASTE_PREFIX: &str = "\x1b[200~";
 const BRACKETED_PASTE_SUFFIX: &str = "\x1b[201~";
+#[cfg(not(target_family = "wasm"))]
+const REMOTE_IMAGE_PASTE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Duration before we consider a session to have failed bootstrapping.
 const BOOTSTRAP_FAILED_DURATION: Duration = Duration::from_secs(7);
@@ -9781,8 +9783,47 @@ impl TerminalView {
         self.control_sequence_on_terminal(&sequence, ctx);
     }
 
+    /// CLI agents read the clipboard themselves on Ctrl+V, which on a remote host is empty, so
+    /// with an image on the clipboard this pastes it as an upload instead. Returns whether it did.
+    fn paste_remote_cli_agent_image_on_ctrl_v(
+        &mut self,
+        bytes: &[u8],
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        let should_paste = FeatureFlag::RemoteImagePaste.is_enabled()
+            && self.has_active_cli_agent_session(ctx)
+            && self.is_ctrl_v(bytes)
+            && matches!(
+                self.active_remote_session_ssh_socket_path(ctx),
+                Some(Some(_))
+            )
+            && ctx.clipboard().read().has_image_data();
+        if should_paste {
+            self.paste(false, ctx);
+        }
+        should_paste
+    }
+
+    /// Whether `bytes` encode Ctrl+V in the terminal's current keyboard mode, which is a CSI u
+    /// sequence rather than `0x16` once an app such as Claude Code enables the kitty protocol.
+    fn is_ctrl_v(&self, bytes: &[u8]) -> bool {
+        bytes == [escape_sequences::C0::SYN]
+            || Keystroke::parse("ctrl-v").ok().is_some_and(|keystroke| {
+                KeystrokeWithDetails {
+                    keystroke: &keystroke,
+                    key_without_modifiers: Some("v"),
+                    chars: Some("\u{16}"),
+                }
+                .to_escape_sequence(self.model.lock().deref())
+                .is_some_and(|sequence| sequence == bytes)
+            })
+    }
+
     fn control_sequence_on_terminal(&mut self, bytes: &[u8], ctx: &mut ViewContext<Self>) {
         if self.is_long_running() {
+            if self.paste_remote_cli_agent_image_on_ctrl_v(bytes, ctx) {
+                return;
+            }
             self.write_user_bytes_to_pty(bytes.to_owned(), ctx);
         } else {
             safe_warn!(
@@ -9851,6 +9892,9 @@ impl TerminalView {
     /// Generally, this should be control characters rather than printable characters.
     fn keydown_on_terminal(&mut self, characters: &str, ctx: &mut ViewContext<Self>) {
         if self.is_long_running() {
+            if self.paste_remote_cli_agent_image_on_ctrl_v(characters.as_bytes(), ctx) {
+                return;
+            }
             self.highlighted_link.invalidate();
             self.report_possible_typeahead(characters);
             self.write_user_bytes_to_pty(characters.as_bytes().to_vec(), ctx);
@@ -17387,6 +17431,29 @@ impl TerminalView {
             let clipboard_content = ctx.clipboard().read();
 
             if is_cli_agent_paste && clipboard_content.has_image_data() {
+                // A remote agent would read the remote host's (empty) clipboard, so the image has
+                // to be uploaded and pasted as a path instead.
+                if FeatureFlag::RemoteImagePaste.is_enabled() {
+                    match self.active_remote_session_ssh_socket_path(ctx) {
+                        #[cfg(not(target_family = "wasm"))]
+                        Some(Some(socket_path)) => {
+                            if let Some(image) = clipboard_content
+                                .images
+                                .and_then(|images| images.into_iter().next())
+                            {
+                                self.paste_image_to_remote_cli_agent(socket_path, image, ctx);
+                            }
+                            return;
+                        }
+                        Some(_) => self.show_error_toast(
+                            "Image paste to a remote agent needs an SSH session started from Warp"
+                                .to_owned(),
+                            ctx,
+                        ),
+                        None => {}
+                    }
+                }
+
                 if !cfg!(windows) {
                     self.write_user_bytes_to_pty(vec![escape_sequences::C0::SYN], ctx);
                     return;
@@ -17434,6 +17501,69 @@ impl TerminalView {
             }
             self.write_user_bytes_to_pty(copied.into_bytes(), ctx);
         }
+    }
+
+    /// Uploads `image` to the remote host over the session's SSH ControlMaster and pastes its
+    /// remote path, which CLI agents like Claude Code attach as an image.
+    #[cfg(not(target_family = "wasm"))]
+    fn paste_image_to_remote_cli_agent(
+        &mut self,
+        socket_path: PathBuf,
+        image: warpui::clipboard::ImageData,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let extension = image
+            .mime_type
+            .strip_prefix("image/")
+            .filter(|ext| !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or("png");
+        let remote_path = format!("/tmp/warp-paste-{}.{extension}", Uuid::new_v4());
+        let upload = {
+            let remote_path = remote_path.clone();
+            async move {
+                // NamedTempFile is created 0600 and scp keeps that mode on the remote file, so
+                // the image isn't readable by other users of the shared /tmp.
+                let mut local_file = tempfile::NamedTempFile::new()?;
+                std::io::Write::write_all(&mut local_file, &image.data)?;
+                remote_server::ssh::scp_upload(
+                    &socket_path,
+                    local_file.path(),
+                    &remote_path,
+                    REMOTE_IMAGE_PASTE_TIMEOUT,
+                )
+                .await
+            }
+        };
+        // Uploaded images are left in the remote /tmp for the OS to clean up.
+        ctx.spawn(
+            upload,
+            move |me, result: anyhow::Result<()>, ctx| match result {
+                Ok(()) => {
+                    let pasted = if me.model.lock().needs_bracketed_paste() {
+                        format!("{BRACKETED_PASTE_PREFIX}{remote_path}{BRACKETED_PASTE_SUFFIX}")
+                    } else {
+                        remote_path
+                    };
+                    me.write_user_bytes_to_pty(pasted.into_bytes(), ctx);
+                }
+                Err(err) => {
+                    log::warn!("Failed to upload pasted image to remote host: {err:#}");
+                    me.show_error_toast(
+                        "Couldn't upload the image to the remote host".to_owned(),
+                        ctx,
+                    );
+                }
+            },
+        );
+    }
+
+    /// `None` for a local session; for a remote one, the ControlMaster socket of Warp's SSH
+    /// wrapper, if the connection has one.
+    fn active_remote_session_ssh_socket_path(&self, ctx: &AppContext) -> Option<Option<PathBuf>> {
+        self.active_block_session_id()
+            .and_then(|session_id| self.sessions.as_ref(ctx).get(session_id))
+            .filter(|session| !session.is_local())
+            .map(|session| session.ssh_socket_path().map(Path::to_path_buf))
     }
 
     fn has_active_cli_agent_session(&self, ctx: &AppContext) -> bool {
