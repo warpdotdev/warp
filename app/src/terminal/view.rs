@@ -447,7 +447,7 @@ use crate::terminal::links::should_directly_open_link;
 use crate::terminal::local_tty::get_shell_starter;
 #[cfg(feature = "local_tty")]
 #[cfg(all(windows, feature = "local_tty"))]
-use crate::terminal::local_tty::windows::get_user_and_system_env_variable;
+use warp_terminal::local_tty::windows::get_user_and_system_env_variable;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, Block, BlockMetadata, LONG_RUNNING_BOTTOM_PADDING_LINES,
 };

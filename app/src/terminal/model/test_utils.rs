@@ -129,7 +129,7 @@ fn block_padding() -> BlockPadding {
 ///
 /// ```no_run
 /// # use warp::terminal::event::{BlockType, Event};
-/// # use warp::terminal::event_listener::ChannelEventListener;
+/// # use warp_terminal::event_listener::ChannelEventListener;
 /// # use warp::terminal::model::block::SerializedBlock;
 /// # use warp::terminal::model::test_utils::TestBlockListBuilder;
 ///

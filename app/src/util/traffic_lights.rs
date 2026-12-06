@@ -24,7 +24,7 @@ use linux_only::*;
 mod windows_only {
     pub(super) use pathfinder_color::ColorU;
     pub(super) use pathfinder_geometry::vector::vec2f;
-    use warp_core::ui::theme;
+    pub(super) use warp_core::ui::theme;
 
     pub(super) const WINDOWS_BRIGHT_RED: ColorU = ColorU {
         r: 232,
