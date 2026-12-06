@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use typed_path::{TypedPath, TypedPathBuf};
 #[cfg(unix)]
-use virtual_fs::Stub;
-use virtual_fs::VirtualFS;
+use virtual_fs::{Stub, VirtualFS};
 #[cfg(unix)]
 use warp_completer::completer::EngineDirEntry;
 use warp_completer::signatures::CommandRegistry;

@@ -51,7 +51,7 @@ use warpui::elements::{
 #[cfg(target_os = "windows")]
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, Hoverable,
-    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Rect, Stack,
+    OffsetPositioning, ParentAnchor, ParentOffsetBounds, Radius, Rect, Stack,
 };
 use warpui::platform::FullscreenState;
 use warpui::{AppContext, Element, WindowId};
