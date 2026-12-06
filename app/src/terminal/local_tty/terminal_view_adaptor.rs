@@ -23,6 +23,7 @@ use session_sharing_protocol::sharer::{
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::{
     AppContext, ModelContext, ModelHandle, SingletonEntity, ViewContext, ViewHandle, WindowId,
 };
@@ -82,7 +83,6 @@ use crate::view_components::ToastFlavor;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::workspaces::user_workspaces::TeamScope;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use warp_features::FeatureFlag;
 
 const ACL_UPDATE_FAILURE_RESPONSE: &str = "Something went wrong. Please try again.";
 
@@ -103,7 +103,7 @@ fn should_skip_sharer_op(is_ambient_session: bool, op: &CrdtOperation) -> bool {
 async fn is_setup_failure_debug_prompt_authorized(
     ai_client: &Arc<dyn crate::server::server_api::ai::AIClient>,
     task_id: ai_types::AmbientAgentTaskId,
-    participant_firebase_uid: Option<crate::auth::UserUid>,
+    participant_firebase_uid: Option<warp_server_auth::user_uid::UserUid>,
     workload_token: Option<String>,
 ) -> bool {
     let (Some(participant_firebase_uid), Some(workload_token)) =

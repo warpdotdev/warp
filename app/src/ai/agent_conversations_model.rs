@@ -5,8 +5,10 @@ mod query;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use clap::ValueEnum;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use cloud_objects::ids::{ServerId, SyncId};
 pub use entry::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationNavigationSubject,
@@ -25,6 +27,7 @@ use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 use warpui::color::ColorU;
 use warpui::windowing::{StateEvent, WindowManager};
@@ -55,14 +58,10 @@ use crate::server::retry_strategies::{
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 const POLLING_INTERVAL: Duration = Duration::from_secs(30);
 const RTC_TASK_REFRESH_THROTTLE: Duration = Duration::from_secs(5);

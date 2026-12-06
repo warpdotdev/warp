@@ -1,4 +1,4 @@
-use cloud_objects::auth::UserUid;
+use cloud_objects::UserUid;
 use cloud_objects::cloud_object::{CloudObjectGuest, ServerObjectContainer};
 use cloud_objects::drive::sharing::{
     LinkSharingSubjectType, SharingAccessLevel, Subject, TeamKind, UserKind,

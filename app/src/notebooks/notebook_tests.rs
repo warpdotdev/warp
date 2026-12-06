@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use chrono::{Duration, Utc};
+use cloud_object_client::InitialLoadResponse;
 use cloud_object_models::{
     CloudNotebook, CloudNotebookModel, ServerCloudObject, ServerNotebook, UserProfileWithUID,
     Workflow,
 };
-use cloud_object_client::InitialLoadResponse;
 use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::ClientId;
 use cloud_objects::ids::SyncId::ServerId;
@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use itertools::Itertools;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::editor::EditorView;
+use warp_server_auth::user::{TEST_USER_EMAIL, TEST_USER_UID};
 use warpui::r#async::Timer;
 use warpui::platform::WindowStyle;
 use warpui::presenter::ChildView;
@@ -24,7 +25,6 @@ use warpui::{
 
 use super::{EDIT_WINDOW_DURATION, NotebookEvent, NotebookView};
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::user::{TEST_USER_EMAIL, TEST_USER_UID};
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;

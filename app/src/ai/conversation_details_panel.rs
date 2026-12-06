@@ -4,8 +4,11 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Duration, Local};
-use cloud_object_models::{NotebookId, UserProfileWithUID};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, NotebookId, UserProfileWithUID,
+};
 use cloud_objects::ids::{ServerId, SyncId};
 use instant::Instant;
 use parking_lot::RwLock;
@@ -20,6 +23,7 @@ use warp_core::ui::color::coloru_with_opacity;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::queries::get_runners::Runner;
+use warp_server_auth::user_uid::UserUid;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, SingleAxisConfig};
 use warpui::elements::{
@@ -59,9 +63,7 @@ use crate::ai::blocklist::view_util::{
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
-use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
-
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
 use crate::server::team_scope::RequestTeamScope;
@@ -80,9 +82,6 @@ use crate::view_components::copyable_text_field::{
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
 
 const FIELD_SPACING: f32 = 16.0;
 const HEADER_SPACING: f32 = 12.0;

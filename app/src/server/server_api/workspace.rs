@@ -5,6 +5,7 @@ use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
 #[cfg(test)]
 use mockall::{automock, predicate::*};
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::error::UserFacingErrorInterface;
 use warp_graphql::mutations::purchase_addon_credits::{
     PurchaseAddonCredits, PurchaseAddonCreditsInput, PurchaseAddonCreditsResult,
@@ -26,11 +27,10 @@ use warp_graphql::mutations::update_workspace_settings::{
 use warp_graphql::queries::get_ai_overages_for_workspace::{
     GetAiOveragesForWorkspace, GetAiOveragesForWorkspaceVariables, UserResult,
 };
+use warp_server_auth::user_uid::UserUid;
 
 use super::ServerApi;
 use super::team::TeamClient;
-use crate::auth::UserUid;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::workspaces::user_workspaces::{
     WorkspacesMetadataResponse, WorkspacesMetadataWithPricing,
 };

@@ -44,7 +44,11 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ::settings::{Setting, ToggleableSetting};
+use ai::document::AIDocumentId;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+use ai::llm_id::LLMId as HandoffLLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId, EntrypointType};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
 #[cfg(target_os = "macos")]
@@ -93,6 +97,7 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthState;
 use warp_server_client::auth::AuthEvent;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::{LineAndColumnArg, user_friendly_path};
@@ -245,7 +250,6 @@ use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::auth::auth_override_warning_modal::{
     AuthOverrideWarningModal, AuthOverrideWarningModalEvent, AuthOverrideWarningModalVariant,
 };
-use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::{AuthRedirectPayload, AuthView, AuthViewEvent, AuthViewVariant};
 use crate::autoupdate::{
     AutoupdateState, AutoupdateStateEvent, RelaunchModel, is_incoming_version_past_current,
@@ -545,12 +549,6 @@ use crate::{
     AgentNotificationsModel, BlocklistAIHistoryModel, GlobalResourceHandles, TelemetryEvent,
     autoupdate, settings,
 };
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::EntrypointType;
-use ai::document::AIDocumentId;
-#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-use ai::llm_id::LLMId as HandoffLLMId;
 /// The padding that should be applied to the workspace as a whole.
 ///
 /// Zero on web: browsers that round the viewport's corners clip this padding into a stray

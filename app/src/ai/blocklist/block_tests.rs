@@ -1,11 +1,15 @@
 use std::path::PathBuf;
 
-use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode};
+use ai::agent::action::{
+    AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, StartAgentExecutionMode,
+};
 use ai::skills::SkillReference;
+use ai_types::AmbientAgentTaskId;
 #[cfg(feature = "local_fs")]
 use cloud_object_models::UserProfileWithUID;
 use settings::Setting;
 use warp_core::channel::ChannelState;
+use warp_server_auth::user_uid::UserUid;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::path::LineAndColumnArg;
@@ -21,15 +25,11 @@ use super::{
 use crate::ai::blocklist::action_model::{
     compose_run_agents_child_prompt, run_agents_to_start_agent_mode,
 };
-use crate::auth::UserUid;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::settings::{AISettings, OrchestrationMessageDisplayMode};
 use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workspaces::user_profiles::{UserProfiles};
-use ai_types::AmbientAgentTaskId;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::StartAgentExecutionMode;
+use crate::workspaces::user_profiles::UserProfiles;
 
 #[test]
 fn reasoning_auto_collapses_when_user_has_not_manually_toggled() {

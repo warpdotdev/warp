@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use ::settings::Setting;
-use warp_features::FeatureFlag;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthState;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::auth_state::AuthState;
 use crate::settings::input::InputBoxType;
 use crate::settings::{
     AISettings, FontSettings, InputSettings, PrivacySettings, ThemeSettings, ThinkingDisplayMode,

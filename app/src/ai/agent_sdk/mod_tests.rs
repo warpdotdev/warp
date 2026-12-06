@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clap::Parser;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AgentConfigSnapshot, AmbientAgentEnvironment, CodeForge, SourceRepo};
 use cloud_objects::ids::ServerId;
 use command::blocking::Command as ProcessCommand;
 use futures::FutureExt;
@@ -26,6 +26,8 @@ use warp_cli::{Args, CliCommand, Command};
 use warp_core::telemetry::TelemetryEvent;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentTaskState;
+use warp_graphql::client::GraphQLError;
+use warp_server_auth::user::{PrincipalType, User};
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::driver::agent_setup::configured_skills::selected_execution_skills;
@@ -41,10 +43,8 @@ use crate::ai::ambient_agents::task::{
 };
 use crate::ai::skills::ResolvedSkill;
 use crate::auth::AuthStateProvider;
-use crate::auth::user::{PrincipalType, User};
 use crate::network::NetworkStatus;
 use crate::root_view::NewWorkspaceSource;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager;
@@ -61,8 +61,6 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid};
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::{AmbientAgentEnvironment, SourceRepo};
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
 
@@ -1830,6 +1828,7 @@ fn local_task_keeps_git_configuration_and_managed_mcp() {
 fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
     use std::os::unix::fs::PermissionsExt;
 
+    use ai::agent::action_result::AIAgentActionResultType;
     use ai::hooks::{HookRegistry, PermissionDecision, PermissionFloors, WarpPermissionResult};
     use warp_multi_agent_api as api;
 
@@ -1838,7 +1837,6 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
     use crate::ai::blocklist::hooks::{HookRuntime, pre_tool};
     use crate::process_environment::InitialProcessEnvironment;
     use crate::test_util::terminal::add_window_with_terminal;
-    use ai::agent::action_result::AIAgentActionResultType;
 
     App::test((), |mut app| async move {
         let harness = hook_test_app(&mut app);

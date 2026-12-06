@@ -8,6 +8,7 @@ use std::{fs, thread};
 
 use ::persistence::schema;
 use ai::project_context::model::ProjectRulePath;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
 use cloud_object_client::{ObjectAction, ObjectActionSubtype};
@@ -20,7 +21,7 @@ use cloud_object_models::notebook::persistence as notebook_persistence;
 use cloud_object_models::notebook::persistence::upsert_notebooks;
 use cloud_object_models::workflow::persistence as workflow_persistence;
 use cloud_object_models::workflow::persistence::upsert_workflows;
-use cloud_object_models::{NotebookId, UserProfileWithUID, WorkflowId};
+use cloud_object_models::{NotebookId, TemplatableMCPServer, UserProfileWithUID, WorkflowId};
 use cloud_object_persistence::{
     GenericStringObjectPersistenceData, delete_cloud_object, delete_generic_string_object,
     increment_retry_count, load_cloud_object_read_context, mark_object_as_synced,
@@ -59,6 +60,8 @@ use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_core::{safe_info, send_telemetry_from_app_ctx};
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::platform::FullscreenState;
 use warpui::windowing::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use warpui::{AppContext, SingletonEntity};
@@ -85,9 +88,7 @@ use crate::app_state::{
     RightPanelSnapshot, SettingsPaneSnapshot, SplitDirection, TabGroupSnapshot, TabSnapshot,
     TerminalPaneSnapshot, WindowSnapshot, WorkflowPaneSnapshot,
 };
-use crate::auth::UserUid;
 use crate::auth::auth_manager::PersistedCurrentUserInformation;
-use crate::auth::auth_state::AuthStateProvider;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::actions::object_action_from_persisted;
 use crate::cloud_object::model::generic_string_model::CloudStringObject;
@@ -104,14 +105,10 @@ use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::tab::SelectedTabColor;
 use crate::terminal::ShellLaunchData;
 use crate::terminal::history::PersistedCommand;
-
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::Team as TeamMetadata;
 use crate::workspaces::user_profiles::user_profile_from_persistence;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::TemplatableMCPServer;
 diesel::define_sql_function! {
     fn json_extract(target: diesel::sql_types::Text, path: diesel::sql_types::Text) -> diesel::sql_types::Text;
 }

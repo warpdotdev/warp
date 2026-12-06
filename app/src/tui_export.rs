@@ -2,15 +2,28 @@
 
 mod history;
 
-pub use ::ai::agent::action::{AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType};
-pub use ::ai::agent::action_result::AskUserQuestionAnswerItem;
+pub use ::ai::agent::action::{
+    AIAgentActionType, AIAgentPtyWriteMode, AskUserQuestionItem, AskUserQuestionOption,
+    AskUserQuestionType, ShellCommandDelay,
+};
+pub use ::ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult, FileGlobV2Result,
+    GrepResult, RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult,
+    StopRecordingResult, SuggestNewConversationResult,
+};
 pub use ::ai::agent::{
     AskUserQuestionAction, AskUserQuestionEffect, AskUserQuestionPhase, AskUserQuestionSession,
     QuestionDraft,
 };
-pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
+pub use ai::agent::action::{
+    RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest, StartAgentExecutionMode,
+};
+pub use ai::agent::action_result::{SearchCodebaseFailureReason, SearchCodebaseResult};
 pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+pub use ai::llm_id::LLMId;
+pub use ai::skills::SkillReference;
 pub use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
+pub use cloud_object_models::AgentConfigSnapshot;
 pub use cloud_objects::ids::{ServerId, SyncId};
 pub use persistence::model::ChargedUsageTotals;
 pub use repo_metadata::repositories::RepoDetectionSource;
@@ -24,6 +37,8 @@ use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensi
 use warp_completer::signatures::CommandRegistry;
 pub use warp_core::SessionId;
 pub use warp_core::ui::appearance::Appearance;
+pub use warp_graphql::billing::{AiCreditsUsageAndCostType, BonusGrantType};
+pub use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::SingletonEntity as _;
 
 pub use self::history::{TuiUpArrowHistoryItem, TuiUpArrowHistoryItemKind, tui_up_arrow_history};
@@ -34,34 +49,13 @@ pub use crate::ai::agent::conversation::{
 };
 pub use crate::ai::agent::todos::AIAgentTodoList;
 pub use crate::ai::agent::{
-    AIAgentAction,
-    AIAgentActionResult,
-    AIAgentContext,
-    AIAgentExchangeId,
-    AIAgentInput,
-    AIAgentOutput,
-    AIAgentOutputMessage,
-    AIAgentOutputMessageType,
-    AIAgentText,
-    AIAgentTextSection,
-    AIAgentTodo,
-    AIAgentTodoId,
-    AgentOutputImage,
-    AgentOutputImageLayout,
-    AgentOutputMermaidDiagram,
-    AgentOutputTable,
-    CancellationReason,
-    ChatGPTSubscriptionErrorAction,
-    ChatGPTSubscriptionErrorActionKind,
-    ImageContext,
-    MessageId,
-    ReceivedMessageDisplay,
-    RenderableAIError,
-    ServerOutputId,
-    Shared,
-    SummarizationType,
-    TodoOperation,
-    UserQueryMode,
+    AIAgentAction, AIAgentActionResult, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentText, AIAgentTextSection,
+    AIAgentTodo, AIAgentTodoId, AgentOutputImage, AgentOutputImageLayout,
+    AgentOutputMermaidDiagram, AgentOutputTable, CancellationReason,
+    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, ImageContext, MessageId,
+    ReceivedMessageDisplay, RenderableAIError, ServerOutputId, Shared, SummarizationType,
+    TodoOperation, UserQueryMode,
 };
 pub use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationListEntryState,
@@ -180,11 +174,10 @@ pub use crate::ai::orchestration::{
     resolve_auth_secret_selection_for_harness, resolve_default_environment_id,
     resolve_default_host_slug, should_show_auth_secret_picker,
 };
-pub use crate::ai::request_usage_model::{AIRequestUsageModel, BonusGrantType};
+pub use crate::ai::request_usage_model::AIRequestUsageModel;
 pub use crate::ai::skills::{SkillManager, SkillManagerEvent};
 #[cfg(not(target_family = "wasm"))]
 pub use crate::ai::tui_api_keys::notify_tui_api_keys_changed;
-pub use crate::auth::AuthStateProvider;
 pub use crate::banner::BannerState;
 pub use crate::changelog_model::{
     ChangelogModel, ChangelogRequestType, ChangelogState, Event as ChangelogModelEvent,
@@ -304,21 +297,7 @@ pub use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextForOperation, TeamContextResolver, TeamScope,
     UserWorkspaces, UserWorkspacesEvent,
 };
-pub use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostType, ChargeUnit, UsageVisibilityGranularity,
-};
-pub use cloud_object_models::AgentConfigSnapshot;
-pub use ::ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode, ShellCommandDelay};
-pub use ::ai::agent::action_result::{
-    AIAgentActionResultType, AskUserQuestionResult, FileGlobV2Result, GrepResult,
-    RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult, StopRecordingResult,
-    SuggestNewConversationResult,
-};
-pub use ai::agent::action::StartAgentExecutionMode;
-pub use ai::agent::action_result::SearchCodebaseFailureReason;
-pub use ai::agent::action_result::SearchCodebaseResult;
-pub use ai::llm_id::LLMId;
-pub use ai::skills::SkillReference;
+pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

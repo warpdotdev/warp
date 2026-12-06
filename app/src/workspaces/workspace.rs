@@ -2,24 +2,24 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 
 use chrono::Utc;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, ComputerUsePermission,
+    WriteToPtyPermission,
+};
 use cloud_objects::ids::ServerId;
 use ordered_float::OrderedFloat;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use warp_graphql::billing::{
-    AddonCreditAutoReloadStatus, AddonCreditsOption, ServiceAgreement, ServiceAgreementType,
+    AddonCreditAutoReloadStatus, AddonCreditsOption, AiCreditsUsageAndCostSubjectType,
+    AiCreditsUsageAndCostType, AiCreditsUsageBucket, AiCreditsUsageSource, ServiceAgreement,
+    ServiceAgreementType,
 };
-pub use warp_graphql::billing::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    AiCreditsUsageSource,
-};
+use warp_server_auth::user_uid::UserUid;
 
 use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
 use crate::ai::llms::{LLMModelHost, LLMProvider, ModelsByFeature};
-use crate::auth::UserUid;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
 
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub struct WorkspaceUid(ServerId);

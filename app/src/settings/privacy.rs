@@ -7,21 +7,21 @@ pub use secret_redaction::RegexDisplayInfo;
 use serde::{Deserialize, Serialize};
 use settings::macros::{define_settings_group, maybe_define_setting, register_settings_events};
 use settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
-use warp_features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::update_user_settings::UpdateUserSettingsInput;
+use warp_server_auth::auth_state::AuthState;
+#[cfg(any(test, feature = "test-util"))]
+use warp_server_client::auth::MockAuthClient;
+use warp_server_client::auth::{AuthClient, SyncedUserSettings};
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel};
 
 use super::cloud_preferences_syncer::CloudPreferencesSyncer;
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
 use crate::auth::AuthStateProvider;
-use crate::auth::auth_state::AuthState;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
-#[cfg(any(test, feature = "test-util"))]
-use crate::server::server_api::auth::MockAuthClient;
-use crate::server::server_api::auth::{AuthClient, SyncedUserSettings};
 use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::workspaces::workspace::EnterpriseSecretRegex;
 

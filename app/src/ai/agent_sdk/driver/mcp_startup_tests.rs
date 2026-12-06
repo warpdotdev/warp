@@ -7,8 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use cloud_object_models::{
+    AmbientAgentEnvironment, HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState,
+};
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::{FutureExt as _, StreamExt as _};
@@ -20,12 +24,14 @@ use warp_cli::mcp::MCPSpec;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_graphql::response_context::ResponseContext;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
@@ -40,7 +46,6 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
     COMPUTER_USE_MCP_INSTALLATION_UUID, COMPUTER_USE_MCP_SERVER_NAME,
@@ -55,8 +60,6 @@ use crate::ai::mcp::{
     TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
 use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_mcp::{ManagedMcpClient, MockManagedMcpClient};
 use crate::terminal::History;
@@ -65,10 +68,6 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::warp_managed_paths_watcher::warp_managed_mcp_config_path;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AmbientAgentEnvironment;
-use cloud_object_models::HarnessModelConfig;
-use cloud_object_models::{JSONMCPServer, JSONTransportType, MCPServerState};
 
 #[test]
 fn test_normalize_single_cli_server() {

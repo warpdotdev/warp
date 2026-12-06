@@ -9,9 +9,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
+use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, anyhow};
 use chrono::{DateTime, Utc};
+use cloud_object_models::{CloudAmbientAgentEnvironment, HarnessModelConfig};
 use cloud_objects::ids::{ServerId, SyncId};
 use futures::FutureExt as _;
 use futures::channel::oneshot;
@@ -31,6 +35,7 @@ use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::credentials::Credentials;
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
@@ -80,7 +85,6 @@ use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEve
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::LLMPreferences;
 use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskGitCredentialsError, TaskStatusUpdate};
@@ -101,13 +105,6 @@ use crate::terminal::shell::ShellType;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::CloudAmbientAgentEnvironment;
-use cloud_object_models::HarnessModelConfig;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::llm_id::LLMId;
 
 pub(crate) mod agent_setup;
 pub(crate) mod attachments;

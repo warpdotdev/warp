@@ -13,7 +13,6 @@ use instant::Duration;
 use mockall::automock;
 pub use session::*;
 use thiserror::Error;
-pub use warp_server_auth::user_uid::{TEST_USER_EMAIL, TEST_USER_UID, UserUid};
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error};
 use warp_graphql::client::Operation;
 use warp_graphql::mutations::create_anonymous_user::{

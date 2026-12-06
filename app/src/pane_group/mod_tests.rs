@@ -2,8 +2,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::StartAgentExecutionMode;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use ai::llm_id::LLMId;
 use ai::project_context::model::ProjectContextModel;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::Utc;
 use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::ServerId;
@@ -19,6 +22,8 @@ use session_sharing_protocol::common::SessionId;
 use shared_session::permissions_manager::SessionPermissionsManager;
 use uuid::Uuid;
 use warp_features::FeatureFlag;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_client::HttpStatusError;
 use warp_server_client::base_client::TEAM_UID_HEADER;
 use warp_server_client::iap::IapManager;
 use warpui::platform::{WindowBounds, WindowStyle};
@@ -65,7 +70,6 @@ use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::user::TEST_USER_UID;
 use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::context_chips::prompt::Prompt;
@@ -79,7 +83,6 @@ use crate::search::files::model::FileSearchModel;
 use crate::server::cloud_objects::listener::Listener;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::sync_queue::SyncQueue;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
@@ -116,10 +119,6 @@ use crate::workspaces::workspace::Workspace;
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, experiments,
 };
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai::agent::action::StartAgentExecutionMode;
-use ai::llm_id::LLMId;
 
 fn initialize_app(app: &mut App) {
     initialize_app_with_history(app, Vec::new());

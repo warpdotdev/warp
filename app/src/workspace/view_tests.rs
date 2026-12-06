@@ -847,11 +847,11 @@ fn test_tools_panel_does_not_suppress_vertical_tab_bar_traffic_light_padding() {
 /// would drop the override and let the source profile's default D win.
 #[test]
 fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default() {
+    use ai::llm_id::LLMId;
     use warpui::EntityId;
 
     use crate::ai::llms::{AvailableLLMs, LLMInfo, ModelsByFeature};
     use crate::workspaces::user_workspaces::TeamlessScopeForTest;
-    use ai::llm_id::LLMId;
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -5498,11 +5498,13 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
 
 #[cfg(target_family = "wasm")]
 mod simplified_wasm_tab_bar {
+    use ai_types::AmbientAgentTaskId;
     use chrono::Utc;
     use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
     use cloud_objects::ids::ServerId;
     use persistence::model::ConversationUsageMetadata;
     use uuid::Uuid;
+    use warp_server_auth::user::TEST_USER_UID;
     use warpui::{AppContext, View, ViewContext};
 
     use super::*;
@@ -5513,10 +5515,7 @@ mod simplified_wasm_tab_bar {
     use crate::ai::ambient_agents::task::TaskPrincipalInfo;
     use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
     use crate::ai::blocklist::history_model::CloudConversationData;
-    use crate::auth::user::TEST_USER_UID;
     use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
-    use ai_types::AmbientAgentTaskId;
-    use persistence::model::ConversationUsageMetadata;
 
     fn mock_workspace_from_cloud_conversation(app: &mut App) -> ViewHandle<Workspace> {
         let global_resource_handles = GlobalResourceHandles::mock(app);

@@ -9,7 +9,10 @@
 use pathfinder_color::ColorU;
 use ui_components::{Component as _, Options as _, button};
 use warp_core::safe_error;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_server_client::auth::UserAuthenticationError;
 use warpui::actions::StandardAction;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Fill,
@@ -31,10 +34,7 @@ use crate::auth::login_failure_notification::LoginFailureReason;
 use crate::editor::{
     EditorView, InteractionState, SingleLineEditorOptions, TextColors, TextOptions,
 };
-use crate::server::server_api::auth::UserAuthenticationError;
-use warp_core::ui::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
-use warp_core::ui::appearance::Appearance;
 
 const MODAL_WIDTH: f32 = 460.;
 const AUTH_TOKEN_INPUT_BORDER_RADIUS: Radius = Radius::Pixels(4.);

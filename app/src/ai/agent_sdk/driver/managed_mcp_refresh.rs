@@ -10,12 +10,14 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
+use cloud_object_models::{JSONMCPServer, JSONTransportType};
 use futures::channel::{mpsc, oneshot};
 use futures::future::{self, BoxFuture};
 use futures::{FutureExt as _, StreamExt as _};
 use mcp::refreshable_headers::{RefreshableHeaders, RejectionHandler};
 use uuid::Uuid;
 use warp_features::FeatureFlag;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
@@ -28,11 +30,9 @@ use super::AgentDriver;
 use crate::ai::mcp::TemplatableMCPServerInstallation;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::auth::AuthStateProvider;
-use crate::server::graphql::GraphQLError;
 use crate::server::retry_strategies::{is_auth_error, is_transient_graphql_or_http_error};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_mcp::{ManagedMcpClient, ManagedMcpClientConfigRejected};
-use cloud_object_models::{JSONMCPServer, JSONTransportType};
 
 /// How long before a credential expires its replacement is requested.
 const REFRESH_LEAD_TIME: Duration = Duration::from_secs(15 * 60);

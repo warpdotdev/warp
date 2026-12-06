@@ -860,7 +860,8 @@ impl SharingDialog {
                         // Convert ServerGuestSubject to Subject
                         let subject = match &guest.subject {
                             ServerGuestSubject::User { firebase_uid } => {
-                                let user_uid = crate::auth::UserUid::new(firebase_uid);
+                                let user_uid =
+                                    warp_server_auth::user_uid::UserUid::new(firebase_uid);
                                 Some(super::Subject::User(super::UserKind::Account(user_uid)))
                             }
                             ServerGuestSubject::PendingUser { email } => {

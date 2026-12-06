@@ -20,11 +20,11 @@ use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretType};
 use warp_graphql::object::SpaceType;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_managed_secrets::client::SecretOwner;
+use warp_server_auth::user_uid::UserUid;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, SingletonEntity as _};
 
 use super::output::{self, TableFormat};
-use crate::auth::UserUid;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::team_scope::RequestTeamScope;
 use crate::util::time_format::format_approx_duration_from_now_utc;

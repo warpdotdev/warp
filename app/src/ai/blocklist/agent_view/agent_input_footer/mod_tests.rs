@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::Utc;
 use cloud_objects::cloud_object::{
     Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions,
@@ -7,6 +8,7 @@ use cloud_objects::cloud_object::{
 use cloud_objects::ids::ServerId;
 use persistence::model::{ConversationUsageMetadata, PRIMARY_AGENT_CATEGORY};
 use warp_multi_agent_api as api;
+use warp_server_auth::user::TEST_USER_UID;
 use warpui::{App, SingletonEntity};
 
 use super::*;
@@ -16,7 +18,6 @@ use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::task::{AmbientAgentTask, AmbientAgentTaskState, TaskPrincipalInfo};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::{InputConfig, InputType};
-use crate::auth::user::TEST_USER_UID;
 use crate::settings::UsageDisplayUnit;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext,
@@ -28,7 +29,6 @@ use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
-use ai_types::AmbientAgentTaskId;
 
 const CONVERSATION_TOKEN: &str = "server-conversation-token";
 

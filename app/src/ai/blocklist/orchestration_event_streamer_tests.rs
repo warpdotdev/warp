@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
 use http::StatusCode;
 use mockall::predicate::eq;
 use warp_multi_agent_api::agent_event::lifecycle_event::{
@@ -27,7 +28,6 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::MockAIClient;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-use ai::llm_id::LLMId;
 
 #[test]
 fn sse_backoff_escalates_then_caps() {
@@ -229,7 +229,7 @@ fn restored_local_child_transcript_error() {
                         return Err(anyhow::anyhow!("invalid transcript"));
                     }
                     if failure == "permanent-fetch" {
-                        return Err(crate::server::graphql::GraphQLError::HttpError {
+                        return Err(warp_graphql::client::GraphQLError::HttpError {
                             status: StatusCode::NOT_FOUND,
                             body: "missing transcript".into(),
                         }
@@ -352,7 +352,7 @@ fn restored_local_child_exhausted_transcript_fetch_retries() {
 
         let mut client = MockAIClient::new();
         client.expect_get_ai_conversation().times(3).returning(|_| {
-            Err(crate::server::graphql::GraphQLError::HttpError {
+            Err(warp_graphql::client::GraphQLError::HttpError {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 body: "persistent failure".into(),
             }
@@ -939,9 +939,10 @@ fn ai_conversation_new_restored_preserves_last_event_sequence() {
     // Guards against regressions that drop the field when wiring the restore
     // path: a conversation restored with `last_event_sequence: Some(N)`
     // should expose it via `conversation.last_event_sequence()`.
-    use crate::ai::agent::conversation::AIConversation;
     use ai_types::AIConversationId;
     use persistence::model::AgentConversationData;
+
+    use crate::ai::agent::conversation::AIConversation;
 
     let task = api::Task {
         id: "root".to_string(),
@@ -1184,6 +1185,7 @@ fn dormant_local_claude_child_skips_generic_sse_but_allows_wake_listener() {
 fn persist_event_cursor_keeps_the_max_sequence_and_updates_history_model() {
     use std::sync::Arc;
 
+    use ai_types::AIConversationId;
     use warpui::App;
 
     use crate::ai::agent::conversation::AIConversation;
@@ -1192,7 +1194,6 @@ fn persist_event_cursor_keeps_the_max_sequence_and_updates_history_model() {
     use crate::server::server_api::ai::MockAIClient;
     use crate::test_util::settings::initialize_settings_for_tests;
     use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-    use ai_types::AIConversationId;
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);
@@ -1596,6 +1597,7 @@ fn finish_restore_fetch_uses_server_cursor_when_sqlite_is_absent() {
 fn handle_event_batch_persists_max_seq_to_history_model() {
     use std::sync::Arc;
 
+    use ai_types::AIConversationId;
     use warpui::App;
 
     use crate::ai::agent::conversation::AIConversation;
@@ -1604,7 +1606,6 @@ fn handle_event_batch_persists_max_seq_to_history_model() {
     use crate::server::server_api::ai::MockAIClient;
     use crate::test_util::settings::initialize_settings_for_tests;
     use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-    use ai_types::AIConversationId;
 
     App::test((), |mut app| async move {
         // `update_event_sequence` calls `write_updated_conversation_state`,

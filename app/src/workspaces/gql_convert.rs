@@ -2,6 +2,10 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 use cloud_object_client::ObjectUpdateMessage;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, ComputerUsePermission,
+    WriteToPtyPermission,
+};
 use cloud_objects::ids::ServerId;
 use ordered_float::OrderedFloat;
 use regex::Regex;
@@ -53,6 +57,7 @@ use warp_graphql::workspace::{
     WorkspaceSettings as GqlWorkspaceSettings,
     WriteToPtyAutonomyValue as GqlWriteToPtyAutonomyValue,
 };
+use warp_server_auth::user_uid::UserUid;
 
 use super::team::{
     DiscoverableTeam, DiscoverableWorkspace, MembershipRole, Team, TeamMember, TeamVisibility,
@@ -77,7 +82,6 @@ use super::workspace::{
 use crate::ai::blocklist::usage::conversation_usage_view::ConversationUsageInfo;
 use crate::ai::llms::ModelsByFeature;
 use crate::ai::{BonusGrant, BonusGrantScope};
-use crate::auth::UserUid;
 use crate::convert_to_server_experiment;
 use crate::server::experiments::ServerExperiment;
 use crate::server::graphql::schema::object_action_history_from_gql;
@@ -87,8 +91,6 @@ use crate::workspaces::workspace::{
     ManagedByokByoePolicy, MultiAdminPolicy, NativeWorkspacesPolicy, PurchaseAddOnCreditsPolicy,
     UsageBasedPricingSettings, UserTier, WorkspaceUid,
 };
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
 
 pub const PLACEHOLDER_WORKSPACE_UID: &str = "NOT_A_REAL_WORKSPACE_UID";
 

@@ -5,6 +5,7 @@ use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
 #[cfg(test)]
 use mockall::{automock, predicate::*};
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::add_invite_link_domain_restriction::{
     AddInviteLinkDomainRestriction, AddInviteLinkDomainRestrictionInput,
     AddInviteLinkDomainRestrictionResult, AddInviteLinkDomainRestrictionVariables,
@@ -66,10 +67,9 @@ use warp_graphql::queries::get_discoverable_teams::{
 use warp_graphql::queries::get_workspaces_metadata_for_user::{
     GetWorkspacesMetadataForUser, GetWorkspacesMetadataForUserVariables, PricingInfoResult,
 };
+use warp_server_auth::user_uid::UserUid;
 
 use super::ServerApi;
-use crate::auth::UserUid;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::workspaces::gql_convert::workspaces_metadata_response_from_gql;
 use crate::workspaces::team::{DiscoveryOptions, MembershipRole};
 use crate::workspaces::user_workspaces::{CreateTeamResponse, WorkspacesMetadataWithPricing};

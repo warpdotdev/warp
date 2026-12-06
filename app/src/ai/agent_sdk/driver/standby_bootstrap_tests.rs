@@ -20,7 +20,10 @@ use warp_cli::{Args, Command};
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_features::FeatureFlag;
-use warp_server_client::base_client::AMBIENT_WORKLOAD_TOKEN_HEADER;
+use warp_server_auth::credentials::Credentials;
+use warp_server_client::base_client::{
+    AMBIENT_WORKLOAD_TOKEN_HEADER, PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER,
+};
 use warp_server_client::network_logging::NetworkLogModel;
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, SingletonEntity};
@@ -29,10 +32,8 @@ use super::AgentDriver;
 use crate::LaunchMode;
 use crate::ai::agent_sdk::dispatch_command;
 use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::prewarmed_sandbox::PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER;
 use crate::terminal::view::Event;
 use crate::workspace::view::tests::initialize_app;
 

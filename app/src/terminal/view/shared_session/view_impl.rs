@@ -1,5 +1,6 @@
 //! [`TerminalView`]-specific implementation for shared sessions.
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Local};
 use itertools::Itertools;
 use session_sharing_protocol::common::{
@@ -10,9 +11,11 @@ use session_sharing_protocol::sharer::{RoleUpdateReason, SessionEndedReason, Ses
 use session_sharing_protocol::viewer::RoleUpdatedReason;
 use settings::Setting as _;
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_server_auth::user_uid::UserUid;
 use warpui::r#async::Timer;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::MouseStateHandle;
@@ -34,7 +37,6 @@ use super::{ConversationEndedTombstoneEvent, ConversationEndedTombstoneView};
 use crate::TelemetryEvent;
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::auth::UserUid;
 use crate::context_chips::ContextChipKind;
 use crate::drive::sharing::ShareableObject;
 use crate::editor::{InteractionState, ReplicaId};
@@ -68,8 +70,6 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::view_components::{DismissibleToast, ToastFlavor};
-use ai_types::AmbientAgentTaskId;
-use warp_core::send_telemetry_from_ctx;
 
 impl TerminalView {
     pub fn sharer_session_kind(&self) -> Option<&Kind> {

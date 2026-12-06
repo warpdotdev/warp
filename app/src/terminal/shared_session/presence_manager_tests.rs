@@ -6,9 +6,9 @@ use session_sharing_protocol::common::{
     ParticipantId, ParticipantInfo, ParticipantList, ProfileData, Role, Selection, Sharer, Viewer,
 };
 use warp_core::command::ExitCode;
+use warp_server_auth::user_uid::UserUid;
 use warpui::App;
 
-use crate::auth::UserUid;
 use crate::terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
 };

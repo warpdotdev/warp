@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use warp_server_auth::auth_state::AuthState;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{App, ModelHandle};
 
@@ -13,7 +14,6 @@ use super::super::proto::{
 use super::super::protocol::RequestId;
 use super::super::server_buffer_tracker::ServerBufferTracker;
 use super::{ConnectionId, PendingFileOps, ServerModel};
-use crate::auth::auth_state::AuthState;
 use crate::code_review::diff_state::DiffMode;
 use crate::remote_server::diff_state_tracker::DiffModelKey;
 

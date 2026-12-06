@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::diff_validation::DiffDelta;
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
-use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai::document::{AIDocumentId, AIDocumentVersion, DEFAULT_PLANNING_DOCUMENT_TITLE};
+use ai_types::{AIAgentActionId, AIConversationId};
 use chrono::{DateTime, Local, Utc};
 use cloud_object_models::{CloudFolder, CloudNotebookModel, NotebookId};
 use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, Owner};
@@ -21,12 +21,12 @@ use warp_editor::model::RichTextEditorModel;
 use warp_editor::render::model::RichTextStyles;
 use warp_errors::{ReportErrorLogMode, report_error};
 use warp_multi_agent_api as maa_api;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::color::ColorU;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::auth::auth_state::AuthStateProvider;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::global_resource_handles::GlobalResourceHandlesProvider;
@@ -45,8 +45,6 @@ use crate::terminal::model::session::Session;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::throttle::throttle;
 use crate::workspaces::user_workspaces::{SoleTeamError, UserWorkspaces};
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 
 /// The frequency at which we check for modifications and save the AI document to the server.
 /// Uses the same 2-second period as notebooks for consistency.

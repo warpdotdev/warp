@@ -9,11 +9,12 @@ use cloud_object_client::{
     ObjectUpdateMessage,
 };
 use cloud_object_models::{
-    Argument, ArgumentType, CloudFolder, CloudFolderModel, CloudNotebook, CloudNotebookModel,
-    CloudPreferenceModel, CloudWorkflow, CloudWorkflowEnum, CloudWorkflowEnumModel,
-    CloudWorkflowModel, EnumVariants, JsonSerializer, NotebookId, Preference, ServerCloudObject,
-    ServerFolder, ServerNotebook, ServerPreference, ServerWorkflow, ServerWorkflowEnum,
-    UserProfileWithUID, Workflow, WorkflowEnum, WorkflowId,
+    AmbientAgentEnvironment, Argument, ArgumentType, CloudAmbientAgentEnvironment,
+    CloudAmbientAgentEnvironmentModel, CloudFolder, CloudFolderModel, CloudNotebook,
+    CloudNotebookModel, CloudPreferenceModel, CloudWorkflow, CloudWorkflowEnum,
+    CloudWorkflowEnumModel, CloudWorkflowModel, EnumVariants, JsonSerializer, NotebookId,
+    Preference, ServerCloudObject, ServerFolder, ServerNotebook, ServerPreference, ServerWorkflow,
+    ServerWorkflowEnum, UserProfileWithUID, Workflow, WorkflowEnum, WorkflowId,
 };
 use cloud_objects::cloud_object::{
     BulkCreateCloudObjectResult, CloudObjectEventEntrypoint, CloudObjectGuest, CloudObjectMetadata,
@@ -33,17 +34,15 @@ use settings::{RespectUserSyncSetting, SyncToCloud};
 use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::{GetCloudObjectResponse, InitialLoadResponse, UpdateManager};
 use crate::ASSETS;
-use crate::auth::UserUid;
-use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
-use crate::cloud_object::{
-    CloudModelType, CloudObjectLocation, Space,
-};
+use crate::cloud_object::{CloudModelType, CloudObjectLocation, Space};
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app, mock_server_api,
@@ -53,9 +52,6 @@ use crate::server::cloud_objects::update_manager::{
 };
 use crate::server::sync_queue::SyncQueue;
 use crate::workspaces::user_profiles::UserProfiles;
-use cloud_object_models::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
 
 fn create_object<K, M>(
     app: &mut App,

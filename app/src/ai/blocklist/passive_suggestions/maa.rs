@@ -1,10 +1,14 @@
 use std::sync::Arc;
 
 use ai::agent::action::{AIAgentActionType, FileEdit};
+use ai::agent::action_result::FileContext;
 use ai::diff_validation::ParsedDiff;
+use ai::paths::host_native_absolute_path;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Utc};
 use parking_lot::FairMutex;
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
@@ -19,7 +23,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryModel, FileReadResult, RequestFileEditsFormatKind, SessionContext,
     apply_edits,
 };
-use crate::auth::auth_state::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
@@ -29,9 +32,6 @@ use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::AIConversationId;
-use ai::agent::action_result::FileContext;
-use ai::paths::host_native_absolute_path;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {

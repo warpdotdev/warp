@@ -15,6 +15,7 @@ use persistence::model::ObjectPermissions;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user_uid::UserUid;
 
 use super::{
     app_database_file_path, database_file_path_for_current_scope, database_file_path_for_scope,
@@ -25,7 +26,6 @@ use crate::app_state::{
     AppState, CodePaneSnapShot, CodePaneTabSnapshot, LeafContents, LeafSnapshot, PaneNodeSnapshot,
     TabGroupSnapshot, TabSnapshot, TerminalPaneSnapshot, WindowSnapshot,
 };
-use crate::auth::UserUid;
 use crate::code::editor_management::CodeSource;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,

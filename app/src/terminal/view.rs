@@ -18,17 +18,16 @@ pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 // TODO(advait): if we align on prompt suggestions banner in Input, move code out of inline_banner mod.
 pub(crate) mod init_environment;
 mod init_project;
+use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
 use cloud_object_models::{CloudEnvVarCollection, EnvVar, Workflow};
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestFileEditsResult;
 pub use init_project::{
     InitActionResult, InitProjectModel, InitProjectModelEvent, InitStepBlock, InitStepKind,
     ProjectScopedRulesResult,
 };
-use warp_core::ui::theme::WarpTheme;
 use onboarding::callout::{FinalState, OnboardingCalloutViewEvent, OnboardingQuery};
 use onboarding::{OnboardingCalloutView, OnboardingKeybindings};
 use repo_metadata::CanonicalizedPath;
+use warp_core::ui::theme::WarpTheme;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 
@@ -74,8 +73,13 @@ use std::time::Duration;
 
 use action::RememberForWarpification;
 pub use action::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
+use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode};
+use ai::agent::{AIAgentCitation, FileLocations};
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 use async_channel::{Receiver, Sender};
 use base64::Engine as _;
 pub use block_banner::{BLOCK_BANNER_HEIGHT, WithinBlockBanner};
@@ -157,6 +161,7 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warp_core::{safe_error, safe_warn, send_telemetry_from_ctx};
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthState;
 use warp_terminal::event::{ExitReason, ObservedExitStatus};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
@@ -228,7 +233,10 @@ use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::todos::popup::{AgentTodosPopupEvent, AgentTodosPopupView};
 use crate::ai::agent::{
-    AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTextSection, AgentReviewCommentBatch, CancellationReason, FinishedAIAgentOutput, PassiveCodeDiffEntry, PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, ServerOutputId, ShellCommandCompletedTrigger,
+    AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTextSection,
+    AgentReviewCommentBatch, CancellationReason, FinishedAIAgentOutput, PassiveCodeDiffEntry,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, ServerOutputId,
+    ShellCommandCompletedTrigger,
 };
 #[cfg(feature = "local_fs")]
 use crate::ai::agent::{CurrentHead, DiffBase};
@@ -307,7 +315,6 @@ use crate::ai::predict::prompt_suggestions::{
 use crate::ai_assistant::{ASK_AI_ASSISTANT_TEXT, AskAIType};
 use crate::antivirus::AntivirusInfo;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::autoupdate::{self, AutoupdateStage, get_update_state};
@@ -562,16 +569,6 @@ use crate::workspaces::workspace::{ChargeUnit, CustomerType};
 use crate::{
     AIRequestUsageModel, ActiveSession as WindowActiveSession, send_telemetry_sync_from_ctx,
 };
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai::agent::AIAgentCitation;
-use ai::agent::FileLocations;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::AIAgentPtyWriteMode;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai::llm_id::LLMId;
 lazy_static! {
     // A set of commands that perform minimal work that we use as a baseline to measure the latency of blocks.
     // Note that while the empty command doesn't invoke pre-exec, it still does get a newline from
@@ -24037,15 +24034,14 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) -> ViewHandle<AIBlock> {
         use ai::agent::action::{
-            RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
+            AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
         };
+        use ai_types::{AIAgentActionId, TaskId};
 
         use crate::ai::agent::{
-            AIAgentAction, AIAgentOutput, AIAgentOutputMessage, AIAgentText, AIAgentTextSection, MessageId,
+            AIAgentAction, AIAgentOutput, AIAgentOutputMessage, AIAgentText, AIAgentTextSection,
+            MessageId,
         };
-        use ai_types::AIAgentActionId;
-        use ai_types::TaskId;
-        use ai::agent::action::AIAgentActionType;
         let request = RunAgentsRequest {
             delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),

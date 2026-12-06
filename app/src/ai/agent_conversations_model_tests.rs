@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Duration, Utc};
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
 use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::ServerId;
 use instant::Instant;
@@ -11,6 +13,7 @@ use persistence::model::{AgentConversationData, ChargedUsageTotals, Conversation
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_features::FeatureFlag;
+use warp_server_client::HttpStatusError;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::entry::{
@@ -30,25 +33,18 @@ use crate::ai::agent::conversation::{
     AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
 use crate::ai::ambient_agents::task::{TaskPrincipalInfo, TaskScope, TaskStatusMessage};
-use crate::ai::ambient_agents::{
-    AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
-};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation};
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
 use crate::ai::conversation_navigation::ConversationNavigationData;
 use crate::auth::AuthStateProvider;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::AgentConfigSnapshot;
-use cloud_object_models::HarnessConfig;
 
 /// Creates a test task with specified creator UID and updated_at time
 fn create_test_task(

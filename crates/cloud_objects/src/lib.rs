@@ -6,9 +6,8 @@
 //! It should remain independent of model-specific payloads, SQLite persistence, app runtime state,
 //! and UI rendering concerns.
 
-pub mod auth;
 pub mod cloud_object;
 pub mod drive;
 pub mod ids;
 
-pub use auth::UserUid;
+pub use warp_server_auth::user_uid::UserUid;

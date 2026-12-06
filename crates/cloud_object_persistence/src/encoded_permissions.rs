@@ -1,7 +1,7 @@
 //! Supporting helpers for persisting cloud-object permissions to SQLite.
 
 use anyhow::anyhow;
-use cloud_objects::auth::UserUid;
+use cloud_objects::UserUid;
 use cloud_objects::cloud_object::{CloudLinkSharing, CloudObjectGuest, ServerObjectContainer};
 use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, TeamKind, UserKind};
 use cloud_objects::ids::ServerId;

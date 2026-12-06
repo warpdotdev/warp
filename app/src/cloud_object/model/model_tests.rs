@@ -2,12 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use cloud_object_client::MockObjectClient;
+use cloud_object_client::{
+    InitialLoadResponse, MockObjectClient, ObjectClient, ObjectUpdateMessage,
+};
 use cloud_object_models::{
     CloudFolderModel, CloudNotebookModel, CloudWorkflowModel, NotebookId, Preference,
-};
-use cloud_object_client::{
-    InitialLoadResponse, ObjectClient, ObjectUpdateMessage,
 };
 use cloud_objects::cloud_object::{
     CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus,
@@ -20,11 +19,11 @@ use mockall::Sequence;
 use rand::Rng;
 use settings::{RespectUserSyncSetting, SyncToCloud};
 use warp_features::FeatureFlag;
+use warp_server_auth::user::TEST_USER_UID;
 use warpui::{App, ModelHandle};
 
 use super::*;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::user::TEST_USER_UID;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::view::{

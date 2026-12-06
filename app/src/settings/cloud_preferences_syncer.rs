@@ -20,6 +20,7 @@ use warp_core::r#async::debounce;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_if_error;
+use warp_server_auth::auth_state::AuthState;
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 use warpui_extras::user_preferences::toml_backed::TomlBackedUserPreferences;
@@ -27,7 +28,6 @@ use warpui_extras::user_preferences::toml_backed::TomlBackedUserPreferences;
 use super::PrivacySettings;
 use super::ai::{CustomEndpoints, ExecutionProfiles};
 use super::cloud_preferences::{CloudPreferencesSettings, CloudPreferencesSettingsChangedEvent};
-use crate::auth::auth_state::AuthState;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::cloud_objects::update_manager::{
     GenericStringObjectInput, InitiatedBy, UpdateManager, UpdateManagerEvent,

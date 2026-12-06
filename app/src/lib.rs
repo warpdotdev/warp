@@ -156,7 +156,6 @@ use ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use ai::metadata_project_rules::read_project_rule_contents;
 use ai::persisted_workspace::PersistedWorkspace;
 use auth::auth_manager::{AuthManager, AuthManagerEvent};
-use auth::auth_state::{AuthState, AuthStateProvider};
 use cloud_object_models::CloudNotebook;
 use code::editor_management::CodeManager;
 use code::opened_files::OpenedFilesModel;
@@ -181,6 +180,7 @@ pub use util::bindings::cmd_or_ctrl_shift;
 use voice::transcriber::VoiceTranscriber;
 use warp_cli::agent::AgentCommand;
 use warp_cli::{CliCommand, GlobalOptions};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 #[cfg(feature = "local_fs")]
 use watcher::HomeDirectoryWatcher;
 
@@ -205,6 +205,9 @@ use std::sync::Arc;
 use ::persistence::model::AgentConversationData;
 use ::settings::manager::SettingsManager;
 use ::settings::{Setting, ToggleableSetting};
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
+use ai_types::AmbientAgentTaskId;
 #[cfg(feature = "local_tty")]
 use anyhow::Context;
 use anyhow::{Result, anyhow};
@@ -327,9 +330,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use ai_types::AIConversationId;
-#[cfg(not(target_family = "wasm"))]
-use ai_types::AmbientAgentTaskId;
 
 /// Our embedded application assets.
 pub static ASSETS: warp_assets::Assets = warp_assets::Assets;

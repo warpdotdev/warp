@@ -3,11 +3,11 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
 use warp_cli::agent::OutputFormat;
+use warp_server_auth::user::PrincipalType;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, SingletonEntity};
 
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-use crate::auth::user::PrincipalType;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;

@@ -22,13 +22,13 @@ use warp_core::ui::appearance::Appearance;
 use warp_features::FeatureFlag;
 use warp_graphql::queries::get_updated_cloud_objects::UpdatedObjectInput;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{AppContext, SingletonEntity};
 
 use self::breadcrumbs::ContainingObject;
 use self::model::actions::ObjectActions;
 use self::model::generic_string_model::StringModel;
 use self::model::persistence::CloudModel;
-use crate::auth::UserUid;
 use crate::drive::items::WarpDriveItem;
 use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
 use crate::persistence::ModelEvent;

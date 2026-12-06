@@ -1,5 +1,7 @@
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_graphql::billing::{AiCreditsUsageBucket, AiCreditsUsageSource};
 use warpui::Element;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
@@ -14,10 +16,8 @@ use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
     aggregate_segments, cost_type_color, format_cost_cents, format_credits, format_usage_cost,
     render_breakdown_tooltip, render_section_subheader,
 };
-use warp_core::ui::theme::color::internal_colors;
 use crate::workspaces::workspace::{
-    AiCreditsUsageBucket, AiCreditsUsageSource, BillingCycleUsageEntry, ChargeUnit,
-    UsageVisibility, UsageVisibilityGranularity,
+    BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
 };
 
 fn collapse_segments_to_cost_type(segments: Vec<BarSegment>) -> Vec<BarSegment> {

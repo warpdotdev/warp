@@ -5,9 +5,8 @@ use std::time::Duration;
 use ::settings::macros::define_settings_group;
 use ::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
 use chrono::{DateTime, Utc};
-use cloud_object_client::MockObjectClient;
+use cloud_object_client::{InitialLoadResponse, MockObjectClient, ObjectDeleteResult};
 use cloud_object_models::{CloudPreferenceModel, Platform, ServerPreference};
-use cloud_object_client::{InitialLoadResponse, ObjectDeleteResult};
 use cloud_objects::cloud_object::{
     BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
     GenericStringObjectUniqueKey, JsonObjectType, ObjectIdType, Owner, Revision,
@@ -16,6 +15,7 @@ use cloud_objects::cloud_object::{
 };
 use cloud_objects::ids::{ClientId, GenericStringObjectId, ServerId, ServerIdAndType, SyncId};
 use warp_core::user_preferences::GetUserPreferences;
+use warp_server_auth::auth_state::AuthState;
 use warpui::{App, SingletonEntity};
 
 use super::{
@@ -23,7 +23,6 @@ use super::{
     SETTINGS_FILE_LAST_SYNCED_HASH_KEY, initialize_cloud_preferences_syncer,
 };
 use crate::ASSETS;
-use crate::auth::auth_state::AuthState;
 use crate::server::cloud_objects::fake_object_client::FakeObjectClient;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app,

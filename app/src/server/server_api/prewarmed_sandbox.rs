@@ -32,13 +32,13 @@ use warp_graphql::queries::task_restricted_git_credentials::{
     GitHubCredentialMode, RestrictedTaskGitCredential,
 };
 use warp_managed_secrets::{ManagedSecretValue, convert_task_secrets};
-pub use warp_server_client::base_client::PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER;
+use warp_server_client::HttpStatusError;
+use warp_server_client::base_client::PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER;
 use warpui::r#async::FutureExt as _;
 use websocket::WebsocketMessage as _;
 
 use super::ServerApi;
 use super::ai::TaskGitCredentialsError;
-use super::presigned_upload::HttpStatusError;
 use crate::ChannelState;
 
 /// Bounds each complete request, including credential lookup and response decoding.

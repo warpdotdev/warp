@@ -8,9 +8,11 @@ use onboarding::{OnboardingEvent, OnboardingIntention, WARP_DRIVE_FEATURES};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use ui_components::{Component as _, Options as _, button};
-use warp_core::safe_error;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_features::FeatureFlag;
 use warpui::actions::StandardAction;
 use warpui::clipboard::ClipboardContent;
@@ -39,10 +41,7 @@ use crate::editor::{EditorView, SingleLineEditorOptions, TextColors, TextOptions
 use crate::send_telemetry_sync_from_ctx;
 use crate::server::telemetry::{LoginEventSource, TelemetryEvent};
 use crate::settings::PrivacySettings;
-use warp_core::ui::theme::Fill as ThemeFill;
 use crate::util::bindings::CustomAction;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
 
 const TOS_URL: &str = "https://www.warp.dev/terms-of-service";
 
@@ -424,7 +423,7 @@ impl LoginSlideView {
     fn handle_auth_manager_event(&mut self, event: &AuthManagerEvent, ctx: &mut ViewContext<Self>) {
         match event {
             AuthManagerEvent::AuthFailed(err) => {
-                use crate::server::server_api::auth::UserAuthenticationError;
+                use warp_server_client::auth::UserAuthenticationError;
                 if let UserAuthenticationError::InvalidStateParameter = err {
                     self.last_login_failure_reason =
                         Some(LoginFailureReason::InvalidStateParameter);

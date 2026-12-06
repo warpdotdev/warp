@@ -4,10 +4,10 @@ use cloud_objects::cloud_object::Owner;
 use cloud_objects::drive::sharing::SharingAccessLevel;
 use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use session_sharing_protocol::common::SessionId;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, SingletonEntity, TypedActionView, ViewHandle};
 
 use super::{SharingDialog, SharingDialogAction, SharingDialogMode};
-use crate::auth::UserUid;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::drive::sharing::ShareableObject;
