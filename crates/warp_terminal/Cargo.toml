@@ -11,7 +11,6 @@ async-broadcast.workspace = true
 async-channel.workspace = true
 base64.workspace = true
 bimap = "0.6.2"
-bincode.workspace = true
 bitflags.workspace = true
 bitflags-serde-legacy.workspace = true
 bounded-vec-deque.workspace = true
@@ -76,6 +75,7 @@ gethostname = "1.1.0"
 mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
 
 [target.'cfg(unix)'.dependencies]
+bincode.workspace = true
 cvt = "0.1.1"
 nix = { workspace = true, features = [
     "fs",
