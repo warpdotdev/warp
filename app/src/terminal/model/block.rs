@@ -10,6 +10,7 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Duration, FixedOffset, Local};
 use cloud_objects::ids::SyncId;
 use enum_iterator::all;
@@ -23,8 +24,11 @@ pub use serialized_block::*;
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::block_filter::BlockFilterQuery;
 use warp_terminal::model::grid::Dimensions as _;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::shell::ShellType;
 use warp_util::lazy::Lazy;
 use warp_util::path::user_friendly_path;
 use warpui::r#async::executor::Background;
@@ -36,20 +40,16 @@ use super::header_grid::{HeaderGrid, PromptEndPoint};
 use super::session::{Sessions, command_executor};
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::server::block::DisplaySetting;
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
     BlockCompletedEvent, BlockMetadataReceivedEvent, BlockType, BlockWorkingDirectoryUpdatedEvent,
     Event, UserBlockCompleted,
 };
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::GridStorage;
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::terminal_model::WithinBlock;
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
-use ai_types::AIConversationId;
 use warp_core::SessionId;
 pub use warp_terminal::model::BlockId;
 use warp_terminal::model::BlockIndex;
@@ -68,7 +68,6 @@ use warp_terminal::model::secrets::ObfuscateSecrets;
 use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warp_terminal::model::selection::ScrollDelta;
 use secret_redaction::redact_secrets;
-
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;
 

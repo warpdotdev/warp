@@ -5,10 +5,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::settings::ToggleableSetting;
+use ai::agent::action::FileEdit;
+use ai::agent::action_result::RequestFileEditsResult;
 use ai::diff_validation::{
     DiffDelta, DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs,
     fuzzy_match_v4a_preview, parse_line_numbers,
 };
+use ai::paths::host_native_absolute_path;
+use ai::skills::SkillReference;
+use ai_types::AIAgentActionId;
 use anyhow::Result;
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -19,14 +24,18 @@ use pathfinder_geometry::vector::vec2f;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
 use warp_core::platform::SessionPlatform;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::CLAUDE_ORANGE;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::color::internal_colors::{fg_overlay_6, neutral_1, neutral_4};
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::file::FileSaveError;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
@@ -89,7 +98,6 @@ use crate::server::telemetry::{
     AgentModeCodeFileNavigationSource, ToggleCodeSuggestionsSettingSource,
 };
 use crate::settings::AISettings;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::DismissibleToast;
@@ -103,14 +111,6 @@ use crate::view_components::compactible_action_button::{
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
 use crate::{TelemetryEvent, cmd_or_ctrl_shift};
-use ai::agent::action::FileEdit;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::paths::host_native_absolute_path;
-use ai::skills::SkillReference;
-use ai_types::AIAgentActionId;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::color::internal_colors;
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";

@@ -1,8 +1,9 @@
+use warp_features::FeatureFlag;
+
 use super::slash_command_is_submitted_as_prompt;
 use crate::search::slash_command_menu::static_commands::{
     Availability, SlashCommandKind, commands,
 };
-use warp_features::FeatureFlag;
 
 const BASELINE_AVAILABILITY: Availability = Availability::AGENT_VIEW
     .union(Availability::AI_ENABLED)
@@ -179,11 +180,11 @@ fn natural_language_detection_command_is_supported_in_tui() {
 mod windows {
     use std::sync::Arc;
 
+    use warp_terminal::shell::{ShellLaunchData, ShellType};
+
     use super::super::*;
-    use crate::terminal::ShellLaunchData;
     use crate::terminal::model::session::SessionInfo;
     use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-    use crate::terminal::shell::ShellType;
 
     fn wsl_session() -> Session {
         Session::new(

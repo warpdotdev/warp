@@ -16,6 +16,7 @@ use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warp_server_auth::user_uid::UserUid;
+use warp_terminal::shell::ShellLaunchData;
 
 use super::{
     app_database_file_path, database_file_path_for_current_scope, database_file_path_for_scope,
@@ -31,7 +32,6 @@ use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
 use crate::tab::SelectedTabColor;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::SerializedBlock;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
@@ -384,7 +384,7 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
                     cwd: Some("/tmp".to_string()),
                     shell_launch_data: Some(ShellLaunchData::Executable {
                         executable_path: PathBuf::from("/bin/zsh"),
-                        shell_type: crate::terminal::shell::ShellType::Zsh,
+                        shell_type: warp_terminal::shell::ShellType::Zsh,
                     }),
                     is_active: true,
                     is_read_only: false,
@@ -499,7 +499,7 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
                         cwd: Some("/tmp".to_string()),
                         shell_launch_data: Some(ShellLaunchData::Executable {
                             executable_path: PathBuf::from("/bin/zsh"),
-                            shell_type: crate::terminal::shell::ShellType::Zsh,
+                            shell_type: warp_terminal::shell::ShellType::Zsh,
                         }),
                         is_active: true,
                         is_read_only: false,
@@ -665,7 +665,7 @@ fn test_sqlite_round_trips_tab_groups() {
                 cwd: Some("/tmp/grouped".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: true,
                 is_read_only: false,
@@ -693,7 +693,7 @@ fn test_sqlite_round_trips_tab_groups() {
                 cwd: Some("/tmp/ungrouped".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,
@@ -789,7 +789,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/pinned".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: true,
                 is_read_only: false,
@@ -817,7 +817,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/unpinned".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,
@@ -845,7 +845,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/pinned-group".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,

@@ -1,7 +1,8 @@
+use persistence::model::Command;
+use warp_terminal::test_util::mock_blockgrid;
+
 use super::*;
 use crate::terminal::model::test_utils::create_test_block_with_grids;
-use crate::test_util::mock_blockgrid;
-use persistence::model::Command;
 use warp_terminal::model::BlockIndex;
 
 #[test]

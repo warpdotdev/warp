@@ -26,6 +26,7 @@ use warp_server_auth::user::TEST_USER_UID;
 use warp_server_client::HttpStatusError;
 use warp_server_client::base_client::TEAM_UID_HEADER;
 use warp_server_client::iap::IapManager;
+use warp_terminal::local_tty::spawner::PtySpawner;
 use warpui::platform::{WindowBounds, WindowStyle};
 use warpui::windowing::WindowManager;
 use warpui::windowing::state::ApplicationStage;
@@ -95,7 +96,6 @@ use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::history::History;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::terminal::local_tty::TerminalManager;
-use crate::terminal::local_tty::spawner::PtySpawner;
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
 use crate::terminal::resizable_data::ResizableData;
 use crate::terminal::shared_session::{
@@ -119,10 +119,6 @@ use crate::workspaces::workspace::Workspace;
 use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, experiments,
 };
-use ai::agent::action::StartAgentExecutionMode;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 fn initialize_app(app: &mut App) {
     initialize_app_with_history(app, Vec::new());

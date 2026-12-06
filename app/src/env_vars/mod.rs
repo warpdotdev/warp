@@ -14,6 +14,7 @@ use cloud_objects::cloud_object::{
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::SyncId;
+use warp_terminal::shell::ShellType;
 
 use crate::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
@@ -21,7 +22,6 @@ use crate::cloud_object::model::json_model::JsonModel;
 use crate::drive::items::WarpDriveItem;
 use crate::drive::items::env_var_collection::WarpDriveEnvVarCollection;
 use crate::server::sync_queue::QueueItem;
-use crate::terminal::shell::ShellType;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EnvVarCollectionType {

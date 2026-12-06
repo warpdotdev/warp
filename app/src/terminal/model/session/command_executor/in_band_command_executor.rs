@@ -10,18 +10,18 @@ use async_trait::async_trait;
 use parking_lot::{Mutex, MutexGuard};
 use warp_completer::completer::{CommandExitStatus, CommandOutput};
 use warp_core::command::ExitCode;
+use warp_core::safe_info;
+use warp_terminal::SizeInfo;
+use warp_terminal::event::ExecutedExecutorCommandEvent;
 use warp_terminal::model::Point;
+use warp_terminal::shell::{Shell, ShellType};
 use warp_util::on_cancel::OnCancelFutureExt;
 use warpui::r#async::block_on;
 
 use super::ExecuteCommandOptions;
-use crate::terminal::SizeInfo;
-use crate::terminal::event::ExecutedExecutorCommandEvent;
 use crate::terminal::model::session::command_executor::{
     CommandExecutor, ExecutorCommandEvent, shared,
 };
-use crate::terminal::shell::{Shell, ShellType};
-use warp_core::safe_info;
 use warp_terminal::shell::shell_escape_single_quotes;
 
 #[derive(Clone, Debug)]

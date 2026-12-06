@@ -23,16 +23,22 @@ use warp_core::SessionId;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthState;
+use warp_terminal::SizeInfo;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::local_tty::event_loop::EventLoop;
+use warp_terminal::local_tty::shell::{ShellStarter, ShellStarterSource};
+use warp_terminal::local_tty::spawner::{PtySpawnHooks, PtySpawnMode};
+#[cfg(unix)]
+use warp_terminal::local_tty::terminal_attributes::Event as TerminalAttributesPollerEvent;
+#[cfg(unix)]
+use warp_terminal::local_tty::terminal_attributes::TerminalAttributesPoller;
+use warp_terminal::local_tty::{Pty, PtyOptions, mio_channel, recorder};
+use warp_terminal::shell::ShellName;
+use warp_terminal::writeable_pty::Message;
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, ViewHandle};
 
-use super::event_loop::EventLoop;
-use super::shell::{ShellStarter, ShellStarterSource};
-use super::spawner::{PtySpawnHooks, PtySpawnMode};
-#[cfg(unix)]
-use super::terminal_attributes::TerminalAttributesPoller;
-use super::{mio_channel, recorder};
 use crate::ai::aws_credentials::AwsCredentialRefresher as _;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::auth::AuthStateProvider;
@@ -47,10 +53,6 @@ use crate::server::telemetry::{
 use crate::settings::{DebugSettings, PrivacySettings, SshSettings};
 use crate::terminal::available_shells::{AvailableShell, AvailableShells};
 use crate::terminal::color::List as ColorList;
-use crate::terminal::event_listener::ChannelEventListener;
-#[cfg(unix)]
-use crate::terminal::local_tty::terminal_attributes::Event as TerminalAttributesPollerEvent;
-use crate::terminal::local_tty::{Pty, PtyOptions};
 use crate::terminal::model::session::{Sessions, SessionsEvent};
 use crate::terminal::model::terminal_model::ShellProcessInfo;
 #[cfg(unix)]
@@ -59,7 +61,6 @@ use crate::terminal::model_events::{ModelEventDispatcher, SshRemoteServerSupport
 use crate::terminal::session_settings::{SessionSettings, ToolbarChipSelection};
 use crate::terminal::shared_session::sharer::network::Network;
 use crate::terminal::shared_session::{IsSharedSessionCreator, SharedSessionStatus};
-use crate::terminal::shell::ShellName;
 use crate::terminal::shell_recovery::{CloudShellRecoveryRequest, ShellReplacementRequest};
 use crate::terminal::terminal_manager::BlockSpacing;
 use crate::terminal::warpify::settings::WarpifySettings;
@@ -67,12 +68,11 @@ use crate::terminal::writeable_pty::pty_controller::{EventLoopSendError, EventLo
 use crate::terminal::writeable_pty::terminal_manager_util::{
     init_pty_controller_model, init_remote_server_controller, wire_up_pty_controller_with_surface,
 };
-use crate::terminal::writeable_pty::{self, Message, PtyIntentEvent, TerminalSurface};
+use crate::terminal::writeable_pty::{self, PtyIntentEvent, TerminalSurface};
 use crate::terminal::{
-    PTY_READS_BROADCAST_CHANNEL_SIZE, ShellLaunchState, SizeInfo,
-    TerminalManager as TerminalManagerTrait, TerminalModel, terminal_manager,
+    PTY_READS_BROADCAST_CHANNEL_SIZE, ShellLaunchState, TerminalManager as TerminalManagerTrait,
+    TerminalModel, terminal_manager,
 };
-use warp_features::FeatureFlag;
 use warp_terminal::event::ExitReason;
 #[cfg(unix)]
 use warp_terminal::model::BlockIndex;
@@ -1209,11 +1209,11 @@ impl<S> TerminalManager<S> {
         session_id: SessionId,
     ) -> Result<(), SendError<Message>> {
         let shell_type = shell_starter.shell_type();
-        if shell_type == crate::terminal::shell::ShellType::Zsh
+        if shell_type == warp_terminal::shell::ShellType::Zsh
             // For more on why this is necessary on Git Bash, see https://linear.app/warpdotdev/issue/CORE-3202.
             || shell_starter.is_msys2()
         {
-            let init_shell_script = crate::terminal::bootstrap::init_shell_script_for_shell(
+            let init_shell_script = warp_terminal::bootstrap::init_shell_script_for_shell(
                 shell_type,
                 &crate::ASSETS,
                 session_id,

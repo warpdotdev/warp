@@ -3,10 +3,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::sync::Arc;
 
+use cloud_object_models::HarnessConfig;
 use cloud_objects::ids::ServerId;
 use tempfile::TempDir;
 use warp_cli::agent::Harness;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
 use super::{
     build_local_claude_child_command, build_local_codex_child_command,
@@ -19,9 +21,7 @@ use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::local_harness_setup::LOCAL_CODEX_HARNESS_DISABLED_MESSAGE;
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::team_scope::RequestTeamScope;
-use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
-use cloud_object_models::HarnessConfig;
 
 struct EnvVarGuard {
     key: &'static str,

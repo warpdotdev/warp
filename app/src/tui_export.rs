@@ -39,6 +39,8 @@ pub use warp_core::SessionId;
 pub use warp_core::ui::appearance::Appearance;
 pub use warp_graphql::billing::{AiCreditsUsageAndCostType, BonusGrantType};
 pub use warp_server_auth::auth_state::AuthStateProvider;
+pub use warp_terminal::SizeInfo;
+pub use warp_terminal::shell::ShellLaunchData;
 use warpui::SingletonEntity as _;
 
 pub use self::history::{TuiUpArrowHistoryItem, TuiUpArrowHistoryItemKind, tui_up_arrow_history};
@@ -254,9 +256,8 @@ pub use crate::terminal::terminal_manager::BlockSpacing;
 pub use crate::terminal::view::blocklist_filter::should_show_task_in_blocklist;
 pub use crate::terminal::view::{ExecuteCommandEvent, WAKEUP_THROTTLE_PERIOD};
 pub use crate::terminal::{
-    BlockPadding, History, HistoryEvent, LinkedWorkflowData, PtyIntent, PtyIntentEvent,
-    ShellLaunchData, SizeInfo, SizeUpdate, TerminalManager as TerminalManagerTrait, TerminalModel,
-    TerminalSurface, UpArrowHistoryConfig,
+    BlockPadding, History, HistoryEvent, LinkedWorkflowData, PtyIntent, PtyIntentEvent, SizeUpdate,
+    TerminalManager as TerminalManagerTrait, TerminalModel, TerminalSurface, UpArrowHistoryConfig,
 };
 pub use crate::themes::default_themes::{dark_theme, light_theme};
 pub use crate::throttle::throttle;

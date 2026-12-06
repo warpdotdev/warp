@@ -1,9 +1,10 @@
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::shell::ShellType;
+
 use super::TypeaheadMode;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
-use crate::terminal::shell::ShellType;
 use warp_terminal::model::ansi::{self, Handler};
 
 /// Create a new bootstrapped block list that will use the set typeahead mode.

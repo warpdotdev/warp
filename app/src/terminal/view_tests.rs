@@ -13,6 +13,7 @@ use futures::channel::oneshot;
 use parking_lot::FairMutex;
 use session_sharing_protocol::common::CLIAgentSessionState;
 use warp_cli::agent::Harness;
+use warp_server_auth::user_uid::TEST_USER_UID;
 use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
 use warp_features::FeatureFlag;
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START, C0};
@@ -43,7 +44,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig, InputType,
     ResponseStream, ResponseStreamId,
 };
-use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code_review::comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentOrigin,

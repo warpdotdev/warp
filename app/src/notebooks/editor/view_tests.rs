@@ -5,11 +5,14 @@ use async_channel::TryRecvError;
 use parking_lot::Mutex;
 use string_offset::CharOffset;
 use tempfile::tempdir;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::content::mermaid_diagram::mermaid_asset_source;
 use warp_editor::render::element::RichTextAction;
 use warp_editor::render::model::{
     BlockItem, BlockSpacing, HitTestBlockType, ImageBlockConfig, Location, RenderEvent,
 };
+use warp_features::FeatureFlag;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::user_input::UserInput;
 use warpui::assets::asset_cache::{AssetCache, AssetState};
 use warpui::r#async::block_on;
@@ -36,16 +39,12 @@ use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::settings::FontSettings;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::terminal::model::session::Session;
-use crate::terminal::shell::ShellType;
 use crate::test_util::assert_eventually;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 
 /// Container for a [`RichTextEditorView`] in unit tests.
 struct TestView {

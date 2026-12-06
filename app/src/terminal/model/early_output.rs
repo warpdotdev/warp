@@ -3,16 +3,16 @@ use std::mem;
 
 use pathfinder_color::ColorU;
 use string_offset::CharOffset;
+use warp_core::safe_debug;
 use warp_errors::report_error;
+use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 
 use super::block::Block;
 use super::blocks::BlockList;
 use super::session::SessionInfo;
 use crate::terminal::event::Event as TerminalEvent;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::view::CONTROL_MASTER_ERROR_REGEX;
-use warp_core::safe_debug;
 use warp_terminal::model::ansi;
 use warp_terminal::model::image_map::StoredImageMetadata;
 use warp_terminal::model::iterm_image::ITermImage;

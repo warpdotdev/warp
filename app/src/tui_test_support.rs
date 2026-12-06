@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use ai::api_keys::ApiKeyManager;
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use chrono::{Duration, Local};
 use cloud_objects::ids::ServerId;
 use settings::manager::SettingsManager;
@@ -12,6 +14,7 @@ use warp_cli::agent::Harness;
 use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_core::ui::appearance::Appearance;
+use warp_terminal::shell::{Shell, ShellType};
 use warpui::{AppContext, ModelContext, ModelHandle, SingletonEntity as _};
 
 use crate::LaunchMode;
@@ -61,7 +64,6 @@ use crate::terminal::model::terminal_model::HandlerEvent;
 use crate::terminal::model_events::{AnsiHandlerEvent, ModelEvent, ModelEventDispatcher};
 use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::terminal::session_settings::SessionSettings;
-use crate::terminal::shell::{Shell, ShellType};
 use crate::terminal::{History, HistoryEntry, HistoryEvent};
 use crate::tui_onboarding_markers::TuiOnboardingMarkers;
 use crate::user_config::WarpConfig;
@@ -70,8 +72,6 @@ use crate::voice::transcriber::VoiceTranscriber;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::Workspace;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
 
 /// Builds a history model with persisted AI queries for TUI tests.
 pub fn blocklist_ai_history_model_with_queries(queries: Vec<String>) -> BlocklistAIHistoryModel {

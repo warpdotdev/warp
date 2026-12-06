@@ -1,18 +1,19 @@
 use std::borrow::Cow;
 
+use ai::agent::action::AIAgentPtyWriteMode;
 use async_channel::Sender;
 use uuid::Uuid;
 use warp_completer::meta::Span;
+use warp_terminal::shell::ShellLaunchData;
 #[cfg(unix)]
 use warpui::AppContext;
 use warpui::{Entity, ViewContext};
 
 use crate::server::telemetry::CloudAgentShellRecoveryFailureClass;
+use crate::terminal::SizeUpdate;
 #[cfg(unix)]
 use crate::terminal::event::AfterBlockCompletedEvent;
 use crate::terminal::view::ExecuteCommandEvent;
-use crate::terminal::{ShellLaunchData, SizeUpdate};
-use ai::agent::action::AIAgentPtyWriteMode;
 #[cfg(unix)]
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::completions::ShellCompletion;

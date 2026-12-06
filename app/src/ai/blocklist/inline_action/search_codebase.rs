@@ -1,7 +1,9 @@
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
 
+use ai::agent::action_result::FileContext;
 use warp_core::ui::appearance::Appearance;
+use warp_terminal::shell::ShellLaunchData;
 use warpui::elements::{
     Container, CornerRadius, CrossAxisAlignment, Element, Flex, FormattedTextElement,
     MainAxisAlignment, ParentElement, Radius, SelectableArea, SelectionHandle, Shrinkable,
@@ -27,13 +29,11 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
     INLINE_ACTION_HEADER_VERTICAL_PADDING, INLINE_ACTION_HORIZONTAL_PADDING,
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::cancelled_icon;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::find::TerminalFindModel;
 use crate::terminal::view::RichContentLink;
 use crate::util::link_detection::{
     DetectedLinkType, DetectedLinksState, LinkLocation, detect_links,
 };
-use ai::agent::action_result::FileContext;
 
 pub enum SearchCodebaseViewEvent {
     OpenLinkTooltip {

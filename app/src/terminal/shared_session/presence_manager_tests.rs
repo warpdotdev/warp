@@ -9,10 +9,6 @@ use warp_core::command::ExitCode;
 use warp_server_auth::user_uid::UserUid;
 use warpui::App;
 
-use crate::terminal::model::ansi::{
-    CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
-};
-use crate::auth::UserUid;
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::shared_session::presence_manager::{PRESET_COLORS, PresenceManager};

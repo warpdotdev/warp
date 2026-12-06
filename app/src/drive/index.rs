@@ -97,7 +97,6 @@ use crate::workspace::active_terminal_in_window;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-use ai::document::AIDocumentId;
 use cloud_object_models::{AIFact, AIMemory};
 const WARP_DRIVE_TITLE: &str = "Warp Drive";
 

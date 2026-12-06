@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Local, Utc};
 use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use cloud_objects::ids::ServerId;
@@ -47,9 +49,6 @@ use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use warp_core::SessionId;
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
@@ -4332,11 +4331,11 @@ fn test_fork_conversation_title_override_replaces_prefix() {
 /// `Err` so the caller stops instead of silently constructing a detached conversation.
 #[test]
 fn hydrate_remote_child_placeholder_with_cloud_transcript_preserves_placeholder_identity() {
+    use ai_types::AmbientAgentTaskId;
     use persistence::model::AgentConversationData;
 
     use crate::ai::agent::conversation::AIConversation;
     use crate::test_util::ai_agent_tasks::create_api_task;
-    use ai_types::AmbientAgentTaskId;
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);
@@ -5158,8 +5157,9 @@ fn rewind_removes_summarized_away_user_query_from_next_request() {
 /// subtask, no dangling sub-agent tool_call).
 #[test]
 fn straddle_rewind_followup_requests_are_clean_and_durable() {
-    use crate::test_util::ai_agent_tasks::{create_api_subtask, create_api_task};
     use ai_types::TaskId;
+
+    use crate::test_util::ai_agent_tasks::{create_api_subtask, create_api_task};
 
     App::test((), |mut app| async move {
         initialize_settings_for_tests(&mut app);

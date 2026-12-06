@@ -9,12 +9,21 @@ use std::path::{Component, Path};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::AIAgentCitation;
 use ai::agent::action::{
-    RequestComputerUseRequest, SuggestPromptRequest, UploadArtifactRequest, UseComputerRequest,
+    AIAgentActionType, ReadFilesRequest, RequestComputerUseRequest, SuggestPromptRequest,
+    UploadArtifactRequest, UseComputerRequest,
+};
+use ai::agent::action_result::{
+    AIAgentActionResultType, ReadFilesFailedFile, ReadFilesResult, RequestCommandOutputResult,
+    SearchCodebaseFailureReason, SearchCodebaseResult, StartRecordingResult, StopRecordingResult,
+    SuggestNewConversationResult, UploadArtifactResult, UseComputerResult,
 };
 use ai::agent::document_action_presentation::DocumentActionPresentation;
 use ai::agent::file_locations::group_file_contexts_for_display;
+use ai::paths::shell_native_absolute_path;
 use ai::skills::{ParsedSkill, SkillReference};
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use indexmap::IndexMap;
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
@@ -22,8 +31,11 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use ui_components::{Component as _, Options as _, button};
 use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::new_scrollable::SingleAxisConfig;
 use warpui::elements::{
@@ -114,7 +126,6 @@ use crate::ai::skills::{
 use crate::code::diff_viewer::DisplayMode;
 use crate::code::editor_management::CodeSource;
 use crate::settings_view::SettingsSection;
-use crate::terminal::ShellLaunchData;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::input::slash_commands::fork_button_action;
 use crate::terminal::model::session::active_session::ActiveSession;
@@ -131,26 +142,6 @@ use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::ChargeUnit;
 use crate::{AIAgentTodoList, FeatureFlag};
-use ai::agent::AIAgentCitation;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::ReadFilesRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::ReadFilesFailedFile;
-use ai::agent::action_result::ReadFilesResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai::agent::action_result::SearchCodebaseFailureReason;
-use ai::agent::action_result::SearchCodebaseResult;
-use ai::agent::action_result::StartRecordingResult;
-use ai::agent::action_result::StopRecordingResult;
-use ai::agent::action_result::SuggestNewConversationResult;
-use ai::agent::action_result::UploadArtifactResult;
-use ai::agent::action_result::UseComputerResult;
-use ai::paths::shell_native_absolute_path;
-use ai_types::AIAgentActionId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
 
 const BLOCKED_ACTION_MESSAGE_FOR_UPLOADING_ARTIFACT: &str = "Grant access to upload this artifact?";
 
@@ -4362,8 +4353,9 @@ enum ConversationSearchPhase {
 }
 
 fn conversation_search_phase(task: &crate::ai::agent::task::Task) -> ConversationSearchPhase {
-    use crate::ai::agent::AIAgentOutputMessageType;
     use ai::agent::action::AIAgentActionType;
+
+    use crate::ai::agent::AIAgentOutputMessageType;
     let mut current_phase = ConversationSearchPhase::ListingMessages;
 
     for exchange in task.exchanges() {

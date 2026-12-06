@@ -53,7 +53,6 @@ use crate::terminal::input::MenuPositioning;
 use crate::terminal::resizable_data::{DEFAULT_UNIVERSAL_SEARCH_WIDTH, ModalType, ResizableData};
 use crate::terminal::{History, HistoryEvent};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai_types::WarpAiExecutionContext;
 use warp_core::SessionId;
 use warp_search_core::mixer::AddAsyncSourceOptions;
 use warp_search_core::result_renderer::{QueryResultRenderer, QueryResultRendererStyles};

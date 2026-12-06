@@ -32,6 +32,7 @@ use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthState;
 use warp_server_client::auth::UserAuthenticationError;
+use warp_terminal::shell::ShellType;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Border, ChildAnchor, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Stack,
@@ -95,7 +96,6 @@ use crate::settings_view::{OpenTeamsSettingsModalArgs, SettingsSection, flags};
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::keys_settings::KeysSettings;
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::{TerminalAction, cell_size_and_padding};
 use crate::themes::onboarding_theme_picker_themes;
 use crate::themes::theme::{ThemeKind, WarpThemeConfig};

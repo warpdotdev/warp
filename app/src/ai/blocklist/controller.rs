@@ -18,8 +18,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action_result::{AIAgentActionResultType, FileContext, RequestCommandOutputResult};
+use ai::document::AIDocumentId;
 use ai::hooks::PromptProvenance;
+use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
+use ai_types::{
+    AIConversationId, AmbientAgentTaskId, EntrypointType, PassiveSuggestionTriggerType, TaskId,
+};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use input_context::{input_context_for_request, parse_context_attachments};
@@ -29,8 +35,11 @@ use pending_response_streams::PendingResponseStreams;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 pub use slash_command::*;
 use warp_core::assertions::safe_assert;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentType, Task, ToolType, message};
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::host_id::HostId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
@@ -81,7 +90,6 @@ use crate::server::server_api::AIApiError;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::{
     BlockId, CURSOR_MARKER, formatted_terminal_contents_for_input,
 };
@@ -94,18 +102,6 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextResolver, TeamScope, UserWorkspaces,
 };
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::FileContext;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai::document::AIDocumentId;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::TaskId;
-use ai_types::{EntrypointType, PassiveSuggestionTriggerType};
-use warp_core::send_telemetry_from_ctx;
-use warp_features::FeatureFlag;
-
 const AGENT_SHELL_INTERRUPT_GRACE_PERIOD: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone)]

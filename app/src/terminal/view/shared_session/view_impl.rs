@@ -69,8 +69,6 @@ use crate::terminal::view::{
     TerminalView,
 };
 use crate::view_components::{DismissibleToast, ToastFlavor};
-use ai_types::AmbientAgentTaskId;
-use warp_core::send_telemetry_from_ctx;
 use warp_terminal::model::index::Point;
 
 impl TerminalView {

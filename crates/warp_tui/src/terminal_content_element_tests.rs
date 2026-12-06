@@ -4,11 +4,11 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use warp_terminal::model::ansi::{self, Handler};
 use warp::terminal::model::session::SessionInfo;
-use warp::terminal::shell::ShellType;
 use warp::tui_export::{TermMode, TerminalModel};
 use warp_terminal::model::escape_sequences::{
     BRACKETED_PASTE_END, BRACKETED_PASTE_START, ModeProvider,
 };
+use warp_terminal::shell::ShellType;
 use warpui::{EntityId, EntityIdMap};
 use warpui_core::elements::tui::{
     TuiConstraint, TuiElement, TuiEvent, TuiEventContext, TuiLayoutContext, TuiPaintContext,

@@ -30,9 +30,6 @@ use crate::code::editor_management::CodeSource;
 use crate::settings::{AISettings, OrchestrationMessageDisplayMode};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_profiles::UserProfiles;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::StartAgentExecutionMode;
-use ai_types::AmbientAgentTaskId;
 
 #[test]
 fn reasoning_auto_collapses_when_user_has_not_manually_toggled() {

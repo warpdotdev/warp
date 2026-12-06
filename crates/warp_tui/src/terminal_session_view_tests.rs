@@ -20,7 +20,6 @@ use warp::settings::{
 use warp_terminal::model::ansi::{Handler, InputBufferValue, Mode};
 use warp::terminal::model::session::SessionInfo;
 use warp::terminal::model::session::command_executor::LocalCommandExecutor;
-use warp::terminal::shell::ShellType;
 use warp::tui_export::{
     AIAgentAction, AIAgentActionType, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
     AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo, AIAgentTodoList, AIBlockModel,
@@ -41,6 +40,7 @@ use warp_core::channel::{Channel, ChannelState};
 use warp_core::ui::appearance::Appearance;
 use warp_editor::model::CoreEditorModel;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warpui::platform::WindowStyle;
 use warpui::{
     AddWindowOptions, EntityIdMap, ModelHandle, ReadModel, SingletonEntity, UpdateModel, ViewHandle,

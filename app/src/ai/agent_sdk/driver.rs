@@ -36,6 +36,7 @@ use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::credentials::Credentials;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
@@ -93,24 +94,15 @@ use crate::server::server_api::harness_support::{
 };
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::team_scope::RequestTeamScope;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::cli_agent_sessions::plugin_manager::{
     CliAgentPluginManager, PluginInstallError, plugin_manager_for_with_shell,
 };
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionStatus, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::CloudAmbientAgentEnvironment;
-use cloud_object_models::HarnessModelConfig;
 use warp_terminal::model::BlockId;
 use computer_use::RecordingFinalizeReason as FinalizeReason;
 

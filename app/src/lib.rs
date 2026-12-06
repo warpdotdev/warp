@@ -1276,8 +1276,8 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     // spawned ptys.
     //
     #[cfg(feature = "local_tty")]
-    let pty_spawner =
-        terminal::local_tty::spawner::PtySpawner::new().context("Failed to create pty spawner")?;
+    let pty_spawner = warp_terminal::local_tty::spawner::PtySpawner::new()
+        .context("Failed to create pty spawner")?;
 
     // The TUI front-end skips the GUI lifecycle callbacks, which reach for
     // windows and GUI-only state, but still flushes telemetry and reporting on
@@ -2873,9 +2873,12 @@ pub(crate) fn app_callbacks(
             // after terminating the persistence writer, so we don't keep track
             // of the fact that the shell sessions terminated.
             #[cfg(feature = "local_tty")]
-            terminal::local_tty::spawner::PtySpawner::handle(ctx).update(ctx, |pty_spawner, _| {
-                pty_spawner.prepare_for_app_termination();
-            });
+            warp_terminal::local_tty::spawner::PtySpawner::handle(ctx).update(
+                ctx,
+                |pty_spawner, _| {
+                    pty_spawner.prepare_for_app_termination();
+                },
+            );
 
             #[cfg(all(feature = "local_tty", windows))]
             terminal::local_tty::shutdown_all_pty_event_loops(ctx);

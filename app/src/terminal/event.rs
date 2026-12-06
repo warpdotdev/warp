@@ -9,6 +9,8 @@ use instant::Instant;
 pub use warp_terminal::event::{
     ExecutedExecutorCommandEvent, ObservedExitStatus, ParseGeneratorOutputError,
 };
+use warp_terminal::shell::ShellType;
+use warp_terminal::{ClipboardType, ImageProtocol};
 use warp_util::lazy::Lazy;
 
 use super::history::HistoryEntry;
@@ -16,13 +18,9 @@ use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleRecoveryRecord;
 use super::model::session::SessionInfo;
 use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};
-
-use crate::server::telemetry::ImageProtocol;
-use crate::terminal::ClipboardType;
 use crate::terminal::model::block::{BlockMetadata, SerializedBlock};
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::terminal_model::HandlerEvent;
-use crate::terminal::shell::ShellType;
 use warp_core::SessionId;
 use warp_terminal::event::ExitReason;
 use warp_terminal::model::BlockIndex;

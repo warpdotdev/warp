@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 use warpui::{App, EntityId};
 
@@ -14,10 +16,8 @@ use crate::ai::blocklist::agent_view::{
 use crate::ai::blocklist::{BlocklistAIHistoryModel, ConversationSelection};
 use crate::terminal::TerminalModel;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_settings_for_tests;
-use ai_types::AIConversationId;
 #[test]
 fn gui_list_policy_classifies_selected_entry() {
     let entry_id = AgentConversationEntryId::Conversation(AIConversationId::new());

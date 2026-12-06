@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::command::ExitCode;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 
 use super::block::{Block, BlockId, BlockSize};
@@ -30,7 +31,6 @@ use warp_terminal::model::kitty::{
 use super::TerminalModel;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::{BlockPadding, SizeInfo};
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::secrets::ObfuscateSecrets;

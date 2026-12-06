@@ -2,8 +2,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode, ShellCommandDelay};
+use ai::agent::action_result::{
+    AIAgentActionResultType, LrcActivity, ReadShellCommandOutputResult, RequestCommandOutputResult,
+    ShellCommandError, TransferShellCommandControlToUserResult,
+    WriteToLongRunningShellCommandResult,
+};
+use ai_types::{AIAgentActionId, AIConversationId};
 use bytes::Bytes;
 use chrono::{DateTime, Local};
+use cloud_object_models::WriteToPtyPermission;
 use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use futures::{FutureExt, select};
@@ -12,8 +20,10 @@ use itertools::Itertools;
 use parking_lot::{FairMutex, Mutex};
 use warp_core::command::ExitCode;
 use warp_core::execution_mode::AppExecutionMode;
+use warp_core::send_telemetry_from_ctx;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
+use warp_terminal::shell::ShellType;
 use warp_util::path::ShellFamily;
 use warpui::r#async::{Spawnable, Timer};
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
@@ -32,22 +42,7 @@ use crate::terminal::model::block::{
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::AIAgentPtyWriteMode;
-use ai::agent::action::ShellCommandDelay;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::LrcActivity;
-use ai::agent::action_result::ReadShellCommandOutputResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai::agent::action_result::ShellCommandError;
-use ai::agent::action_result::TransferShellCommandControlToUserResult;
-use ai::agent::action_result::WriteToLongRunningShellCommandResult;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use cloud_object_models::WriteToPtyPermission;
-use warp_core::send_telemetry_from_ctx;
 
 pub struct ShellCommandExecutor {
     active_session: ModelHandle<ActiveSession>,

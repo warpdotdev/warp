@@ -23,12 +23,24 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{AskUserQuestionItem, InsertReviewComment, RunAgentsRequest};
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ai::agent::AIAgentCitation;
+use ai::agent::action::{
+    AIAgentActionType, AskUserQuestionItem, CreateDocumentsRequest, DocumentToCreate, FileEdit,
+    InsertReviewComment, RunAgentsRequest, SuggestPromptRequest,
+};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+    RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource, SearchCodebaseResult,
+    SuggestPromptResult, UseComputerResult,
+};
+use ai::document::{AIDocumentId, AIDocumentVersion, DEFAULT_PLANNING_DOCUMENT_TITLE};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 use base64::Engine as _;
 use chrono::{DateTime, Duration, Local};
 use cli_controller::{CLISubagentController, CLISubagentEvent};
-use cloud_object_models::UserProfileWithUID;
+use cloud_object_models::{
+    AIFact, AIMemory, CloudAIFactModel, SuggestedLoggingId, UserProfileWithUID,
+};
 use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use find::FindState;
 use indexmap::IndexMap;
@@ -55,6 +67,7 @@ use warp_editor::content::edit::resolve_asset_source_relative_to_directory;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::ShellFamily;
 use warpui::assets::asset_cache::{AssetCache, AssetSource};
@@ -190,7 +203,7 @@ use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentVi
 use crate::terminal::view::{
     CodeDiffAction, RichContentLink, RichContentLinkTooltipInfo, TerminalAction,
 };
-use crate::terminal::{ShellLaunchData, TerminalModel, TerminalView};
+use crate::terminal::{TerminalModel, TerminalView};
 use crate::util::link_detection::*;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file};
@@ -207,28 +220,6 @@ use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
 use ::secret_redaction::redact_secrets;
-use ai::agent::AIAgentCitation;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::CreateDocumentsRequest;
-use ai::agent::action::DocumentToCreate;
-use ai::agent::action::FileEdit;
-use ai::agent::action::SuggestPromptRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::CreateDocumentsResult;
-use ai::agent::action_result::EditDocumentsResult;
-use ai::agent::action_result::RequestCommandOutputResult;
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::agent::action_result::ScreenshotSource;
-use ai::agent::action_result::SearchCodebaseResult;
-use ai::agent::action_result::SuggestPromptResult;
-use ai::agent::action_result::UseComputerResult;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use cloud_object_models::SuggestedLoggingId;
-use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
 use warp_terminal::model::BlockId;
 
 /// The default display name used for the user if they have no associated display name.

@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use cloud_objects::ids::{ServerId, SyncId};
 use pathfinder_geometry::rect::RectF;
 use serde::{Deserialize, Serialize};
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_terminal::shell::ShellLaunchData;
 use warpui::platform::FullscreenState;
 use warpui::{AppContext, SingletonEntity as _};
 
@@ -17,12 +19,9 @@ use crate::root_view::quake_mode_window_id;
 use crate::settings_view::SettingsSection;
 use crate::settings_view::environments_page::EnvironmentsPage;
 use crate::tab::SelectedTabColor;
-use crate::terminal::ShellLaunchData;
 use crate::workspace::WorkspaceRegistry;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspace::view::left_panel::ToolPanelView;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppState {

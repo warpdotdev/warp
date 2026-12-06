@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
 use async_channel::Receiver;
+use warp_features::FeatureFlag;
+use warp_terminal::event::{ExecutedExecutorCommandEvent, ObservedExitStatus};
+use warp_terminal::shell::ShellType;
+use warp_terminal::{ClipboardType, ImageProtocol};
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::event::{BootstrappedEvent, SshLoginStatus};
@@ -8,21 +12,14 @@ use super::model::block::BlockId;
 use super::model::lifecycle::LifecycleTelemetryEvent;
 use super::model::session::{IsSSHWrapperSession, SessionInfo};
 use super::model::terminal_model::{CommandType, HandlerEvent};
-use crate::remote_server::manager::RemoteServerManager;
-use super::model::session::{IsSSHWrapperSession, SessionId, SessionInfo};
-use super::model::terminal_model::{CommandType, ExitReason, HandlerEvent};
-use crate::server::telemetry::ImageProtocol;
-use crate::terminal::ClipboardType;
 use crate::terminal::event::{
     AfterBlockCompletedEvent, BlockCompletedEvent, BlockMetadataReceivedEvent,
-    BlockWorkingDirectoryUpdatedEvent, Event, ExecutedExecutorCommandEvent, InitSubshellEvent,
-    ObservedExitStatus, SourcedRcFileInSubshellEvent, TerminalMode,
+    BlockWorkingDirectoryUpdatedEvent, Event, InitSubshellEvent, SourcedRcFileInSubshellEvent,
+    TerminalMode,
 };
 use crate::terminal::model::session::Sessions;
-use crate::terminal::shell::ShellType;
 use warp_core::SessionId;
 use ::remote_server::manager::RemoteServerManager;
-use warp_features::FeatureFlag;
 use warp_terminal::event::ExitReason;
 use warp_terminal::model::ansi;
 use warp_terminal::model::ansi::{ExternalShellWidgetSelectionValue, FinishUpdateValue};

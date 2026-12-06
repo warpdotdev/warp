@@ -37,11 +37,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::skills::SkillReference;
+use ai_types::{AIConversationId, AmbientAgentTaskId, EntrypointType};
 use async_channel::Sender;
 use base64::Engine as _;
 use cloud_object_client::ObjectActionType;
 use cloud_object_models::EnumVariants;
+use cloud_object_models::{CloudAmbientAgentEnvironment};
 use cloud_objects::ids::SyncId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
@@ -84,6 +87,7 @@ use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warp_util::path::ShellFamily;
 use warpui::WindowId;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
@@ -138,7 +142,6 @@ use super::settings::{SpacingMode, TerminalSettings, TerminalSettingsChangedEven
 use super::shared_session::SharedSessionStatus;
 use super::shared_session::presence_manager::PresenceManager;
 use super::shared_session::viewer::history_model::SharedSessionHistoryModel;
-use super::shell::ShellType;
 use super::universal_developer_input::{
     UniversalDeveloperInputButtonBar, UniversalDeveloperInputButtonBarEvent,
 };
@@ -361,12 +364,6 @@ use crate::workspaces::user_workspaces::{
 };
 #[allow(unused_imports)]
 use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::EntrypointType;
-use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_core::SessionId;
 use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::shell::shell_quote_arg;

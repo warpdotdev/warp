@@ -2,11 +2,14 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 use anyhow::anyhow;
 use chrono::{Local, TimeZone, Utc};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_editor::render::model::LineCount;
 use warp_multi_agent_api::{FileContent, FileContentLineRange};
+use warp_terminal::shell::ShellType;
 
 use crate::ai::agent::{
     AIAgentAttachment, AIAgentContext, AIAgentOutput, AIAgentOutputMessage,
@@ -16,12 +19,8 @@ use crate::ai::agent::{
     DocumentContentAttachmentSource, DriveObjectPayload, FormattedTextWrapper, ImageContext,
     MessageId, ProgrammingLanguage, RenderableAIError, TransientNetworkErrorKind,
 };
-use ai::agent::action_result::{AnyFileContent, FileContext};
-
 use crate::ai::block_context::BlockContext;
 use crate::server::server_api::AIApiError;
-use crate::terminal::shell::ShellType;
-use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 
 fn to_range(range: Range<u32>) -> Option<FileContentLineRange> {
     Some(FileContentLineRange {

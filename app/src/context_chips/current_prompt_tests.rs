@@ -10,6 +10,8 @@ use repo_metadata::DirectoryWatcher;
 use settings::Setting as _;
 use warp_completer::completer::{CommandExitStatus, CommandOutput};
 use warp_core::command::ExitCode;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::Shell;
 use warpui::{App, SingletonEntity};
 use warpui_extras::user_preferences;
 
@@ -45,13 +47,11 @@ use crate::terminal::model::session::{
 use crate::terminal::session_settings::{
     AgentToolbarChipSelection, CLIAgentToolbarChipSelection, SessionSettings, ToolbarChipSelection,
 };
-use crate::terminal::shell::Shell;
 use crate::terminal::view::PromptPosition;
 use crate::terminal::{CLIAgent, History};
 #[cfg(feature = "local_fs")]
 use crate::util::git::PrInfo;
 use warp_core::SessionId;
-use warp_features::FeatureFlag;
 
 #[cfg(feature = "local_fs")]
 fn git_status_metadata(branch: &str) -> GitStatusMetadata {

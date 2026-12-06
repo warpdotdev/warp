@@ -14,9 +14,11 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use chrono::Duration;
 use parking_lot::FairMutex;
 use settings::Setting as _;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 use warpui::{App, AppContext, EntityId, ModelHandle, SingletonEntity};
 
@@ -31,11 +33,9 @@ use crate::ai::blocklist::input_mode_policy::{InputModePolicy, PolicyConfigUpdat
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
-use ai_types::AIConversationId;
 
 /// Returns a timestamp and a strictly-later timestamp, for ordering assertions.
 fn earlier_and_later() -> (DateTime<Local>, DateTime<Local>) {

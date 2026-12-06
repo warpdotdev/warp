@@ -24,8 +24,8 @@ use warp::integration_testing::view_getters::{
 };
 use warp::settings::{NativeShellCompletionsEnabled, WarpCompletionsEnabled};
 use warp::terminal::model::block::TranscriptScope;
-use warp::terminal::shell::ShellType;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warpui_core::async_assert;
 use warpui_core::units::Lines;
 

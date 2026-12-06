@@ -3,6 +3,9 @@ use std::num::NonZeroUsize;
 
 use settings::Setting as _;
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warpui::elements::{
     Container, DispatchEventResult, Element, EventHandler, SavePosition, SelectableArea,
     SelectionHandle, Text,
@@ -18,7 +21,6 @@ use super::model::blocks::CachedPromptData;
 use super::safe_mode_settings::get_secret_obfuscation_mode;
 use super::session_settings::SessionSettings;
 use super::settings::TerminalSettings;
-use super::shell::ShellType;
 use super::{SizeInfo, TerminalModel, prompt, should_right_click_paste};
 use crate::ai::blocklist::BlocklistAIInputModel;
 use crate::context_chips::display::PromptDisplay;
@@ -31,8 +33,6 @@ use crate::terminal::ligature_settings::should_use_ligature_rendering;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::view::{PADDING_LEFT as TERMINAL_VIEW_PADDING_LEFT, TerminalAction};
 use crate::themes::theme::PromptColors;
-use warp_core::ui::appearance::Appearance;
-use warp_features::FeatureFlag;
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::secrets::ObfuscateSecrets;
 
@@ -241,7 +241,7 @@ impl PromptRenderHelper {
     }
 
     fn bootstrapping_shell_message(&self, model: &TerminalModel, sessions: &Sessions) -> String {
-        use crate::terminal::event::RemoteServerSetupState;
+        use remote_server::setup::RemoteServerSetupState;
 
         // If a remote server setup is in progress for the pending session,
         // show a stage-specific message instead of the generic "Starting shell...".

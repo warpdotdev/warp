@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, TaskId};
 use chrono::Local;
 use cloud_object_models::{Argument, ArgumentType, Workflow};
 use fuzzy_match::FuzzyMatchResult;
@@ -23,6 +25,8 @@ use warp_completer::completer::{
 };
 use warp_completer::meta::Span;
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_terminal::local_tty::shell::ShellStarter;
+use warp_terminal::shell::{Shell, ShellType};
 use warp_util::standardized_path::StandardizedPath;
 use warp_util::user_input::UserInput;
 use warpui::platform::WindowStyle;
@@ -89,7 +93,6 @@ use crate::terminal::general_settings::UserDefaultShellUnsupportedBannerState;
 use crate::terminal::input::slash_commands::SlashCommandsEvent;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::terminal::local_shell::LocalShellState;
-use crate::terminal::local_tty::shell::ShellStarter;
 use crate::terminal::model::block::{BlockId, SerializedBlock};
 use crate::terminal::model::blocks::{BlockListPoint, insert_block};
 use crate::terminal::model::session::command_executor::{CommandExecutor, ExecuteCommandOptions};
@@ -99,7 +102,6 @@ use crate::terminal::resizable_data::ResizableData;
 use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::shared_session::permissions_manager::SessionPermissionsManager;
 use crate::terminal::shared_session::presence_manager::PresenceManager;
-use crate::terminal::shell::{Shell, ShellType};
 use crate::terminal::universal_developer_input::UniversalDeveloperInputButtonBarEvent;
 use crate::terminal::view::Event as TerminalViewEvent;
 use crate::terminal::view::inline_banner::ByoLlmAuthBannerSessionState;
@@ -117,9 +119,6 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider,
     ReferralThemeStatus, experiments,
 };
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,

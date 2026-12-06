@@ -20,6 +20,7 @@ use futures::future::{BoxFuture, Shared};
 use instant::Instant;
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
+use remote_server::setup::RemoteServerSetupState;
 use smol_str::SmolStr;
 use typed_path::{TypedPath, TypedPathBuf, WindowsPath};
 use version_compare::Version;
@@ -28,6 +29,10 @@ use warp_completer::completer::{
 };
 use warp_core::SessionId;
 use warp_errors::{ErrorExt, register_error, report_error};
+#[cfg(feature = "local_tty")]
+use warp_features::FeatureFlag;
+use warp_terminal::event::ExecutedExecutorCommandEvent;
+use warp_terminal::shell::{Shell, ShellLaunchData, ShellType};
 use warp_util::host_id::HostId;
 use warp_util::path::{
     ShellFamily, convert_msys2_to_windows_native_path, convert_wsl_to_windows_host_path,
@@ -40,17 +45,13 @@ use warp_terminal::model::ansi::{BootstrappedValue, InitShellValue, SSHValue};
 
 use super::terminal_model::{HistoryEntry, SubshellInitializationInfo};
 use crate::server::telemetry::{BootstrappingInfo, TelemetryEvent};
-use crate::terminal::event::{ExecutedExecutorCommandEvent, RemoteServerSetupState};
-use crate::terminal::shell::{Shell, ShellType};
 use crate::terminal::warpify::SubshellSource;
-use crate::terminal::{History, ShellHost, ShellLaunchData};
+use crate::terminal::{History, ShellHost};
 #[cfg(feature = "local_tty")]
 use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 #[cfg(feature = "local_tty")]
-use warp_features::FeatureFlag;
 use warp_terminal::model::session::get_local_hostname;
 use warp_terminal::shell::shell_escape_single_quotes;
-
 #[derive(thiserror::Error, Debug)]
 #[allow(
     clippy::enum_variant_names,

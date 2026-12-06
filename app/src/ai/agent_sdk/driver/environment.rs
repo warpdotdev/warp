@@ -9,7 +9,7 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use chrono::Utc;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AmbientAgentEnvironment, CodeForge, SourceRepo};
 use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
@@ -20,6 +20,7 @@ use warp_cli::agent::{
 use warp_completer::completer::CommandExitStatus;
 use warp_core::command::ExitCode;
 use warp_core::{safe_info, safe_warn};
+use warp_terminal::shell::ShellType;
 use warpui::r#async::{FutureExt, Timer};
 use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 
@@ -38,8 +39,6 @@ use crate::ai::agent_sdk::environment_snapshot::{
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
-use crate::terminal::shell::ShellType;
-use cloud_object_models::{AmbientAgentEnvironment, SourceRepo};
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::shell_escape_single_quotes;
 

@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
 use super::*;
-use crate::terminal::shell::ShellType;
 use crate::test_util::{Stub, VirtualFS};
 
 fn make_available_shells(shells: Vec<AvailableShell>) -> AvailableShells {

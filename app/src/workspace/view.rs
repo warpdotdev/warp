@@ -99,6 +99,8 @@ use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthState;
 use warp_server_client::auth::AuthEvent;
+use warp_terminal::SizeInfo;
+use warp_terminal::shell::ShellType;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::{LineAndColumnArg, user_friendly_path};
 use warpui::accessibility::{
@@ -418,7 +420,6 @@ use crate::terminal::settings::{SpacingMode, TerminalSettings};
 #[cfg(feature = "integration_tests")]
 use crate::terminal::shared_session::SharedSessionSource;
 use crate::terminal::shared_session::{IsSharedSessionCreator, SharedSessionActionSource};
-use crate::terminal::shell::ShellType;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::terminal::view::ambient_agent::AmbientAgentViewModel as HandoffAmbientAgentViewModel;
 use crate::terminal::view::ambient_agent::{AuthSecretFtuxView, AuthSecretFtuxViewEvent};
@@ -435,7 +436,7 @@ use crate::terminal::view::{
     SyncInputType, TerminalAction,
 };
 use crate::terminal::warpify::settings::WarpifySettings;
-use crate::terminal::{self, BlockListSettings, SizeInfo, TerminalModel, TerminalView};
+use crate::terminal::{self, BlockListSettings, TerminalModel, TerminalView};
 use crate::themes::theme::{RespectSystemTheme, ThemeKind};
 use crate::themes::theme_chooser::{ThemeChooser, ThemeChooserEvent, ThemeChooserMode};
 use crate::themes::theme_creator_modal::{ThemeCreatorModal, ThemeCreatorModalEvent};
@@ -546,12 +547,7 @@ use crate::{
     autoupdate, settings,
 };
 use ::remote_server::manager::RemoteServerManager;
-use ai::document::AIDocumentId;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-use ai::llm_id::LLMId as HandoffLLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::EntrypointType;
 use warp_core::SessionId;
 use warp_terminal::model::blockgrid::BlockGrid;
 use warp_terminal::model::escape_sequences::C0;

@@ -14,8 +14,7 @@ use cloud_objects::cloud_object::ServerPermissions;
 use cloud_objects::cloud_object::{
     CloudObjectEventEntrypoint, CreateCloudObjectResult, CreatedCloudObject,
     GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner, Revision,
-    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, ServerPermissions,
-    UpdateCloudObjectResult,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{

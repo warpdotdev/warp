@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AmbientAgentEnvironment, CodeForge, SourceRepo};
 use command::blocking::Command;
 use futures::channel::oneshot;
 use futures::executor::block_on;
@@ -11,6 +11,7 @@ use warp_cli::agent::{
     RepositoryForge, RepositoryHeadRef, RepositoryIdentity, RepositoryPreparationOverride,
 };
 use warp_core::command::ExitCode;
+use warp_terminal::shell::ShellType;
 
 use super::super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
@@ -27,8 +28,6 @@ use super::{
     validate_repository_preparation_overrides,
 };
 use crate::ai::agent_sdk::driver::AgentDriverError;
-use crate::terminal::shell::ShellType;
-use cloud_object_models::{AmbientAgentEnvironment, SourceRepo};
 
 fn checkout_outcome(
     index: usize,

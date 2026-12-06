@@ -19,8 +19,6 @@ pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 pub(crate) mod init_environment;
 mod init_project;
 use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::RequestFileEditsResult;
 use cloud_object_models::{CloudEnvVarCollection, EnvVar, Workflow};
 pub use init_project::{
     InitActionResult, InitProjectModel, InitProjectModelEvent, InitStepBlock, InitStepKind,
@@ -28,8 +26,10 @@ pub use init_project::{
 };
 use onboarding::callout::{FinalState, OnboardingCalloutViewEvent, OnboardingQuery};
 use onboarding::{OnboardingCalloutView, OnboardingKeybindings};
+use remote_server::setup::RemoteServerSetupState;
 use repo_metadata::CanonicalizedPath;
 use warp_core::ui::theme::WarpTheme;
+use warp_terminal::model::block_filter::BlockFilterQuery;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 
@@ -74,10 +74,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use action::RememberForWarpification;
-pub use action::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
+pub use action::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
 use ai::agent::action::{AIAgentActionType, AIAgentPtyWriteMode};
 use ai::agent::{AIAgentCitation, FileLocations};
-pub use action::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
+pub use action::{};
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
@@ -167,6 +167,10 @@ use warp_errors::{report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthState;
 use warp_terminal::event::{ExitReason, ObservedExitStatus};
+#[cfg(feature = "local_tty")]
+use warp_terminal::local_tty::shell::ShellStarter;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
+use warp_terminal::{CellSizeAndWindowPadding, SizeInfo};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::path::LineAndColumnArg;
@@ -397,8 +401,7 @@ use crate::terminal::alt_screen::alt_screen_element::AltScreenElement;
 use crate::terminal::alt_screen::should_intercept_scroll;
 use crate::terminal::alt_screen_reporting::{AltScreenReporting, AltScreenReportingChangedEvent};
 use crate::terminal::block_filter::{
-    BlockFilterEditor, BlockFilterEditorEvent, BlockFilterQuery, OpenedFromClick,
-    filter_button_position_id,
+    BlockFilterEditor, BlockFilterEditorEvent, OpenedFromClick, filter_button_position_id,
 };
 use crate::terminal::block_list_element::{
     BlockListElement, BlockListMenuSource, BlockListMouseStates, BlockSelectAction,
@@ -424,7 +427,7 @@ use crate::terminal::cli_agent_sessions::{
 use crate::terminal::color::List;
 use crate::terminal::command_corrections_denylist::COMMAND_CORRECTIONS_PREFERRED_DENYLIST;
 use crate::terminal::event::{
-    AfterBlockCompletedEvent, BlockType, RemoteServerSetupState, TerminalMode, UserBlockCompleted,
+    AfterBlockCompletedEvent, BlockType, TerminalMode, UserBlockCompleted,
 };
 use crate::terminal::find::{BlockGridMatch, BlockListMatch, TerminalFindModel};
 use crate::terminal::general_settings::GeneralSettings;
@@ -442,8 +445,6 @@ use crate::terminal::ligature_settings::{LigatureSettings, should_use_ligature_r
 use crate::terminal::links::should_directly_open_link;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_tty::get_shell_starter;
-#[cfg(feature = "local_tty")]
-use crate::terminal::local_tty::shell::ShellStarter;
 #[cfg(feature = "local_tty")]
 #[cfg(all(windows, feature = "local_tty"))]
 use crate::terminal::local_tty::windows::get_user_and_system_env_variable;
@@ -513,10 +514,9 @@ use crate::terminal::warpify::settings::WarpifySettings;
 use crate::terminal::waterfall_gap_element::WaterfallGapElement;
 use crate::terminal::writeable_pty::{PtyIntent, PtyIntentEvent, TerminalSurface};
 use crate::terminal::{
-    AudibleBell, BlockListSettings, BlockListSettingsChangedEvent, CellSizeAndWindowPadding,
-    History, HistoryEntry, ShellHost, ShellLaunchData, SizeInfo, SizeUpdate, SizeUpdateReason,
-    color, element_size_at_last_frame, height_in_range_approx, heights_approx_eq,
-    heights_approx_gt, heights_approx_gte, prompt,
+    AudibleBell, BlockListSettings, BlockListSettingsChangedEvent, History, HistoryEntry,
+    ShellHost, SizeUpdate, SizeUpdateReason, color, element_size_at_last_frame,
+    height_in_range_approx, heights_approx_eq, heights_approx_gt, heights_approx_gte, prompt,
 };
 use crate::terminal::{
     TerminalModel,
@@ -524,7 +524,6 @@ use crate::terminal::{
     // find::{Event as FindEvent, Find, FindDirection},
     input::{Event as InputEvent, INPUT_A11Y_HELPER, INPUT_A11Y_LABEL, Input},
     model::block::SerializedBlock,
-    shell::ShellType,
     terminal_size_element::TerminalSizeElement,
 };
 use crate::throttle::throttle;
@@ -560,16 +559,6 @@ use crate::{
 use ::remote_server::manager::{
     RemoteServerInitPhase, RemoteServerManager, RemoteServerManagerEvent,
 };
-use ai::agent::AIAgentCitation;
-use ai::agent::FileLocations;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::AIAgentPtyWriteMode;
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use warp_core::SessionId;
 use warp_terminal::model::BlockIndex;
 use warp_terminal::model::ansi::{ClearMode, Handler};
@@ -16021,7 +16010,7 @@ impl TerminalView {
         shell_type: Option<ShellType>,
         ctx: &mut ViewContext<Self>,
     ) {
-        let session_id = crate::terminal::bootstrap::generate_session_id();
+        let session_id = warp_terminal::bootstrap::generate_session_id();
         self.model.lock().register_session_id(session_id);
         self.clear_line_editor_and_write_to_pty(
             init_subshell_command(shell_type, &self.env_vars, session_id, ctx).into_bytes(),
@@ -24058,9 +24047,6 @@ impl TerminalView {
             AIAgentAction, AIAgentOutput, AIAgentOutputMessage, AIAgentText, AIAgentTextSection,
             MessageId,
         };
-        use ai::agent::action::AIAgentActionType;
-        use ai_types::AIAgentActionId;
-        use ai_types::TaskId;
         let request = RunAgentsRequest {
             delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),

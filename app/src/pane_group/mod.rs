@@ -7,6 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use cloud_object_models::Workflow;
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ObjectUid, SyncId};
@@ -35,7 +38,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
 use warp_terminal::focus_env::add_session_focus_env_vars;
-use warp_terminal::shell::{ShellName, ShellType};
+use warp_terminal::shell::{ShellLaunchData, ShellName, ShellType};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::path::LineAndColumnArg;
@@ -161,8 +164,8 @@ use crate::terminal::view::{
     LeftPanelTargetView, SyncEvent, TerminalViewState,
 };
 use crate::terminal::{
-    MockTerminalManager, ShareBlockModal, ShareBlockModalEvent, ShellLaunchData, ShellLaunchState,
-    TerminalManager, TerminalModel, TerminalView,
+    MockTerminalManager, ShareBlockModal, ShareBlockModalEvent, ShellLaunchState, TerminalManager,
+    TerminalModel, TerminalView,
 };
 use crate::undo_close::{UndoCloseStack, UndoCloseStackEvent};
 #[cfg(target_family = "wasm")]
@@ -177,11 +180,6 @@ use crate::workspace::{
     self, CommandSearchOptions, PaneViewLocator, TabBarLocation, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
-use ai::document::AIDocumentId;
-use ai::document::AIDocumentVersion;
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 mod ambient_pane_restoration;
 pub(crate) mod child_agent;
 pub(crate) use child_agent::materialization::{

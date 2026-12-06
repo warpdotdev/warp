@@ -5,8 +5,6 @@ use chrono::Utc;
 use cloud_object_client::{
     InitialLoadResponse, MockObjectClient, ObjectClient, ObjectUpdateMessage,
 };
-use cloud_object_client::MockObjectClient;
-use cloud_object_client::{InitialLoadResponse, ObjectClient, ObjectUpdateMessage};
 use cloud_object_models::{
     CloudFolderModel, CloudNotebookModel, CloudWorkflowModel, NotebookId, Preference,
 };

@@ -7,7 +7,6 @@ use cloud_object_models::{
     CloudAIExecutionProfileModel, CloudPreferenceModel, ServerAIExecutionProfile, ServerPreference,
     WriteToPtyPermission,
 };
-use cloud_object_models::{CloudPreferenceModel, ServerAIExecutionProfile, ServerPreference};
 use cloud_objects::cloud_object::{
     ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
     ServerObjectGuest, ServerPermissions,
@@ -42,13 +41,6 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::{LaunchMode, TuiEntryPoint};
-use ai::llm_id::LLMId;
-use ai_types::AIConversationId;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::{
-    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, WriteToPtyPermission,
-};
-
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.
 fn test_scope() -> TeamContextForOperation {

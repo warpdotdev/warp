@@ -17,6 +17,7 @@ use repo_metadata::{RepoMetadataEvent, RepoMetadataModel, RepositoryIdentifier};
 use warp_core::channel::ChannelState;
 use warp_core::{SessionId, safe_error};
 use warp_files::{FileModel, FileModelEvent};
+use warp_terminal::shell::ShellType;
 use warp_util::content_version::ContentVersion;
 use warp_util::file::FileId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -41,7 +42,6 @@ use crate::code_review::git_repo_model::{GitRepoModels, GitRepoStatusModel};
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_shell::LocalShellState;
-use crate::terminal::shell::ShellType;
 use ::remote_server::proto::{
     Abort, Authenticate, BranchInfo, BufferEdit, BufferUpdatedPush, ClientMessage, CloseBuffer,
     CodebaseIndexLimits, CodebaseIndexStatus, CodebaseIndexStatusUpdated,
@@ -73,6 +73,7 @@ use ::remote_server::proto::{
     remote_skill_proto, rename_file_response, resolve_conflict_response, run_command_response,
     save_buffer_response, server_message, session_scoped_request, write_file_response,
 };
+#[cfg(feature = "local_tty")]
 
 /// How long the daemon waits with no connections before exiting.
 pub const GRACE_PERIOD: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -87,7 +88,6 @@ pub type ConnectionId = uuid::Uuid;
 use ai::agent::FileLocations;
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
-use super::protocol::RequestId;
 use crate::ai::blocklist::handoff::snapshot::upload_result_to_proto;
 use crate::ai::blocklist::{ReadFileContextResult, read_local_file_context};
 use crate::ai::skills::{
@@ -100,8 +100,6 @@ use crate::terminal::model::session::command_executor::{
 };
 use crate::util::git;
 use ::remote_server::protocol::RequestId;
-use ai::agent::FileLocations;
-use warp_features::FeatureFlag;
 
 /// Resolves the global bundled resources directory populated by the install
 /// script (see [`::remote_server::setup::remote_server_bundled_resources_dir`]),

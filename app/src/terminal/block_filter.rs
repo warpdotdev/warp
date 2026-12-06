@@ -1,7 +1,12 @@
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
-pub use warp_terminal::model::block_filter::{
+use warp_terminal::model::block_filter::{
     BlockFilterQuery, ContextLines, DEFAULT_CONTEXT_LINES_VALUE,
 };
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
@@ -23,11 +28,6 @@ use crate::editor::{
     SingleLineEditorOptions, TextOptions, ValidInputType,
 };
 use crate::server::telemetry::TelemetryEvent;
-use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::Fill;
-use warp_core::ui::theme::color::internal_colors;
 use warp_terminal::model::BlockIndex;
 
 const FILTER_BLOCK_PLACEHOLDER_TEXT: &str = "Filter block output";

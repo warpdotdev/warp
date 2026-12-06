@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use parking_lot::{FairMutex, Mutex};
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::App;
 
 use super::*;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::StartCommandOutcome;
 use crate::terminal::model::session::{SessionInfo, Sessions};
 use warp_core::SessionId;

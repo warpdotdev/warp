@@ -149,13 +149,6 @@ use crate::server::graphql::schema::{
 };
 use crate::server::server_api::ServerApi;
 use crate::workspaces::gql_convert::object_update_message_from_gql;
-use ai::document::AIDocumentId;
-use cloud_object_models::AIExecutionProfile;
-use cloud_object_models::AIFact;
-use cloud_object_models::AmbientAgentEnvironment;
-use cloud_object_models::ScheduledAmbientAgent;
-use cloud_object_models::{MCPServer, TemplatableMCPServer};
-
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 impl ObjectClient for ServerApi {

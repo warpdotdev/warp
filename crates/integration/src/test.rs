@@ -90,7 +90,6 @@ pub use settings_file_hot_reload::*;
 pub use settings_file_migration::*;
 pub use settings_navigation::*;
 pub use settings_private::*;
-use shell::ShellType;
 pub use ssh::*;
 pub use subshell::*;
 use sum_tree::SeekBias;
@@ -170,6 +169,7 @@ use warp::settings::{
 };
 use warp::settings_view::keybindings::KeybindingsView;
 use warp::settings_view::{FeaturesPageAction, SettingsAction, SettingsSection, SettingsView};
+use warp::terminal::TerminalView;
 use warp::terminal::alt_screen_reporting::MouseReportingEnabled;
 use warp::terminal::available_shells::AvailableShells;
 use warp::terminal::block_list_viewport::{InputMode, ScrollLines, ScrollPosition};
@@ -182,7 +182,6 @@ use warp::terminal::session_settings::{HonorPS1, SessionSettings, StartupShellOv
 use warp::terminal::view::{
     ALIAS_EXPANSION_BANNER_SEEN_KEY, BlockVisibilityMode, TerminalAction, TerminalViewState,
 };
-use warp::terminal::{TerminalView, shell};
 use warp::util::bindings::CustomAction;
 use warp::workflows::categories::CategoriesView;
 use warp::workspace::{
@@ -195,6 +194,7 @@ use warp_terminal::model::BlockIndex;
 use warp_terminal::model::ansi::{Handler, InitShellValue};
 use warp_terminal::model::grid::Dimensions;
 use warp_terminal::model::grid::grid_handler::TermMode;
+use warp_terminal::shell::{self, ShellType};
 use warpui_core::event::KeyState;
 use warpui_core::integration::{AssertionOutcome, StepData, TestStep};
 use warpui_core::keymap::{Keystroke, PerPlatformKeystroke, Trigger};

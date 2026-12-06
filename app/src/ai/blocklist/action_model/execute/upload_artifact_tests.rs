@@ -1,7 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ai::agent::action::{AIAgentActionType, UploadArtifactRequest};
+use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
+use ai_types::{AIAgentActionId, TaskId};
 use async_channel::unbounded;
+use cloud_object_models::ActionPermission;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
@@ -15,23 +20,14 @@ use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::sync_queue::SyncQueue;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::{SessionInfo, Sessions};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use ai::agent::action::AIAgentActionType;
-use ai::agent::action::UploadArtifactRequest;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai::agent::action_result::UploadArtifactResult;
-use ai_types::AIAgentActionId;
-use ai_types::TaskId;
-use cloud_object_models::ActionPermission;
 use warp_core::SessionId;
 use warp_terminal::model::BlockIndex;
 

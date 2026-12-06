@@ -1,24 +1,24 @@
 use std::fs;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Local};
 use vec1::vec1;
 use warp_completer::completer::MatchedSuggestion;
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::ansi::ClearMode;
 use warpui::r#async::executor::Background;
 use warpui::text::{SelectionType, str_to_byte_vec};
 
 use super::*;
 use crate::terminal::color;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::BlockId;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::test_utils::block_size;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
-use ai_types::AIConversationId;
 use warp_terminal::model::ansi::{CompletionMetadata, Handler, Processor};
 use warp_terminal::model::grid::Dimensions as _;
 use warp_terminal::model::image_map::StoredImageMetadata;

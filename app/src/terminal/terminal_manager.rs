@@ -5,9 +5,10 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::Vector2F;
 use settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use super::event_listener::ChannelEventListener;
 use super::model::block::BlockSize;
 use super::safe_mode_settings::get_secret_obfuscation_mode;
 use super::session_settings::SessionSettings;
@@ -20,7 +21,6 @@ use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
 use crate::pane_group::pane::DetachType;
 use crate::settings::{BlockVisibilitySettings, DebugSettings, InputModeSettings};
 use crate::terminal::shell_recovery::{CloudShellRecoveryRequest, ShellReplacementRequest};
-use warp_core::ui::appearance::Appearance;
 
 pub trait TerminalManager: Any {
     /// Returns the backing terminal model.

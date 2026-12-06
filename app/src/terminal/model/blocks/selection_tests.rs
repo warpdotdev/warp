@@ -1,8 +1,8 @@
 use float_cmp::assert_approx_eq;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::App;
 
 use super::*;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::blocks::insert_block;
 use crate::terminal::model::blocks::tests::{
     command_finished_and_precmd, input_string, new_bootstrapped_block_list,

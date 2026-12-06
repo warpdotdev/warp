@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use cloud_object_models::{GithubRepo, SourceRepo};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,7 +68,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel,
     QueuedQueryOrigin, RequestInput, ResponseStream, ResponseStreamId,
 };
-use crate::ai::cloud_environments::{GithubRepo, SourceRepo};
 use crate::ai::skills::SkillManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::CLIAgent;
@@ -84,8 +84,6 @@ use ai::skills::SkillDescriptor;
 use ai_types::AIConversationId;
 use ai_types::AmbientAgentTaskId;
 use ai_types::TaskId;
-use cloud_object_models::{GithubRepo, SourceRepo};
-
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 
 #[test]

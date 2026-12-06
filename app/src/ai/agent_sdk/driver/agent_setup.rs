@@ -9,6 +9,7 @@ use ai::skills::{
     ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillScope, parse_bundled_skill,
     read_skills_for_skills_dirs, resolve_skills_dirs,
 };
+use cloud_object_models::{GithubRepo, SourceRepo};
 use futures::future::join_all;
 use itertools::Itertools as _;
 use repo_metadata::local_model::IndexedRepoState;
@@ -18,6 +19,7 @@ use warp_cli::mcp::MCPSpec;
 use warp_cli::skill::SkillSpec;
 use warp_core::safe_info;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{Entity, ModelSpawner, SingletonEntity};
 
@@ -43,8 +45,6 @@ use crate::ai::skills::{
 };
 use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
-use crate::terminal::shell::ShellType;
-use cloud_object_models::{GithubRepo, SourceRepo};
 
 pub(crate) mod configured_skills;
 impl AgentDriver {

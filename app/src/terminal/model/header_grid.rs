@@ -8,14 +8,14 @@ use instant::Instant;
 use pathfinder_color::ColorU;
 use regex_dfas::RegexDFAs;
 use warp_errors::report_error;
+use warp_terminal::SizeInfo;
+use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::units::{IntoLines as _, Lines};
 
 use super::block::{BlockGridPoint, BlockSize};
 use super::bootstrap::BootstrapStage;
-use crate::terminal::SizeInfo;
 use crate::terminal::event::Event;
-use crate::terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::ansi::{
     self, Attr, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
 };

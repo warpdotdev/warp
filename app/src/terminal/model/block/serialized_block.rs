@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::{DateTime, Local, TimeZone as _};
 use serde::{Deserialize, Serialize};
 use serde_bytes_repr::{ByteFmtDeserializer, ByteFmtSerializer};
 use warp_core::command::ExitCode;
+use warp_terminal::util::extensions::TrimStringExt;
 
 use super::AgentInteractionMetadata;
 use crate::ai::blocklist::block::cli_controller::LongRunningCommandControlState;
@@ -12,10 +14,6 @@ use crate::terminal::model::block::{
     AgentViewVisibility, Block, BlockState, MAX_SERIALIZED_STYLIZED_OUTPUT_LINES, PromptInfo,
     has_block_failed,
 };
-use crate::util::extensions::TrimStringExt;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
 use warp_core::SessionId;
 use warp_terminal::model::BlockId;
 

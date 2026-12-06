@@ -3,8 +3,10 @@ use std::sync::Arc;
 use serde_json::Value;
 use session_sharing_protocol::common::{Scrollback, ScrollbackBlock};
 use url::Url;
+use warp_core::channel::ChannelState;
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 use warpui::units::Lines;
 
@@ -12,12 +14,10 @@ use super::{SharedSessionScrollbackType, decode_scrollback};
 use crate::assert_lines_approx_eq;
 use crate::terminal::TerminalModel;
 use crate::terminal::color::List;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
 use crate::terminal::model::test_utils::block_size;
 use crate::themes::default_themes::dark_theme;
 use crate::uri::web_intent_parser::maybe_rewrite_web_url_to_intent;
-use warp_core::channel::ChannelState;
 use warp_terminal::model::secrets::ObfuscateSecrets;
 
 pub const MAX_BYTES_SHAREABLE: usize = 5000;

@@ -10,6 +10,7 @@ use warp_completer::completer::CommandExitStatus;
 use warp_core::r#async::debounce;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelAsRef, ModelContext, ModelHandle, SingletonEntity,
@@ -41,7 +42,6 @@ use crate::terminal::session_settings::{
     SessionSettings, SessionSettingsChangedEvent, ToolbarChipSelection,
 };
 use crate::terminal::view::{ContextMenuAction, PromptPart, PromptPosition, TerminalAction};
-use warp_features::FeatureFlag;
 
 #[cfg(test)]
 #[path = "current_prompt_tests.rs"]
@@ -204,7 +204,7 @@ struct ShellCommandExecutionContext {
     command: String,
     current_dir_path: Option<String>,
     environment_variables: Option<HashMap<String, String>>,
-    shell_type: crate::terminal::shell::ShellType,
+    shell_type: warp_terminal::shell::ShellType,
 }
 
 impl CurrentPrompt {

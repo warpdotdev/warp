@@ -4,6 +4,7 @@ use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use async_channel::Sender;
 use base64::Engine;
 use itertools::Either;
@@ -20,10 +21,15 @@ use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ExitReason;
 use warp_terminal::event::{
-    ObservedExitStatus, validate_and_decode_in_band_command_output_to_bytes,
+    ExecutedExecutorCommandEvent, ObservedExitStatus,
+    validate_and_decode_in_band_command_output_to_bytes,
 };
 use warp_terminal::model::{BlockIndex, RangeInModel};
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::block_filter::BlockFilterQuery;
+pub use warp_terminal::model::{};
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::shell::{ShellLaunchData, ShellName, ShellType};
 use warpui::AppContext;
 use warpui::assets::asset_cache::Asset;
 use warpui::r#async::executor::Background;
@@ -42,25 +48,20 @@ use super::lifecycle::{
 use super::session::{BootstrapSessionType, InBandCommandOutputReceiver};
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::available_shells::AvailableShell;
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
-    BootstrappedEvent, Event, ExecutedExecutorCommandEvent, InitSubshellEvent,
-    SourcedRcFileInSubshellEvent, SshLoginStatus, TerminalMode,
+    BootstrappedEvent, Event, InitSubshellEvent, SourcedRcFileInSubshellEvent, SshLoginStatus,
+    TerminalMode,
 };
-use crate::terminal::event_listener::ChannelEventListener;
 pub use crate::terminal::history::HistoryEntry;
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::shared_session::ai_agent::encode_agent_response_event;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
-use crate::terminal::shell::{ShellName, ShellType};
 use crate::terminal::ssh::util::{InteractiveSshCommand, SshLoginState};
 use crate::terminal::{
-    BlockPadding, ShellHost, ShellLaunchData, ShellLaunchState, SizeUpdate, SizeUpdateReason,
-    color, ssh,
+    BlockPadding, ShellHost, ShellLaunchState, SizeUpdate, SizeUpdateReason, color, ssh,
 };
-use ai_types::AmbientAgentTaskId;
 use warp_core::SessionId;
 use warp_terminal::model::ansi;
 use warp_terminal::model::ansi::{

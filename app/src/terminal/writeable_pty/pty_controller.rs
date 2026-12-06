@@ -2,17 +2,20 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use ai::agent::action::AIAgentPtyWriteMode;
 use async_channel::{Receiver, Sender};
 use parking_lot::FairMutex;
 use thiserror::Error;
 use warp_completer::meta::Span;
 #[cfg(feature = "local_fs")]
 use warp_errors::report_error;
+use warp_terminal::bootstrap::script_for_shell;
+use warp_terminal::shell::ShellType;
+use warp_terminal::writeable_pty::Message;
 use warp_util::path::ShellFamily;
 use warpui::r#async::block_on;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
-use super::Message;
 use crate::SessionSettings;
 use crate::terminal::input::CommandExecutionSource;
 use crate::terminal::line_editor_status::{LineEditorStatus, LineEditorStatusEvent};
@@ -21,12 +24,10 @@ use crate::terminal::model::session::{
     ExecutorCommandEvent, InBandCommandCancelledEvent, SessionInfo, Sessions,
 };
 use crate::terminal::model_events::{AnsiHandlerEvent, ModelEvent, ModelEventDispatcher};
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::LINEFEED_REGEX;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::writeable_pty::bootstrap_file::{TempBootstrapFile, permanent_bootstrap_file};
 use crate::terminal::{SizeUpdate, TerminalModel, bootstrap};
-use ai::agent::action::AIAgentPtyWriteMode;
 use warp_terminal::model::ansi::Handler;
 use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::model::escape_sequences;
@@ -338,7 +339,7 @@ impl<T: EventLoopSender> PtyController<T> {
             return;
         }
 
-        let bootstrap = bootstrap::script_for_shell(shell_type, &crate::ASSETS);
+        let bootstrap = script_for_shell(shell_type, &crate::ASSETS);
         self.write_bootstrap_script_to_shell(pending_session_info, ctx, shell_type, bootstrap);
     }
 
@@ -362,8 +363,9 @@ impl<T: EventLoopSender> PtyController<T> {
         shell_type: ShellType,
         bootstrap: Cow<'static, [u8]>,
     ) {
+        use warp_terminal::shell::ShellLaunchData;
+
         use super::bootstrap_file::create_bootstrap_file;
-        use crate::terminal::ShellLaunchData;
 
         if bootstrap::should_use_rc_file_bootstrap_method(shell_type, pending_session_info) {
             let wsl_distribution = match (

@@ -1,7 +1,11 @@
 use std::collections::HashMap;
 
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::llm_id::LLMId;
 use ai::skills::SkillPathOrigin;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::Local;
+use persistence::model::ChargedUsageTotals;
 use warp_multi_agent_api as api;
 use warp_multi_agent_api::client_action::{
     Action, AddMessagesToTask, CreateTask, MoveMessagesToNewTask,
@@ -13,17 +17,10 @@ use super::*;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::request_metadata::summarize_turn;
 use crate::ai::agent::{AIAgentActionResult, AIAgentInput, CancellationReason, UserQueryMode};
-use ai::agent::action_result::AIAgentActionResultType;
-
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::{RequestInput, ResponseStreamId};
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
-use ai::llm_id::LLMId;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use ai_types::TaskId;
-use persistence::model::ChargedUsageTotals;
 
 fn timestamp(seconds: i64) -> prost_types::Timestamp {
     prost_types::Timestamp { seconds, nanos: 0 }
@@ -903,8 +900,9 @@ fn records_resolve_after_a_summarization_move() {
 /// cross-task lookup must still resolve the record.
 #[test]
 fn records_resolve_in_restored_summarized_history() {
-    use crate::test_util::ai_agent_tasks::create_subagent_tool_call_message;
     use ai_types::TaskId;
+
+    use crate::test_util::ai_agent_tasks::create_subagent_tool_call_message;
 
     // The persisted shape after a summarization move: the root keeps the summarization
     // sub-agent call (the replacement message the move inserted), and the moved turn —

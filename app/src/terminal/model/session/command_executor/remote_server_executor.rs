@@ -7,9 +7,9 @@ use async_trait::async_trait;
 use warp_completer::completer::{CommandExitStatus, CommandOutput};
 use warp_core::SessionId;
 use warp_core::command::ExitCode;
+use warp_terminal::shell::Shell;
 
 use crate::terminal::model::session::command_executor::{CommandExecutor, ExecuteCommandOptions};
-use crate::terminal::shell::Shell;
 use ::remote_server::client::RemoteServerClient;
 use ::remote_server::proto::{RunCommandErrorCode, run_command_response};
 

@@ -1,7 +1,7 @@
 use secret_redaction::regexes::FIREBASE_AUTH_DOMAIN;
+use warp_terminal::shell::ShellType;
 
 use super::*;
-use crate::terminal::shell::ShellType;
 
 #[test]
 fn test_create_redacted_grep_error_event() {

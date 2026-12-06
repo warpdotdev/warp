@@ -6,6 +6,7 @@ use std::ops::{AddAssign, Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use instant::SystemTime;
@@ -16,6 +17,8 @@ use sum_tree::{Dimension, Item, SeekBias, SumTree};
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::block_filter::BlockFilterQuery;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::r#async::executor::Background;
 use warpui::color::ColorU;
@@ -35,11 +38,9 @@ use warp_terminal::model::secrets::RespectObfuscatedSecrets;
 use warp_terminal::model::selection::ScrollDelta;
 
 use crate::ai::blocklist::{AIBlock, SerializedBlockListItem};
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::Event::{AfterBlockCompleted, TerminalClear};
 use crate::terminal::event::{AfterBlockCompletedEvent, BlockType, Event as TerminalEvent};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::{
     AgentViewVisibility, Block, InteractionMode, SerializedBlock, TranscriptScope,
 };
@@ -47,8 +48,6 @@ use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
 use warp_terminal::model::ansi;
 use warp_terminal::model::ansi::{
     Attr, BootstrappedValue, CharsetIndex, ClearMode, CommandFinishedValue, CompletionMetadata,

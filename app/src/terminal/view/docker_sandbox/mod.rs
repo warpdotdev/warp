@@ -6,11 +6,15 @@ use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 
 #[cfg(not(target_family = "wasm"))]
+use cloud_object_models::CloudAmbientAgentEnvironment;
+#[cfg(not(target_family = "wasm"))]
 use cloud_objects::ids::{ServerId, SyncId};
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
 #[cfg(any(feature = "local_tty", not(target_family = "wasm")))]
 use warp_errors::report_error;
+#[cfg(not(target_family = "wasm"))]
+use warp_terminal::local_tty::docker_sandbox::DOCKER_SANDBOX_HOME_DIR;
 #[cfg(feature = "local_tty")]
 use warpui::ModelHandle;
 use warpui::ViewContext;
@@ -46,8 +50,6 @@ use crate::server::server_api::ServerApiProvider;
 use crate::terminal::TerminalManager;
 #[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
 use crate::terminal::available_shells::AvailableShell;
-#[cfg(not(target_family = "wasm"))]
-use crate::terminal::local_tty::docker_sandbox::DOCKER_SANDBOX_HOME_DIR;
 #[cfg(feature = "local_tty")]
 use crate::terminal::local_tty::docker_sandbox::resolve_sbx_path_from_user_shell;
 #[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
@@ -59,8 +61,6 @@ use crate::terminal::local_tty::{
 use crate::terminal::remote_tty::TerminalManager as RemoteTtyTerminalManager;
 #[cfg(all(feature = "local_tty", not(feature = "remote_tty")))]
 use crate::terminal::shared_session::IsSharedSessionCreator;
-#[cfg(not(target_family = "wasm"))]
-use cloud_object_models::CloudAmbientAgentEnvironment;
 
 /// Default base Docker image used for newly created sandbox shells.
 ///
@@ -142,7 +142,7 @@ fn create_docker_sandbox_view(
         } else {
             log::info!("USING MOCK TERMINAL MANAGER!!!!!");
             use crate::terminal::MockTerminalManager;
-            use crate::terminal::shell::{ShellName, ShellType};
+            use warp_terminal::shell::{ShellName, ShellType};
             use crate::terminal::ShellLaunchState;
             let terminal_init = MockTerminalManager::create_model(
                 ShellLaunchState::ShellSpawned {

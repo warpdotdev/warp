@@ -101,12 +101,12 @@ mod binary_detection {
 mod read_file_failures {
     use std::io::Write as _;
 
+    use ai::agent::FileLocations;
+    use ai::agent::action_result::ReadFilesFailedFile;
     use async_io::block_on;
     use tempfile::TempDir;
 
     use super::super::{describe_failed_files, read_local_file_context};
-    use ai::agent::FileLocations;
-    use ai::agent::action_result::ReadFilesFailedFile;
 
     fn write_file(dir: &TempDir, name: &str, contents: &[u8]) -> String {
         let path = dir.path().join(name);
@@ -234,8 +234,10 @@ mod hooks {
     use std::rc::Rc;
     use std::sync::Arc;
 
+    use ai::agent::action_result::AIAgentActionResultType;
     use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
     use ai::hooks::{APPROVAL_UNAVAILABLE_PREFIX, HookBoundary, HookNoticeKind, HookRegistry};
+    use ai_types::AIConversationId;
     use parking_lot::FairMutex;
     use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
     use warp_multi_agent_api::{self as api};
@@ -256,8 +258,6 @@ mod hooks {
     use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
     use crate::terminal::model::terminal_model::TerminalModel;
     use crate::workspaces::user_workspaces::UserWorkspaces;
-    use ai::agent::action_result::AIAgentActionResultType;
-    use ai_types::AIConversationId;
 
     /// Executor events in the order they were emitted, reduced to strings so sequences can be
     /// compared across runs.
@@ -907,8 +907,9 @@ mod hooks {
 }
 
 mod path_shell_quoting {
+    use warp_terminal::shell::ShellType;
+
     use super::super::{build_is_file_path_command, build_is_git_repository_command};
-    use crate::terminal::shell::ShellType;
 
     #[test]
     fn is_file_path_quotes_posix_path_as_single_argument() {

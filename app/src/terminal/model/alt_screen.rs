@@ -11,12 +11,12 @@ use regex_dfas::RegexDFAs;
 use vec1::Vec1;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_error;
+use warp_terminal::event_listener::ChannelEventListener;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::text::SelectionType;
 use warpui::units::Lines;
 
 use crate::terminal::event::Event as TerminalEvent;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::grid_renderer::ColorSampler;
 use crate::terminal::{SizeInfo, SizeUpdate};
 use warp_terminal::model::ansi;

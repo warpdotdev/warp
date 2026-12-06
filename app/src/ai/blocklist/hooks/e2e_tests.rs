@@ -16,14 +16,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action_result::RequestCommandOutputResult;
+use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
 use ai::hooks::runner::command::CommandHookRunner;
 use ai::hooks::{
     APPROVAL_UNAVAILABLE_PREFIX, ExplicitHookSource, HookDiagnostic, HookDirectory, HookFormat,
     HookMessenger, HookNotice, HookNoticeKind, HookOnAsk, HookRegistry, HookSourceKind,
     HookSourcePolicy, RunMetadata, load_explicit_sources,
 };
-use cloud_object_models::CodeForge;
+use ai_types::{AIAgentActionId, AIConversationId};
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, CodeForge, SourceRepo,
+};
 use instant::Instant;
 use serde_json::{Value, json};
 use warp_cli::agent::OutputFormat;
@@ -32,6 +35,7 @@ use warp_multi_agent_api::message::{AgentReasoning, Message as MessageKind};
 use warp_multi_agent_api::request::input::tool_call_result::Result as WireResult;
 use warp_multi_agent_api::request::input::user_inputs::user_input::Input as WireInput;
 use warp_multi_agent_api::{self as api, Message};
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
@@ -56,18 +60,10 @@ use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentDriver, AgentDriverError, SDKConversationOutputStatus};
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model_events::ModelEvent;
-use crate::terminal::shell::ShellType;
-use ai::agent::action_result::AIAgentActionResultType;
-use ai_types::AIAgentActionId;
-use ai_types::AIConversationId;
-use cloud_object_models::ActionPermission;
-use cloud_object_models::AgentModeCommandExecutionPredicate;
-use cloud_object_models::SourceRepo;
 use warp_core::SessionId;
 use warp_terminal::model::BlockIndex;
 

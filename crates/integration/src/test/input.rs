@@ -16,8 +16,8 @@ use warp::integration_testing::terminal::{
 use warp::integration_testing::view_getters::{
     single_input_view_for_tab, single_terminal_view_for_tab,
 };
-use warp::terminal::shell::ShellType;
 use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warpui_core::integration::TestStep;
 use warpui_core::{Event, async_assert_eq};
 

@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use cloud_object_models::{NotebookId, WorkflowId};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, EntrypointType};
+use cloud_object_models::{
+    AskUserQuestionPermission, NotebookId, SuggestedLoggingId, TemplateVariable, WorkflowId,
+};
 use cloud_objects::cloud_object::{GenericStringObjectFormat, ObjectType};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{GenericStringObjectId, ObjectUid, ServerId};
@@ -16,7 +19,7 @@ use warp_core::telemetry::{
     EnablementState, TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc,
 };
 use warp_features::FeatureFlag;
-pub use warp_terminal::ImageProtocol;
+use warp_terminal::shell::ShellType;
 use warpui::keymap::Keystroke;
 use warpui::notification::{NotificationSendError, RequestPermissionsOutcome};
 use warpui::rendering::ThinStrokes;
@@ -58,7 +61,6 @@ use crate::terminal::model::block::BlockId;
 use crate::terminal::model::terminal_model::BlockSelectionCardinality;
 use crate::terminal::settings::AltScreenPaddingMode;
 use crate::terminal::shared_session::SharedSessionActionSource;
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::inline_banner::{
     ZeroStatePromptSuggestionTriggeredFrom, ZeroStatePromptSuggestionType,
 };
@@ -75,12 +77,6 @@ use crate::util::openable_file_type::FileTarget;
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource};
 use crate::workspace::TabMovement;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecorationVisibility};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
-use ai_types::{AIAgentActionId, EntrypointType};
-use cloud_object_models::AskUserQuestionPermission;
-use cloud_object_models::SuggestedLoggingId;
-use cloud_object_models::TemplateVariable;
 use warp_core::SessionId;
 
 #[derive(Clone, Serialize, Deserialize)]

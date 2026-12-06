@@ -7,10 +7,10 @@ use async_trait::async_trait;
 use cloud_object_models::EnvVarValue;
 use command::r#async::Command;
 use itertools::Itertools as _;
+use warp_terminal::shell::Shell;
 
 use super::{CommandExecutor, CommandOutput, ExecuteCommandOptions};
 use crate::env_vars::serialize_variables_for_shell;
-use crate::terminal::shell::Shell;
 use warp_terminal::shell::shell_escape_single_quotes;
 
 /// `CommandExecutor` implementation that executes the given `command` in a forked process

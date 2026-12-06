@@ -6,13 +6,13 @@ use session_sharing_protocol::common::{
 };
 use warp_core::command::ExitCode;
 use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::platform::WindowStyle;
 use warpui::units::Lines;
 use warpui::{App, SingletonEntity, ViewHandle};
 
 use crate::ai::blocklist::{BlocklistAIHistoryModel, QueuedQueryModel};
 use crate::terminal::TerminalView;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::terminal::shared_session::shared_handlers::RemoteUpdateGuard;

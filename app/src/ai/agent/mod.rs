@@ -29,6 +29,11 @@ use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigSt
 use ai::skills::ParsedSkill;
 use ai_types::TaskId;
 use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
+use ai::llm_id::LLMId;
+use ai::skills::{SkillDescriptor};
+use ai_types::{
+    WarpAiExecutionContext,
+};
 use chrono::{DateTime, Local, TimeDelta};
 use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
@@ -43,6 +48,7 @@ use warp_core::channel::ChannelState;
 use warp_editor::render::model::LineCount;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
+use warp_terminal::shell::ShellType;
 
 pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
 pub use self::base_user_query::BaseUserQuery;
@@ -56,10 +62,6 @@ use crate::code_review::comments::{
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::{AIApiError, DeserializationError};
 use crate::terminal::model::block::BlockId;
-use crate::terminal::shell::ShellType;
-use ai::llm_id::LLMId;
-use ai::skills::SkillDescriptor;
-use ai_types::WarpAiExecutionContext;
 
 /// A server supplied ID for a specific AI generated output.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]

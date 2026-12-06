@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
 use futures::channel::oneshot;
@@ -21,6 +22,7 @@ use warp_core::command::ExitCode;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
 use warp_terminal::model::grid::Dimensions;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::path::ShellFamily;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
@@ -29,18 +31,15 @@ use super::AgentDriverError;
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
+use crate::terminal::TerminalView;
 use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
 use crate::terminal::model::session::ExecuteCommandOptions;
 use crate::terminal::model::terminal_model::ShellProcessInfo;
 use crate::terminal::shared_session::{
     self, IsSharedSessionCreator, SharedSessionScrollbackType, SharedSessionSource,
 };
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::{ConversationRestorationInNewPaneType, Event};
-use crate::terminal::{ShellLaunchData, TerminalView};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
-use ai_types::AIConversationId;
-use ai_types::AmbientAgentTaskId;
 use warp_terminal::model::grid::RespectDisplayedOutput;
 use warp_terminal::model::index::Point;
 use warp_terminal::model::secrets::RespectObfuscatedSecrets;

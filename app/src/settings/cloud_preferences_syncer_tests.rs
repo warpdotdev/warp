@@ -6,8 +6,6 @@ use ::settings::macros::define_settings_group;
 use ::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
 use chrono::{DateTime, Utc};
 use cloud_object_client::{InitialLoadResponse, MockObjectClient, ObjectDeleteResult};
-use cloud_object_client::MockObjectClient;
-use cloud_object_client::{InitialLoadResponse, ObjectDeleteResult};
 use cloud_object_models::{CloudPreferenceModel, Platform, ServerPreference};
 use cloud_objects::cloud_object::{
     BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,

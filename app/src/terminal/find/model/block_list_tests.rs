@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
+use warp_terminal::model::block_filter::BlockFilterQuery;
 use warpui::App;
 
 use super::{BlockListFindRun, BlockListMatch};
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::find::BlockGridMatch;
 use crate::terminal::find::model::FindOptions;
 use crate::terminal::find::model::block_list::run_find_on_block_list;
