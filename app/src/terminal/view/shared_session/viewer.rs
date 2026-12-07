@@ -1,4 +1,5 @@
 use session_sharing_protocol::common::{Role, WindowSize};
+use warp_core::ui::icons::Icon;
 use warpui::elements::MouseStateHandle;
 use warpui::{ViewContext, ViewHandle};
 
@@ -6,7 +7,6 @@ use super::adapter::Participant;
 use crate::menu::{Menu, MenuItem, MenuItemFields};
 use crate::pane_group::{PaneHeaderAction, PaneHeaderCustomAction};
 use crate::terminal::view::{TerminalAction, TerminalView};
-use crate::ui_components::icons::Icon;
 
 pub struct Viewer {
     pub sharer: Option<Participant>,

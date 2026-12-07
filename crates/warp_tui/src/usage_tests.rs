@@ -1,6 +1,6 @@
-use warp::appearance::Appearance;
 use warp::settings::TuiUsageDisplayMode;
 use warp::tui_export::{ChargeUnit, ChargedUsageTotals, ConversationUsageTotals};
+use warp_core::ui::appearance::Appearance;
 use warpui_core::App;
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect};
 use warpui_core::presenter::tui::TuiPresenter;

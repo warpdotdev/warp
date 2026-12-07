@@ -14,7 +14,9 @@ use ai::hooks::{
     SourceLoadFailure,
 };
 use ai::skills::ParsedSkill;
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
+use cloud_object_models::SourceRepo;
 use warp_cli::agent::OutputFormat;
 use warp_errors::{report_error, report_if_error};
 use warpui::{AppContext, ModelContext, SingletonEntity as _};
@@ -22,14 +24,11 @@ use warpui::{AppContext, ModelContext, SingletonEntity as _};
 use super::{
     AgentDriver, AgentDriverError, IdleTimeoutSender, SDKConversationOutputStatus, output,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionId, AIAgentInput, RenderableAIError, ResolvedRunPrompt};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent::{AIAgentInput, RenderableAIError, ResolvedRunPrompt};
 #[cfg(feature = "local_fs")]
 use crate::ai::blocklist::hooks::PendingDeferredHookSource;
 use crate::ai::blocklist::hooks::{HookRuntime, HookRuntimeEvent, RunIdentity, RunSurface};
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::cloud_environments::SourceRepo;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{
     ResolvePromptAttachedSkill, ResolvePromptRequest,

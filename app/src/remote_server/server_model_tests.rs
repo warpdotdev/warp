@@ -1,19 +1,19 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use warp_util::standardized_path::StandardizedPath;
-use warpui::{App, ModelHandle};
-
-use super::super::diff_state_tracker::RemoteDiffStateManager;
-use super::super::proto::{
+use ::remote_server::proto::{
     Authenticate, BundledSkillMetadata, HomeSkillMetadata, Initialize, RemoteAgentContextSnapshot,
     RemoteContextFileProto, RemoteSkillProto, ServerMessage, WriteFileResponse, WriteFileSuccess,
     remote_skill_proto, server_message, write_file_response,
 };
-use super::super::protocol::RequestId;
+use ::remote_server::protocol::RequestId;
+use warp_server_auth::auth_state::AuthState;
+use warp_util::standardized_path::StandardizedPath;
+use warpui::{App, ModelHandle};
+
+use super::super::diff_state_tracker::RemoteDiffStateManager;
 use super::super::server_buffer_tracker::ServerBufferTracker;
 use super::{ConnectionId, PendingFileOps, ServerModel};
-use crate::auth::auth_state::AuthState;
 use crate::code_review::diff_state::DiffMode;
 use crate::remote_server::diff_state_tracker::DiffModelKey;
 

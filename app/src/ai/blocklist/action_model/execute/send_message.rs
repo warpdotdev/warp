@@ -1,6 +1,9 @@
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, SendMessageToAgentResult};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::anyhow;
 use futures::FutureExt;
@@ -13,11 +16,7 @@ use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, SendMessageToAgentResult,
-};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, TeamAgentCommunicationFailedEvent,

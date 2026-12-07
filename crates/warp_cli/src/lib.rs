@@ -6,7 +6,7 @@ use std::{env, fmt};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use url::Url;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use crate::agent::OutputFormat;
 

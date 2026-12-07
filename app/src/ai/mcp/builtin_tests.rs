@@ -1,11 +1,10 @@
 use chrono::Duration;
+use cloud_object_models::{JSONMCPServer, JSONTransportType, MCPServer, TransportType};
+use warp_server_auth::user::FirebaseAuthTokens;
 
 use super::*;
+use crate::ai::mcp::MCPServerExt as _;
 use crate::ai::mcp::parsing::resolve_json;
-use crate::ai::mcp::{
-    JSONMCPServer, JSONTransportType, MCPServer, MCPServerExt as _, TransportType,
-};
-use crate::auth::user::FirebaseAuthTokens;
 
 fn firebase_credentials(expires_in: Duration) -> Credentials {
     Credentials::Firebase(FirebaseAuthTokens {

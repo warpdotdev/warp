@@ -3,10 +3,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIAgentActionId, AIConversationId, AgentInteractionMetadata, BlockId,
-    LongRunningCommandControlState, TaskId, TerminalModel, TranscriptScope, UserTakeOverReason,
+    AgentInteractionMetadata, BlockId, LongRunningCommandControlState, TerminalModel,
+    TranscriptScope, UserTakeOverReason,
 };
 use warpui::EntityIdMap;
 use warpui_core::App;

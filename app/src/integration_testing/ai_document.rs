@@ -1,10 +1,11 @@
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use chrono::Local;
 use warpui::integration::{AssertionCallback, TestStep};
 use warpui::{App, SingletonEntity, TypedActionView, ViewHandle, WindowId, async_assert};
 
 use crate::ai::ai_document_view::{AIDocumentAction, AIDocumentView};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::integration_testing::view_getters::{
     pane_group_view, single_terminal_view_for_tab, workspace_view,
 };

@@ -1,10 +1,14 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use cloud_objects::ids::ApiKeyUid;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::OwnerType;
 use warp_graphql::queries::api_keys::ApiKeyProperties as GqlApiKeyProperties;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, Border, ChildView, ConstrainedBox, Container, CrossAxisAlignment, DragBarSide, Element,
     Empty, Expanded, Flex, FormattedTextElement, HighlightedHyperlink, MainAxisSize,
@@ -26,16 +30,12 @@ use super::settings_page::{
     CONTENT_FONT_SIZE, MatchData, PageType, SUBHEADER_FONT_SIZE, SettingsPageMeta,
     SettingsPageViewHandle, SettingsWidget,
 };
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::search_bar::SearchBar;
-use crate::server::ids::ApiKeyUid;
-use crate::ui_components::icons::Icon;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 

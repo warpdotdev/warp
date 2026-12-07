@@ -16,22 +16,22 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warp::tui_export::{
-    AIConversation, AIConversationId, AgentRunDisplayStatus, AmbientAgentTaskId,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CloudAgentStartupIssue,
-    CloudConversationData, ConversationStatus, Harness, LoadedSubtreeRollup,
-    OrchestrationEventStreamer, OrchestrationEventStreamerEvent, PreparedRemoteChildLaunch,
-    RemoteChildLaunchConfig, RenderableAIError, RequestTeamScope, ServerApiProvider,
-    StartAgentExecutionMode, StartAgentRequest, TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR,
-    TeamContextForOperation, UserWorkspaces, aggregated_orchestrator_status,
-    apply_child_agent_model_override, child_conversations_in_pill_order,
-    classify_cloud_agent_startup_error, descendant_conversation_ids_in_spawn_order,
-    descendant_conversations_in_pill_order, finish_local_oz_child_conversation,
-    inherit_child_agent_settings, loaded_subtree_rollup, orchestration_root_conversation_id,
-    oz_run_url, prepare_local_oz_child_launch, prepare_remote_child_launch,
-    register_agent_event_consumer, unregister_agent_event_consumer,
+    AIConversation, AgentRunDisplayStatus, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
+    CloudAgentStartupIssue, CloudConversationData, ConversationStatus, Harness,
+    LoadedSubtreeRollup, OrchestrationEventStreamer, OrchestrationEventStreamerEvent,
+    PreparedRemoteChildLaunch, RemoteChildLaunchConfig, RenderableAIError, RequestTeamScope,
+    ServerApiProvider, StartAgentExecutionMode, StartAgentRequest,
+    TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR, TeamContextForOperation, UserWorkspaces,
+    aggregated_orchestrator_status, apply_child_agent_model_override,
+    child_conversations_in_pill_order, classify_cloud_agent_startup_error,
+    descendant_conversation_ids_in_spawn_order, descendant_conversations_in_pill_order,
+    finish_local_oz_child_conversation, inherit_child_agent_settings, loaded_subtree_rollup,
+    orchestration_root_conversation_id, oz_run_url, prepare_local_oz_child_launch,
+    prepare_remote_child_launch, register_agent_event_consumer, unregister_agent_event_consumer,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
 

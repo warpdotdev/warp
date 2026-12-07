@@ -1,12 +1,11 @@
 use itertools::Itertools;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{Entity, ModelHandle, SingletonEntity};
 
 use crate::ai::skills::SkillManager;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::settings::AISettings;
 use crate::terminal::input::slash_commands::{
     AcceptSlashCommandOrSavedPrompt, GuiSlashCommandDataSource, InlineItem, SlashCommandDataSource,

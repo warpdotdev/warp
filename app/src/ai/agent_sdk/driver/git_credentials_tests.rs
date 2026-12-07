@@ -458,7 +458,7 @@ fn retained_scope_refresh_subprocess() {
         return;
     }
     for captured_scope in [false, true] {
-        let _flag = warp_core::features::FeatureFlag::FactoryDeferredRepositories
+        let _flag = warp_features::FeatureFlag::FactoryDeferredRepositories
             .override_enabled(!captured_scope);
         let mut ai_client = MockAIClient::new();
         ai_client

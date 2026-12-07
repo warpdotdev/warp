@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 /// A GraphQL query the sharer uses to authorize a no-token REMOTE-2661 debug agent prompt
 /// against a retained environment-setup-failure session. Authenticated by the sharer's own

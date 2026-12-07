@@ -162,11 +162,11 @@ mod package_manager {
     use markdown_parser::{
         FormattedText, FormattedTextFragment, FormattedTextHeader, FormattedTextLine,
     };
+    use warp_core::ui::appearance::Appearance;
     use warpui::elements::{Container, FormattedTextElement, HighlightedHyperlink};
     use warpui::{Element, SingletonEntity as _};
 
     use super::*;
-    use crate::appearance::Appearance;
 
     pub struct AutoupdateContextBlock {
         package_manager: PackageManager,

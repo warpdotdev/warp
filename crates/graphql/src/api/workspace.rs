@@ -1,5 +1,6 @@
+use warp_graphql_schema::schema;
+
 use super::billing::{BillingCycleUsageHistory, BillingMetadata, BonusGrantsInfo};
-use crate::schema;
 use crate::user::DiscoverableTeamData;
 
 #[derive(cynic::QueryFragment, Debug, Clone)]

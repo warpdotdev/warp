@@ -3,11 +3,11 @@ use std::time::{Duration, SystemTime};
 
 use ai::api_keys::ApiKeyManager;
 use settings::{PrivatePreferences, PublicPreferences};
+use warp_features::FeatureFlag;
 use warpui::{AddSingletonModel, App};
 use warpui_extras::user_preferences;
 
 use super::*;
-use crate::features::FeatureFlag;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::server_api::team::MockTeamClient;
@@ -201,7 +201,7 @@ fn initialize_app(app: &mut App, workspaces: Vec<Workspace>) {
         PrivatePreferences::new(Box::<user_preferences::in_memory::InMemoryPreferences>::default())
     });
     app.add_singleton_model(|_| ServerApiProvider::new_for_test());
-    let auth_state_provider = crate::auth::AuthStateProvider::new_for_test();
+    let auth_state_provider = warp_server_auth::auth_state::AuthStateProvider::new_for_test();
     let auth_state = auth_state_provider.get().clone();
     app.add_singleton_model(|_| auth_state_provider);
     app.add_singleton_model(crate::settings::AISettings::new_with_defaults);

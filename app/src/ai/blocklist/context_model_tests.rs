@@ -5,16 +5,18 @@
 
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 #[cfg(feature = "local_fs")]
 use repo_metadata::DirectoryWatcher;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 #[cfg(feature = "local_fs")]
 use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::executor::Background;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::{BlocklistAIContextModel, PendingAttachment, PendingFile};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIAgentContext, ImageContext};
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationListEntryState, AgentConversationListPolicy,
@@ -32,9 +34,8 @@ use crate::code_review::git_repo_model::GitRepoStatusModel;
 #[cfg(feature = "local_fs")]
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
+use crate::terminal::model::TerminalModel;
 use crate::terminal::model::test_utils::block_size;
-use crate::terminal::model::{BlockId, TerminalModel};
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::util::git::{PrInfo, RepositoryInfo};
 

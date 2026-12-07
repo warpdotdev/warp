@@ -4,15 +4,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai_types::{AIAgentActionId, TaskId};
 use warpui::{App, EntityId};
 
 use super::{
     AnyActionExecution, CLIENT_WATCHDOG_SAFETY_MARGIN, DEFAULT_ORCHESTRATED_IDLE_TIMEOUT_SECONDS,
     ExecuteActionInput, HARD_FLOOR, WaitForEventsExecutor, watchdog_timeout_for_stamped_seconds,
 };
+use crate::ai::agent::AIAgentAction;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::server::server_api::ServerApiProvider;

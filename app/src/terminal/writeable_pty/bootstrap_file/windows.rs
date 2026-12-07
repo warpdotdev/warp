@@ -3,9 +3,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use typed_path::TypedPath;
+use warp_terminal::shell::ShellType;
 use warp_util::path::{WSLPathConversionError, convert_wsl_to_windows_host_path};
-
-use crate::terminal::shell::ShellType;
 
 /// Represents a temporary file used for bootstrap.
 /// This is necessary because [`tempfile`] requires us to hold on to the file handle. However,

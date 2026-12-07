@@ -1,15 +1,15 @@
+use ai_types::AIAgentActionId;
 use float_cmp::{approx_eq, assert_approx_eq};
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::Handler;
 use warpui::App;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::units::IntoLines;
 
 use super::*;
-use crate::ai::agent::AIAgentActionId;
 use crate::settings::TerminalSpacing;
 use crate::terminal::event::Event;
-use crate::terminal::model::ansi::Handler;
 use crate::terminal::model::block::AgentInteractionMetadata;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::model::{TerminalModel, test_utils};
@@ -228,7 +228,7 @@ fn test_invalid_iterm_image_does_not_render_in_script_execution_block() {
     let mut image = test_utils::test_iterm_image(1);
     image.metadata.desired_width = Some((
         0,
-        crate::terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
+        warp_terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
     ));
     advance_to_script_execution(&mut block_list);
 

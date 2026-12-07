@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
+use cloud_object_models::{AIExecutionProfile, ActionPermission};
 use warpui::{App, EntityId, SingletonEntity};
 
+use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{AIExecutionProfile, ActionPermission, ExecutionProfileId};
 
 #[derive(Debug)]
 pub struct ExecutionProfileSnapshot {

@@ -2,8 +2,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use ai::agent::action::{AIAgentActionType, ReadFilesRequest};
 use ai::hooks::test_util::{RecordingAdapter, RecordingMessenger, ScriptedRunner};
 use ai::hooks::{ActiveBinding, DeclaredBinding, HookDiagnostic, HookRegistry, HookRunner};
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use async_channel::unbounded;
 use chrono::Local;
 use parking_lot::FairMutex;
@@ -14,28 +17,27 @@ use warp_multi_agent_api::response_event::{StreamFinished, StreamInit, stream_fi
 use warp_multi_agent_api::{
     ClientAction, Message, ResponseEvent, Task, client_action, response_event,
 };
+use warp_terminal::model::BlockIndex;
 use warpui::r#async::Timer;
 use warpui::{
     App, AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, ViewHandle,
 };
 
 use super::HookRuntime;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType, ReadFilesRequest};
+use crate::ai::agent::AIAgentAction;
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::blocklist::history_model::ConversationStatusUpdate;
 use crate::ai::blocklist::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryEvent,
     BlocklistAIHistoryModel, RecordingController, RequestInput, ResponseStream, ResponseStreamId,
 };
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-use crate::ai::llms::LLMId;
 use crate::terminal::TerminalView;
 use crate::terminal::event::BlockMetadataReceivedEvent;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
+use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::UserWorkspaces;

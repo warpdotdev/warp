@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use clap::builder::PossibleValue;
 use clap::error::ErrorKind;
 use clap::{Arg, Command, Subcommand};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 /// MCP-related subcommands.
 #[derive(Debug, Clone, Subcommand)]

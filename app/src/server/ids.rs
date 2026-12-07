@@ -1,16 +1,8 @@
-// Re-export types from cloud_objects.
-#[allow(unused_imports)]
-pub use cloud_objects::ids::GenericStringObjectId;
-pub use cloud_objects::ids::{
-    ApiKeyUid, ClientId, HashableId, HashedSqliteId, ObjectUid, ServerId, ServerIdAndType, SyncId,
-    ToServerId, parse_sqlite_id_to_uid,
-};
-
 /// server_id_traits is a macro used for generating implementations for the type aliases on
 /// ServerId. It implements different To/From and Display, and HashableId traits.
 /// Takes type and desired prefix for HashableId.
 ///
-/// Note: This macro uses `$crate::server::ids::*` paths, so it only works within the warp crate.
+/// Note: This macro uses `cloud_objects::ids::*` paths, so it only works within the warp crate.
 /// For types defined in cloud_objects, use `cloud_objects::server_id_traits!` instead.
 #[macro_export]
 macro_rules! server_id_traits {
@@ -24,7 +16,7 @@ macro_rules! server_id_traits {
 
         impl From<String> for $t {
             fn from(id: String) -> Self {
-                Self($crate::server::ids::ServerId::from_string_lossy(id))
+                Self(cloud_objects::ids::ServerId::from_string_lossy(id))
             }
         }
 
@@ -40,13 +32,13 @@ macro_rules! server_id_traits {
             }
         }
 
-        impl From<$t> for $crate::server::ids::ServerId {
+        impl From<$t> for cloud_objects::ids::ServerId {
             fn from(id: $t) -> Self {
                 id.0
             }
         }
 
-        impl $crate::server::ids::HashableId for $t {
+        impl cloud_objects::ids::HashableId for $t {
             fn to_hash(&self) -> String {
                 format!("{}-{}", $prefix, self)
             }
@@ -57,14 +49,14 @@ macro_rules! server_id_traits {
             }
         }
 
-        impl From<$crate::server::ids::ServerId> for $t {
-            fn from(id: $crate::server::ids::ServerId) -> Self {
+        impl From<cloud_objects::ids::ServerId> for $t {
+            fn from(id: cloud_objects::ids::ServerId) -> Self {
                 Self(id)
             }
         }
 
-        impl $crate::server::ids::ToServerId for $t {
-            fn to_server_id(&self) -> $crate::server::ids::ServerId {
+        impl cloud_objects::ids::ToServerId for $t {
+            fn to_server_id(&self) -> cloud_objects::ids::ServerId {
                 self.0
             }
         }

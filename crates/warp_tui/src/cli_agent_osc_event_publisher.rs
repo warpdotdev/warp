@@ -2,11 +2,12 @@ use std::env;
 use std::ffi::OsStr;
 use std::io::{self, Write};
 
+use ai_types::AIConversationId;
 use warp::tui_export::{
-    AIActionStatus, AIAgentActionResultType, AIAgentActionType, AIAgentTextSection,
-    AIConversationId, ActiveSession, BlocklistAIActionEvent, BlocklistAIActionModel,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationSelectionHandle,
-    ConversationStatus, ConversationStatusUpdate,
+    AIActionStatus, AIAgentActionResultType, AIAgentActionType, AIAgentTextSection, ActiveSession,
+    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryEvent,
+    BlocklistAIHistoryModel, ConversationSelectionHandle, ConversationStatus,
+    ConversationStatusUpdate,
 };
 use warp_core::cli_agent_protocol::{
     CLI_AGENT_NOTIFICATION_SENTINEL, CLIAgentNotification, WARP_CLI_AGENT_PROTOCOL_VERSION_ENV,

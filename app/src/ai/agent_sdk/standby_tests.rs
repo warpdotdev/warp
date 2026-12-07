@@ -3,16 +3,16 @@ use std::sync::{Arc, Mutex};
 use chrono::TimeDelta;
 use futures::channel::oneshot;
 use futures::future;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::PlatformErrorInfo;
 use warp_graphql::queries::execution_config::CodeForge as ConfigCodeForge;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::{PrincipalType, User};
 use warpui::App;
 
 use self::support::*;
 use super::*;
-use crate::auth::AuthStateProvider;
-use crate::auth::user::{PrincipalType, User};
 use crate::server::server_api::ai::{MockAIClient, TaskGitCredentialsError};
 use crate::server::server_api::prewarmed_sandbox::tests::parse_configuration;
 

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clap::Parser;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AgentConfigSnapshot, AmbientAgentEnvironment, CodeForge, SourceRepo};
+use cloud_objects::ids::ServerId;
 use command::blocking::Command as ProcessCommand;
 use futures::FutureExt;
 use http::StatusCode;
@@ -22,9 +23,12 @@ use warp_cli::artifact::{
 use warp_cli::mcp::MCPSpec;
 use warp_cli::task::{MessageCommand, MessageSendArgs, MessageWatchArgs, TaskCommand};
 use warp_cli::{Args, CliCommand, Command};
-use warp_core::features::FeatureFlag;
 use warp_core::telemetry::TelemetryEvent;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentTaskState;
+use warp_graphql::client::GraphQLError;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::{PrincipalType, User};
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::driver::agent_setup::configured_skills::selected_execution_skills;
@@ -38,16 +42,11 @@ use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, AgentRu
 use crate::ai::ambient_agents::task::{
     AmbientAgentTask, AmbientAgentTaskState, TaskAttachment, TaskScope,
 };
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::ai::skills::ResolvedSkill;
-use crate::auth::AuthStateProvider;
-use crate::auth::user::{PrincipalType, User};
 use crate::network::NetworkStatus;
 use crate::root_view::NewWorkspaceSource;
-use crate::server::graphql::GraphQLError;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::{AIClient, AgentConfigSnapshot, MockAIClient};
+use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
@@ -1829,10 +1828,11 @@ fn local_task_keeps_git_configuration_and_managed_mcp() {
 fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
     use std::os::unix::fs::PermissionsExt;
 
+    use ai::agent::action_result::AIAgentActionResultType;
     use ai::hooks::{HookRegistry, PermissionDecision, PermissionFloors, WarpPermissionResult};
     use warp_multi_agent_api as api;
 
-    use crate::ai::agent::{AIAgentActionResult, AIAgentActionResultType};
+    use crate::ai::agent::AIAgentActionResult;
     use crate::ai::blocklist::hooks::test_utils::{hook_test_app, shell_action};
     use crate::ai::blocklist::hooks::{HookRuntime, pre_tool};
     use crate::process_environment::InitialProcessEnvironment;
