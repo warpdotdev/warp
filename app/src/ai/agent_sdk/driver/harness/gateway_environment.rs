@@ -3,12 +3,12 @@ use std::ffi::OsString;
 use std::io::Write as _;
 
 use anyhow::{Context as _, Result, ensure};
-use tempfile::NamedTempFile;
+use tempfile::TempPath;
 use warp_util::path::ShellFamily;
 
 /// A private, single-use launcher that scopes gateway variables to the harness process tree.
 pub(super) struct GatewayEnvironment {
-    file: NamedTempFile,
+    file: TempPath,
     launch_command: String,
 }
 
@@ -71,18 +71,18 @@ impl GatewayEnvironment {
         file.flush()
             .context("Failed to flush harness gateway launcher")?;
         Ok(Self {
-            file,
+            file: file.into_temp_path(),
             launch_command: launch_command.to_owned(),
         })
     }
 
     pub(super) fn command(&self, shell_family: ShellFamily) -> String {
-        let path = self.file.path().display().to_string();
+        let path = self.file.display().to_string();
         let path = shell_family.shell_escape(&path);
         match shell_family {
             ShellFamily::Posix => format!("sh {path}"),
             ShellFamily::PowerShell => {
-                let path = self.file.path().display().to_string().replace('\'', "''");
+                let path = self.file.display().to_string().replace('\'', "''");
                 let bridge = &self.launch_command;
                 let script = format!(
                     "Set-PSDebug -Off; $ErrorActionPreference = 'Stop'; \

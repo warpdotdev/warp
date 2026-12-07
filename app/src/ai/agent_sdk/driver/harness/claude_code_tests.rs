@@ -1158,6 +1158,7 @@ fn gateway_key_approval_uses_typed_credential_over_resolved_worker_key() {
 fn pty_gateway_launcher_preserves_prompt_resume_and_exit_status() {
     use command::blocking::Command;
     use warp_util::path::ShellFamily;
+
     use crate::ai::agent_sdk::driver::gateway::GatewayCredential;
 
     let root = tempfile::tempdir().unwrap();
@@ -1166,10 +1167,16 @@ fn pty_gateway_launcher_preserves_prompt_resume_and_exit_status() {
     let fake = root.path().join("fake-claude.sh");
     fs::write(&fake, "test \"$ANTHROPIC_API_KEY\" = gateway-key || exit 40\ntest \"$ANTHROPIC_MODEL\" = deployment || exit 41\ntest \"$1\" = --resume || exit 42\ncat\nexit 7\n").unwrap();
     let command = claude_command(
-        &format!("sh {}", shell_quote_arg(&fake.display().to_string(), ShellType::Bash)),
+        &format!(
+            "sh {}",
+            shell_quote_arg(&fake.display().to_string(), ShellType::Bash)
+        ),
         &Uuid::new_v4(),
         &prompt.display().to_string(),
-        None, None, true, ShellType::Bash,
+        None,
+        None,
+        true,
+        ShellType::Bash,
     );
     let config = gateway_config(&ResolvedGateway {
         version: 1,
@@ -1178,13 +1185,17 @@ fn pty_gateway_launcher_preserves_prompt_resume_and_exit_status() {
         protocol: GatewayProtocol::AnthropicMessages,
         base_url: "https://gateway.example/v1/messages".into(),
         model: "deployment".into(),
-        credential: GatewayCredential::ApiKey { api_key: "gateway-key".into() },
-    }).unwrap();
+        credential: GatewayCredential::ApiKey {
+            api_key: "gateway-key".into(),
+        },
+    })
+    .unwrap();
     let environment = GatewayEnvironment::new(&config.env, &command, ShellFamily::Posix).unwrap();
     let output = Command::new("bash")
         .args(["-xc", &environment.command(ShellFamily::Posix)])
         .env("ANTHROPIC_API_KEY", "unrelated-worker-key")
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(7));
     assert_eq!(output.stdout, b"the initial prompt\n");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("gateway-key"));

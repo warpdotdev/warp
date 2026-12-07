@@ -24,10 +24,10 @@ use super::claude_transcript::{
     rehydrate_claude_transcript,
 };
 use super::claude_usage::capture_transcript_with_usage;
+use super::gateway_environment::GatewayEnvironment;
 use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
-use super::gateway_environment::GatewayEnvironment;
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::HarnessSupportSkills;
 use super::transcript_persistence::{
@@ -166,10 +166,15 @@ impl ThirdPartyHarness for ClaudeHarness {
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
-        let gateway_env = gateway.map(|gateway| {
+        let gateway_env = gateway
+            .map(|gateway| {
                 gateway.validate(gateway.config_id)?;
                 gateway_config(gateway)
-            }).transpose().map_err(AgentDriverError::ConfigBuildFailed)?.map(|config| config.env).unwrap_or_default();
+            })
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?
+            .map(|config| config.env)
+            .unwrap_or_default();
         // Prepare the environment config files.
         prepare_claude_environment_config(
             workspace_root,
@@ -537,19 +542,36 @@ impl HarnessRunner for ClaudeHarnessRunner {
             .as_ref()
             .map(|file| file.path().display().to_string());
         let resuming = self.preexisting_conversation_id.is_some();
-        let shell_type = foreground.spawn(|me, ctx| {
-            me.terminal_driver.as_ref(ctx).active_session_shell_type(ctx).unwrap_or(ShellType::Bash)
-        }).await?;
+        let shell_type = foreground
+            .spawn(|me, ctx| {
+                me.terminal_driver
+                    .as_ref(ctx)
+                    .active_session_shell_type(ctx)
+                    .unwrap_or(ShellType::Bash)
+            })
+            .await?;
         let command = claude_command(
-            &cli_name, &session_id, &prompt_path, system_prompt_path.as_deref(),
-            mcp_config_path.as_deref(), resuming, shell_type,
+            &cli_name,
+            &session_id,
+            &prompt_path,
+            system_prompt_path.as_deref(),
+            mcp_config_path.as_deref(),
+            resuming,
+            shell_type,
         );
         let shell_family = shell_type.into();
-        let gateway_environment = if self.gateway_env.is_empty() { None } else {
-            Some(GatewayEnvironment::new(&self.gateway_env, &command, shell_family)
-                .map_err(AgentDriverError::ConfigBuildFailed)?)
+        let gateway_environment = if self.gateway_env.is_empty() {
+            None
+        } else {
+            Some(
+                GatewayEnvironment::new(&self.gateway_env, &command, shell_family)
+                    .map_err(AgentDriverError::ConfigBuildFailed)?,
+            )
         };
-        let command = gateway_environment.as_ref().map(|env| env.command(shell_family)).unwrap_or(command);
+        let command = gateway_environment
+            .as_ref()
+            .map(|env| env.command(shell_family))
+            .unwrap_or(command);
         *self.gateway_environment.lock() = gateway_environment;
         let terminal_driver = self.terminal_driver.clone();
         log::info!("Claude harness startup: stage=command_start event=started");
@@ -557,9 +579,8 @@ impl HarnessRunner for ClaudeHarnessRunner {
             .record_result(SetupStep::ClaudeCommandStart, async {
                 let command_handle = match foreground
                     .spawn(move |_, ctx| {
-                        terminal_driver.update(ctx, |driver, ctx| {
-                            driver.execute_command(&command, ctx)
-                        })
+                        terminal_driver
+                            .update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
                     })
                     .await??
                     .await

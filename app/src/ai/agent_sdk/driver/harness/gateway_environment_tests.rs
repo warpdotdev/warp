@@ -16,14 +16,7 @@ fn launcher_hides_credentials_from_xtrace_and_deletes_file_before_exec() {
     )
     .unwrap();
     assert_eq!(
-        launcher
-            .file
-            .as_file()
-            .metadata()
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
+        launcher.file.metadata().unwrap().permissions().mode() & 0o777,
         0o600
     );
     let command = launcher.command(ShellFamily::Posix);
@@ -41,7 +34,7 @@ fn launcher_hides_credentials_from_xtrace_and_deletes_file_before_exec() {
     let trace = String::from_utf8(output.stderr).unwrap();
     assert!(!trace.contains(value));
     assert!(!trace.contains("export GATEWAY_TEST_KEY"));
-    assert!(!launcher.file.path().exists());
+    assert!(!launcher.file.exists());
 }
 
 #[test]
@@ -52,7 +45,7 @@ fn unlaunched_gateway_file_is_removed_on_drop() {
         ShellFamily::Posix,
     )
     .unwrap();
-    let path = launcher.file.path().to_owned();
+    let path = launcher.file.to_path_buf();
     assert!(path.exists());
     drop(launcher);
     assert!(!path.exists());
@@ -70,7 +63,7 @@ fn powershell_launcher_scopes_credentials_and_preserves_exit_status() {
         &format!("[System.IO.File]::WriteAllText('{output_path}', $env:GATEWAY_TEST_KEY)\n& $env:ComSpec /c exit 7"),
         ShellFamily::PowerShell,
     ).unwrap();
-    let path = launcher.file.path().to_owned();
+    let path = launcher.file.to_path_buf();
     let command = launcher.command(ShellFamily::PowerShell);
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command",

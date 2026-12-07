@@ -375,7 +375,10 @@ impl ThirdPartyHarness for AcpHarness {
         }
         .map(|mut config| {
             if self.harness == Harness::Claude && config.model != "default" {
-                config.env.insert("ANTHROPIC_CUSTOM_MODEL_OPTION".into(), config.model.clone().into());
+                config.env.insert(
+                    "ANTHROPIC_CUSTOM_MODEL_OPTION".into(),
+                    config.model.clone().into(),
+                );
             }
             config
         })
@@ -403,15 +406,22 @@ impl ThirdPartyHarness for AcpHarness {
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
-        let gateway_config = gateway.map(|gateway| {
-            gateway.validate(gateway.config_id).map_err(AgentDriverError::ConfigBuildFailed)?;
-            self.gateway_config(gateway)
-        }).transpose()?;
+        let gateway_config = gateway
+            .map(|gateway| {
+                gateway
+                    .validate(gateway.config_id)
+                    .map_err(AgentDriverError::ConfigBuildFailed)?;
+                self.gateway_config(gateway)
+            })
+            .transpose()?;
         let mut model_config = third_party_harness_model_config.cloned();
         if let Some(config) = &gateway_config {
-            model_config.get_or_insert_with(|| HarnessModelConfig {
-                model_id: String::new(), reasoning_level: None,
-            }).model_id = config.model.clone();
+            model_config
+                .get_or_insert_with(|| HarnessModelConfig {
+                    model_id: String::new(),
+                    reasoning_level: None,
+                })
+                .model_id = config.model.clone();
         }
         let third_party_harness_model_config = model_config.as_ref();
         self.prepare_harness_environment(

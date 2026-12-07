@@ -79,7 +79,10 @@ fn claude_messages_route_uses_api_root_and_pins_selected_model() {
     );
     assert_eq!(settings.env[&OsString::from("CLAUDE_CODE_OAUTH_TOKEN")], "");
     assert_eq!(settings.model, "deployment");
-    assert_eq!(settings.env[&OsString::from("ANTHROPIC_CUSTOM_MODEL_OPTION")], "deployment");
+    assert_eq!(
+        settings.env[&OsString::from("ANTHROPIC_CUSTOM_MODEL_OPTION")],
+        "deployment"
+    );
 }
 
 #[test]
@@ -165,10 +168,17 @@ fn gateway_configuration_stays_out_of_shared_terminal_environment() {
             Harness::Claude,
             HarnessTransport::Acp,
             GatewayProtocol::AnthropicMessages,
-            vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION"],
+            vec![
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_BASE_URL",
+                "ANTHROPIC_MODEL",
+                "ANTHROPIC_CUSTOM_MODEL_OPTION",
+            ],
         ),
         (
-            Harness::Claude, HarnessTransport::Pty, GatewayProtocol::AnthropicMessages,
+            Harness::Claude,
+            HarnessTransport::Pty,
+            GatewayProtocol::AnthropicMessages,
             vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"],
         ),
         (
