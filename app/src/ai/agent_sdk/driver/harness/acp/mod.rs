@@ -16,11 +16,11 @@
 //! --idle-on-complete 15m --prompt "..."`. For a scripted agent, put a `codex-acp` shim on
 //! `PATH` that runs `node app/src/ai/agent_sdk/driver/harness/acp/testdata/fake_agent.mjs`.
 use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
+use super::gateway_environment;
 mod attachments;
 mod bridge;
 mod cli_transcript;
 mod connection;
-mod gateway_environment;
 mod inbox;
 mod launch;
 mod manifest;
@@ -373,6 +373,12 @@ impl ThirdPartyHarness for AcpHarness {
                 "Harness does not support gateway configuration"
             )),
         }
+        .map(|mut config| {
+            if self.harness == Harness::Claude && config.model != "default" {
+                config.env.insert("ANTHROPIC_CUSTOM_MODEL_OPTION".into(), config.model.clone().into());
+            }
+            config
+        })
         .map_err(AgentDriverError::ConfigBuildFailed)
     }
 
@@ -397,6 +403,17 @@ impl ThirdPartyHarness for AcpHarness {
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        let gateway_config = gateway.map(|gateway| {
+            gateway.validate(gateway.config_id).map_err(AgentDriverError::ConfigBuildFailed)?;
+            self.gateway_config(gateway)
+        }).transpose()?;
+        let mut model_config = third_party_harness_model_config.cloned();
+        if let Some(config) = &gateway_config {
+            model_config.get_or_insert_with(|| HarnessModelConfig {
+                model_id: String::new(), reasoning_level: None,
+            }).model_id = config.model.clone();
+        }
+        let third_party_harness_model_config = model_config.as_ref();
         self.prepare_harness_environment(
             system_prompt,
             workspace_root,
@@ -463,10 +480,7 @@ impl ThirdPartyHarness for AcpHarness {
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
             launch: self.manifest.launch.clone(),
-            gateway_env: gateway
-                .map(|gateway| self.gateway_config(gateway).map(|config| config.env))
-                .transpose()?
-                .unwrap_or_default(),
+            gateway_env: gateway_config.map(|config| config.env).unwrap_or_default(),
             program_candidates: self.manifest.program_candidates(),
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),

@@ -146,6 +146,11 @@ impl ThirdPartyHarness for CodexHarness {
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        if gateway.is_some() {
+            return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+                "Codex PTY does not support gateway configuration"
+            )));
+        }
         // Prepare the environment config files.
         prepare_codex_environment_config(
             harness_working_dir,

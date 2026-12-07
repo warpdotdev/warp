@@ -27,6 +27,7 @@ use super::claude_usage::capture_transcript_with_usage;
 use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
+use super::gateway_environment::GatewayEnvironment;
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::HarnessSupportSkills;
 use super::transcript_persistence::{
@@ -165,6 +166,10 @@ impl ThirdPartyHarness for ClaudeHarness {
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        let gateway_env = gateway.map(|gateway| {
+                gateway.validate(gateway.config_id)?;
+                gateway_config(gateway)
+            }).transpose().map_err(AgentDriverError::ConfigBuildFailed)?.map(|config| config.env).unwrap_or_default();
         // Prepare the environment config files.
         prepare_claude_environment_config(
             workspace_root,
@@ -208,6 +213,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             terminal_driver,
             claude_resume,
             &resolved_mcp_servers.configs,
+            gateway_env,
         )?))
     }
 
@@ -279,6 +285,7 @@ enum ClaudeRunnerState {
 struct ClaudeHarnessRunner {
     /// The CLI name used to invoke Claude Code.
     cli_name: String,
+    gateway_env: HashMap<OsString, OsString>,
     /// Held so the temp file is cleaned up when the runner is dropped.
     temp_prompt_file: NamedTempFile,
     /// Held so the system prompt temp file is cleaned up when the runner is dropped.
@@ -313,6 +320,7 @@ impl ClaudeHarnessRunner {
         terminal_driver: ModelHandle<TerminalDriver>,
         resume: Option<ClaudeResumeInfo>,
         resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+        gateway_env: HashMap<OsString, OsString>,
     ) -> Result<Self, AgentDriverError> {
         // Write the prompt to a temp file so we can feed it via stdin redirect,
         // avoiding shell-quoting issues with complex content (e.g. skill instructions).
@@ -351,6 +359,7 @@ impl ClaudeHarnessRunner {
 
         Ok(Self {
             cli_name: cli_command.to_string(),
+            gateway_env,
             temp_prompt_file: temp_file,
             temp_system_prompt_file,
             temp_mcp_config_file,
@@ -525,6 +534,19 @@ impl HarnessRunner for ClaudeHarnessRunner {
             .as_ref()
             .map(|file| file.path().display().to_string());
         let resuming = self.preexisting_conversation_id.is_some();
+        let shell_type = foreground.spawn(|me, ctx| {
+            me.terminal_driver.as_ref(ctx).active_session_shell_type(ctx).unwrap_or(ShellType::Bash)
+        }).await?;
+        let command = claude_command(
+            &cli_name, &session_id, &prompt_path, system_prompt_path.as_deref(),
+            mcp_config_path.as_deref(), resuming, shell_type,
+        );
+        let shell_family = shell_type.into();
+        let gateway_environment = if self.gateway_env.is_empty() { None } else {
+            Some(GatewayEnvironment::new(&self.gateway_env, &command, shell_family)
+                .map_err(AgentDriverError::ConfigBuildFailed)?)
+        };
+        let command = gateway_environment.as_ref().map(|env| env.command(shell_family)).unwrap_or(command);
         let terminal_driver = self.terminal_driver.clone();
         log::info!("Claude harness startup: stage=command_start event=started");
         let command_handle = setup_events
@@ -532,18 +554,6 @@ impl HarnessRunner for ClaudeHarnessRunner {
                 let command_handle = match foreground
                     .spawn(move |_, ctx| {
                         terminal_driver.update(ctx, |driver, ctx| {
-                            let shell_type = driver
-                                .active_session_shell_type(ctx)
-                                .unwrap_or(ShellType::Bash);
-                            let command = claude_command(
-                                &cli_name,
-                                &session_id,
-                                &prompt_path,
-                                system_prompt_path.as_deref(),
-                                mcp_config_path.as_deref(),
-                                resuming,
-                                shell_type,
-                            );
                             driver.execute_command(&command, ctx)
                         })
                     })

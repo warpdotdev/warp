@@ -6,26 +6,26 @@ use anyhow::{Context as _, Result, ensure};
 use tempfile::NamedTempFile;
 use warp_util::path::ShellFamily;
 
-/// A private, single-use launcher that scopes gateway variables to the ACP process tree.
+/// A private, single-use launcher that scopes gateway variables to the harness process tree.
 pub(super) struct GatewayEnvironment {
     file: NamedTempFile,
-    bridge_command: String,
+    launch_command: String,
 }
 
 impl GatewayEnvironment {
     pub(super) fn new(
         env: &HashMap<OsString, OsString>,
-        bridge_command: &str,
+        launch_command: &str,
         shell_family: ShellFamily,
     ) -> Result<Self> {
         let mut file = tempfile::Builder::new()
-            .prefix("oz-acp-gateway-")
+            .prefix("oz-harness-gateway-")
             .suffix(match shell_family {
                 ShellFamily::Posix => ".sh",
                 ShellFamily::PowerShell => ".json",
             })
             .tempfile()
-            .context("Failed to create private ACP gateway launcher")?;
+            .context("Failed to create private harness gateway launcher")?;
         // Credential assignments must never reach shell tracing output.
         let mut script = match shell_family {
             ShellFamily::Posix => "set +x\nset +v\nset -e\n".to_owned(),
@@ -58,21 +58,21 @@ impl GatewayEnvironment {
         match shell_family {
             ShellFamily::Posix => {
                 script.push_str("rm -- \"$0\"\nexec ");
-                script.push_str(bridge_command);
+                script.push_str(launch_command);
                 script.push('\n');
             }
             ShellFamily::PowerShell => {
                 script = serde_json::to_string(&json)
-                    .context("Failed to serialize ACP gateway environment")?;
+                    .context("Failed to serialize harness gateway environment")?;
             }
         }
         file.write_all(script.as_bytes())
-            .context("Failed to write ACP gateway launcher")?;
+            .context("Failed to write harness gateway launcher")?;
         file.flush()
-            .context("Failed to flush ACP gateway launcher")?;
+            .context("Failed to flush harness gateway launcher")?;
         Ok(Self {
             file,
-            bridge_command: bridge_command.to_owned(),
+            launch_command: launch_command.to_owned(),
         })
     }
 
@@ -83,7 +83,7 @@ impl GatewayEnvironment {
             ShellFamily::Posix => format!("sh {path}"),
             ShellFamily::PowerShell => {
                 let path = self.file.path().display().to_string().replace('\'', "''");
-                let bridge = &self.bridge_command;
+                let bridge = &self.launch_command;
                 let script = format!(
                     "Set-PSDebug -Off; $ErrorActionPreference = 'Stop'; \
                      $config = Get-Content -Raw -Encoding UTF8 -LiteralPath '{path}' | ConvertFrom-Json; \

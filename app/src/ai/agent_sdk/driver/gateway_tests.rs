@@ -79,6 +79,7 @@ fn claude_messages_route_uses_api_root_and_pins_selected_model() {
     );
     assert_eq!(settings.env[&OsString::from("CLAUDE_CODE_OAUTH_TOKEN")], "");
     assert_eq!(settings.model, "deployment");
+    assert_eq!(settings.env[&OsString::from("ANTHROPIC_CUSTOM_MODEL_OPTION")], "deployment");
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn gateway_validation_rejects_wrong_reference_and_unsafe_url() {
 }
 
 #[test]
-fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
+fn typed_gateway_stays_separate_from_worker_environment_and_task_secrets() {
     use warp_managed_secrets::ManagedSecretValue;
 
     use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
@@ -114,7 +115,7 @@ fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
     assert!(config.secrets.contains_key("ORDINARY_SECRET"));
     assert_eq!(
         config.resolved_env_vars[&OsString::from("ANTHROPIC_API_KEY")],
-        "private-test-key"
+        "worker-key"
     );
 }
 
@@ -146,7 +147,7 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
 }
 
 #[test]
-fn acp_gateway_credentials_stay_out_of_shared_terminal_environment() {
+fn gateway_configuration_stays_out_of_shared_terminal_environment() {
     use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
 
     for (harness, transport, protocol, names) in [
@@ -164,7 +165,11 @@ fn acp_gateway_credentials_stay_out_of_shared_terminal_environment() {
             Harness::Claude,
             HarnessTransport::Acp,
             GatewayProtocol::AnthropicMessages,
-            vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"],
+            vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_CUSTOM_MODEL_OPTION"],
+        ),
+        (
+            Harness::Claude, HarnessTransport::Pty, GatewayProtocol::AnthropicMessages,
+            vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"],
         ),
         (
             Harness::Pi,
@@ -189,5 +194,6 @@ fn acp_gateway_credentials_stay_out_of_shared_terminal_environment() {
             );
         }
         assert!(config.gateway.is_some());
+        assert!(config.third_party_harness_model_config.is_none());
     }
 }

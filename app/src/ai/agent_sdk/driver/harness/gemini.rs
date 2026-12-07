@@ -76,8 +76,13 @@ impl ThirdPartyHarness for GeminiHarness {
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
-        _gateway: Option<&ResolvedGateway>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        if gateway.is_some() {
+            return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+                "Gemini PTY does not support gateway configuration"
+            )));
+        }
         // Prepare the environment config files.
         prepare_gemini_environment_config(
             harness_working_dir,
