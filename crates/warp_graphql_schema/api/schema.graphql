@@ -4158,9 +4158,11 @@ input TaskSecretsInput {
 
   """A short-lived token authorizing secret retrieval for the workload."""
   workloadToken: String!
+  includeGateway: Boolean = false
 }
 
 type TaskSecretsOutput implements Response {
+  gateway: TaskGatewayConfiguration
   responseContext: ResponseContext!
   secrets: [TaskSecretEntry!]!
 }
@@ -5517,4 +5519,18 @@ type SourceRepo {
   codeForge: CodeForge!
   owner: String!
   repo: String!
+}
+
+# Supplied only in a workload-authenticated startup response.
+type TaskGatewayConfiguration {
+  version: Int!
+  modelId: String!
+  protocol: String!
+  baseUrl: String!
+  model: String!
+  credential: TaskGatewayCredential!
+}
+type TaskGatewayCredential {
+  type: String!
+  apiKey: String!
 }

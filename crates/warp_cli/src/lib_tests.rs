@@ -4375,30 +4375,3 @@ fn report_external_reference_missing_reference_type_fails() {
         "missing --reference-type should fail to parse"
     );
 }
-
-#[test]
-fn gateway_reference_requires_task_and_uuid() {
-    assert!(Args::try_parse_from(["warp", "agent", "run", "--gateway-id", "invalid"]).is_err());
-    assert!(
-        Args::try_parse_from([
-            "warp",
-            "agent",
-            "run",
-            "--gateway-id",
-            "3d465513-3896-4a6f-b42a-e0d35911fed7"
-        ])
-        .is_err()
-    );
-    assert!(
-        Args::try_parse_from([
-            "warp",
-            "agent",
-            "run",
-            "--task-id",
-            "task",
-            "--gateway-id",
-            "3d465513-3896-4a6f-b42a-e0d35911fed7"
-        ])
-        .is_ok()
-    );
-}

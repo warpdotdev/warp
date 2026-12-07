@@ -574,7 +574,6 @@ async fn maintain_standby_connection<'a>(
 }
 
 struct Assignment {
-    gateway_id: Option<uuid::Uuid>,
     execution_config: ExecutionConfiguration,
     runtime_env: HashMap<String, String>,
     api_key: String,
@@ -605,7 +604,6 @@ async fn wait_for_assignment<P>(
             result = preparation => prepared = Some(result?),
             event = events.recv().fuse() => match event.context("Standby control ended")? {
                 PrewarmedSandboxControlEvent::Assignment {
-                    gateway_id,
                     generation: assigned_generation,
                     execution_config,
                     runtime_env,
@@ -628,7 +626,6 @@ async fn wait_for_assignment<P>(
                     let run_id = execution_config.task_id.inner();
                     log::info!("Pre-warmed sandbox assigned to run {run_id}");
                     held = Some(Assignment {
-                        gateway_id,
                         execution_config: *execution_config,
                         runtime_env,
                         api_key,
@@ -790,7 +787,6 @@ async fn graduate_sandbox(
         &driver_spawner,
         assignment.execution_config,
         assignment.runtime_env,
-        assignment.gateway_id,
         assignment.api_key,
         assignment.expires_at,
         supports_deferred_repositories,

@@ -946,7 +946,7 @@ fn split_run_options(
         .as_ref()
         .map(|gateway| {
             gateway
-                .validate(gateway.config_id)
+                .validate()
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
             match harness::harness_kind(selected_harness, harness_transport)? {
                 HarnessKind::ThirdParty(harness) => harness.gateway_config(gateway),

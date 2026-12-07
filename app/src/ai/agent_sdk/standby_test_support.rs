@@ -266,7 +266,6 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
 
 pub(super) fn assignment(execution_id: &str, clock: &TestClock) -> PrewarmedSandboxControlEvent {
     PrewarmedSandboxControlEvent::Assignment {
-        gateway_id: None,
         generation: "abc123".into(),
         execution_config: Box::new(ExecutionConfiguration {
             execution_id: execution_id.into(),

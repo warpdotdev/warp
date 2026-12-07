@@ -526,7 +526,6 @@ fn installation_failures_are_reported_against_the_run_with_its_credential() {
             &spawner,
             unsupported,
             HashMap::from([("WARP_GITHUB_CREDENTIAL_MODE".into(), "future_mode".into())]),
-            None,
             "assigned-run-key".into(),
             Utc::now() + TimeDelta::hours(1),
             false,

@@ -28,6 +28,7 @@ pub struct TaskSecretsVariables {
 pub struct TaskSecretsInput {
     pub task_id: cynic::Id,
     pub workload_token: String,
+    pub include_gateway: Option<bool>,
 }
 
 #[derive(cynic::InlineFragments, Debug)]
@@ -41,6 +42,7 @@ pub enum TaskSecretsResult {
 #[derive(cynic::QueryFragment, Debug)]
 pub struct TaskSecretsOutput {
     pub secrets: Vec<TaskSecretEntry>,
+    pub gateway: Option<TaskGatewayConfiguration>,
 }
 
 #[derive(cynic::QueryFragment, Debug)]
@@ -105,4 +107,25 @@ impl std::fmt::Debug for ManagedSecretLlmProviderApiKeyValue {
         f.debug_struct("ManagedSecretLlmProviderApiKeyValue")
             .finish_non_exhaustive()
     }
+}
+
+#[derive(cynic::QueryFragment)]
+pub struct TaskGatewayConfiguration {
+    pub version: i32,
+    pub model_id: String,
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    pub credential: TaskGatewayCredential,
+}
+impl std::fmt::Debug for TaskGatewayConfiguration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TaskGatewayConfiguration([redacted])")
+    }
+}
+#[derive(cynic::QueryFragment)]
+pub struct TaskGatewayCredential {
+    #[cynic(rename = "type")]
+    pub credential_type: String,
+    pub api_key: String,
 }

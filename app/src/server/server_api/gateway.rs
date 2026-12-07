@@ -23,7 +23,6 @@ pub(crate) enum GatewayCredential {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ResolvedGateway {
     pub version: u32,
-    pub config_id: uuid::Uuid,
     pub model_id: uuid::Uuid,
     pub protocol: GatewayProtocol,
     pub base_url: String,
@@ -32,8 +31,7 @@ pub(crate) struct ResolvedGateway {
 }
 
 impl ResolvedGateway {
-    pub fn validate(&self, expected_id: uuid::Uuid) -> Result<()> {
-        ensure!(self.config_id == expected_id, "Gateway reference mismatch");
+    pub fn validate(&self) -> Result<()> {
         ensure!(!self.model_id.is_nil(), "Missing gateway model");
         ensure!(
             self.version == 1 && !self.model.is_empty(),
@@ -76,5 +74,38 @@ impl ResolvedGateway {
         };
         url.set_path(root);
         Ok(url.to_string().trim_end_matches('/').to_owned())
+    }
+}
+
+impl TryFrom<warp_graphql::queries::task_secrets::TaskGatewayConfiguration> for ResolvedGateway {
+    type Error = anyhow::Error;
+    fn try_from(
+        value: warp_graphql::queries::task_secrets::TaskGatewayConfiguration,
+    ) -> Result<Self> {
+        ensure!(
+            value.credential.credential_type == "api_key",
+            "Unsupported gateway credential"
+        );
+        let protocol = match value.protocol.as_str() {
+            "ANTHROPIC_MESSAGES" => GatewayProtocol::AnthropicMessages,
+            "OPENAI_RESPONSES" => GatewayProtocol::OpenAiResponses,
+            "OPENAI_CHAT_COMPLETIONS" => GatewayProtocol::OpenAiChatCompletions,
+            _ => bail!("Unsupported gateway protocol"),
+        };
+        let result = Self {
+            version: u32::try_from(value.version)?,
+            model_id: value
+                .model_id
+                .parse()
+                .map_err(|_| anyhow::anyhow!("Invalid gateway model"))?,
+            protocol,
+            base_url: value.base_url,
+            model: value.model,
+            credential: GatewayCredential::ApiKey {
+                api_key: value.credential.api_key,
+            },
+        };
+        result.validate()?;
+        Ok(result)
     }
 }

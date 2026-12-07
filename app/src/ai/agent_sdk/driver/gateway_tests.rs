@@ -7,7 +7,6 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 fn gateway(protocol: GatewayProtocol) -> ResolvedGateway {
     ResolvedGateway {
         version: 1,
-        config_id: uuid::Uuid::new_v4(),
         model_id: uuid::Uuid::new_v4(),
         protocol,
         base_url: "https://gateway.example/v1/responses".into(),
@@ -82,11 +81,10 @@ fn claude_messages_route_uses_api_root_and_pins_selected_model() {
 }
 
 #[test]
-fn gateway_validation_rejects_wrong_reference_and_unsafe_url() {
+fn gateway_validation_rejects_unsafe_url() {
     let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
-    assert!(gateway.validate(uuid::Uuid::new_v4()).is_err());
     gateway.base_url = "https://user:password@gateway.example/v1".into();
-    assert!(gateway.validate(gateway.config_id).is_err());
+    assert!(gateway.validate().is_err());
 }
 
 #[test]
@@ -96,7 +94,6 @@ fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
     use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
     let root = tempfile::tempdir().unwrap();
     let gateway = gateway(GatewayProtocol::AnthropicMessages);
-    let gateway_id = gateway.config_id;
     let options = AgentDriverOptions {
         working_dir: root.path().to_path_buf(),
         selected_harness: Harness::Claude,
@@ -109,7 +106,7 @@ fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
         ..Default::default()
     };
     let (_, config) = split_run_options(options).unwrap();
-    assert_eq!(config.gateway.unwrap().config_id, gateway_id);
+    assert!(config.gateway.is_some());
     assert_eq!(config.secrets.len(), 1);
     assert!(config.secrets.contains_key("ORDINARY_SECRET"));
     assert_eq!(

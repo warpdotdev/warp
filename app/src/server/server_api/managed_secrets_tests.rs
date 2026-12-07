@@ -210,21 +210,23 @@ fn unscoped_identity_token_and_task_secret_requests_omit_team_header() {
     );
 }
 
-#[cfg(not(target_family = "wasm"))]
 #[test]
-fn cli_gateway_lookup_returns_typed_configuration() {
+fn startup_fetches_gateway_and_secrets_in_one_response() {
     let api = server_api();
-    let task = "3d465513-3896-4a6f-b42a-e0d35911fed7";
-    let gateway = uuid::Uuid::new_v4();
     let mut server = warp_core::channel::ChannelState::mock_server();
-    let request = server.mock("POST", format!("/api/v1/agent/runs/{task}/gateways/{gateway}/resolve").as_str())
-        .match_body(Matcher::Json(json!({"workloadToken":"workload-proof"})))
+    let request = server.mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded("op".into(), "TaskSecrets".into()))
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{"taskId":"task-one","workloadToken":"proof","includeGateway":true}}})))
         .with_status(200)
-        .with_body(json!({"version":1,"configId":gateway,"modelId":uuid::Uuid::new_v4(),"protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}}).to_string())
+        .with_body(json!({"data":{"taskSecrets":{"__typename":"TaskSecretsOutput","secrets":[],"gateway":{"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}}}}}).to_string())
+        .expect(1)
         .create();
-    let resolved = block_on(api.resolve_gateway(task, gateway, "workload-proof")).unwrap();
-    assert_eq!(resolved.config_id, gateway);
-    assert_eq!(resolved.model, "deployment");
-    assert_eq!(resolved.api_key(), "gateway-test-key");
+    drop(server);
+    let data = block_on(api.get_task_startup_secrets("task-one".into(), "proof".into())).unwrap();
+    assert!(data.secrets.is_empty());
+    assert!(!format!("{data:?}").contains("gateway-test-key"));
+    let gateway = data.gateway.unwrap();
+    assert_eq!(gateway.model, "deployment");
+    assert_eq!(gateway.credential.api_key, "gateway-test-key");
     request.assert();
 }

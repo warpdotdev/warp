@@ -617,9 +617,6 @@ pub struct RunAgentArgs {
     )]
     pub execution_id: Option<String>,
 
-    #[arg(long, hide = true, requires = "task_id")]
-    pub gateway_id: Option<uuid::Uuid>,
-
     /// Whether we are running the agent in a sandboxed environment.
     #[arg(long = "sandboxed", hide = true)]
     pub sandboxed: bool,
