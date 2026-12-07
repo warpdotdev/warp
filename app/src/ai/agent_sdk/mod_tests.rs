@@ -572,7 +572,7 @@ fn deferred_capability_bootstrap_subprocess() {
                 "task": {"__typename": "TaskOutput", "task": {
                     "executionConfig": config, "attachments": []
                 }},
-                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": []}
+                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": [], "gateway": null}
             }})
             .to_string(),
         )
