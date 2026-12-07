@@ -16,6 +16,7 @@
 //! --idle-on-complete 15m --prompt "..."`. For a scripted agent, put a `codex-acp` shim on
 //! `PATH` that runs `node app/src/ai/agent_sdk/driver/harness/acp/testdata/fake_agent.mjs`.
 use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
+use super::gateway_environment;
 mod attachments;
 mod bridge;
 mod cli_transcript;
@@ -372,6 +373,15 @@ impl ThirdPartyHarness for AcpHarness {
                 "Harness does not support gateway configuration"
             )),
         }
+        .map(|mut config| {
+            if self.harness == Harness::Claude && config.model != "default" {
+                config.env.insert(
+                    "ANTHROPIC_CUSTOM_MODEL_OPTION".into(),
+                    config.model.clone().into(),
+                );
+            }
+            config
+        })
         .map_err(AgentDriverError::ConfigBuildFailed)
     }
 
@@ -396,6 +406,24 @@ impl ThirdPartyHarness for AcpHarness {
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        let gateway_config = gateway
+            .map(|gateway| {
+                gateway
+                    .validate(gateway.config_id)
+                    .map_err(AgentDriverError::ConfigBuildFailed)?;
+                self.gateway_config(gateway)
+            })
+            .transpose()?;
+        let mut model_config = third_party_harness_model_config.cloned();
+        if let Some(config) = &gateway_config {
+            model_config
+                .get_or_insert_with(|| HarnessModelConfig {
+                    model_id: String::new(),
+                    reasoning_level: None,
+                })
+                .model_id = config.model.clone();
+        }
+        let third_party_harness_model_config = model_config.as_ref();
         self.prepare_harness_environment(
             system_prompt,
             workspace_root,
@@ -462,6 +490,7 @@ impl ThirdPartyHarness for AcpHarness {
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
             launch: self.manifest.launch.clone(),
+            gateway_env: gateway_config.map(|config| config.env).unwrap_or_default(),
             program_candidates: self.manifest.program_candidates(),
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),
@@ -566,6 +595,7 @@ struct CliSession {
 pub(crate) struct AcpHarnessRunner {
     harness: Harness,
     launch: AcpLaunchSpec,
+    gateway_env: HashMap<OsString, OsString>,
     /// Names the bridge may launch `launch.program` under, preferred first.
     program_candidates: Vec<String>,
     /// The prompt the server resolved for this execution, echoed into the conversation.
@@ -916,6 +946,24 @@ impl HarnessRunner for AcpHarnessRunner {
         let command = bridge_command(listener.launch_file(), shell_family).map_err(|error| {
             self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}"))
         })?;
+        let gateway_environment = if self.gateway_env.is_empty() {
+            None
+        } else {
+            Some(
+                gateway_environment::GatewayEnvironment::new(
+                    &self.gateway_env,
+                    &command,
+                    shell_family,
+                )
+                .map_err(|error| {
+                    self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}"))
+                })?,
+            )
+        };
+        let command = gateway_environment
+            .as_ref()
+            .map(|environment| environment.command(shell_family))
+            .unwrap_or(command);
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {

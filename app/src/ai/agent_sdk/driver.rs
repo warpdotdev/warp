@@ -909,7 +909,7 @@ fn split_run_options(
         selected_harness,
         harness_transport,
         harness_transport_fallback,
-        mut third_party_harness_model_config,
+        third_party_harness_model_config,
         team_scope,
         bedrock_oidc_credentials,
         snapshot_disabled,
@@ -948,28 +948,6 @@ fn split_run_options(
                 _ => None,
             });
 
-    let gateway_config = gateway
-        .as_ref()
-        .map(|gateway| {
-            gateway
-                .validate(gateway.config_id)
-                .map_err(AgentDriverError::ConfigBuildFailed)?;
-            match harness::harness_kind(selected_harness, harness_transport)? {
-                HarnessKind::ThirdParty(harness) => harness.gateway_config(gateway),
-                _ => Err(AgentDriverError::ConfigBuildFailed(anyhow!(
-                    "Harness does not support gateway configuration"
-                ))),
-            }
-        })
-        .transpose()?;
-    if let Some(config) = &gateway_config {
-        third_party_harness_model_config
-            .get_or_insert_with(|| HarnessModelConfig {
-                model_id: String::new(),
-                reasoning_level: None,
-            })
-            .model_id = config.model.clone();
-    }
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -994,9 +972,6 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
-    if let Some(config) = gateway_config {
-        env_vars.extend(config.env);
-    }
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
@@ -2843,6 +2818,11 @@ impl AgentDriver {
         // they are dropped automatically when the harness result resolves.
         match task.harness {
             HarnessKind::Oz => {
+                if foreground.spawn(|me, _| me.gateway.is_some()).await? {
+                    return Err(AgentDriverError::ConfigBuildFailed(anyhow!(
+                        "Native Oz does not support gateway configuration"
+                    )));
+                }
                 // Join global file-based MCP startup immediately before the first Oz turn so it
                 // can overlap preceding setup without omitting tools from the first request.
                 let initial_global_scan = foreground

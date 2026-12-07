@@ -51,6 +51,7 @@ mod codex;
 pub(crate) mod codex_transcript;
 mod codex_usage;
 pub(crate) mod exit_escalation;
+mod gateway_environment;
 mod gemini;
 mod harness_persistence;
 mod json_utils;
