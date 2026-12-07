@@ -286,6 +286,8 @@ struct ClaudeHarnessRunner {
     /// The CLI name used to invoke Claude Code.
     cli_name: String,
     gateway_env: HashMap<OsString, OsString>,
+    // Shell preexec can report command start before the child has opened its launcher.
+    gateway_environment: Mutex<Option<GatewayEnvironment>>,
     /// Held so the temp file is cleaned up when the runner is dropped.
     temp_prompt_file: NamedTempFile,
     /// Held so the system prompt temp file is cleaned up when the runner is dropped.
@@ -360,6 +362,7 @@ impl ClaudeHarnessRunner {
         Ok(Self {
             cli_name: cli_command.to_string(),
             gateway_env,
+            gateway_environment: Mutex::new(None),
             temp_prompt_file: temp_file,
             temp_system_prompt_file,
             temp_mcp_config_file,
@@ -547,6 +550,7 @@ impl HarnessRunner for ClaudeHarnessRunner {
                 .map_err(AgentDriverError::ConfigBuildFailed)?)
         };
         let command = gateway_environment.as_ref().map(|env| env.command(shell_family)).unwrap_or(command);
+        *self.gateway_environment.lock() = gateway_environment;
         let terminal_driver = self.terminal_driver.clone();
         log::info!("Claude harness startup: stage=command_start event=started");
         let command_handle = setup_events
