@@ -1,13 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use async_channel::{Receiver, Sender};
 use session_sharing_protocol::common::ParticipantId;
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::ExternalHarnessPrompt;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::UndeliveredAgentMessage;

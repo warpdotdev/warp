@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, Result};
 #[cfg(target_os = "linux")]
 use command::blocking::Command;
@@ -20,7 +21,7 @@ use warp_cli::harness_support::{
     NotifyUserArgs, ReportArtifactArgs, ReportArtifactCommand, ReportExternalReferenceArgs,
     ReportShutdownArgs, ScreenshotArtifactArgs, TaskStatus, VideoArtifactArgs, WaitForEventsArgs,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
@@ -29,7 +30,6 @@ use super::artifact_upload::{
     FileArtifactUploadRequest, FileArtifactUploader, file_size_and_prefix_for_path,
 };
 use super::common::set_ambient_task_context_from_run_id;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::harness_support::{

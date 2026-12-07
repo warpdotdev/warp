@@ -19,8 +19,8 @@ use rand::Rng;
 use tab_stops::TabStops;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui_core::image_cache::{FitType, resize_dimensions};
 
 use super::{AbsolutePoint, FullGridClearBehavior, GridHandler, PerformResetGridChecks, TermMode};

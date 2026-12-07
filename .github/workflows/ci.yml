@@ -291,7 +291,13 @@ jobs:
       - name: Compile tests
         # `--timings` makes cargo write a per-crate build timeline to
         # target/cargo-timings/cargo-timing.html without changing the build.
-        run: cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} --no-run --timings
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXTRA_ARGS="--exclude integration"
+          fi
+          cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} $EXTRA_ARGS --no-run --timings
         env:
           # Attach the GitHub auth token so that requests to the GitHub API
           # don't get rate limited during compilation (e.g.: retrieving
@@ -318,7 +324,13 @@ jobs:
         # that we don't bother running these first tests if test compilation
         # fails).
         if: success()
-        run: cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} -E "not package(integration)"
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXTRA_ARGS="--exclude integration"
+          fi
+          cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} $EXTRA_ARGS -E "not package(integration)"
         env:
           # Unit tests may end up spawning a shell, but shouldn't care which
           # shell it is.  We'll use zsh, as it has the shortest bootstrap times

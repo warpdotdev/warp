@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
+use warp_graphql_schema::schema;
+
 use crate::ai::PlatformErrorCode;
-use crate::schema;
 
 /// Canonical client representation of structured platform-error information.
 ///

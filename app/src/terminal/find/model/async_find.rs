@@ -14,6 +14,9 @@ use std::time::Duration;
 use background_task::spawn_find_task;
 use parking_lot::FairMutex;
 use sum_tree::SeekBias;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
+use warp_terminal::model::index::Point;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{EntityId, ModelContext};
 use work_queue::FindWorkQueue;
@@ -26,9 +29,7 @@ use crate::terminal::model::TerminalModel;
 use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, TotalIndex,
 };
-use crate::terminal::model::grid::grid_handler::{AbsolutePoint, GridHandler};
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::{BlockIndex, BlockSortDirection};
+use crate::terminal::model::terminal_model::BlockSortDirection;
 use crate::throttle::throttle;
 use crate::view_components::find::{FindDirection, FindEvent};
 
@@ -660,7 +661,7 @@ impl AsyncFindController {
 
         // Sort by TotalIndex descending so that matches closest to the end
         // of the blocklist (newest blocks, near the prompt) come first.
-        ordered_blocks.sort_by(|a, b| b.0.cmp(&a.0));
+        ordered_blocks.sort_by_key(|(total_index, _)| std::cmp::Reverse(*total_index));
 
         let reverse_within_block = matches!(
             self.block_sort_direction,

@@ -1,21 +1,24 @@
 use std::collections::HashMap;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::Utc;
+use cloud_objects::cloud_object::{
+    Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::ServerId;
+use input_classifier::InputType;
 use persistence::model::{ConversationUsageMetadata, PRIMARY_AGENT_CATEGORY};
 use warp_multi_agent_api as api;
+use warp_server_auth::user::TEST_USER_UID;
 use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::{AmbientAgentTask, AmbientAgentTaskState, TaskPrincipalInfo};
+use crate::ai::blocklist::InputConfig;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::blocklist::{InputConfig, InputType};
-use crate::auth::user::TEST_USER_UID;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions};
-use crate::server::ids::ServerId;
 use crate::settings::UsageDisplayUnit;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext,
@@ -265,11 +268,11 @@ fn charged_usage_metadata()
                                 input: 1000,
                                 ..Default::default()
                             }),
-                            token_cost: Some(api::TokenCost {
+                            cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
                                 input_cost_in_cents: 45.0,
                                 input_cost_in_credits: 4.5,
                                 ..Default::default()
-                            }),
+                            })),
                             ..Default::default()
                         },
                     )]),

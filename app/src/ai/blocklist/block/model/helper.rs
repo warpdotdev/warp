@@ -1,12 +1,11 @@
+use ai::agent::action::AIAgentActionType;
+use ai_types::AIAgentActionId;
 use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::AIBlockModel;
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentInput, AIAgentOutputMessageType,
-    SummarizationType,
-};
+use crate::ai::agent::{AIAgentAction, AIAgentInput, AIAgentOutputMessageType, SummarizationType};
 use crate::ai::blocklist::BlocklistAIActionModel;
 
 // Helper methods for accessing data on an impl of `AIBlockModel`.

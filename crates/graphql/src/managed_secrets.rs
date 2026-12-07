@@ -1,6 +1,7 @@
+use warp_graphql_schema::schema;
+
 use crate::object::Space;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::Enum, Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ManagedSecretType {

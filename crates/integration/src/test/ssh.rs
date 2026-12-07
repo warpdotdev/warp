@@ -18,7 +18,7 @@ use warp::integration_testing::terminal::{
 use warp::integration_testing::view_getters::{single_terminal_view, single_terminal_view_for_tab};
 use warp::terminal::model::bootstrap::BootstrapStage;
 use warp::terminal::session_settings::{StartupShell, StartupShellOverride};
-use warp::terminal::shell::ShellType;
+use warp_terminal::shell::ShellType;
 use warpui_core::integration::{AssertionCallback, AssertionOutcome, TestStep};
 use warpui_core::{async_assert, async_assert_eq};
 

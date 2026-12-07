@@ -14,15 +14,15 @@ use ai::hooks::{
     HookVerdict, MergedEffects, PromptAttachment, PromptAttachmentKind, PromptProvenance,
     RegistrySnapshot,
 };
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use warpui::r#async::BoxFuture;
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_prompt_submit};
 use super::session::{self, SessionEnv};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIAgentAttachment, AIAgentContext, AIAgentInput};
-use crate::ai::llms::LLMId;
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// Reason a halted prompt is reported with when the hook gave none.

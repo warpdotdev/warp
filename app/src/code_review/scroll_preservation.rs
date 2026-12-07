@@ -1,4 +1,4 @@
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::elements::ScrollOffset;
 use warpui::units::Pixels;
 #[cfg(not(target_family = "wasm"))]

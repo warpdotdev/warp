@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use ai::agent::action_result::AIAgentActionResultType;
 use ai::agent::convert::ConvertToAPITypeError;
 use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
@@ -9,9 +10,9 @@ use warp_multi_agent_api as api;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    BaseUserQuery, DriveObjectPayload, MCPContext, PassiveSuggestionResultType,
-    PassiveSuggestionTrigger, RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
+    DriveObjectPayload, MCPContext, PassiveSuggestionResultType, PassiveSuggestionTrigger,
+    RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
 };
 use crate::ai::block_context::BlockContext;
 

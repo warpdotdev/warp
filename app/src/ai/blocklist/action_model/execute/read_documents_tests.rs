@@ -1,23 +1,21 @@
+use ai::agent::action::{AIAgentActionType, ReadDocumentsRequest};
+use ai::agent::action_result::{AIAgentActionResultType, ReadDocumentsResult};
+use ai::document::AIDocumentId;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use cloud_object_models::{CloudNotebook, CloudNotebookModel};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
+};
+use cloud_objects::ids::SyncId;
+use warp_core::ui::appearance::Appearance;
 use warpui::{App, EntityId};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    ReadDocumentsRequest, ReadDocumentsResult,
-};
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel};
-use crate::appearance::Appearance;
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{
-    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
-};
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-use crate::server::ids::SyncId;
 use crate::test_util::settings::initialize_settings_for_tests;
-
 fn initialize_app(app: &mut App) {
     initialize_settings_for_tests(app);
     app.add_singleton_model(|_| Appearance::mock());

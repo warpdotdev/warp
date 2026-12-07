@@ -2,12 +2,12 @@ use std::fs;
 use std::io::Write;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use mockito::{Matcher, Server};
 use tempfile::{Builder as TempDirBuilder, NamedTempFile, TempDir};
 
 use super::*;
 use crate::ai::agent_sdk::test_support::build_test_http_client;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::MockAIClient;
 
 #[test]

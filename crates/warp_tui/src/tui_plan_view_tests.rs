@@ -8,10 +8,8 @@ use ai::agent::action_result::{
     AIAgentActionResultType, CreateDocumentsResult, DocumentContext, EditDocumentsResult,
 };
 use ai::document::{AIDocumentId, AIDocumentVersion};
-use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionType, AIConversationId,
-    Appearance, TaskId,
-};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use warp::tui_export::{AIAgentAction, AIAgentActionResult, AIAgentActionType, Appearance};
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, TypedActionView};
 use warpui_core::elements::tui::{Color, Modifier, TuiBufferExt, TuiRect};

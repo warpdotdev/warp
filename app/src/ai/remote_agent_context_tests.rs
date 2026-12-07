@@ -17,7 +17,7 @@ fn bundled_skill(
         path: path.to_string(),
         content: content.to_string(),
         source: Some(remote_skill_proto::Source::Bundled(
-            remote_server::proto::BundledSkillMetadata {
+            ::remote_server::proto::BundledSkillMetadata {
                 id: id.to_string(),
                 requires_mcp: requires_mcp.map(str::to_string),
             },
@@ -30,7 +30,7 @@ fn home_skill(path: &str, content: &str) -> RemoteSkillProto {
         path: path.to_string(),
         content: content.to_string(),
         source: Some(remote_skill_proto::Source::Home(
-            remote_server::proto::HomeSkillMetadata {},
+            ::remote_server::proto::HomeSkillMetadata {},
         )),
     }
 }

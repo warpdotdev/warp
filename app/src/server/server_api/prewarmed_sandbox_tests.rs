@@ -642,8 +642,8 @@ fn authenticated_client() -> ServerApi {
 
 #[cfg(not(feature = "skip_login"))]
 fn authenticated_client_with_http(client: http_client::Client) -> ServerApi {
-    let auth_state = Arc::new(crate::auth::auth_state::AuthState::new_for_test());
-    auth_state.set_credentials(Some(crate::auth::credentials::Credentials::ApiKey {
+    let auth_state = Arc::new(warp_server_auth::auth_state::AuthState::new_for_test());
+    auth_state.set_credentials(Some(warp_server_auth::credentials::Credentials::ApiKey {
         key: "test-access-token".to_string(),
         owner_type: None,
     }));

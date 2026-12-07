@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::EnvVarValue;
 use command::r#async::Command;
 use itertools::Itertools as _;
+use warp_core::safe_warn;
+use warp_terminal::shell::{Shell, ShellType};
 
 use super::{CommandExecutor, CommandOutput, ExecuteCommandOptions};
-use crate::env_vars::{EnvVarValue, serialize_variables_for_shell};
-use crate::safe_warn;
-use crate::terminal::shell::{Shell, ShellType};
+use crate::env_vars::serialize_variables_for_shell;
 
 /// `CommandExecutor` implementation that executes the given `command` in a WSL instance via the
 /// `wsl.exe` executable.

@@ -1,10 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId, Appearance, TaskId,
-    queue_tui_permission_action,
-};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use warp::tui_export::{AIAgentAction, AIAgentActionType, Appearance, queue_tui_permission_action};
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, App, WindowInvalidation};
 use warpui_core::elements::tui::{TuiBufferExt, TuiElement, TuiRect, TuiText};

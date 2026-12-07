@@ -1,5 +1,6 @@
+use warp_graphql_schema::schema;
+
 use crate::scalars::Time;
-use crate::schema;
 use crate::workspace::UgcCollectionEnablementSetting;
 
 #[derive(cynic::QueryFragment, Debug, Clone)]

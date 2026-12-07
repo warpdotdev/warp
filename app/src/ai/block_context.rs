@@ -3,11 +3,10 @@ use chrono::{DateTime, Local};
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
 use warp_core::command::ExitCode;
+use warp_terminal::model::{BlockId, BlockIndex};
 
 use crate::terminal::event::UserBlockCompleted;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::block::BlockId;
-use crate::terminal::model::terminal_model::BlockIndex;
 
 /// Contains context about a completed terminal command block.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

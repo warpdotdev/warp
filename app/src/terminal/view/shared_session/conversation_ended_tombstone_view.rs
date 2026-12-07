@@ -1,8 +1,12 @@
 use std::path::Path;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use cloud_objects::ids::SyncId;
 use warp_core::paths::home_relative_path;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{AnsiColorIdentifier, Fill};
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
@@ -15,19 +19,14 @@ use warpui::{
 };
 
 use super::cloud_conversation_continuation::TombstoneCta;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, ArtifactType};
 use crate::ai::ambient_agents::{
-    AmbientAgentTask, AmbientAgentTaskId, AmbientConversationStatus,
-    conversation_output_status_from_conversation,
+    AmbientAgentTask, AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::ai::blocklist::{BlocklistAIHistoryModel, format_credits};
-use crate::appearance::Appearance;
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
-use crate::ui_components::blended_colors;
 use crate::util::time_format::human_readable_precise_duration;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspace::WorkspaceAction;
@@ -348,7 +347,7 @@ impl ConversationEndedTombstoneView {
                 appearance.overline_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(theme, theme.background()))
+            .with_color(internal_colors::text_main(theme, theme.background()))
             .with_style(Properties::default().weight(Weight::Bold))
             .finish();
         }
@@ -389,7 +388,7 @@ impl ConversationEndedTombstoneView {
                         appearance.overline_font_family(),
                         appearance.monospace_font_size(),
                     )
-                    .with_color(blended_colors::text_main(theme, theme.background()))
+                    .with_color(internal_colors::text_main(theme, theme.background()))
                     .with_style(Properties::default().weight(Weight::Bold))
                     .soft_wrap(true)
                     .finish(),
@@ -408,7 +407,7 @@ impl ConversationEndedTombstoneView {
                 appearance.overline_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(theme, theme.background()))
+            .with_color(internal_colors::text_main(theme, theme.background()))
             .soft_wrap(true)
             .finish(),
         )
@@ -450,7 +449,7 @@ impl ConversationEndedTombstoneView {
             appearance.overline_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_sub(theme, theme.background()))
+        .with_color(internal_colors::text_sub(theme, theme.background()))
         .soft_wrap(true)
         .finish()
     }

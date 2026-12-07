@@ -3,6 +3,9 @@ use async_trait::async_trait;
 use cynic::{MutationBuilder, QueryBuilder};
 #[cfg(test)]
 use mockall::automock;
+use warp_core::channel::ChannelState;
+use warp_features::FeatureFlag;
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::create_simple_integration::{
     CreateSimpleIntegration, CreateSimpleIntegrationOutput, CreateSimpleIntegrationResult,
     CreateSimpleIntegrationVariables, SimpleIntegrationConfig,
@@ -34,9 +37,6 @@ use warp_graphql::queries::user_repo_auth_status::{
 };
 
 use super::ServerApi;
-use crate::channel::ChannelState;
-use crate::features::FeatureFlag;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 
 #[cfg(not(target_family = "wasm"))]
 pub trait IntegrationsClientBounds: Send + Sync {}

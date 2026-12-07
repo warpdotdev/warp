@@ -9,6 +9,7 @@ use ai::skills::{
     ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillScope, parse_bundled_skill,
     read_skills_for_skills_dirs, resolve_skills_dirs,
 };
+use cloud_object_models::{GithubRepo, SourceRepo};
 use futures::future::join_all;
 use itertools::Itertools as _;
 use repo_metadata::local_model::IndexedRepoState;
@@ -16,8 +17,10 @@ use repo_metadata::{RepoMetadataModel, RepositoryIdentifier};
 use warp_cli::agent::Harness;
 use warp_cli::mcp::MCPSpec;
 use warp_cli::skill::SkillSpec;
-use warp_core::features::FeatureFlag;
 use warp_core::safe_info;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::shell::ShellType;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{Entity, ModelSpawner, SingletonEntity};
 
@@ -37,14 +40,11 @@ use crate::ai::agent_sdk::environment_snapshot::{
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 #[cfg(feature = "local_tty")]
 use crate::ai::blocklist::hooks::HookRuntime;
-use crate::ai::cloud_environments::{GithubRepo, SourceRepo};
 use crate::ai::skills::{
     SkillManager, SkillWatcher, factory_deferred_repositories_skill_path, filter_skills_by_spec,
     read_skills_from_directories, resolve_skill_repos,
 };
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
-use crate::terminal::shell::ShellType;
 
 pub(crate) mod configured_skills;
 impl AgentDriver {

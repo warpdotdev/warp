@@ -8,6 +8,7 @@ use ai::skills::{
     ParsedSkill, SkillPathOrigin, SkillProvider, provider_parent_directory_for_skills_root,
     provider_rank,
 };
+use ai_types::AIConversationId;
 use lazy_static::lazy_static;
 use siphasher::sip::SipHasher;
 use warp_core::ui::Icon;
@@ -18,7 +19,6 @@ use warpui::prelude::MouseStateHandle;
 use warpui::{AppContext, Element, EventContext, SingletonEntity};
 
 use super::{SkillDescriptor, SkillManager};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::view_util::render_provider_icon_button;
 

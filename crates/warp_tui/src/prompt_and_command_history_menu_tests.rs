@@ -1,7 +1,6 @@
 use std::future::Future;
 use std::rc::Rc;
 
-use warp::appearance::Appearance;
 use warp::editor::CodeEditorModel;
 use warp::settings::AISettingsChangedEvent;
 use warp::tui_export::{
@@ -10,8 +9,9 @@ use warp::tui_export::{
     add_tui_history_test_models, append_tui_history_test_command,
     blocklist_ai_history_model_with_queries, register_tui_input_mode_test_settings,
 };
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui_core::elements::tui::{Modifier, TuiBufferExt, TuiRect};
 use warpui_core::presenter::tui::TuiPresenter;
 use warpui_core::{App, AppContext, EntityId, ModelHandle, SingletonEntity};

@@ -313,11 +313,9 @@ mod pending_email_invites_conversion {
 }
 
 mod team_settings_conversion {
+    use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
     use warp_graphql::workspace as gqlws;
 
-    use crate::ai::execution_profiles::{
-        ActionPermission, ComputerUsePermission, WriteToPtyPermission,
-    };
     use crate::workspaces::gql_convert::team_settings_from_gql;
     use crate::workspaces::workspace::{
         AdminEnablementSetting, TeamSettings, UgcCollectionEnablementSetting,

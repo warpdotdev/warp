@@ -3,14 +3,16 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use itertools::Itertools as _;
+use secret_redaction::{
+    SECRETS_REGEX, SecretLevel, SecretsRegex, find_secrets_in_text_with_levels_using_regex,
+};
 
 use super::GridHandler;
 use crate::model::RangeInModel;
 use crate::model::grid::{Dimensions as _, RespectDisplayedOutput, grapheme_cursor};
 use crate::model::index::{Direction, Point};
 use crate::model::secrets::{
-    IsObfuscated, ObfuscateSecrets, SECRETS_REGEX, Secret, SecretAndHandle, SecretHandle,
-    SecretLevel, SecretsRegex, find_secrets_in_text_with_levels_using_regex,
+    IsObfuscated, ObfuscateSecrets, Secret, SecretAndHandle, SecretHandle,
 };
 
 impl GridHandler {

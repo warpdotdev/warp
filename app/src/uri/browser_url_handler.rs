@@ -1,5 +1,6 @@
 use url::Url;
 use warp_errors::report_error;
+use warp_web_event_bus::{WarpEvent, emit_event};
 
 use super::browser_url_resolution::resolve_browser_url;
 
@@ -25,11 +26,9 @@ pub fn update_browser_url(url: Option<Url>, force_redirect: bool) {
                 )
                 .unwrap_or_else(|_| {
                     report_error!("Failed to replace browser state");
-                    crate::platform::wasm::emit_event(
-                        crate::platform::wasm::WarpEvent::ErrorLogged {
-                            error: String::from("Failed to replace browser state"),
-                        },
-                    );
+                    emit_event(WarpEvent::ErrorLogged {
+                        error: String::from("Failed to replace browser state"),
+                    });
                 });
         } else {
             report_error!("Failed to get gloo history while trying to update browser url");

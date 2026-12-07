@@ -1,21 +1,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::action_result::{
+    AIAgentActionResultType, ReadShellCommandOutputResult, RequestCommandOutputResult,
+    TransferShellCommandControlToUserResult, WriteToLongRunningShellCommandResult,
+};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use instant::Instant;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Deserializer, Serialize};
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResultType, AIAgentContext, CancellationReason,
-    ReadShellCommandOutputResult, RequestCommandOutputResult,
-    TransferShellCommandControlToUserResult, WriteToLongRunningShellCommandResult,
-};
+use crate::ai::agent::{AIAgentContext, CancellationReason};
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewEntryOrigin};
 use crate::ai::blocklist::context_model::block_context_from_terminal_model;
 use crate::ai::blocklist::{
@@ -23,7 +23,6 @@ use crate::ai::blocklist::{
 };
 use crate::server::telemetry::{CLISubagentControlState, TelemetryEvent};
 use crate::terminal::TerminalModel;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::workspaces::user_workspaces::TeamContext;
 

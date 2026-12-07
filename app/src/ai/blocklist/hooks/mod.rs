@@ -35,6 +35,7 @@ use ai::hooks::{
     HookRegistry, HookRunner, HookSurface, HookTurnId, MergedEffects, RegistrySnapshot,
     RunMetadata,
 };
+use ai_types::{AIAgentActionId, AIConversationId};
 #[cfg(feature = "local_tty")]
 use futures::FutureExt as _;
 #[cfg(feature = "local_tty")]
@@ -52,8 +53,7 @@ use self::session::SessionStarts;
 use self::stream::StreamObserverState;
 use self::tool_result::ShellCompletions;
 use self::turn::TurnStops;
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::{AIConversationId, ConversationDriver};
+use crate::ai::agent::conversation::ConversationDriver;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 #[cfg(feature = "local_tty")]

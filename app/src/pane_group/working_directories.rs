@@ -7,21 +7,21 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(feature = "local_fs")]
-use indexmap::IndexSet;
+use ::remote_server::manager::RemoteServerManager;
 #[cfg(feature = "local_fs")]
-use remote_server::manager::RemoteServerManager;
+use indexmap::IndexSet;
 #[cfg(feature = "local_fs")]
 use repo_metadata::repositories::DetectedRepositories;
 use warp_core::SessionId;
 #[cfg(feature = "local_fs")]
 use warp_errors::report_error;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::remote_path::RemotePath;
 #[cfg(feature = "local_fs")]
 use warpui::{AppContext, SingletonEntity as _};
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
 
-use crate::code::buffer_location::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use crate::code::file_tree::FileTreeView;
 use crate::code_review::code_review_view::CodeReviewView;
