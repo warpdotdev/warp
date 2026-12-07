@@ -15,11 +15,16 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_objects::ids::ServerId;
 use regex::Regex;
 use settings::Setting;
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::scope::{ObjectScope, TeamSelection};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
 
 #[cfg(not(target_family = "wasm"))]
@@ -29,10 +34,8 @@ use super::UserWorkspaces;
 use crate::ai::ambient_agents::task::TaskScope;
 #[cfg(any(test, feature = "test-util"))]
 use crate::ai::llms::LLMInfo;
-use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider, ModelsByFeature};
-use crate::auth::AuthStateProvider;
-use crate::server::ids::ServerId;
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate};
+use crate::ai::llms::{LLMModelHost, ModelsByFeature};
+use crate::settings::AISettings;
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;
 use crate::workspaces::workspace::{

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use cloud_object_models::AwsProviderConfig;
 use futures::FutureExt as _;
 use tempfile::{Builder, TempPath};
 use vec1::Vec1;
@@ -17,7 +18,6 @@ use warpui::{ModelSpawner, SingletonEntity};
 use super::super::terminal::TerminalDriver;
 use super::{CloudProvider, CloudProviderSetupError, Result};
 use crate::ai::aws_credentials::aws_role_session_name;
-use crate::ai::cloud_environments::AwsProviderConfig;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 
 /// Maximum duration for cloud provider OIDC tokens.

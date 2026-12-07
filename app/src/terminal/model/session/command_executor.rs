@@ -29,16 +29,16 @@ pub use local_command_executor::LocalCommandExecutor;
 pub use noop_command_executor::NoOpCommandExecutor;
 #[cfg(feature = "local_tty")]
 pub use remote_command_executor::RemoteCommandExecutor;
-pub use shared::{ExecutorCommandEvent, shell_escape_single_quotes, shell_quote_arg};
+pub use shared::ExecutorCommandEvent;
 use warp_completer::completer::CommandOutput;
 #[cfg(feature = "local_tty")]
 use warp_errors::report_error;
+use warp_terminal::event::ExecutedExecutorCommandEvent;
+use warp_terminal::shell::Shell;
 use warpui::ModelContext;
 
 use super::SessionInfo;
-use crate::terminal::event::ExecutedExecutorCommandEvent;
 use crate::terminal::model::session::Sessions;
-use crate::terminal::shell::Shell;
 
 #[derive(Copy, Clone, Debug)]
 pub struct ExecuteCommandOptions {
@@ -148,19 +148,19 @@ fn new_command_executor_for_local_tty_session(
     parent_session_info: Option<&SessionInfo>,
     ctx: &mut ModelContext<Sessions>,
 ) -> Arc<dyn CommandExecutor> {
+    use ::remote_server::manager::RemoteServerManager;
     use msys2_command_executor::MSYS2CommandExecutor;
     use remote_server_executor::RemoteServerCommandExecutor;
     use settings::Setting as _;
+    use warp_features::FeatureFlag;
+    use warp_terminal::shell::{ShellLaunchData, ShellType};
     use warpui::SingletonEntity as _;
     use wsl_command_executor::WslCommandExecutor;
 
     use super::IsSSHWrapperSession;
-    use crate::features::FeatureFlag;
-    use crate::remote_server::manager::RemoteServerManager;
     use crate::settings::DebugSettings;
     use crate::terminal::available_shells::AvailableShells;
-    use crate::terminal::model::session::{BootstrapSessionType, ShellLaunchData};
-    use crate::terminal::shell::ShellType;
+    use crate::terminal::model::session::BootstrapSessionType;
 
     // When the remote server feature flag is enabled and the session is an
     // SSH wrapper session, use the remote server executor *if* the manager
@@ -354,9 +354,9 @@ pub mod testing {
     use anyhow::anyhow;
     use command::r#async::Command;
     use warp_completer::completer::CommandOutput;
+    use warp_terminal::shell::ShellType;
 
     use super::*;
-    use crate::terminal::shell::ShellType;
 
     /// Implementation of `CommandExecutor` for use in tests. This implementation simply executes
     /// the given command in a bash subprocess.

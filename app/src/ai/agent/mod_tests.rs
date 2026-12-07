@@ -2,25 +2,25 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 use anyhow::anyhow;
 use chrono::{Local, TimeZone, Utc};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_editor::render::model::LineCount;
 use warp_multi_agent_api::{FileContent, FileContentLineRange};
+use warp_terminal::shell::ShellType;
 
 use crate::ai::agent::{
     AIAgentAttachment, AIAgentContext, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AgentOutputImage,
-    AgentOutputImageLayout, AgentOutputMermaidDiagram, AnyFileContent,
-    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, CurrentHead, DiffBase,
-    DiffSetHunk, DocumentContentAttachmentSource, DriveObjectPayload, FileContext,
-    FormattedTextWrapper, ImageContext, MessageId, ProgrammingLanguage, RenderableAIError,
-    TransientNetworkErrorKind,
+    AgentOutputImageLayout, AgentOutputMermaidDiagram, ChatGPTSubscriptionErrorAction,
+    ChatGPTSubscriptionErrorActionKind, CurrentHead, DiffBase, DiffSetHunk,
+    DocumentContentAttachmentSource, DriveObjectPayload, FormattedTextWrapper, ImageContext,
+    MessageId, ProgrammingLanguage, RenderableAIError, TransientNetworkErrorKind,
 };
 use crate::ai::block_context::BlockContext;
-use crate::ai_assistant::execution_context::{WarpAiExecutionContext, WarpAiOsContext};
 use crate::server::server_api::AIApiError;
-use crate::terminal::shell::ShellType;
 
 fn to_range(range: Range<u32>) -> Option<FileContentLineRange> {
     Some(FileContentLineRange {

@@ -2,10 +2,22 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Local, Utc};
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
 use itertools::Itertools;
+use persistence::model::{
+    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
+    PersistedAutoexecuteMode,
+};
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_core::SessionId;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_terminal::model::BlockId;
 use warpui::{App, EntityId, ModelHandle};
 
 use super::{
@@ -15,8 +27,7 @@ use super::{
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    ServerAIConversationMetadata, TodoStatus,
+    AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata, TodoStatus,
 };
 use crate::ai::agent::task::helper::MessageExt;
 use crate::ai::agent::todos::AIAgentTodoList;
@@ -26,31 +37,19 @@ use crate::ai::agent::{
     UserQueryMode,
 };
 use crate::ai::ambient_agents::{
-    AmbientAgentTaskId, AmbientConversationStatus, conversation_output_status_from_conversation,
+    AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::blocklist::ResponseStreamId;
 use crate::ai::blocklist::controller::RequestInput;
-use crate::ai::llms::LLMId;
-use crate::auth::AuthStateProvider;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
-use crate::features::FeatureFlag;
 use crate::input_suggestions::HistoryInputSuggestion;
 use crate::persistence::ModelEvent;
-use crate::persistence::model::{
-    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
-    PersistedAutoexecuteMode,
-};
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::terminal::model::block::BlockId;
-use crate::terminal::model::session::SessionId;
 use crate::test_util::ai_agent_tasks::create_api_task;
 use crate::test_util::settings::{
     initialize_history_persistence_for_tests, initialize_settings_for_tests,
 };
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
-
 /// Helper function to create a PersistedAIInput for testing
 fn create_persisted_query(
     query_text: &str,
@@ -1430,7 +1429,7 @@ fn create_server_metadata(
     credits_spent: f32,
     ambient_agent_task_id: Option<AmbientAgentTaskId>,
 ) -> ServerAIConversationMetadata {
-    use crate::persistence::model::ConversationUsageMetadata;
+    use persistence::model::ConversationUsageMetadata;
 
     // Create ConversationUsageMetadata from persistence model
     let usage = ConversationUsageMetadata {
@@ -1967,8 +1966,7 @@ fn test_child_agent_conversations_excluded_from_list_but_accessible_by_id() {
 #[test]
 fn test_initialize_historical_conversations_indexes_child_conversations() {
     use chrono::NaiveDateTime;
-
-    use crate::persistence::model::{AgentConversation, AgentConversationRecord};
+    use persistence::model::{AgentConversation, AgentConversationRecord};
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();
@@ -2924,7 +2922,7 @@ fn test_truncate_from_exchange_to_empty_persist_event_has_empty_updated_tasks() 
             let request_input = RequestInput {
                 conversation_id,
                 input_messages: Vec::from([(
-                    crate::ai::agent::task::TaskId::new(server_root_id.clone()),
+                    ai_types::TaskId::new(server_root_id.clone()),
                     exchange.input,
                 )]),
                 working_directory: exchange.working_directory,
@@ -3555,7 +3553,7 @@ fn test_find_by_token_after_assign_run_id_for_conversation() {
 
 #[test]
 fn test_find_by_token_after_insert_forked_conversation_from_tasks() {
-    use crate::persistence::model::AgentConversationData;
+    use persistence::model::AgentConversationData;
 
     App::test((), |mut app| async move {
         let history_model =
@@ -3752,8 +3750,9 @@ fn test_fork_conversation_rejects_an_empty_source() {
 /// index resolves the cloud token to the forked conversation.
 #[test]
 fn test_fork_then_bind_handoff_token_resolves_to_forked_conversation() {
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 
     App::test((), |mut app| async move {
@@ -3845,8 +3844,9 @@ fn test_fork_then_bind_handoff_token_resolves_to_forked_conversation() {
 
 #[test]
 fn test_fork_then_bind_handoff_token_persists_to_restored_conversation() {
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 
     App::test((), |mut app| async move {
@@ -3951,8 +3951,9 @@ fn test_fork_then_bind_handoff_token_persists_to_restored_conversation() {
 
 #[test]
 fn test_fork_then_bind_handoff_token_updates_cached_metadata_and_emits_refresh_events() {
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 
     App::test((), |mut app| async move {
@@ -4082,8 +4083,9 @@ fn test_fork_then_bind_handoff_token_updates_cached_metadata_and_emits_refresh_e
 /// prefixed.
 #[test]
 fn test_fork_conversation_preserves_task_ids_when_requested() {
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::{create_api_subtask, create_api_task, create_message};
 
     App::test((), |mut app| async move {
@@ -4240,8 +4242,9 @@ fn test_new_conversation_does_not_inherit_waiting_for_events() {
 
 #[test]
 fn test_fork_conversation_title_override_replaces_prefix() {
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 
     App::test((), |mut app| async move {
@@ -4328,9 +4331,10 @@ fn test_fork_conversation_title_override_replaces_prefix() {
 /// `Err` so the caller stops instead of silently constructing a detached conversation.
 #[test]
 fn hydrate_remote_child_placeholder_with_cloud_transcript_preserves_placeholder_identity() {
+    use ai_types::AmbientAgentTaskId;
+    use persistence::model::AgentConversationData;
+
     use crate::ai::agent::conversation::AIConversation;
-    use crate::ai::ambient_agents::AmbientAgentTaskId;
-    use crate::persistence::model::AgentConversationData;
     use crate::test_util::ai_agent_tasks::create_api_task;
 
     App::test((), |mut app| async move {
@@ -5153,7 +5157,8 @@ fn rewind_removes_summarized_away_user_query_from_next_request() {
 /// subtask, no dangling sub-agent tool_call).
 #[test]
 fn straddle_rewind_followup_requests_are_clean_and_durable() {
-    use crate::ai::agent::task::TaskId;
+    use ai_types::TaskId;
+
     use crate::test_util::ai_agent_tasks::{create_api_subtask, create_api_task};
 
     App::test((), |mut app| async move {

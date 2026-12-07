@@ -1,4 +1,5 @@
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -7,7 +8,6 @@ use warpui::{
 
 use super::CreateEnvironmentModal;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;

@@ -332,7 +332,7 @@ where
     /// event loop.
     pub fn spawn(mut self) -> JoinHandle<Receiver<Message>> {
         #[cfg(test)]
-        let feature_flag_overrides = warp_core::features::get_overrides();
+        let feature_flag_overrides = warp_features::get_overrides();
 
         thread::Builder::new()
             .name("PTY reader".into())
@@ -340,7 +340,7 @@ where
                 // Make sure any overridden feature flags are also overridden
                 // in the PTY reader thread.
                 #[cfg(test)]
-                warp_core::features::set_overrides(feature_flag_overrides);
+                warp_features::set_overrides(feature_flag_overrides);
 
                 let mut state = State::default();
                 let mut buf = [0u8; READ_BUFFER_SIZE];

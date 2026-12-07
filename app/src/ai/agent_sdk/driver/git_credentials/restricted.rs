@@ -20,6 +20,7 @@ use warp_graphql::queries::task_restricted_git_credentials::{
     GitHubCredentialMode, RestrictedTaskGitCredential, RestrictedTaskGitCredentialsOutput,
     TaskGitCredentialProvider,
 };
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 
 use super::{
@@ -30,7 +31,6 @@ use super::{
 };
 use crate::server::retry_strategies::with_retry;
 use crate::server::server_api::ai::AIClient;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 const AUTH_ENV: &[&str] = &[
     "GH_TOKEN",

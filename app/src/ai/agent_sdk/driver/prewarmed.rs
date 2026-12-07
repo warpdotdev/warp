@@ -517,7 +517,7 @@ impl AgentDriver {
                             harness: harness_name,
                             reason: reason.as_str(),
                         };
-                    crate::send_telemetry_from_app_ctx!(event, ctx);
+                    warp_core::send_telemetry_from_app_ctx!(event, ctx);
                 })
                 .await;
         }

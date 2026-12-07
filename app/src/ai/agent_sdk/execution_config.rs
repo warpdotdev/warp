@@ -2,7 +2,10 @@ use std::path::{Component, PathBuf};
 
 use ai::hooks::{HookFormat, HookOnAsk, HookSourceKind, HookSourcePolicy};
 use anyhow::{Context as _, bail};
-use cloud_object_models::CodeForge as RuntimeForge;
+use cloud_object_models::{
+    AwsProviderConfig, CodeForge as RuntimeForge, GcpProviderConfig, ProvidersConfig, SourceRepo,
+};
+use cloud_objects::ids::ServerId;
 use serde_json::{Map, Value};
 use warp_cli::agent::{Harness, RepositoryHeadRef};
 use warp_cli::mcp::MCPSpec;
@@ -18,12 +21,7 @@ use warp_graphql::queries::execution_config::{
 use super::driver::environment::ResolvedRepository;
 use super::driver::hooks::{ConfiguredHookLocation, ConfiguredHookSource};
 use super::{config_file, mcp_config};
-use crate::ai::cloud_environments::{
-    AwsProviderConfig, GcpProviderConfig, ProvidersConfig, SourceRepo,
-};
-use crate::server::ids::ServerId;
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
-
 pub(super) fn team_scope(team_id: Option<&cynic::Id>) -> anyhow::Result<HeadlessTeamScope> {
     match team_id {
         Some(team_id) => Ok(HeadlessTeamScope::Team(

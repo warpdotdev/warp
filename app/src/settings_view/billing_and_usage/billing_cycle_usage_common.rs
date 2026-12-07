@@ -4,8 +4,12 @@ use std::collections::HashMap;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use thousands::Separable;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_graphql::billing::{
+    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
+};
 use warpui::Element;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DropShadow, Empty,
@@ -18,13 +22,8 @@ use crate::settings_view::billing_and_usage_page_v2::{
     AGGREGATE_CREDITS_DOT_COLOR, AMBIENT_CREDITS_DOT_COLOR, BASE_CREDITS_DOT_COLOR,
     BONUS_CREDITS_DOT_COLOR, PAYG_CREDITS_DOT_COLOR,
 };
-use crate::ui_components::blended_colors;
 use crate::workspaces::team::Team;
-use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    BillingCycleUsageEntry, ChargeUnit, WorkspaceMember,
-};
-
+use crate::workspaces::workspace::{BillingCycleUsageEntry, ChargeUnit, WorkspaceMember};
 // for a bunch of this (min fill ratio, cost type order, ... )
 // you will find analogous ts code in warp-server
 pub const ROW_BORDER_RADIUS: f32 = 8.;
@@ -304,8 +303,8 @@ pub fn render_breakdown_tooltip(
     let theme = appearance.theme();
     let font_family = appearance.ui_font_family();
     let bg = theme.background().into_solid();
-    let main = blended_colors::text_main(theme, bg);
-    let sub = blended_colors::text_sub(theme, bg);
+    let main = internal_colors::text_main(theme, bg);
+    let sub = internal_colors::text_sub(theme, bg);
 
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)

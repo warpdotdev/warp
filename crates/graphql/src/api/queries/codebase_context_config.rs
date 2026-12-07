@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::full_source_code_embedding::EmbeddingConfig;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct CodebaseContextConfigVariables {

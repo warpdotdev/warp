@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use super::task_attachments::{TaskAttachment, TaskInput};
 use super::task_secrets::{TaskSecretsInput, TaskSecretsResult};
 use crate::ai::AgentHarness;
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct ExecutionBootstrapVariables {

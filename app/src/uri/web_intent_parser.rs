@@ -3,6 +3,8 @@ use url::Url;
 use uuid::Uuid;
 #[cfg(target_family = "wasm")]
 use warp_core::context_flag::ContextFlag;
+#[cfg(target_family = "wasm")]
+use warp_web_event_bus::{WarpEvent, emit_event};
 
 use crate::ChannelState;
 #[cfg(target_family = "wasm")]
@@ -188,9 +190,7 @@ pub fn open_url_on_desktop(url: &Url) {
         | Ok(WebIntent::SessionView(intent))
         | Ok(WebIntent::CloudAgentHome(intent))
         | Ok(WebIntent::Action(intent)) => {
-            crate::platform::wasm::emit_event(crate::platform::wasm::WarpEvent::OpenOnNative {
-                url: intent.into(),
-            });
+            emit_event(WarpEvent::OpenOnNative { url: intent.into() });
         }
         _ => {
             log::warn!("Attempting to open invalid url on desktop app:{url}");

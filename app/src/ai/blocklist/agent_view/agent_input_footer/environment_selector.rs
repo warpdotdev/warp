@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::ids::SyncId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{
     ChildAnchor, ChildView, ConstrainedBox, OffsetPositioning, ParentAnchor, ParentElement,
@@ -16,20 +20,15 @@ use warpui::{
 
 use super::{AgentInputButtonTheme, AmbientAgentViewModel};
 use crate::ai::ambient_agents::telemetry::CloudAgentTelemetryEvent;
-use crate::ai::cloud_environments::{
-    CloudAmbientAgentEnvironment, CloudEnvironmentCatalog, environment_matches_scope,
-};
-use crate::appearance::Appearance;
+use crate::ai::cloud_environments::{CloudEnvironmentCatalog, environment_matches_scope};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::context_chips::display_menu::{
     ChipMenuType, DisplayChipMenu, FixedFooter, GenericMenuItem, PromptDisplayMenuEvent,
 };
-use crate::server::ids::SyncId;
 use crate::terminal::input::{
     HandoffComposeState, HandoffComposeStateEvent, MenuPositioning, MenuPositioningProvider,
 };
 use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 

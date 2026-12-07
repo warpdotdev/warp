@@ -5,8 +5,15 @@ pub mod templatable_manager;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use cloud_objects::cloud_object::{
+    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::SyncId;
 #[cfg(not(target_family = "wasm"))]
 use diesel::{QueryDsl, RunQueryDsl, SqliteConnection};
+#[cfg(not(target_family = "wasm"))]
+use persistence::model::MCPEnvironmentVariables;
 use strum::IntoEnumIterator;
 use strum_macros::EnumIter;
 #[cfg(not(target_family = "wasm"))]
@@ -15,18 +22,11 @@ pub use templatable_manager::TemplatableMCPServerManager;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 
+use crate::cloud_object::CloudObjectUuid;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
-use crate::cloud_object::{
-    CloudObjectUuid, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
-    Revision,
-};
-use crate::drive::CloudObjectTypeAndId;
 use crate::drive::items::WarpDriveItem;
 use crate::drive::items::mcp_server::WarpDriveMCPServer;
-#[cfg(not(target_family = "wasm"))]
-use crate::persistence::model::MCPEnvironmentVariables;
-use crate::server::ids::SyncId;
 use crate::server::sync_queue::QueueItem;
 
 cfg_if::cfg_if! {
@@ -53,13 +53,12 @@ pub use gallery::MCPGalleryManager;
 pub mod builtin;
 pub mod templatable;
 #[cfg(not(target_family = "wasm"))]
-pub use cloud_object_models::{
+use cloud_object_models::{
     CLIServer, JSONMCPServer, JSONTransportType, ServerSentEvents, StaticEnvVar, StaticHeader,
 };
-pub use cloud_object_models::{
-    CloudMCPServer, CloudMCPServerModel, MCPServer, MCPServerState, TransportType,
-};
-pub use templatable::{JsonTemplate, TemplatableMCPServer, TemplateVariable};
+use cloud_object_models::{CloudMCPServer, JsonTemplate, MCPServer};
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::{TemplatableMCPServer, TemplateVariable, TransportType};
 pub mod logs;
 pub mod templatable_installation;
 pub use templatable_installation::TemplatableMCPServerInstallation;
@@ -453,7 +452,7 @@ impl MCPServerExt for MCPServer {
     fn fill_environment_variables(&mut self, conn: &mut SqliteConnection) {
         if let TransportType::CLIServer(ref mut cli_server) = self.transport_type {
             let uuid = self.uuid.as_bytes().to_vec();
-            match crate::persistence::schema::mcp_environment_variables::dsl::mcp_environment_variables
+            match persistence::schema::mcp_environment_variables::dsl::mcp_environment_variables
                 .find(uuid)
                 .first::<MCPEnvironmentVariables>(conn)
             {
@@ -463,8 +462,10 @@ impl MCPServerExt for MCPServer {
                     apply_values(&mut cli_server.static_env_vars, &env_vars);
                 }
                 Err(error) => {
-                    report_error!(anyhow::Error::new(error)
-                        .context("Could not read MCP server environment variables from sqlite"));
+                    report_error!(
+                        anyhow::Error::new(error)
+                            .context("Could not read MCP server environment variables from sqlite")
+                    );
                 }
             }
         }

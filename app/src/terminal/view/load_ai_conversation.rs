@@ -3,24 +3,30 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action::{AIAgentActionType, CreateDocumentsRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+};
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ai_types::AIConversationId;
 use itertools::Itertools;
+use persistence::model::AgentConversationData;
 use prost::Message;
 use vec1::Vec1;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockIndex;
 use warpui::units::IntoPixels;
 use warpui::{EntityId, ModelHandle, SingletonEntity, ViewContext};
 
 use super::DEFAULT_AI_BLOCK_HEIGHT;
 use super::blocklist_filter::exchanges_for_blocklist;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentExchange, AIAgentExchangeId,
-    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, CreateDocumentsRequest,
-    CreateDocumentsResult, EditDocumentsResult,
+    AIAgentAction, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
+    AIAgentOutputMessageType,
 };
 use crate::ai::blocklist::agent_view::{
     AgentViewEntryBlockParams, AgentViewEntryOrigin, DismissalStrategy, EphemeralMessage,
@@ -36,7 +42,6 @@ use crate::ai::blocklist::{
 };
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-use crate::persistence::model::AgentConversationData;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::conversation_restoration::{
     command_block_indices_for_exchanges, prepare_conversation_block_restoration,
@@ -47,7 +52,6 @@ use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::blocks::RichContentItem;
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::view::{
     AIBlockMetadata, Event, RichContent, RichContentInsertionPosition, RichContentMetadata,
@@ -88,7 +92,7 @@ pub enum ConversationRestorationInNewPaneType {
         should_use_live_appearance: bool,
         /// The ambient agent task ID, if this is an ambient agent conversation.
         /// Used to display the session ended tombstone.
-        ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+        ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
     },
 
     /// Fork an existing conversation into this new pane.

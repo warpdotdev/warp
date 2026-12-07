@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
+use cloud_object_models::{MCPServer, TransportType};
 use futures::executor::block_on;
 use futures::future::{self, Either};
 use warp_graphql::platform_error::PlatformErrorInfo;
@@ -8,7 +9,7 @@ use warp_graphql::platform_error::PlatformErrorInfo;
 use super::tests::{response, validated_response, with_home};
 use super::*;
 use crate::ai::agent_sdk::standby::{StandbyClock, renew_standby_credentials};
-use crate::ai::mcp::{MCPServer, MCPServerExt as _, TemplatableMCPServerManager, TransportType};
+use crate::ai::mcp::{MCPServerExt as _, TemplatableMCPServerManager};
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlStream,

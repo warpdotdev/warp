@@ -6,21 +6,22 @@ use ai::api_keys::{
     ApiKeyManager, AwsCredentials, AwsCredentialsState, CustomEndpointParams, GeapCredentials,
     GeapCredentialsState,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
+use ai_types::{AIConversationId, AmbientAgentTaskId, TaskId};
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_multi_agent_api::{AgentType, response_event};
 use warpui::{App, ModelHandle, SingletonEntity, ViewHandle};
 
 use super::response_stream::{PendingResume, RecoveryBudget};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
     AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery, CancellationReason,
     ImageContext, PassiveSuggestionTrigger, UserQueryMode,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::local_agent_task_sync_model::map_conversation_status_for_test;
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
@@ -30,8 +31,7 @@ use crate::ai::blocklist::{
     ResponseStream, ResponseStreamId,
 };
 use crate::ai::geap_credentials::{GeapPolicy, current_geap_policy_for_any_team};
-use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider};
-use crate::server::ids::ServerId;
+use crate::ai::llms::LLMModelHost;
 use crate::server::server_api::AIApiError;
 use crate::terminal::TerminalView;
 use crate::test_util::terminal::{
@@ -1082,11 +1082,12 @@ fn passive_suggestions_request_params_scope_member_byo_credentials_by_the_window
 mod hooks {
     use ai::hooks::test_util::{test_binding, test_source_id};
     use ai::hooks::{FollowUpChainId, HookBoundary, HookPayload, PromptProvenance, TurnStopStatus};
+    use ai_types::AIConversationId;
     use warpui::{App, SingletonEntity};
 
     use super::{register_mock_response_stream, stream_init_event};
     use crate::ai::agent::AIAgentInput;
-    use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+    use crate::ai::agent::conversation::ConversationStatus;
     use crate::ai::blocklist::hooks::HookRuntime;
     use crate::ai::blocklist::hooks::test_utils::{
         TestHooks, create_task_with_messages, done_event, exchange_count, install_test_hooks,

@@ -1,6 +1,12 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use cloud_objects::cloud_object::{
+    Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::ServerId;
+use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
+use warp_server_auth::user::TEST_USER_UID;
 use warpui::elements::ChildView;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, ViewHandle};
@@ -8,12 +14,6 @@ use warpui::{App, SingletonEntity, ViewHandle};
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
-use crate::auth::user::TEST_USER_UID;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions};
-use crate::persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata,
-};
-use crate::server::ids::ServerId;
 use crate::settings::UsageDisplayUnit;
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};

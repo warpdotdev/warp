@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{App, Entity, Event, TypedActionView, View};
 use warpui_core::event::ModifiersState;

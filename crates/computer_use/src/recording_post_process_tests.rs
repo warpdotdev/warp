@@ -174,7 +174,9 @@ async fn appends_fading_end_card_after_retained_footage() {
         assert!((i32::from(peak[1]) - 30).abs() < 5, "{name}");
         assert!(peak[2] > 245, "{name}");
         let white_pixels: Vec<_> = peak
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .enumerate()
             .filter(|(_, pixel)| pixel.iter().all(|value| *value > 230))
             .map(|(index, _)| index)

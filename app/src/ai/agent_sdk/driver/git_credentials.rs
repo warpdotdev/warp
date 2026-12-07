@@ -23,11 +23,11 @@ use command::blocking::Command as BlockingCommand;
 use instant::Instant;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_isolation_platform::IsolationPlatformError;
+use warp_util::path::resolve_executable;
 
 use crate::server::server_api::ai::{
     AIClient, GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
 };
-use crate::util::path::resolve_executable;
 
 pub(crate) mod restricted;
 pub(crate) use restricted::{

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::TimeDelta;
 use futures::channel::oneshot;
 use futures::executor::block_on;
-use futures::{FutureExt as _, StreamExt as _, future, sink};
+use futures::{future, sink};
 use warpui::r#async::FutureExt as _;
 
 use super::super::*;
