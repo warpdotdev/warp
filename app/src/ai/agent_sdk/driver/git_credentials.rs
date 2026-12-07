@@ -2,9 +2,8 @@
 ///
 /// This module handles:
 /// - Writing provider credentials to `~/.git-credentials`, GitHub credentials
-///   to `~/.config/gh/hosts.yml`, and refresh-safe Azure CLI authentication.
-/// - One-time git configuration (`credential.helper store`, SSH→HTTPS URL
-///   rewrites).
+///   to the `gh` config directory, and refresh-safe Azure CLI authentication.
+/// - One-time git configuration (read-only credentials, SSH→HTTPS URL rewrites).
 /// - Configuring the git user identity from the server-returned username/email.
 /// - An async refresh loop that periodically fetches a fresh token from the
 ///   server and overwrites the credential files, keeping long-running agents
@@ -21,13 +20,20 @@ use anyhow::{Context, Result, bail};
 // Use the project's allowed Command wrapper (not std::process::Command, which is
 // disallowed by clippy rules because it flashes a terminal window on Windows).
 use command::blocking::Command as BlockingCommand;
+use instant::Instant;
+use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_isolation_platform::IsolationPlatformError;
+use warp_util::path::resolve_executable;
 
-use crate::server::retry_strategies::with_retry;
 use crate::server::server_api::ai::{
     AIClient, GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
 };
-use crate::util::path::resolve_executable;
+
+pub(crate) mod restricted;
+pub(crate) use restricted::{
+    ManagedStoreOwner, bootstrap_restricted_credentials, close_restricted_credentials,
+    credential_mode, restricted_child_environment, validate_restricted_child_environment,
+};
 
 /// How long to wait between credential refresh attempts (~50 minutes, staying
 /// well ahead of the shortest-lived one-hour token expiry).
@@ -45,6 +51,8 @@ const GIT_CREDENTIALS_REFRESH_BACKOFF: [Duration; 3] = [
 
 const DEFAULT_GIT_NAME: &str = "Warp";
 const DEFAULT_GIT_EMAIL: &str = "agent@warp.dev";
+const READ_ONLY_CREDENTIAL_HELPER: &str =
+    r#"!f() { test "$1" = get && exec git credential-store get; }; f"#;
 const GITHUB_HOST: &str = "github.com";
 const GH_HOSTS_FILENAME: &str = "hosts.yml";
 const GLAB_HOST: &str = "gitlab.com";
@@ -87,7 +95,33 @@ pub(crate) fn ensure_workload_token_available() -> Result<(), TaskGitCredentials
 }
 
 fn home_dir() -> Result<PathBuf> {
-    dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Could not determine home directory"))
+    let home = if cfg!(windows) {
+        git_home_dir(|key| std::env::var_os(key))
+    } else {
+        None
+    };
+    home.or_else(dirs::home_dir)
+        .ok_or_else(|| anyhow::anyhow!("Could not determine home directory"))
+}
+
+/// Resolves `~` the way git does on Windows: from the environment, not from the profile of the
+/// account the process runs as. The credential files must land where git's `store` helper reads
+/// them, and `dirs::home_dir` disagrees with git when a process running as SYSTEM carries another
+/// user's `USERPROFILE`.
+fn git_home_dir(get_env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let non_empty = |key: &str| get_env(key).filter(|value| !value.is_empty());
+    if let Some(home) = non_empty("HOME") {
+        return Some(PathBuf::from(home));
+    }
+    if let (Some(drive), Some(path)) = (non_empty("HOMEDRIVE"), non_empty("HOMEPATH")) {
+        let mut combined = drive;
+        combined.push(path);
+        let combined = PathBuf::from(combined);
+        if combined.is_dir() {
+            return Some(combined);
+        }
+    }
+    non_empty("USERPROFILE").map(PathBuf::from)
 }
 
 /// Write `content` to `path` using owner-only (0600) permissions.
@@ -393,7 +427,35 @@ fn write_git_credentials_file(credentials: &[GitCredential]) -> Result<()> {
     Ok(())
 }
 
-/// Write `~/.config/gh/hosts.yml` so the `gh` CLI is authenticated.
+/// The directory `gh` reads its config from, in `gh`'s own precedence order. On Windows `gh`
+/// ignores `~/.config/gh` whenever `APPDATA` is set.
+fn gh_config_dir(home: &Path) -> PathBuf {
+    resolve_gh_config_dir(home, cfg!(windows), |key| std::env::var_os(key))
+}
+
+fn resolve_gh_config_dir(
+    home: &Path,
+    is_windows: bool,
+    get_env: impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
+    let non_empty = |key: &str| {
+        get_env(key)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dir) = non_empty("GH_CONFIG_DIR") {
+        return dir;
+    }
+    if let Some(dir) = non_empty("XDG_CONFIG_HOME") {
+        return dir.join("gh");
+    }
+    if is_windows && let Some(app_data) = non_empty("APPDATA") {
+        return app_data.join("GitHub CLI");
+    }
+    home.join(".config").join("gh")
+}
+
+/// Write `hosts.yml` into `gh_config_dir` so the `gh` CLI is authenticated.
 ///
 /// The YAML format is stable for `gh` v2+:
 /// ```yaml
@@ -404,7 +466,7 @@ fn write_git_credentials_file(credentials: &[GitCredential]) -> Result<()> {
 /// ```
 ///
 /// The write is atomic: a temporary file is written then renamed.
-fn write_gh_hosts_yml(credentials: &[GitCredential], home: &std::path::Path) -> Result<()> {
+fn write_gh_hosts_yml(credentials: &[GitCredential], gh_config_dir: &Path) -> Result<()> {
     let github_credentials = credentials
         .iter()
         .filter(|credential| credential.host == GITHUB_HOST)
@@ -412,8 +474,7 @@ fn write_gh_hosts_yml(credentials: &[GitCredential], home: &std::path::Path) -> 
     if github_credentials.is_empty() {
         return Ok(());
     }
-    let gh_config_dir = home.join(".config").join("gh");
-    std::fs::create_dir_all(&gh_config_dir)
+    std::fs::create_dir_all(gh_config_dir)
         .with_context(|| format!("Failed to create {}", gh_config_dir.display()))?;
     let path = gh_config_dir.join(GH_HOSTS_FILENAME);
     let tmp_path = gh_config_dir.join(format!("{GH_HOSTS_FILENAME}.tmp"));
@@ -533,7 +594,7 @@ pub(crate) fn write_git_credentials_with_failures(
     let home = home_dir()?;
     let outcomes = [
         write_git_credentials_file(credentials),
-        write_gh_hosts_yml(credentials, &home),
+        write_gh_hosts_yml(credentials, &gh_config_dir(&home)),
         write_glab_config(credentials, &home),
         write_azure_cli_auth(credentials, &home),
     ];
@@ -564,6 +625,127 @@ pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result
     configure_git_identity(&credentials);
     record_host_identities(&credentials);
     write_git_credentials(&credentials)
+}
+
+/// Clears git and GitHub CLI authentication before a standby sandbox changes principals.
+pub(crate) fn clear_standby_credentials() -> Result<()> {
+    clear_standby_provider_credentials()?;
+    let home = home_dir()?;
+    for path in [
+        home.join(".git-credentials"),
+        gh_config_dir(&home).join(GH_HOSTS_FILENAME),
+    ] {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("Failed to remove standby credentials at {}", path.display())
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Installs run credentials without overwriting setup-customized author identities.
+pub(crate) fn configure_assignment_git_credentials(
+    credentials: &[GitCredential],
+    repositories: &[(PathBuf, &str)],
+) -> Result<()> {
+    let credentials = unique_credentials_by_host(credentials)?;
+    update_assignment_git_identity(&credentials, repositories);
+    setup_git_config(&credentials);
+    record_host_identities(&credentials);
+    write_git_credentials(&credentials)
+}
+
+fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &[(PathBuf, &str)]) {
+    let managed = repositories
+        .iter()
+        .map(|(path, host)| {
+            (
+                path,
+                *host,
+                repository_git_identity(path),
+                recorded_identity_for_host(host),
+            )
+        })
+        .collect::<Vec<_>>();
+    let replacement = identity_of(
+        credentials
+            .iter()
+            .find(|credential| credential.host == GITHUB_HOST)
+            .or_else(|| credentials.first()),
+    );
+    if let (Some(current), Some(previous)) = (
+        global_git_identity(),
+        recorded_identity_for_host(GITHUB_HOST),
+    ) && current == previous
+    {
+        run_git_config("user.name", &replacement.0);
+        run_git_config("user.email", &replacement.1);
+    }
+    for (path, host, current, previous) in managed {
+        if let (Some(current), Some(previous)) = (current, previous) {
+            let replacement = identity_of(
+                credentials
+                    .iter()
+                    .find(|credential| credential.host == host)
+                    .or_else(|| credentials.first()),
+            );
+            if current == previous {
+                run_repository_git_config(path, "user.name", &replacement.0);
+                run_repository_git_config(path, "user.email", &replacement.1);
+            }
+        }
+    }
+    ensure_git_identity_if_unset(replacement);
+}
+
+pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
+    let hosts = HOST_IDENTITIES
+        .read()
+        .map_err(|_| anyhow::anyhow!("Git identity lock failed"))?
+        .iter()
+        .filter(|identity| identity.host != GITHUB_HOST)
+        .map(|identity| identity.host.clone())
+        .collect::<Vec<_>>();
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    let home = home_dir()?;
+    let path = home.join(".git-credentials");
+    if path.exists() {
+        let content = std::fs::read_to_string(&path)?
+            .lines()
+            .filter(|line| {
+                host_of_credentials_line(line)
+                    .is_none_or(|host| !hosts.iter().any(|managed| managed == host))
+            })
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
+        write_secret_file(&path, &content)?;
+    }
+    for (host, path) in [
+        (
+            GLAB_HOST,
+            home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
+        ),
+        (
+            AZURE_DEVOPS_HOST,
+            azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME),
+        ),
+    ] {
+        if hosts.iter().any(|managed| managed == host) {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Run a git config command, logging a warning on failure rather than
@@ -608,13 +790,14 @@ fn run_git_config_add(key: &str, value: &str) {
 
 /// Run one-time git configuration that is set at startup and never needs to
 /// be refreshed:
-/// - `credential.helper store` so git reads `~/.git-credentials`
+/// - Read-only access to `~/.git-credentials` so one authentication failure cannot erase a host's
+///   shared credential.
 /// - SSH→HTTPS URL rewrites for each credential host, covering both the
 ///   scp-style (`git@{host}:`) and explicit-protocol (`ssh://git@{host}/`)
 ///   URL forms, so operations on either form use HTTPS credentials instead
 ///   of looking for an SSH key.
 pub(crate) fn setup_git_config(credentials: &[GitCredential]) {
-    run_git_config("credential.helper", "store");
+    run_git_config("credential.helper", READ_ONLY_CREDENTIAL_HELPER);
     // Use --add for both forms per host so all values coexist as a
     // multi-value key rather than each entry overwriting the previous one.
     for cred in credentials {
@@ -638,6 +821,45 @@ pub(crate) fn configure_git_identity(credentials: &[GitCredential]) {
     let (name, email) = identity_of(credentials.first());
     run_git_config("user.name", &name);
     run_git_config("user.email", &email);
+}
+
+pub(crate) fn ensure_default_git_identity() {
+    ensure_git_identity_if_unset(identity_of(None));
+}
+
+fn ensure_git_identity_if_unset((name, email): (String, String)) {
+    let configured = ["--global", "--system"].map(|scope| {
+        let output = BlockingCommand::new("git")
+            .args([
+                "config",
+                scope,
+                "--null",
+                "--get-regexp",
+                r"^user\.(name|email)$",
+            ])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(
+            String::from_utf8_lossy(&output.stdout)
+                .split('\0')
+                .filter(|entry| !entry.is_empty())
+                .map(|entry| entry.split_once('\n').unwrap_or((entry, "")))
+                .map(|(key, value)| (key.to_owned(), value.trim().to_owned()))
+                .collect::<HashMap<_, _>>(),
+        )
+    });
+    for (key, value) in [("user.name", name), ("user.email", email)] {
+        if !configured
+            .iter()
+            .flatten()
+            .any(|config| config.get(key).is_some_and(|value| !value.is_empty()))
+        {
+            run_git_config(key, &value);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -712,9 +934,8 @@ fn configure_repository_git_identity(repository_dir: &std::path::Path, host: &st
     run_repository_git_config(repository_dir, "user.email", &email);
 }
 
-/// Where to read a git identity from: either the process-wide `--global`
-/// config, or a specific repository's effective config (local over global
-/// over system, exactly as git resolves it for a commit there).
+/// Where to read a git identity from: either the global config or a specific repository's effective
+/// config (local over global over system, exactly as git resolves it for a commit there).
 ///
 /// `--global` is an option to the `config` subcommand, while `-C` is a
 /// top-level git option that must come *before* the subcommand, so the two
@@ -858,7 +1079,17 @@ fn apply_refreshed_credentials(response: TaskGitCredentialsResponse) -> Result<b
 async fn try_refresh(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
+    use_factory_repositories: bool,
+    mode: GitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
+    if mode == GitHubCredentialMode::RestrictedInstallation {
+        return restricted::refresh_restricted_credentials(
+            task_id,
+            ai_client,
+            use_factory_repositories,
+        )
+        .await;
+    }
     ensure_workload_token_available()?;
     let workload_token =
         warp_isolation_platform::issue_workload_token(Some(Duration::from_secs(5 * 60)))
@@ -867,7 +1098,12 @@ async fn try_refresh(
             .token;
 
     let response = ai_client
-        .get_task_git_credentials(task_id.to_string(), workload_token, true)
+        .get_task_git_credentials(
+            task_id.to_string(),
+            workload_token,
+            true,
+            use_factory_repositories,
+        )
         .await?;
 
     if apply_refreshed_credentials(response).map_err(TaskGitCredentialsError::Request)? {
@@ -879,42 +1115,71 @@ async fn try_refresh(
     }
 }
 
-/// Infinite async loop that refreshes git credentials every
-/// [`GIT_CREDENTIALS_REFRESH_INTERVAL`].
+/// Refreshes Git credentials before restricted GitHub-only credentials expire, or at the normal
+/// interval for other credential modes.
 ///
 /// On each iteration:
 /// 1. Issue a short-lived workload token.
 /// 2. Call `taskGitCredentials` to get a fresh token from the server.
-/// 3. Overwrite `~/.git-credentials` and refresh GitHub credentials in
-///    `~/.config/gh/hosts.yml`.
+/// 3. Overwrite `~/.git-credentials` and refresh GitHub credentials in the
+///    `gh` `hosts.yml`.
 ///
 /// On transient failure, the refresh is retried up to three times with
 /// exponential backoff (1 min, 2 min, 4 min), keeping all retries within the
 /// ~10-minute buffer before the one-hour token expires. If all retries fail,
-/// a warning is logged and the next refresh is scheduled after the normal
-/// interval.
+/// a warning is logged and restricted credentials retry after one minute.
 ///
-/// This future never resolves — it is designed to be raced with the harness
-/// execution future via `futures::select!` and dropped when the harness
-/// completes.
-pub(crate) async fn refresh_loop(task_id: String, ai_client: Arc<dyn AIClient>) {
+/// This future resolves only when managed credentials cannot be cleared. It is raced with the
+/// harness execution future and dropped when the harness completes.
+pub(crate) async fn refresh_loop(
+    task_id: String,
+    ai_client: Arc<dyn AIClient>,
+    use_factory_repositories: bool,
+    mode: GitHubCredentialMode,
+) -> Result<(), TaskGitCredentialsError> {
+    let owner = ManagedStoreOwner::Task(task_id.clone());
     loop {
-        warpui::r#async::Timer::after(GIT_CREDENTIALS_REFRESH_INTERVAL).await;
+        let interval = if mode == GitHubCredentialMode::RestrictedInstallation {
+            restricted::refresh_delay(&task_id, Instant::now())
+        } else {
+            GIT_CREDENTIALS_REFRESH_INTERVAL
+        };
+        restricted::with_expiry(&owner, warpui::r#async::Timer::after(interval))
+            .await
+            .map_err(TaskGitCredentialsError::Request)?;
 
         log::info!("Refreshing git credentials for task {task_id}");
 
-        if with_retry(
-            "Git credentials refresh",
-            || try_refresh(&task_id, &ai_client),
-            is_retryable,
-            |delay| async move {
-                warpui::r#async::Timer::after(delay).await;
-            },
-            |attempts_made| GIT_CREDENTIALS_REFRESH_BACKOFF.get(attempts_made).copied(),
-        )
-        .await
-        .is_err()
-        {
+        let mut failed = false;
+        for attempt in 0..=GIT_CREDENTIALS_REFRESH_BACKOFF.len() {
+            match try_refresh(&task_id, &ai_client, use_factory_repositories, mode).await {
+                Ok(()) => {
+                    failed = false;
+                    break;
+                }
+                Err(error) => {
+                    if restricted::is_fatal_cleanup_error(&error) {
+                        return Err(error);
+                    }
+                    failed = true;
+                    if !is_retryable(&error) {
+                        break;
+                    }
+                    let Some(delay) = GIT_CREDENTIALS_REFRESH_BACKOFF.get(attempt) else {
+                        break;
+                    };
+                    restricted::with_expiry(&owner, warpui::r#async::Timer::after(*delay))
+                        .await
+                        .map_err(TaskGitCredentialsError::Request)?;
+                }
+            }
+        }
+        if failed {
+            if mode == GitHubCredentialMode::RestrictedInstallation
+                && let Err(error) = restricted::schedule_refresh_retry(&owner, Instant::now())
+            {
+                log::error!("Could not schedule restricted GitHub refresh retry: {error:#}");
+            }
             log::warn!(
                 "Git credentials refresh stopped after a non-retryable error or exhausted \
                  retries; credentials may expire before the next refresh cycle"

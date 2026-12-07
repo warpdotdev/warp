@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use ai::project_context::model::ProjectContextModel;
@@ -17,6 +18,7 @@ use terminal::view::ActiveSessionState;
 use warp_editor::editor::NavigationKey;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
+use warp_terminal::local_tty::spawner::PtySpawner;
 use warpui::platform::WindowStyle;
 use warpui::{AddSingletonModel, App, ViewHandle};
 use watcher::HomeDirectoryWatcher;
@@ -47,6 +49,7 @@ use crate::cloud_object::model::view::CloudViewModel;
 use crate::context_chips::prompt::Prompt;
 use crate::editor::Event;
 use crate::gpu_state::GPUState;
+use crate::menu::MenuAction;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::keys::NotebookKeybindings;
 use crate::notebooks::notebook::NotebookView;
@@ -55,10 +58,13 @@ use crate::pricing::PricingInfoModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::remote_server::codebase_index_model::RemoteCodebaseIndexModel;
 use crate::resource_center::Tip;
+use crate::search::files::model::FileSearchModel;
 use crate::server::cloud_objects::listener::Listener;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::experiments::ServerExperiments;
 use crate::server::server_api::ServerApiProvider;
+use crate::server::server_api::team::{MockTeamClient, TeamClient};
+use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings::PrivacySettings;
@@ -71,7 +77,6 @@ use crate::tab_configs::tab_config::{TabConfigPaneNode, TabConfigPaneType};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::history::History;
 use crate::terminal::keys::TerminalKeybindings;
-use crate::terminal::local_tty::spawner::PtySpawner;
 use crate::terminal::shared_session::{
     SharedSessionScrollbackType, SharedSessionSource, SharedSessionStatus,
 };
@@ -91,6 +96,10 @@ use crate::{
     AgentNotificationsModel, GlobalResourceHandlesProvider, ObjectActions, experiments, workspace,
 };
 pub(crate) fn initialize_app(app: &mut App) {
+    initialize_app_with_team_client(app, Arc::new(MockTeamClient::new()));
+}
+
+pub(crate) fn initialize_app_with_team_client(app: &mut App, team_client: Arc<dyn TeamClient>) {
     initialize_settings_for_tests(app);
 
     // Add the necessary singleton models to the App
@@ -107,7 +116,14 @@ pub(crate) fn initialize_app(app: &mut App) {
     app.add_singleton_model(SyncQueue::mock);
     app.add_singleton_model(CloudModel::mock);
     app.add_singleton_model(CloudEnvironmentCatalog::new);
-    app.add_singleton_model(UserWorkspaces::default_mock);
+    app.add_singleton_model(|ctx| {
+        UserWorkspaces::mock(
+            team_client,
+            Arc::new(MockWorkspaceClient::new()),
+            vec![],
+            ctx,
+        )
+    });
     app.add_singleton_model(|_ctx| UserProfiles::new(Vec::new()));
     app.add_singleton_model(TeamTesterStatus::mock);
     app.add_singleton_model(TeamUpdateManager::mock);
@@ -209,13 +225,13 @@ pub(crate) fn initialize_app(app: &mut App) {
     app.add_singleton_model(DefaultTerminal::new);
     app.add_singleton_model(|_| IgnoredSuggestionsModel::new(vec![]));
     app.add_singleton_model(|_| crate::code_review::git_repo_model::GitRepoModels::new());
-    app.add_singleton_model(remote_server::manager::RemoteServerManager::new);
+    app.add_singleton_model(::remote_server::manager::RemoteServerManager::new);
     #[cfg(not(target_family = "wasm"))]
     app.add_singleton_model(RemoteCodebaseIndexModel::new);
 
     #[cfg(feature = "local_fs")]
     app.add_singleton_model(RepoMetadataModel::new);
-    app.add_singleton_model(search::files::model::FileSearchModel::new);
+    app.add_singleton_model(FileSearchModel::new);
 
     #[cfg(windows)]
     {
@@ -832,9 +848,10 @@ fn test_tools_panel_does_not_suppress_vertical_tab_bar_traffic_light_padding() {
 /// would drop the override and let the source profile's default D win.
 #[test]
 fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default() {
+    use ai::llm_id::LLMId;
     use warpui::EntityId;
 
-    use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, ModelsByFeature};
+    use crate::ai::llms::{AvailableLLMs, LLMInfo, ModelsByFeature};
     use crate::workspaces::user_workspaces::TeamlessScopeForTest;
 
     App::test((), |mut app| async move {
@@ -1222,6 +1239,114 @@ fn test_open_file_with_target_event_preserves_requested_line() {
                 }
             );
         });
+    });
+}
+
+/// Pressing the Markdown display mode shortcut should swap a Markdown file between its raw code
+/// pane and its rendered pane, and should be left unhandled by a code pane showing any other file.
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_markdown_toggle_shortcut_switches_between_raw_and_rendered_panes() {
+    use warpui::keymap::Keystroke;
+
+    use crate::code::editor_management::CodeManager;
+    use crate::code::global_buffer_model::GlobalBufferModel;
+    use crate::notebooks::file::TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING;
+    use crate::terminal::local_shell::LocalShellState;
+
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        app.add_singleton_model(|_| CodeManager::default());
+        app.add_singleton_model(|_| LocalShellState::NotLoaded);
+        app.add_singleton_model(GlobalBufferModel::new);
+        app.update(crate::code::view::init);
+        app.update(crate::notebooks::file::init);
+        let workspace = mock_workspace(&mut app);
+        let window_id = app.read(|ctx| workspace.window_id(ctx));
+        let temp_dir = TempDir::new().expect("failed to create temp dir");
+        let markdown_path = temp_dir.path().join("README.md");
+        std::fs::write(&markdown_path, "# Test\n").expect("failed to write markdown file");
+        let code_path = temp_dir.path().join("main.rs");
+        std::fs::write(&code_path, "fn main() {}\n").expect("failed to write code file");
+        let keystroke = Keystroke::parse(TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING).unwrap();
+
+        let open_in_code_editor = |app: &mut App, path: &std::path::Path| {
+            workspace.update(app, |workspace, ctx| {
+                let pane_group = workspace.active_tab_pane_group().clone();
+                workspace.handle_file_tree_event(
+                    pane_group,
+                    &crate::pane_group::Event::OpenFileWithTarget {
+                        path: path.to_path_buf(),
+                        target: FileTarget::CodeEditor(EditorLayout::SplitPane),
+                        line_col: None,
+                    },
+                    ctx,
+                );
+            });
+        };
+        // The ids of the views backing the code panes and rendered file panes, respectively.
+        let pane_view_ids = |app: &App| {
+            workspace.read(app, |workspace, ctx| {
+                let pane_group = workspace.active_tab_pane_group().as_ref(ctx);
+                (
+                    pane_group
+                        .code_panes(ctx)
+                        .map(|(_, view)| view.id())
+                        .collect_vec(),
+                    pane_group
+                        .file_notebook_panes(ctx)
+                        .map(|(_, view)| view.id())
+                        .collect_vec(),
+                )
+            })
+        };
+
+        // Sends the keystroke the way a real key press is routed: through the focused view and its
+        // ancestors, so a binding on the focused editor would take precedence over the pane's.
+        // Returns whether it was handled, after checking that focus is on a view inside `pane`.
+        let press_shortcut_in_focused_child_of = |app: &mut App, pane: EntityId| {
+            let responder_chain = app.read(|ctx| {
+                let focused = ctx
+                    .focused_view_id(window_id)
+                    .expect("a view should be focused");
+                ctx.view_ancestors(window_id, focused)
+            });
+            assert!(
+                responder_chain.contains(&pane) && responder_chain.last() != Some(&pane),
+                "focus should be on a child of the pane"
+            );
+            app.dispatch_keystroke(window_id, &responder_chain, &keystroke, false)
+                .unwrap()
+        };
+
+        open_in_code_editor(&mut app, &markdown_path);
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (1, 0));
+
+        // Raw -> rendered.
+        assert!(press_shortcut_in_focused_child_of(&mut app, code_views[0]));
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (0, 1));
+
+        // Rendered -> raw.
+        assert!(press_shortcut_in_focused_child_of(&mut app, file_views[0]));
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (1, 0));
+
+        // A code pane showing a file with no rendered view leaves the keystroke unhandled.
+        open_in_code_editor(&mut app, &code_path);
+        let (all_code_views, _) = pane_view_ids(&app);
+        let non_markdown_views = all_code_views
+            .into_iter()
+            .filter(|id| !code_views.contains(id))
+            .collect_vec();
+        assert_eq!(non_markdown_views.len(), 1);
+        assert!(!press_shortcut_in_focused_child_of(
+            &mut app,
+            non_markdown_views[0]
+        ));
+        let (code_views, file_views) = pane_view_ids(&app);
+        assert_eq!((code_views.len(), file_views.len()), (2, 0));
     });
 }
 
@@ -2426,6 +2551,164 @@ fn test_close_other_tabs_confirmation_dialog() {
             );
             assert_eq!(workspace.tab_count(), 1);
             assert_eq!(workspace.get_pane_group_view(0).unwrap().id(), last_tab_id);
+        });
+    });
+}
+
+#[test]
+fn test_save_current_tab_as_new_config_ignores_stale_tab_index() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let workspace = mock_workspace(&mut app);
+
+        workspace.update(&mut app, |workspace, ctx| {
+            for _ in 1..6 {
+                workspace.add_terminal_tab(false, ctx);
+            }
+
+            workspace.close_other_tabs(5, true, ctx);
+            workspace.handle_action(&WorkspaceAction::SaveCurrentTabAsNewConfig(5), ctx);
+
+            assert_eq!(workspace.tab_count(), 1);
+        });
+    });
+}
+
+#[test]
+fn test_closing_tab_context_menu_restores_active_tab_focus() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let workspace = mock_workspace(&mut app);
+        let (window_id, menu) = workspace.update(&mut app, |workspace, ctx| {
+            workspace.toggle_tab_right_click_menu(
+                0,
+                TabContextMenuAnchor::Pointer(Vector2F::zero()),
+                ctx,
+            );
+            (ctx.window_id(), workspace.tab_right_click_menu.clone())
+        });
+        assert_eq!(app.focused_view_id(window_id), Some(menu.id()));
+
+        menu.update(&mut app, |menu, ctx| {
+            menu.handle_action(&MenuAction::Close(false), ctx);
+        });
+        workspace.update(&mut app, |workspace, ctx| {
+            assert!(workspace.show_tab_right_click_menu.is_none());
+            assert!(
+                workspace
+                    .active_tab_pane_group()
+                    .is_self_or_child_focused(ctx)
+            );
+        });
+    });
+}
+
+#[test]
+fn test_selecting_rename_from_tab_context_menu_preserves_editor_focus() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let workspace = mock_workspace(&mut app);
+        let menu = workspace.update(&mut app, |workspace, ctx| {
+            workspace.toggle_tab_right_click_menu(
+                0,
+                TabContextMenuAnchor::Pointer(Vector2F::zero()),
+                ctx,
+            );
+            workspace.tab_right_click_menu.clone()
+        });
+
+        menu.update(&mut app, |menu, ctx| {
+            assert!(menu.set_selected_by_name("Rename tab", ctx));
+            menu.handle_action(&MenuAction::Enter, ctx);
+        });
+
+        workspace.read(&app, |workspace, ctx| {
+            assert!(workspace.show_tab_right_click_menu.is_none());
+            assert_eq!(
+                workspace.current_workspace_state.tab_being_renamed(),
+                Some(0)
+            );
+            assert!(workspace.tab_rename_editor.is_focused(ctx));
+        });
+    });
+}
+
+#[test]
+fn test_selecting_rename_from_pane_context_menu_preserves_editor_focus() {
+    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let workspace = mock_workspace(&mut app);
+        let (menu, locator) = workspace.update(&mut app, |workspace, ctx| {
+            let pane_group = workspace.active_tab_pane_group();
+            let locator = PaneViewLocator {
+                pane_group_id: pane_group.id(),
+                pane_id: pane_group.as_ref(ctx).pane_id_from_index(0).unwrap(),
+            };
+            workspace.toggle_vertical_tabs_pane_context_menu(
+                0,
+                VerticalTabsPaneContextMenuTarget::ClickedPane(locator),
+                Vector2F::zero(),
+                ctx,
+            );
+            (workspace.tab_right_click_menu.clone(), locator)
+        });
+
+        menu.update(&mut app, |menu, ctx| {
+            assert!(menu.set_selected_by_name("Rename pane", ctx));
+            menu.handle_action(&MenuAction::Enter, ctx);
+        });
+
+        workspace.read(&app, |workspace, ctx| {
+            assert!(workspace.show_tab_right_click_menu.is_none());
+            assert_eq!(
+                workspace.current_workspace_state.pane_being_renamed(),
+                Some(locator)
+            );
+            assert!(workspace.pane_rename_editor.is_focused(ctx));
+        });
+    });
+}
+
+#[test]
+fn test_selecting_rename_from_tab_group_context_menu_preserves_editor_focus() {
+    let _grouped_tabs_guard = FeatureFlag::GroupedTabs.override_enabled(true);
+
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        let workspace = mock_workspace(&mut app);
+        let menu = workspace.update(&mut app, |workspace, ctx| {
+            let group = TabGroup::new();
+            let group_id = group.id;
+            workspace.tab_groups.insert(group_id, group);
+            workspace.tabs[0].group_id = Some(group_id);
+            workspace.toggle_tab_group_right_click_menu(
+                group_id,
+                TabContextMenuAnchor::Pointer(Vector2F::zero()),
+                ctx,
+            );
+            workspace.tab_right_click_menu.clone()
+        });
+
+        menu.update(&mut app, |menu, ctx| {
+            assert!(menu.set_selected_by_name("Rename", ctx));
+            menu.handle_action(&MenuAction::Enter, ctx);
+        });
+
+        workspace.read(&app, |workspace, ctx| {
+            assert!(workspace.show_tab_group_right_click_menu.is_none());
+            assert!(
+                workspace
+                    .current_workspace_state
+                    .is_any_tab_group_being_renamed()
+            );
+            assert!(workspace.tab_group_rename_editor.is_focused(ctx));
         });
     });
 }
@@ -4504,8 +4787,8 @@ fn test_new_tab_group_from_tab_in_group_anchors_after_group() {
             let group = TabGroup::new();
             let existing_group_id = group.id;
             workspace.tab_groups.insert(existing_group_id, group);
-            for index in 0..3 {
-                workspace.tabs[index].group_id = Some(existing_group_id);
+            for tab in workspace.tabs.iter_mut().take(3) {
+                tab.group_id = Some(existing_group_id);
             }
 
             let id0 = workspace.tabs[0].pane_group.id();
@@ -4561,8 +4844,8 @@ fn test_new_tab_group_from_selected_tabs_in_group_anchors_after_group() {
             let group = TabGroup::new();
             let existing_group_id = group.id;
             workspace.tab_groups.insert(existing_group_id, group);
-            for index in 0..3 {
-                workspace.tabs[index].group_id = Some(existing_group_id);
+            for tab in workspace.tabs.iter_mut().take(3) {
+                tab.group_id = Some(existing_group_id);
             }
 
             let id0 = workspace.tabs[0].pane_group.id();
@@ -5216,8 +5499,13 @@ fn test_tools_panel_warp_drive_toggle_updates_available_views() {
 
 #[cfg(target_family = "wasm")]
 mod simplified_wasm_tab_bar {
+    use ai_types::AmbientAgentTaskId;
     use chrono::Utc;
+    use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+    use cloud_objects::ids::ServerId;
+    use persistence::model::ConversationUsageMetadata;
     use uuid::Uuid;
+    use warp_server_auth::user::TEST_USER_UID;
     use warpui::{AppContext, View, ViewContext};
 
     use super::*;
@@ -5226,14 +5514,9 @@ mod simplified_wasm_tab_bar {
         AIAgentHarness, AIConversation, ServerAIConversationMetadata,
     };
     use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-    use crate::ai::ambient_agents::{
-        AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-    };
+    use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
     use crate::ai::blocklist::history_model::CloudConversationData;
-    use crate::auth::user::TEST_USER_UID;
     use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
-    use crate::persistence::model::ConversationUsageMetadata;
-    use crate::server::ids::ServerId;
 
     fn mock_workspace_from_cloud_conversation(app: &mut App) -> ViewHandle<Workspace> {
         let global_resource_handles = GlobalResourceHandles::mock(app);
@@ -5324,7 +5607,6 @@ mod simplified_wasm_tab_bar {
                 context_window_usage: 0.0,
                 credits_spent: 0.0,
                 platform_credits_spent: 0.0,
-                total_provider_cost_in_cents: None,
                 credits_spent_for_last_block: None,
                 charged_usage_for_last_block: None,
                 total_charged_usage: None,

@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::object_actions::{ActionType, ObjectActionHistory};
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
 use crate::scalars::Time;
-use crate::schema;
 
 /*
 mutation RecordObjectAction($input: RecordObjectActionInput!, $requestContext: RequestContext!) {

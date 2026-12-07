@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use ::settings::Setting as _;
 use warp::settings::{AISettings, TuiVoiceSettings};
 pub(crate) use warp::tui_export::VoiceInputLifecycleState as TuiVoiceInputState;
 use warp::tui_export::{
@@ -9,7 +10,6 @@ use warp::tui_export::{
     TeamContextResolver, TelemetryEvent, TranscribeError, UserWorkspaces, VoiceInput,
     VoiceInputToggledFrom, VoiceSessionResult, VoiceTranscriber,
 };
-use warp_core::settings::Setting as _;
 use warp_errors::report_error;
 use warpui::event::KeyState;
 use warpui_core::r#async::SpawnedFutureHandle;
@@ -161,7 +161,7 @@ impl TuiVoiceInputModel {
         self.hold_key = source.hold_key();
         self.animation_clock = AnimationClock::starting_at(Duration::ZERO);
         self.set_state(TuiVoiceInputState::Listening, ctx);
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             TelemetryEvent::VoiceInputUsed {
                 action: "start".to_owned(),
                 session_duration_ms: None,
@@ -288,7 +288,7 @@ impl TuiVoiceInputModel {
                 wav_base64,
                 session_duration_ms,
             } => {
-                warp::send_telemetry_from_ctx!(
+                warp_core::send_telemetry_from_ctx!(
                     TelemetryEvent::VoiceInputUsed {
                         action: "stop".to_owned(),
                         session_duration_ms: Some(session_duration_ms),
@@ -302,7 +302,7 @@ impl TuiVoiceInputModel {
             VoiceSessionResult::Aborted {
                 session_duration_ms,
             } => {
-                warp::send_telemetry_from_ctx!(
+                warp_core::send_telemetry_from_ctx!(
                     TelemetryEvent::VoiceInputUsed {
                         action: "cancel".to_owned(),
                         session_duration_ms,

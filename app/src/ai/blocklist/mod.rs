@@ -5,11 +5,12 @@ pub mod block;
 mod child_agent_launch;
 pub mod code_block;
 mod context_model;
-mod controller;
+pub(crate) mod controller;
 pub(crate) mod conversation_selection;
 pub(crate) mod diff_storage;
 pub(crate) mod diff_types;
 pub(crate) mod handoff;
+pub(crate) mod hooks;
 
 pub(crate) mod local_agent_task_sync_model;
 pub(crate) mod orchestration_child_tracker;
@@ -41,18 +42,17 @@ pub(crate) mod view_util;
 // Consumed by `tui_export` for the `warp_tui` frontend.
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use action_model::AIActionStatus;
-pub(crate) use action_model::recording_controller::RecordingController;
+pub(crate) use action_model::recording_controller::{RecordingController, video_recording_enabled};
 #[cfg(not(target_family = "wasm"))]
-pub(crate) use action_model::recording_finalize::{
-    FinalizeReason, finalize_recording_for_conversation,
-};
+pub(crate) use action_model::recording_finalize::finalize_recording_for_conversation;
 // Consumed by `tui_export` for the `warp_tui` frontend.
 #[cfg(feature = "tui")]
 pub use action_model::{
     AskUserQuestionExecutor, NewConversationDecision, RequestFileEditsExecutor,
 };
 pub use action_model::{
-    BlocklistAIActionEvent, BlocklistAIActionModel, ShellCommandExecutor, ShellCommandExecutorEvent,
+    BlocklistAIActionEvent, BlocklistAIActionModel, ShellCommandExecutor,
+    ShellCommandExecutorEvent, ShellRecoveryResult,
 };
 #[cfg_attr(target_family = "wasm", allow(unused_imports))]
 pub(crate) use action_model::{
@@ -94,6 +94,10 @@ pub use context_model::{
     PendingFile,
 };
 pub use controller::BlocklistAIController;
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
+pub(in crate::ai) use controller::external_harness::ExternalHarnessPrompt;
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
+pub(crate) use controller::external_harness::{ExternalHarnessCancel, ExternalHarnessTurn};
 pub use controller::input_context::{
     BLOCK_CONTEXT_ATTACHMENT_REGEX, DIFF_HUNK_ATTACHMENT_REGEX, DRIVE_OBJECT_ATTACHMENT_REGEX,
 };
@@ -101,7 +105,8 @@ pub use controller::input_context::{
 pub(crate) use controller::response_stream::ResponseStream;
 pub(crate) use controller::response_stream::ResponseStreamId;
 pub(crate) use controller::{
-    BlocklistAIControllerEvent, ClientIdentifiers, SessionContext, SlashCommandRequest,
+    BlocklistAIControllerEvent, CancellationRoute, ClientIdentifiers, SessionContext,
+    SlashCommandRequest,
 };
 pub(crate) use conversation_selection::{
     ConversationSelection, ConversationSelectionEvent, ConversationSelectionHandle,
@@ -116,9 +121,7 @@ pub(crate) use history_model::{
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use input_mode_policy::{InputModePolicy, InputModePolicyHandle, PolicyConfigUpdate};
 pub(crate) use input_model::BlocklistAIInputEvent;
-pub use input_model::{
-    BlocklistAIInputModel, InputConfig, InputType, InputTypeAutoDetectionSource,
-};
+pub use input_model::{BlocklistAIInputModel, InputConfig, InputTypeAutoDetectionSource};
 pub(crate) use passive_suggestions::{
     LegacyPassiveSuggestionsEvent, LegacyPassiveSuggestionsModel, MaaPassiveSuggestionsEvent,
     MaaPassiveSuggestionsModel, PassiveSuggestionsModels,
@@ -126,13 +129,19 @@ pub(crate) use passive_suggestions::{
 #[cfg(test)]
 pub(crate) use permissions::is_agent_mode_autonomy_allowed;
 pub use permissions::{BlocklistAIPermissions, CommandExecutionPermissionAllowedReason};
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
+pub(crate) use permissions::{
+    CommandExecutionPermission, CommandExecutionPermissionDeniedReason, FileWritePermission,
+    FileWritePermissionDeniedReason,
+};
 #[cfg_attr(target_family = "wasm", allow(unused))]
 pub(crate) use persistence::PersistedAIInputType;
 #[cfg_attr(target_family = "wasm", allow(unused))]
 pub use persistence::maybe_build_ai_query_upsert_event;
 pub(crate) use persistence::{PersistedAIInput, SerializedBlockListItem};
 pub(crate) use queued_query::{
-    AutofireAction, QueuedQuery, QueuedQueryId, QueuedQueryOrigin, is_lrc_auto_queue_active,
+    AutofireAction, QueuedPromptDeliveryMode, QueuedQuery, QueuedQueryId, QueuedQueryOrigin,
+    is_lrc_auto_queue_active, is_prompt_steering_enabled,
 };
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use queued_query::{QueuedQueryEvent, QueuedQueryModel};

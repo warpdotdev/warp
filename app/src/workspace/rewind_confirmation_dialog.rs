@@ -1,5 +1,8 @@
+use ai_types::AIConversationId;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -17,10 +20,7 @@ use warpui::{
 };
 
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::appearance::Appearance;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;

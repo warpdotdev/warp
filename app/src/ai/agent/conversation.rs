@@ -2,40 +2,51 @@ use std::collections::{HashMap, HashSet};
 
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::document::AIDocumentId;
-use ai::skills::SkillPathOrigin;
+use ai::skills::{SkillDescriptor, SkillPathOrigin};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
+use cloud_object_models::{NotebookId, UserProfileWithUID};
+use cloud_objects::ids::ServerId;
+use indexmap::IndexMap;
 use itertools::Itertools as _;
+use persistence::model::{
+    AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
+    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
+};
 use vec1::{Size0Error, Vec1};
 use warp_cli::agent::Harness;
 use warp_core::command::ExitCode;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::response_event::stream_finished;
 use warp_multi_agent_api::response_event::stream_finished::TokenUsage;
 use warp_multi_agent_api::{self as api};
+use warp_terminal::model::BlockId;
 use warpui::color::ColorU;
 use warpui::{AppContext, EntityId, ModelContext, SingletonEntity};
 
 use super::api::ServerConversationToken;
+pub use super::conversation_driver::ConversationDriver;
 use super::task::helper::*;
 use super::task::transaction::{SavedTask, Transaction};
 use super::task::{
-    ExtractMessagesError, Task, TaskId, TaskMessageContext, UpdateTaskError,
-    UpgradeOptimisticTaskError, derive_todo_lists_from_root_task,
+    ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError, UpgradeOptimisticTaskError,
+    derive_todo_lists_from_root_task,
 };
 use super::task_store::TaskStore;
 use super::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentContext,
-    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
-    AIAgentTodo, AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo,
-    RenderableAIError, RequestCost, ServerOutputId, Shared, StartRecordingResult,
-    StopRecordingResult, SuggestedLoggingId, Suggestions,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentContext, AIAgentExchange,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, AIAgentTodo,
+    AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo, RenderableAIError,
+    RequestCost, ServerOutputId, Shared, StartRecordingResult, StopRecordingResult,
+    SuggestedLoggingId, Suggestions,
 };
 use crate::ai::agent::api::convert_conversation::{
     ConvertToExchanges, compute_time_to_first_token_ms_from_messages,
@@ -46,35 +57,28 @@ use crate::ai::agent::icons::{
     failed_icon, gray_stop_icon, in_progress_icon, succeeded_icon, yellow_stop_icon,
 };
 use crate::ai::agent::linearization::compute_task_depths;
+use crate::ai::agent::request_metadata::{
+    InferenceUsageType, LegacyCharges, RequestMetadataRecord, RequestModelCharge,
+    RequestPlatformCharge, TurnPanelData,
+};
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
     AIAgentOutputMessage, AIAgentOutputMessageType, AIIdentifiers, CancellationOutcome,
     CancellationReason, MessageToAIAgentOutputMessageError, SummarizationType,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, ConversationStatusUpdate, RequestInput, ResponseStreamId,
     SerializedBlockListItem,
 };
 use crate::ai::llms::LLMPreferences;
-use crate::ai::skills::SkillDescriptor;
 use crate::code_review::CodeReviewTelemetryEvent;
-use crate::notebooks::NotebookId;
 use crate::persistence::ModelEvent;
-use crate::persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
-    ModelTokenUsage, PersistedAutoexecuteMode, ToolUsageMetadata,
-};
-use crate::server::ids::ServerId;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::model::block::{
-    AgentInteractionMetadata, AgentViewVisibility, BlockId, SerializedAIMetadata, SerializedBlock,
+    AgentInteractionMetadata, AgentViewVisibility, SerializedAIMetadata, SerializedBlock,
 };
-use crate::ui_components::icons::Icon;
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
-
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -218,10 +222,10 @@ pub struct ConversationUsageTotals {
     /// shows as "Credits spent (total)" and the conversation details panel
     /// shows as "Credits used".
     pub credits_spent: f32,
-    /// Total provider cost across all models, in US cents. `None` means the
-    /// server did not provide a historical baseline; it must not be rendered
-    /// as `$0.00` or as an incremental-only total.
-    pub cost_in_cents: Option<f32>,
+    /// The server's cumulative snapshot of what the customer was billed, in US
+    /// cents. `None` means the server did not establish one; it must not be
+    /// rendered as `$0.00`.
+    pub billed_cost_in_cents: Option<f32>,
     /// Whether the conversation has reported any usage. Derived from the
     /// contents of the usage metadata (not its mere presence), so a restored
     /// conversation that never ran a request keeps the footer entry hidden,
@@ -237,12 +241,13 @@ pub struct ConversationUsageTotals {
 }
 
 impl ConversationUsageTotals {
-    /// Returns the summed total of the tracked usage
-    /// if not available, falls back to the legacy provider total
+    /// Cost billed to the customer so far, in US cents: the summed per-turn charges when the
+    /// server streamed them, otherwise the GraphQL billed total. `None` when neither is known;
+    /// the provider cost is never a substitute.
     pub fn total_cost_in_cents(&self) -> Option<f32> {
         self.charged_usage
             .map(|usage| usage.total_cost_in_cents())
-            .or(self.cost_in_cents)
+            .or(self.billed_cost_in_cents)
     }
 }
 
@@ -252,12 +257,12 @@ impl ConversationUsageTotals {
 /// metadata blob, and a restored conversation that never ran a request must
 /// keep the footer's usage entry hidden.
 fn usage_metadata_indicates_usage(metadata: &ConversationUsageMetadata) -> bool {
-    // A present provider cost counts even at 0.0: the server only records a
+    // A present billed cost counts even at 0.0: the server only records a
     // cost once a turn has completed accounting, so `Some(0.0)` is a known
     // zero baseline (rendered as $0.00), unlike `None` (unknown).
     metadata.credits_spent != 0.0
         || metadata.platform_credits_spent != 0.0
-        || metadata.total_provider_cost_in_cents.is_some()
+        || metadata.total_billed_cost_in_cents.is_some()
         || !metadata.token_usage.is_empty()
         || metadata.context_window_usage != 0.0
         || metadata.was_summarized
@@ -305,9 +310,7 @@ pub struct AIConversation {
     /// Unique ID for this conversation.
     id: AIConversationId,
 
-    /// Whether this conversation is being shared from a different warp instance
-    /// (i.e. is not a local conversation).
-    is_viewing_shared_session: bool,
+    driver: ConversationDriver,
     task_store: TaskStore,
     optimistic_cli_subagent_subtask_id: Option<TaskId>,
 
@@ -388,10 +391,6 @@ pub struct AIConversation {
 
     total_request_cost: RequestCost,
     total_token_usage_by_model: HashMap<String, TokenUsage>,
-    /// Server-authoritative cumulative provider cost in US cents. New
-    /// conversations start at a known zero; restored legacy conversations can
-    /// remain `None` until a server snapshot is available.
-    total_provider_cost_in_cents: Option<f32>,
     /// True once hydrated usage metadata shows evidence of usage (see
     /// [`usage_metadata_indicates_usage`]) or a live response reports usage
     /// (even when its numeric totals are zero).
@@ -403,15 +402,9 @@ pub struct AIConversation {
     /// Artifacts created during this conversation (plans, PRs, etc.).
     artifacts: Vec<Artifact>,
 
-    /// Whether the AIConversation is being used as a vehicle for a CLI conversation, that
-    /// doesn't have a full internal representation but uses an AIConversationId to render
-    /// in the agent view.
-    is_cli_agent_transcript: bool,
-
     // TODO(advait): Group child-agent-only fields (parent_agent_id,
     // agent_name, orchestration_harness_type, parent_conversation_id,
-    // is_remote_child, pinned) into a ChildAgentState sub-struct. See
-    // PR #10777 review.
+    // pinned) into a ChildAgentState sub-struct. See PR #10777 review.
     /// Server-side identifier of the parent agent that spawned this child, if any.
     /// For current orchestration, this holds the parent's `run_id`. Persisted as
     /// `parent_agent_id` for serde compatibility with older conversation data.
@@ -422,11 +415,6 @@ pub struct AIConversation {
     orchestration_harness_type: Option<String>,
     /// The local conversation ID of the parent that spawned this child, if any.
     parent_conversation_id: Option<AIConversationId>,
-    /// True when this conversation is a placeholder for a child agent executing
-    /// on a remote worker. The parent's client does not drive execution for
-    /// these conversations — the remote worker's own client handles status
-    /// reporting.
-    is_remote_child: bool,
 
     /// The last event sequence number observed from the v2 orchestration
     /// event log. Used on restore to resume event delivery without
@@ -442,10 +430,31 @@ pub struct AIConversation {
     /// orchestration pill bar. Persisted via `AgentConversationData.pinned`.
     pinned: bool,
 
+    /// Server-side last-update time of the remote run a remote-child conversation stands in
+    /// for. Lets a placeholder with no exchanges sort by recency alongside hydrated siblings.
+    remote_run_updated_at: Option<DateTime<Local>>,
+
     /// How this conversation's status synchronizes to the server task row. Not persisted: it
     /// only matters for the live process that bootstrapped the conversation, and a restored
     /// conversation resumes ordinary synchronization.
     task_sync_mode: TaskSyncMode,
+    local_child_restoration_status: Option<LocalChildRestorationStatus>,
+    local_subtree_startup_pending: bool,
+
+    /// Whether the user chose Warp-funded inference for this conversation after a ChatGPT
+    /// token-sharing failure. Sticky for the rest of the conversation and inherited by forks.
+    use_warp_credits_instead_of_chatgpt: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalChildRestorationStatus {
+    /// Waits for a message or pane open; history is not fetched in the background.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    Pending,
+    Restoring,
+    /// History is installed; local-subtree startup may still block execution.
+    Restored,
+    Error,
 }
 
 pub(crate) fn artifact_from_fork_proto(
@@ -464,14 +473,22 @@ pub(crate) fn artifact_from_fork_proto(
 
 impl AIConversation {
     pub fn new(is_viewing_shared_session: bool, is_cli_agent_transcript: bool) -> Self {
+        let driver = match (is_viewing_shared_session, is_cli_agent_transcript) {
+            (true, _) => ConversationDriver::SharedSessionViewer,
+            (false, true) => ConversationDriver::CliAgentTranscript,
+            (false, false) => ConversationDriver::Native,
+        };
+        Self::with_driver(driver)
+    }
+
+    pub fn with_driver(driver: ConversationDriver) -> Self {
         let root_task = Task::new_optimistic_root();
         Self {
             id: AIConversationId::new(),
             task_store: TaskStore::with_root_task(root_task),
             optimistic_cli_subagent_subtask_id: None,
             code_review: None,
-            is_viewing_shared_session,
-            is_cli_agent_transcript,
+            driver,
             todo_lists: vec![],
             status: ConversationStatus::InProgress,
             status_error: None,
@@ -490,7 +507,6 @@ impl AIConversation {
             dismissed_suggestion_ids: Default::default(),
             total_request_cost: RequestCost::new(0.),
             total_token_usage_by_model: Default::default(),
-            total_provider_cost_in_cents: Some(0.),
             has_usage_metadata: false,
             fallback_display_title: None,
             artifacts: Vec::new(),
@@ -498,11 +514,14 @@ impl AIConversation {
             agent_name: None,
             orchestration_harness_type: None,
             parent_conversation_id: None,
-            is_remote_child: false,
             last_event_sequence: None,
             orchestration_configs: HashMap::new(),
             pinned: false,
+            remote_run_updated_at: None,
             task_sync_mode: TaskSyncMode::default(),
+            local_child_restoration_status: None,
+            local_subtree_startup_pending: false,
+            use_warp_credits_instead_of_chatgpt: false,
         }
     }
 
@@ -639,6 +658,7 @@ impl AIConversation {
             autoexecute_override,
             last_event_sequence,
             pinned,
+            use_warp_credits_instead_of_chatgpt,
         ) = if let Some(data) = conversation_data {
             let server_conversation_token = data
                 .server_conversation_token
@@ -695,6 +715,7 @@ impl AIConversation {
                 autoexecute_override,
                 data.last_event_sequence,
                 data.pinned,
+                data.use_warp_credits_instead_of_chatgpt,
             )
         } else {
             (
@@ -713,14 +734,18 @@ impl AIConversation {
                 AIConversationAutoexecuteMode::default(),
                 None,
                 false,
+                false,
             )
         };
-        let total_provider_cost_in_cents = conversation_usage_metadata.total_provider_cost_in_cents;
+        let driver = if is_remote_child {
+            ConversationDriver::RemoteChild
+        } else {
+            ConversationDriver::Native
+        };
 
         Ok(Self {
             id,
-            is_viewing_shared_session: false,
-            is_cli_agent_transcript: false,
+            driver,
             task_store,
             status,
             status_error: None,
@@ -742,7 +767,6 @@ impl AIConversation {
             dismissed_suggestion_ids: Default::default(),
             total_request_cost: RequestCost::new(0.),
             total_token_usage_by_model: Default::default(),
-            total_provider_cost_in_cents,
             has_usage_metadata,
             optimistic_cli_subagent_subtask_id: None,
             fallback_display_title: None,
@@ -751,16 +775,57 @@ impl AIConversation {
             agent_name,
             orchestration_harness_type,
             parent_conversation_id,
-            is_remote_child,
             last_event_sequence,
             orchestration_configs: HashMap::new(),
             pinned,
+            remote_run_updated_at: None,
             task_sync_mode: TaskSyncMode::default(),
+            local_child_restoration_status: None,
+            use_warp_credits_instead_of_chatgpt,
+            local_subtree_startup_pending: false,
         })
     }
 
     pub fn id(&self) -> AIConversationId {
         self.id
+    }
+
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn new_local_child_for_restoration(id: AIConversationId) -> Self {
+        let mut conversation = Self::new(false, false);
+        conversation.id = id;
+        conversation.status = ConversationStatus::Success;
+        conversation.autoexecute_override = AIConversationAutoexecuteMode::RunToCompletion;
+        conversation.local_child_restoration_status = Some(LocalChildRestorationStatus::Pending);
+        conversation.local_subtree_startup_pending = true;
+        conversation
+    }
+
+    pub(crate) fn local_child_restoration_status(&self) -> Option<LocalChildRestorationStatus> {
+        self.local_child_restoration_status
+    }
+
+    pub(crate) fn set_local_child_restoration_status(
+        &mut self,
+        state: LocalChildRestorationStatus,
+    ) {
+        self.local_child_restoration_status = Some(state);
+    }
+
+    pub(crate) fn is_local_child_execution_ready(&self) -> bool {
+        !self.local_subtree_startup_pending
+            && self
+                .local_child_restoration_status
+                .is_none_or(|state| state == LocalChildRestorationStatus::Restored)
+    }
+
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn release_local_subtree_startup(&mut self) {
+        self.local_subtree_startup_pending = false;
+    }
+
+    pub(crate) fn preserve_local_subtree_startup(&mut self, current: &Self) {
+        self.local_subtree_startup_pending = current.local_subtree_startup_pending;
     }
 
     /// Assigns fresh exchange IDs to all exchanges in this conversation.
@@ -775,16 +840,36 @@ impl AIConversation {
         self.task_store.rebuild_exchange_index();
     }
 
+    pub fn driver(&self) -> ConversationDriver {
+        self.driver
+    }
+
+    pub fn set_driver(&mut self, driver: ConversationDriver) {
+        self.driver = driver;
+    }
+
+    /// Whether the conversation is a [`ConversationDriver::SharedSessionViewer`]. Prefer asking
+    /// [`ConversationDriver`] the behavioural question at hand (`owns_turn_lifecycle`,
+    /// `reconstructs_inputs_from_messages`, `is_read_only_ui`, ...) instead.
     pub fn is_viewing_shared_session(&self) -> bool {
-        self.is_viewing_shared_session
+        matches!(self.driver, ConversationDriver::SharedSessionViewer)
     }
 
+    /// Switches the driver to [`ConversationDriver::SharedSessionViewer`], or back to
+    /// [`ConversationDriver::Native`] when `false` and the conversation was a viewer. Prefer
+    /// [`Self::set_driver`].
     pub fn set_is_viewing_shared_session(&mut self, is_viewing_shared_session: bool) {
-        self.is_viewing_shared_session = is_viewing_shared_session;
+        if is_viewing_shared_session {
+            self.driver = ConversationDriver::SharedSessionViewer;
+        } else if self.is_viewing_shared_session() {
+            self.driver = ConversationDriver::Native;
+        }
     }
 
+    /// Whether the conversation is a [`ConversationDriver::CliAgentTranscript`]. Prefer
+    /// [`ConversationDriver::is_read_only_ui`] where that is the question being asked.
     pub fn is_cli_agent_transcript(&self) -> bool {
-        self.is_cli_agent_transcript
+        matches!(self.driver, ConversationDriver::CliAgentTranscript)
     }
 
     pub fn was_summarized(&self) -> bool {
@@ -846,14 +931,12 @@ impl AIConversation {
         self.conversation_usage_metadata.platform_credits_spent = 0.0;
     }
 
-    /// Test-only helper that sets (or clears) the conversation's dollar-cost
+    /// Test-only helper that sets (or clears) the conversation's billed-cost
     /// baseline directly, mirroring what `set_server_metadata` would derive
     /// from a real snapshot, without wiring up a full snapshot.
     #[cfg(test)]
-    pub(crate) fn set_cost_in_cents_for_test(&mut self, cost_in_cents: Option<f32>) {
-        self.total_provider_cost_in_cents = cost_in_cents;
-        self.conversation_usage_metadata
-            .total_provider_cost_in_cents = cost_in_cents;
+    pub(crate) fn set_billed_cost_in_cents_for_test(&mut self, cost_in_cents: Option<f32>) {
+        self.conversation_usage_metadata.total_billed_cost_in_cents = cost_in_cents;
     }
 
     /// Test-only helper that sets (or clears) the conversation's cumulative
@@ -875,6 +958,13 @@ impl AIConversation {
     ) {
         self.conversation_usage_metadata
             .charged_usage_for_last_block = charged_usage;
+    }
+
+    /// Test-only helper to set credits directly without generating a full `StreamFinished` event.
+    #[cfg(test)]
+    pub(crate) fn set_credits_spent_for_last_block_for_test(&mut self, credits: f32) {
+        self.conversation_usage_metadata
+            .credits_spent_for_last_block = Some(credits);
     }
 
     /// Test-only helper that simulates the root-task upgrade performed by the
@@ -1231,14 +1321,14 @@ impl AIConversation {
         // relative to live per-request cost accounting, so a snapshot may
         // only seed or advance the displayed total — never regress it or
         // re-add costs the client already counted.
-        if let Some(total_provider_cost_in_cents) = metadata.usage.total_provider_cost_in_cents
+        if let Some(total_billed_cost_in_cents) = metadata.usage.total_billed_cost_in_cents
             && self
-                .total_provider_cost_in_cents
-                .is_none_or(|current| total_provider_cost_in_cents >= current)
+                .conversation_usage_metadata
+                .total_billed_cost_in_cents
+                .is_none_or(|current| total_billed_cost_in_cents >= current)
         {
-            self.total_provider_cost_in_cents = Some(total_provider_cost_in_cents);
-            self.conversation_usage_metadata
-                .total_provider_cost_in_cents = Some(total_provider_cost_in_cents);
+            self.conversation_usage_metadata.total_billed_cost_in_cents =
+                Some(total_billed_cost_in_cents);
         }
         // Usage evidence is derived from the metadata's contents (not its
         // presence) so a zero-usage conversation keeps the footer entry
@@ -1316,6 +1406,18 @@ impl AIConversation {
         self.pinned = pinned;
     }
 
+    /// Returns whether requests in this conversation must run on Warp's OpenAI key instead of
+    /// the user's ChatGPT subscription.
+    pub fn use_warp_credits_instead_of_chatgpt(&self) -> bool {
+        self.use_warp_credits_instead_of_chatgpt
+    }
+
+    /// Switches the rest of this conversation to Warp-funded inference. Callers must follow up
+    /// with `write_updated_conversation_state` to push the change to SQLite.
+    pub fn set_use_warp_credits_instead_of_chatgpt(&mut self) {
+        self.use_warp_credits_instead_of_chatgpt = true;
+    }
+
     /// Returns true if this conversation was spawned by a parent orchestrator
     /// agent — either via a local parent placeholder
     /// (`parent_conversation_id`, set in the GUI parent) or via the parent's
@@ -1325,16 +1427,24 @@ impl AIConversation {
         self.parent_conversation_id.is_some() || self.parent_agent_id.is_some()
     }
 
-    /// Returns true if this is a placeholder for a child agent executing on a
-    /// remote worker. The parent's client should not report task status for
-    /// these — the remote worker handles it.
+    /// Whether the conversation is a [`ConversationDriver::RemoteChild`]. Prefer asking
+    /// [`ConversationDriver`] the behavioural question at hand (`owns_turn_lifecycle`,
+    /// `reports_task_status`, `is_persisted_locally`, ...) instead.
     pub fn is_remote_child(&self) -> bool {
-        self.is_remote_child
+        matches!(self.driver, ConversationDriver::RemoteChild)
     }
 
-    /// Marks this conversation as a remote child placeholder.
+    /// Switches the driver to [`ConversationDriver::RemoteChild`]. Prefer [`Self::set_driver`].
     pub fn mark_as_remote_child(&mut self) {
-        self.is_remote_child = true;
+        self.driver = ConversationDriver::RemoteChild;
+    }
+
+    pub fn remote_run_updated_at(&self) -> Option<DateTime<Local>> {
+        self.remote_run_updated_at
+    }
+
+    pub fn set_remote_run_updated_at(&mut self, updated_at: DateTime<Local>) {
+        self.remote_run_updated_at = Some(updated_at);
     }
 
     /// Returns how this conversation's status synchronizes to the server task row.
@@ -1778,10 +1888,14 @@ impl AIConversation {
         self.fallback_display_title = Some(title);
     }
 
-    /// Returns the last time this conversation was modified (i.e., when the latest exchange was started).
+    /// Returns the last time this conversation was modified. For a remote child this is the
+    /// run's server-side update time, so the value doesn't change once the transcript is
+    /// loaded; otherwise it is when the latest exchange finished (or started).
     pub fn last_modified_at(&self) -> Option<DateTime<Local>> {
-        self.latest_exchange()
-            .map(|e| e.finish_time.unwrap_or(e.start_time))
+        self.remote_run_updated_at.or_else(|| {
+            self.latest_exchange()
+                .map(|e| e.finish_time.unwrap_or(e.start_time))
+        })
     }
 
     /// Returns artifacts created during this conversation.
@@ -2118,7 +2232,11 @@ impl AIConversation {
             ..
         } = request_input;
 
-        for (task_id, inputs) in input_messages.into_iter() {
+        let mut inputs_by_task: IndexMap<TaskId, Vec<AIAgentInput>> = IndexMap::new();
+        for (task_id, inputs) in input_messages {
+            inputs_by_task.entry(task_id).or_default().extend(inputs);
+        }
+        for (task_id, inputs) in inputs_by_task {
             let should_hide = inputs
                 .iter()
                 .any(|input| input.is_passive_suggestion_trigger());
@@ -2145,13 +2263,16 @@ impl AIConversation {
             let new_exchange_id = new_exchange.id;
             self.append_exchange_to_task(&task_id, new_exchange)?;
 
-            self.added_exchanges_by_response.insert(
-                stream_id.clone(),
-                Vec1::new(AddedExchange {
-                    task_id: task_id.clone(),
-                    exchange_id: new_exchange_id,
-                }),
-            );
+            let added_exchange = AddedExchange {
+                task_id: task_id.clone(),
+                exchange_id: new_exchange_id,
+            };
+            if let Some(added_exchanges) = self.added_exchanges_by_response.get_mut(&stream_id) {
+                added_exchanges.push(added_exchange);
+            } else {
+                self.added_exchanges_by_response
+                    .insert(stream_id.clone(), Vec1::new(added_exchange));
+            }
 
             if should_hide {
                 self.hidden_exchanges.insert(new_exchange_id);
@@ -2308,7 +2429,7 @@ impl AIConversation {
     pub fn update_cost_and_usage_for_request(
         &mut self,
         request_cost: Option<RequestCost>,
-        request_charges: Option<stream_finished::RequestCharges>,
+        request_charges: Option<api::RequestCharges>,
         token_usage: Vec<TokenUsage>,
         usage_metadata: Option<stream_finished::ConversationUsageMetadata>,
         was_user_initiated_request: bool,
@@ -2317,9 +2438,6 @@ impl AIConversation {
         self.has_usage_metadata |=
             request_cost.is_some() || usage_metadata.is_some() || !token_usage.is_empty();
         for usage in token_usage.into_iter() {
-            if let Some(total_provider_cost_in_cents) = self.total_provider_cost_in_cents.as_mut() {
-                *total_provider_cost_in_cents += usage.cost_in_cents;
-            }
             let entry = self
                 .total_token_usage_by_model
                 .entry(usage.model_id.clone())
@@ -2411,17 +2529,17 @@ impl AIConversation {
                 self.conversation_usage_metadata.was_summarized = usage_metadata.summarized;
             }
         }
-        self.conversation_usage_metadata
-            .total_provider_cost_in_cents = self.total_provider_cost_in_cents;
         Ok(())
     }
 
+    /// Marks the stream's exchanges as finished without updating the conversation status.
+    /// Returns `true` when the exchanges queued no actions, so the turn ended with them.
     pub fn mark_request_completed(
         &mut self,
         stream_id: &ResponseStreamId,
         terminal_surface_id: EntityId,
         ctx: &mut ModelContext<BlocklistAIHistoryModel>,
-    ) -> Result<(), UpdateConversationError> {
+    ) -> Result<bool, UpdateConversationError> {
         let Some(new_exchanges) = self.added_exchanges_by_response.get(stream_id).cloned() else {
             report_error!("No pending request info for completed request.");
             return Err(UpdateConversationError::NoPendingRequest);
@@ -2462,13 +2580,7 @@ impl AIConversation {
             });
         }
         self.write_updated_conversation_state(ctx);
-
-        if !has_new_actions {
-            // Update conversation-level status to success if the output has no actions.
-            self.update_status(ConversationStatus::Success, terminal_surface_id, ctx);
-        }
-
-        Ok(())
+        Ok(!has_new_actions)
     }
 
     pub fn mark_completed_after_successful_split(
@@ -2540,7 +2652,7 @@ impl AIConversation {
             task_id,
         } in added_exchanges.into_iter()
         {
-            let is_viewing_shared_session = self.is_viewing_shared_session;
+            let is_viewing_shared_session = self.is_viewing_shared_session();
             let task = self
                 .task_store
                 .get(&task_id)
@@ -2671,7 +2783,7 @@ impl AIConversation {
             task_id,
         } in added_exchanges.into_iter()
         {
-            let is_viewing_shared_session = self.is_viewing_shared_session;
+            let is_viewing_shared_session = self.is_viewing_shared_session();
             let task = self
                 .task_store
                 .get(&task_id)
@@ -2738,7 +2850,7 @@ impl AIConversation {
             .get(task_id)
             .ok_or(UpdateConversationError::TaskNotFound)?
             .clone();
-        let is_viewing_shared_session = self.is_viewing_shared_session;
+        let is_viewing_shared_session = self.is_viewing_shared_session();
         let exchange = self.get_exchange_to_update(exchange_id)?;
         let AIAgentOutputStatus::Streaming {
             output: Some(output),
@@ -2907,7 +3019,7 @@ impl AIConversation {
                             // sent on this client). Once we reconstruct these inputs, we will insert them
                             // to mimic the normal conversation flow. (If this is not a shared session, the
                             // exchange inputs will already be populated).
-                            self.is_viewing_shared_session,
+                            self.driver.reconstructs_inputs_from_messages(),
                         );
 
                         // Subtasks can come pre-populated with messages (for example: an advice subagent
@@ -2929,7 +3041,7 @@ impl AIConversation {
                             Vec::new()
                         };
 
-                        if self.is_viewing_shared_session {
+                        if self.is_viewing_shared_session() {
                             // shared session viewers should move the current stream's new exchange from the root to the
                             // newly created subtask so there's exactly one "new" exchange and it
                             // belongs to the subtask (mirrors sharer semantics after optimistic upgrade).
@@ -3138,7 +3250,7 @@ impl AIConversation {
                         Some(api::message::Message::ToolCallResult(tcr)) => {
                             // Shared-session viewers do not own temp directories created by
                             // conversation search subagents.
-                            if !self.is_viewing_shared_session
+                            if !self.is_viewing_shared_session()
                                 && matches!(
                                     &tcr.result,
                                     Some(api::message::tool_call_result::Result::Subagent(_))
@@ -3243,7 +3355,7 @@ impl AIConversation {
                     // sent on this client). Once we reconstruct these inputs, we will insert them
                     // to mimic the normal conversation flow. (If this is not a shared session, the
                     // exchange inputs will already be populated).
-                    self.is_viewing_shared_session,
+                    self.driver.reconstructs_inputs_from_messages(),
                 )?;
 
                 self.task_store.insert(task);
@@ -3330,7 +3442,8 @@ impl AIConversation {
 
                 let current_todo_list = self.todo_lists.last().cloned();
                 let current_comment_state = self.code_review.as_ref().cloned();
-                let is_viewing_shared_session = self.is_viewing_shared_session;
+                let reconstructs_inputs_from_messages =
+                    self.driver.reconstructs_inputs_from_messages();
                 // In shared-session viewers, we have to reconstruct what the original user input
                 // was using subsequent conversation messages (as the original input was not
                 // sent on this client). Once we reconstruct these inputs, we will insert them
@@ -3348,7 +3461,7 @@ impl AIConversation {
                                 skill_path_origin,
                             },
                             mask,
-                            is_viewing_shared_session,
+                            reconstructs_inputs_from_messages,
                         )
                         .map(|(exchange_id, msg)| (exchange_id, msg.todos_op().cloned()))
                     })
@@ -3515,6 +3628,218 @@ impl AIConversation {
 
     pub fn get_task(&self, task_id: &TaskId) -> Option<&Task> {
         self.task_store.get(task_id)
+    }
+
+    /// We have to check all tasks for the messages because summarization moves them to a new task
+    /// (`Action::MoveMessagesToNewTask`)
+    fn exchange_request_ids(&self, exchange_id: AIAgentExchangeId) -> HashSet<String> {
+        let Some(exchange) = self.all_tasks().find_map(|task| task.exchange(exchange_id)) else {
+            return HashSet::new();
+        };
+        self.all_tasks()
+            .flat_map(|task| task.messages())
+            .filter(|message| {
+                exchange
+                    .added_message_ids
+                    .contains(&MessageId::new(message.id.clone()))
+            })
+            .map(|message| message.request_id.clone())
+            .filter(|request_id| !request_id.is_empty())
+            .collect()
+    }
+
+    pub fn request_metadata_records_for_exchange(
+        &self,
+        exchange_id: AIAgentExchangeId,
+    ) -> Vec<RequestMetadataRecord> {
+        let request_ids = self.exchange_request_ids(exchange_id);
+        if request_ids.is_empty() {
+            return Vec::new();
+        }
+        let mut seen_message_ids = HashSet::new();
+        self.all_tasks()
+            .flat_map(|task| task.messages())
+            .filter(|message| request_ids.contains(message.request_id.as_str()))
+            .filter_map(RequestMetadataRecord::from_message)
+            .filter(|record| seen_message_ids.insert(record.message_id.clone()))
+            .collect()
+    }
+
+    /// Given the provided exchange id, get all exchange ids for the turn containing that exchange
+    pub fn turn_exchange_ids(&self, exchange_id: AIAgentExchangeId) -> Vec<AIAgentExchangeId> {
+        let mut turn = Vec::new();
+        let mut turn_contains_exchange = false;
+        for exchange in self.root_task_exchanges() {
+            if exchange.has_user_query() {
+                if turn_contains_exchange {
+                    break;
+                }
+                turn.clear();
+            }
+            turn.push(exchange.id);
+            turn_contains_exchange |= exchange.id == exchange_id;
+        }
+        if turn_contains_exchange {
+            turn
+        } else {
+            vec![exchange_id]
+        }
+    }
+
+    pub fn is_last_exchange_in_turn(&self, exchange_id: AIAgentExchangeId) -> bool {
+        self.turn_exchange_ids(exchange_id).last() == Some(&exchange_id)
+    }
+
+    pub fn request_metadata_records_for_turn(
+        &self,
+        exchange_id: AIAgentExchangeId,
+    ) -> Vec<RequestMetadataRecord> {
+        let mut seen_message_ids = HashSet::new();
+        self.turn_exchange_ids(exchange_id)
+            .into_iter()
+            .flat_map(|id| self.request_metadata_records_for_exchange(id))
+            .filter(|record| seen_message_ids.insert(record.message_id.clone()))
+            .collect()
+    }
+
+    /// Because this panel relies on `RequestMetadata` to populate its fields, and that message
+    /// does not exist for historical conversations, we fallback to `conversation_metadata` to
+    /// display what we have
+    pub fn turn_panel_data(&self, exchange_id: AIAgentExchangeId) -> Option<TurnPanelData> {
+        if !self.is_last_exchange_in_turn(exchange_id) {
+            return None;
+        }
+        if let Some(records) = self.turn_panel_records(exchange_id) {
+            return Some(TurnPanelData::Records(records));
+        }
+
+        let turn_exchange_ids = self.turn_exchange_ids(exchange_id);
+        let mut records: Vec<RequestMetadataRecord> = turn_exchange_ids
+            .iter()
+            .filter_map(|id| self.exchange_with_id(*id))
+            .map(|exchange| RequestMetadataRecord {
+                request_started_at: Some(exchange.start_time),
+                first_token_at: exchange
+                    .time_to_first_token_ms
+                    .map(|ms| exchange.start_time + chrono::Duration::milliseconds(ms)),
+                request_ended_at: exchange.finish_time,
+                ..Default::default()
+            })
+            .collect();
+
+        let is_latest_turn = self
+            .root_task_exchanges()
+            .last()
+            .is_some_and(|latest| turn_exchange_ids.last() == Some(&latest.id));
+        let context_window_usage = self
+            .request_metadata_records_for_turn(exchange_id)
+            .iter()
+            .rev()
+            .find_map(|record| record.context_window_usage)
+            .or_else(|| {
+                is_latest_turn
+                    .then(|| self.context_window_usage())
+                    .filter(|usage| *usage > 0.0)
+            });
+
+        let legacy_charges = if !is_latest_turn {
+            LegacyCharges::Unknown
+        } else {
+            // The unrounded credits figure: the footer's one-decimal rounding would turn a real
+            // sub-0.1 charge into zero before the panel could label it "<0.1 credits".
+            let credits_spent_for_last_block = self
+                .conversation_usage_metadata
+                .credits_spent_for_last_block;
+            match self.charged_usage_for_last_block() {
+                Some(totals) => LegacyCharges::Breakdown(Box::new(totals)),
+                None => match credits_spent_for_last_block {
+                    Some(credits) => LegacyCharges::CreditsOnly(credits),
+                    None => LegacyCharges::Unknown,
+                },
+            }
+        };
+
+        let (model_charges, platform_charges) = match &legacy_charges {
+            LegacyCharges::Breakdown(totals) => {
+                let inference_credits = (
+                    totals.input_cost_in_credits,
+                    totals.output_cost_in_credits,
+                    totals.input_cache_read_cost_in_credits,
+                    totals.input_cache_write_cost_in_credits,
+                );
+                let model_charge = RequestModelCharge {
+                    category: PRIMARY_AGENT_CATEGORY.to_string(),
+                    usage_type: InferenceUsageType::DirectApi,
+                    model_id: "Models".to_string(),
+                    input_tokens: totals.input_tokens,
+                    output_tokens: totals.output_tokens,
+                    cache_read_tokens: totals.input_cache_read_tokens,
+                    cache_write_tokens: totals.input_cache_write_tokens,
+                    input_cost_in_cents: totals.input_cost_in_cents,
+                    output_cost_in_cents: totals.output_cost_in_cents,
+                    cache_read_cost_in_cents: totals.input_cache_read_cost_in_cents,
+                    cache_write_cost_in_cents: totals.input_cache_write_cost_in_cents,
+                    input_cost_in_credits: inference_credits.0,
+                    output_cost_in_credits: inference_credits.1,
+                    cache_read_cost_in_credits: inference_credits.2,
+                    cache_write_cost_in_credits: inference_credits.3,
+                    web_search_count: totals.web_search_count,
+                    web_search_cost_in_cents: totals.web_search_cost_in_cents,
+                    web_search_cost_in_credits: totals.web_search_cost_in_credits,
+                };
+                let platform_charges = [(
+                    totals.platform_cost_in_cents,
+                    totals.platform_cost_in_credits,
+                )]
+                .iter()
+                .filter(|(cents, credits)| *cents != 0.0 || *credits != 0.0)
+                .map(|&(cents, credits)| RequestPlatformCharge {
+                    category: PRIMARY_AGENT_CATEGORY.to_string(),
+                    cost_in_cents: cents,
+                    cost_in_credits: credits,
+                    duration_seconds: 0.0,
+                })
+                .collect::<Vec<_>>();
+                (vec![model_charge], platform_charges)
+            }
+            LegacyCharges::CreditsOnly(_) | LegacyCharges::Unknown => (Vec::new(), Vec::new()),
+        };
+
+        if let Some(last) = records.last_mut() {
+            last.model_charges = model_charges;
+            last.platform_charges = platform_charges;
+            last.context_window_usage = context_window_usage;
+        }
+
+        Some(TurnPanelData::Legacy {
+            records,
+            charges: legacy_charges,
+        })
+    }
+
+    /// Get all request metadata for the turn that ENDS with the provided exchange_id
+    /// If the exchange_id is not the last in its turn, this will return `None`, indicating that the
+    /// turn details panel should not be displayed for that exchange
+    pub fn turn_panel_records(
+        &self,
+        exchange_id: AIAgentExchangeId,
+    ) -> Option<Vec<RequestMetadataRecord>> {
+        if !self.is_last_exchange_in_turn(exchange_id) {
+            return None;
+        }
+        let records = self.request_metadata_records_for_turn(exchange_id);
+        let covered_request_ids: HashSet<String> = records
+            .iter()
+            .map(|record| record.request_id.clone())
+            .collect();
+        let complete = self.turn_exchange_ids(exchange_id).into_iter().all(|id| {
+            let request_ids = self.exchange_request_ids(id);
+            !request_ids.is_empty()
+                && request_ids
+                    .iter()
+                    .all(|request_id| covered_request_ids.contains(request_id))
+        });
+        complete.then_some(records)
     }
 
     /// Optimistically creates a subtask for the CLISubagent task when a user query is sent while
@@ -3689,20 +4014,26 @@ impl AIConversation {
         }
     }
 
+    /// The conversation as the `ConversationData` the server stores for native history.
+    // Only the ACP harness runner in `agent_sdk` uploads it, and that is not built for wasm.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn to_conversation_data(&self) -> api::ConversationData {
+        api::ConversationData {
+            tasks: self
+                .all_tasks()
+                .filter_map(|task| task.source_for_persistence())
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn write_updated_conversation_state(
         &mut self,
         ctx: &mut ModelContext<BlocklistAIHistoryModel>,
     ) {
-        // Don't persist viewer conversations (e.g. shared sessions).
-        // Under the unified stack, remote child placeholder conversations are
-        // also not persisted — they are rediscovered on restore via the
+        // Remote child placeholder conversations are rediscovered on restore via the
         // ancestor-list seed, so a persisted row would only risk going stale.
-        // Under the flag-off path, remote children must be persisted so they
-        // survive restarts.
-        if self.is_viewing_shared_session
-            || (self.is_remote_child
-                && crate::features::FeatureFlag::OrchestrationUnifiedStack.is_enabled())
-        {
+        if !self.driver.is_persisted_locally() {
             return;
         }
 
@@ -3770,7 +4101,7 @@ impl AIConversation {
                 agent_name: self.agent_name.clone(),
                 orchestration_harness_type: self.orchestration_harness_type.clone(),
                 parent_conversation_id: self.parent_conversation_id.map(|id| id.to_string()),
-                is_remote_child: self.is_remote_child,
+                is_remote_child: self.is_remote_child(),
                 // Legacy field; retained for backward-compatible
                 // deserialization but no longer written. The optimistic-root
                 // case is now handled by `Task::source_for_persistence`
@@ -3780,6 +4111,7 @@ impl AIConversation {
                 autoexecute_override: Some(self.autoexecute_override.into()),
                 last_event_sequence: self.last_event_sequence,
                 pinned: self.pinned,
+                use_warp_credits_instead_of_chatgpt: self.use_warp_credits_instead_of_chatgpt,
             },
         };
         ctx.spawn(
@@ -3905,12 +4237,12 @@ impl AIConversation {
     }
 
     /// Compact usage totals for lightweight displays (e.g. the TUI footer's
-    /// usage entry): the GUI-consistent credits total plus the server-seeded
-    /// provider cost and any permitted live per-request deltas.
+    /// usage entry): the GUI-consistent credits total plus the billed cost the
+    /// server streamed or snapshotted.
     pub fn usage_totals(&self) -> ConversationUsageTotals {
         ConversationUsageTotals {
             credits_spent: self.inference_credits_spent() + self.platform_credits_spent(),
-            cost_in_cents: self.total_provider_cost_in_cents,
+            billed_cost_in_cents: self.conversation_usage_metadata.total_billed_cost_in_cents,
             has_usage: self.has_usage_metadata,
             charged_usage: self.conversation_usage_metadata.total_charged_usage,
         }
@@ -4625,14 +4957,13 @@ pub enum UpdateConversationError {
     NoPendingRequest,
 }
 
-pub use ai_types::AIConversationId;
-
 /// The harness that produced an agent conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AIAgentHarness {
     Oz,
     ClaudeCode,
     Gemini,
+    Pi,
     Codex,
     Unknown,
 }
@@ -4669,15 +5000,15 @@ pub struct ServerAIConversationMetadata {
     pub usage: ConversationUsageMetadata,
 
     /// Server metadata (revision, timestamps, creator info, etc.).
-    pub metadata: crate::cloud_object::ServerMetadata,
+    pub metadata: cloud_objects::cloud_object::ServerMetadata,
     /// Public profile for the conversation's creator, when available.
     pub creator: Option<UserProfileWithUID>,
 
     /// Permissions for this conversation (space, guests, link sharing).
-    pub permissions: crate::cloud_object::ServerPermissions,
+    pub permissions: cloud_objects::cloud_object::ServerPermissions,
 
     /// The ID of the associated ambient agent task, if any.
-    pub ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+    pub ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
 
     /// The server conversation token used to identify this conversation on the server.
     pub server_conversation_token: ServerConversationToken,

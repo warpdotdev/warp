@@ -2,11 +2,11 @@ use chrono::Utc;
 use settings::schema::SettingSchemaEntry;
 use settings::{Setting, SettingSurfaces, SettingsMode};
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::ai::request_usage_model::{RequestLimitInfo, RequestLimitRefreshDuration};
-use crate::auth::AuthStateProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -20,6 +20,8 @@ fn create_test_request_limit_info(
     RequestLimitInfo {
         limit,
         num_requests_used_since_refresh: used,
+        included_usage_cents: None,
+        usage_cents_used_since_last_refresh: None,
         next_refresh_time: ServerTimestamp::new(next_refresh),
         is_unlimited,
         request_limit_refresh_duration: refresh_duration,

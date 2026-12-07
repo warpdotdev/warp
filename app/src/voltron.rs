@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use enclose::enclose;
 use pathfinder_geometry::vector::Vector2F;
 use vec1::Vec1;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::accessibility::AccessibilityContent;
 use warpui::elements::{
@@ -36,7 +37,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PlainTextEditorViewAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,

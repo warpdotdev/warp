@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use ai::LLMId;
 use instant::Instant;
-use warp_core::features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::image_cache::ImageType;
 use warpui_core::windowing::WindowManager;

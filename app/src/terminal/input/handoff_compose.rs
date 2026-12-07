@@ -1,10 +1,10 @@
 //! Tracks the `&` prefix mode drafting state in the local input while the user
 //! writes a cloud handoff prompt, before a cloud pane/model exists.
 
+use cloud_objects::ids::SyncId;
 use warpui::{Entity, ModelContext};
 
 use crate::ai::ambient_agents::telemetry::HandoffEntryPoint;
-use crate::server::ids::SyncId;
 
 #[derive(Clone)]
 pub enum HandoffComposeStateEvent {

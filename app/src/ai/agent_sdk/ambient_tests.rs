@@ -3,19 +3,19 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use chrono::{TimeZone, Utc};
+use cloud_objects::ids::ServerId;
 use warp_cli::SortOrderArg;
 use warp_cli::json_filter::{JsonOutput, parse_jq_filter};
 use warp_cli::scope::TeamSelection;
 use warp_cli::task::{
     ArtifactTypeArg, ExecutionLocationArg, ListTasksArgs, RunSortByArg, RunSourceArg, RunStateArg,
 };
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::App;
 
 use super::*;
-use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ai::{
     ArtifactType, ExecutionLocation, MockAIClient, RunSortBy, RunSortOrder,
 };
@@ -339,7 +339,7 @@ fn run_list_scope_uses_team_loaded_by_workspace_refresh() {
                         joinable_teams: vec![],
                         experiments: None,
                         ai_credit_availability: None,
-                        user_purchase_policy: None,
+                        user_tier: Default::default(),
                     },
                     pricing_info: None,
                 })
@@ -439,11 +439,8 @@ fn task_id_from_oz_run_id_env_rejects_invalid_value() {
 }
 
 fn http_error(status: u16, body: &str) -> anyhow::Error {
-    anyhow::Error::new(HttpStatusError {
-        status,
-        body: body.to_string(),
-    })
-    .context(format!("API request failed with status {status}"))
+    anyhow::Error::new(HttpStatusError::new(status, body.to_string()))
+        .context(format!("API request failed with status {status}"))
 }
 
 fn operation_not_supported_error() -> anyhow::Error {

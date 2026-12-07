@@ -2,16 +2,21 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
+use cloud_object_models::NotebookId;
 use fuzzy_match::match_indices_case_insensitive;
 use lazy_static::lazy_static;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting;
 use siphasher::sip::SipHasher;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{
     NewScrollableElement, ScrollableAppearance, SingleAxisConfig,
@@ -34,7 +39,7 @@ use warpui::{
     ViewContext, ViewHandle, WeakViewHandle,
 };
 
-use crate::ai::agent::conversation::AIConversationId;
+use crate::AgentModeEntrypoint;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationNavigationSubject,
     AgentConversationsModel, AgentConversationsModelEvent, AgentManagementFilters, ArtifactFilter,
@@ -55,23 +60,23 @@ use crate::ai::agent_management::telemetry::{
 };
 use crate::ai::ambient_agents::{AgentSource, cancel_task_with_toast};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
-use crate::ai::blocklist::format_credits;
+use crate::ai::blocklist::view_util::{
+    UsageLabelKind, effective_usage_unit, format_usage, usage_label,
+};
 use crate::ai::conversation_details_panel::{
     ConversationDetailsData, ConversationDetailsPanel, ConversationDetailsPanelEvent,
 };
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::app_state::PersistedAgentManagementFilters;
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     PropagateHorizontalNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::menu::{MenuItem, MenuItemFields};
-use crate::notebooks::NotebookId;
 use crate::server::team_scope::RequestTeamScope;
-use crate::settings::ai::AISettings;
+use crate::settings::UsageDisplayUnit;
+use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::agent_icon::agent_conversation_entry_icon_variant;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::ui_components::icon_with_status::render_icon_with_status;
@@ -91,11 +96,28 @@ use crate::workspace::{
     ForkedConversationDestination, RestoreConversationLayout, ToastStack, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
-use crate::{AgentModeEntrypoint, send_telemetry_from_ctx};
 
 lazy_static! {
     static ref HASHER: SipHasher = SipHasher::new_with_keys(0, 0);
 }
+
+fn format_request_usage(
+    credits: f32,
+    cost_in_cents: Option<f32>,
+    usage_display_unit: UsageDisplayUnit,
+) -> String {
+    let label = usage_label(
+        UsageLabelKind::DetailsPanel,
+        cost_in_cents,
+        usage_display_unit,
+    );
+    let value = format_usage(credits, cost_in_cents, usage_display_unit);
+    format!("{label}: {value}")
+}
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod tests;
 
 const MANAGEMENT_PANEL_WIDTH: f32 = 400.;
 // Vertical margin for filter row elements to align with dropdown buttons
@@ -232,6 +254,11 @@ impl AgentManagementView {
                 me.update_harness_dropdown(ctx);
             },
         );
+        ctx.subscribe_to_model(&AISettings::handle(ctx), |_, _, event, ctx| {
+            if matches!(event, AISettingsChangedEvent::UsageDisplayUnit { .. }) {
+                ctx.notify();
+            }
+        });
 
         let view_handle = ctx.handle();
         let list_state = Self::construct_fresh_list_state(view_handle.clone());
@@ -1854,8 +1881,12 @@ impl AgentManagementView {
             metadata_parts.push(format!("Run time: {run_time}"));
         }
 
-        if let Some(usage) = entry.display.request_usage.map(format_credits) {
-            metadata_parts.push(format!("Credits used: {usage}"));
+        if let Some(credits) = entry.display.request_usage {
+            metadata_parts.push(format_request_usage(
+                credits,
+                entry.display.cost_in_cents,
+                effective_usage_unit(entry.display.cost_in_cents, app),
+            ));
         }
 
         Text::new(metadata_parts.join(" • "), font_family, font_size)

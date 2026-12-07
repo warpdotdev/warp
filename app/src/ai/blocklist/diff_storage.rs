@@ -21,6 +21,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use ai::agent::FileLocations;
+use ai::agent::action_result::{
+    AnyFileContent, FileContext, RequestFileEditsResult, UpdatedFileContext,
+};
 use futures::FutureExt;
 use futures::future::{BoxFuture, join_all};
 use itertools::Itertools;
@@ -28,9 +32,6 @@ use warp_editor::multiline::AnyMultilineString;
 use warp_util::file::FileSaveError;
 use warpui::AppContext;
 
-use crate::ai::agent::{
-    AnyFileContent, FileContext, FileLocations, RequestFileEditsResult, UpdatedFileContext,
-};
 use crate::ai::blocklist::diff_types::{DiffSessionType, FileDiff};
 use crate::code::DiffResult;
 use crate::code::editor::compute_unified_diff;

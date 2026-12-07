@@ -1,12 +1,15 @@
 pub(crate) mod conversation;
+pub(crate) mod conversation_driver;
 pub(crate) mod conversation_yaml;
 pub(crate) mod todos;
 
 pub(crate) mod api;
+pub(crate) mod base_user_query;
 pub(crate) mod comment;
 pub(crate) mod icons;
 pub(crate) mod linearization;
 pub(crate) mod redaction;
+pub(crate) mod request_metadata;
 pub(crate) mod task;
 mod task_store;
 pub(super) mod telemetry;
@@ -15,46 +18,47 @@ pub(super) mod util;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::ops::{AddAssign, Deref, DerefMut, Range};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-// Re-export types that were moved to the ai and ai_types crates.
-pub use ai::agent::action::*;
-pub use ai::agent::action_result::*;
+use ai::agent::AIAgentCitation;
+use ai::agent::action::*;
+use ai::agent::action_result::*;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-pub use ai::agent::{AIAgentCitation, FileLocations};
-use ai::skills::ParsedSkill;
-pub use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
+use ai::llm_id::LLMId;
+use ai::skills::{ParsedSkill, SkillDescriptor};
+use ai_types::{
+    AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType, TaskId, WarpAiExecutionContext,
+};
 use chrono::{DateTime, Local, TimeDelta};
+use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
 use derivative::Derivative;
 use markdown_parser::{FormattedTable, FormattedText, FormattedTextInline, parse_markdown};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::ParticipantId;
-use task::TaskId;
 pub use telemetry::AIIdentifiers;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_editor::render::model::LineCount;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 
 pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
-use super::llms::LLMId;
+pub use self::base_user_query::BaseUserQuery;
 use crate::TelemetryEvent;
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
-use crate::ai::skills::SkillDescriptor;
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::code::editor_management::CodeSource;
 use crate::code_review::comments::{
     AttachedReviewComment as CodeReviewComment, ReviewCommentBatch,
 };
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::{AIApiError, DeserializationError};
-use crate::terminal::model::block::BlockId;
-use crate::terminal::shell::ShellType;
 
 /// A server supplied ID for a specific AI generated output.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
@@ -71,6 +75,9 @@ impl std::fmt::Display for ServerOutputId {
 pub struct InvokeSkillUserQuery {
     pub query: String,
     pub referenced_attachments: HashMap<String, AIAgentAttachment>,
+    /// Attribution carried over from the message this invocation was restored from, so a
+    /// resent skill query keeps its original author; `None` for a locally typed one.
+    pub base: Option<BaseUserQuery>,
 }
 
 impl ServerOutputId {
@@ -118,6 +125,11 @@ pub enum CancellationReason {
     /// finalized as a terminal `Error` (with a shell-exit message) by the
     /// controller rather than reported as a user cancellation.
     AgentExitedShell,
+
+    /// An agent hook asked to stop the run (a hook's `ask` in a run configured to fail when no
+    /// one can answer). Like [`Self::AgentExitedShell`], the in-flight work is cancelled to stop
+    /// it and the controller finalizes the conversation as a terminal `Error`.
+    HookEndedRun,
 }
 
 /// How a [`CancellationReason`] maps to the conversation's resulting status.
@@ -159,6 +171,7 @@ impl Display for CancellationReason {
             CancellationReason::AgentExitedShell => {
                 write!(f, "agent command exited the shell")
             }
+            CancellationReason::HookEndedRun => write!(f, "agent hook ended the run"),
         }
     }
 }
@@ -202,9 +215,12 @@ impl CancellationReason {
             // successful completions rather than cancellations.
             CancellationReason::CommandFinishedDuringInlineAgentView
             | CancellationReason::Reverted => CancellationOutcome::Succeeded,
-            // The shell died under the agent; a dedicated path finalizes this as a
-            // terminal `Error`, so the cancellation machinery must not stamp a status.
-            CancellationReason::AgentExitedShell => CancellationOutcome::FinalizedExternally,
+            // The shell died under the agent, or a hook ended the run; a dedicated path
+            // finalizes this as a terminal `Error`, so the cancellation machinery must not
+            // stamp a status.
+            CancellationReason::AgentExitedShell | CancellationReason::HookEndedRun => {
+                CancellationOutcome::FinalizedExternally
+            }
             CancellationReason::ManuallyCancelled
             | CancellationReason::AutomaticCloudHandoff
             | CancellationReason::UserCommandExecuted
@@ -716,6 +732,10 @@ pub enum RenderableAIError {
         /// connectivity before attempting the resume.
         waiting_for_network: bool,
     },
+    /// An explicit terminal failure reported by the MAA server in a `StreamFinished` event.
+    AgentStreamFailure {
+        error_message: String,
+    },
     Other {
         error_message: String,
         will_attempt_resume: bool,
@@ -737,6 +757,78 @@ pub enum RenderableAIError {
     /// GUI error card (`render_cloud_mode_error_screen`) which shows the
     /// message directly.
     CloudStartupFailed(String),
+    /// A request funded by the user's ChatGPT subscription was rejected by OpenAI's
+    /// token-sharing checks. The server authors the copy and the recovery actions; the client
+    /// renders them generically and never branches on `code`. Always a terminal failure (FAILED).
+    ChatGPTSubscriptionError {
+        /// The raw OpenAI error code, for telemetry only.
+        code: String,
+        title: String,
+        message: String,
+        /// Recovery actions in display order.
+        actions: Vec<ChatGPTSubscriptionErrorAction>,
+    },
+}
+
+/// A recovery action offered on a [`RenderableAIError::ChatGPTSubscriptionError`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatGPTSubscriptionErrorAction {
+    pub kind: ChatGPTSubscriptionErrorActionKind,
+    /// Server-authored button label.
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatGPTSubscriptionErrorActionKind {
+    /// Re-issue the turn unchanged, still funded by the ChatGPT subscription.
+    Retry,
+    /// Switch the rest of the conversation to Warp-funded inference, then resume.
+    ContinueWithWarpCredits,
+    /// Open an external page in the browser without changing the conversation.
+    OpenUrl { url: String },
+    /// Copy server-authored text without retrying or changing conversation funding.
+    CopyText { text: String },
+}
+
+impl From<warp_multi_agent_api::response_event::stream_finished::chat_gpt_subscription_error::action::Kind>
+    for ChatGPTSubscriptionErrorActionKind
+{
+    fn from(
+        kind: warp_multi_agent_api::response_event::stream_finished::chat_gpt_subscription_error::action::Kind,
+    ) -> Self {
+        use warp_multi_agent_api::response_event::stream_finished::chat_gpt_subscription_error::action::Kind;
+        match kind {
+            Kind::Retry(_) => Self::Retry,
+            Kind::ContinueWithWarpCredits(_) => Self::ContinueWithWarpCredits,
+            Kind::OpenUrl(open_url) => Self::OpenUrl { url: open_url.url },
+            Kind::CopyText(copy_text) => Self::CopyText { text: copy_text.text },
+        }
+    }
+}
+
+impl RenderableAIError {
+    /// Builds a [`Self::ChatGPTSubscriptionError`] from the server's finish reason, dropping
+    /// actions whose kind this client does not understand (decoded as an unset `kind`).
+    pub fn from_chatgpt_subscription_error(
+        error: warp_multi_agent_api::response_event::stream_finished::ChatGptSubscriptionError,
+    ) -> Self {
+        let actions = error
+            .actions
+            .into_iter()
+            .filter_map(|action| {
+                Some(ChatGPTSubscriptionErrorAction {
+                    kind: action.kind?.into(),
+                    label: action.label,
+                })
+            })
+            .collect();
+        Self::ChatGPTSubscriptionError {
+            code: error.code,
+            title: error.title,
+            message: error.message,
+            actions,
+        }
+    }
 }
 
 impl RenderableAIError {
@@ -769,6 +861,10 @@ impl RenderableAIError {
 
     pub fn is_aws_bedrock_credentials_error(&self) -> bool {
         matches!(self, Self::AwsBedrockCredentialsExpiredOrInvalid { .. })
+    }
+
+    pub fn is_chatgpt_subscription_error(&self) -> bool {
+        matches!(self, Self::ChatGPTSubscriptionError { .. })
     }
 
     /// Returns true if an automatic resume will be attempted for this error.
@@ -918,6 +1014,7 @@ impl Display for RenderableAIError {
                     Self::TRANSIENT_NETWORK_ERROR_MESSAGE
                 )
             }
+            Self::AgentStreamFailure { error_message } => write!(f, "{error_message}"),
             Self::Other { error_message, .. } => write!(f, "{error_message}"),
             Self::AgentExitedShell { command } => write!(
                 f,
@@ -926,6 +1023,27 @@ impl Display for RenderableAIError {
                  scripts that can exit the shell."
             ),
             Self::CloudStartupFailed(msg) => write!(f, "{msg}"),
+            Self::ChatGPTSubscriptionError {
+                title,
+                message,
+                actions,
+                ..
+            } => {
+                write!(f, "{title}\n\n{message}")?;
+                for action in actions {
+                    match &action.kind {
+                        ChatGPTSubscriptionErrorActionKind::OpenUrl { url } => {
+                            write!(f, "\n\n{}: {url}", action.label)?;
+                        }
+                        ChatGPTSubscriptionErrorActionKind::CopyText { text } => {
+                            write!(f, "\n\n{}:\n{text}", action.label)?;
+                        }
+                        ChatGPTSubscriptionErrorActionKind::Retry
+                        | ChatGPTSubscriptionErrorActionKind::ContinueWithWarpCredits => {}
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -1169,10 +1287,7 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
         match self.0 {
             AIAgentActionResultType::RequestCommandOutput(result) => match result {
                 RequestCommandOutputResult::Completed {
-                    command,
-                    output,
-                    exit_code: _,
-                    ..
+                    command, output, ..
                 } => {
                     write!(
                         f,
@@ -1189,8 +1304,17 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
                         "\n```bash\n{command}\n```\n\n**Current Output:**\n```\n{grid_contents}\n```"
                     )
                 }
+                RequestCommandOutputResult::ShellRecovered {
+                    command, output, ..
+                } => write!(
+                    f,
+                    "\n**Command Interrupted:**\n```bash\n{command}\n```\n\n**Output:**\n```\n{output}\n```"
+                ),
                 RequestCommandOutputResult::CancelledBeforeExecution => {
                     write!(f, "\n_Command cancelled_")
+                }
+                RequestCommandOutputResult::TerminalBusy { .. } => {
+                    write!(f, "\n{result}")
                 }
                 RequestCommandOutputResult::Denylisted { command } => {
                     write!(
@@ -1199,6 +1323,9 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
                     )
                 }
             },
+            AIAgentActionResultType::DeniedByHook { reason } => {
+                write!(f, "\n_Denied by an agent hook: {reason}_")
+            }
             AIAgentActionResultType::WriteToLongRunningShellCommand(result) => match result {
                 WriteToLongRunningShellCommandResult::CommandFinished { output, .. } => {
                     write!(f, "\n```\n{output}\n```")
@@ -1368,7 +1495,8 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
                 CreateDocumentsResult::Cancelled => write!(f, "\n_Create documents cancelled_"),
             },
             AIAgentActionResultType::ReadShellCommandOutput(result) => match result {
-                ReadShellCommandOutputResult::CommandFinished { output, .. } => {
+                ReadShellCommandOutputResult::CommandFinished { output, .. }
+                | ReadShellCommandOutputResult::ShellRecovered { output, .. } => {
                     write!(f, "\n```\n{output}\n```")
                 }
                 ReadShellCommandOutputResult::LongRunningCommandSnapshot {
@@ -2184,6 +2312,9 @@ pub struct MCPServer {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Managed MCP server uid or well-known integration id the server was
+    /// resolved from; empty for local servers. Mirrors `MCPServerConfig.warp_id`.
+    pub warp_id: String,
     pub resources: Vec<rmcp::model::Resource>,
     pub tools: Vec<rmcp::model::Tool>,
 }
@@ -2843,6 +2974,14 @@ pub fn display_user_query_with_mode(mode: UserQueryMode, query: &str) -> String 
     }
 }
 
+/// The prompt an ambient agent run starts with, as the server resolved it for this client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedRunPrompt {
+    pub text: String,
+    /// The task's attachment files, where the client downloaded them.
+    pub attachments: Vec<PathBuf>,
+}
+
 // TODO(zachbai): Refactor this to consolidate with `LongRunningCommandSnapshot` and `Snapshot`
 // variants of `ReadShellCommandOutputResult` and `WriteToLongRunningShellCommandResult`.
 #[derive(Clone, Debug, PartialEq)]
@@ -2887,6 +3026,12 @@ pub enum AIAgentInput {
         user_query_mode: UserQueryMode,
         running_command: Option<RunningCommand>,
         intended_agent: Option<AgentType>,
+        /// The `Request.Input.UserQuery` this input starts from, when warp-server injected one
+        /// with a shared-session prompt. `query`, `user_query_mode`, and `intended_agent` were
+        /// seeded from it (see [`BaseUserQuery::seed_input_fields`]) and `convert_to` writes
+        /// them back over it, so fields this client does not model travel through untouched.
+        /// `None` for everything typed locally.
+        base: Option<BaseUserQuery>,
     },
 
     AutoCodeDiffQuery {
@@ -2955,6 +3100,10 @@ pub enum AIAgentInput {
         /// Optional directory path where the client downloaded task attachments.
         /// Passed to the server so it can construct correct file paths for the LLM.
         attachments_dir: Option<String>,
+        /// The run's prompt as the server resolved it, fetched ahead of the request so the
+        /// prompt hooks can see it. It is not sent: the server resolves the prompt itself from
+        /// the stored task.
+        resolved_prompt: Option<ResolvedRunPrompt>,
     },
 
     /// The result of an `AIAgentAction`, relayed back to the LLM for it to continue answering a
@@ -2989,6 +3138,10 @@ pub enum AIAgentInput {
         config: OrchestrationConfig,
         status: OrchestrationConfigStatus,
     },
+
+    /// Reports that the run was woken; the server injects any pending agent messages into the
+    /// turn.
+    AgentWake,
 }
 
 /// Data for a single message received by an agent from another agent.
@@ -3082,6 +3235,7 @@ impl Display for AIAgentInput {
             }
             Self::PassiveSuggestionResult { .. } => write!(f, "PassiveSuggestionResult"),
             Self::OrchestrationConfigUpdate { .. } => write!(f, "OrchestrationConfigUpdate"),
+            Self::AgentWake => write!(f, "AgentWake"),
         }
     }
 }
@@ -3143,7 +3297,8 @@ impl AIAgentInput {
             | Self::MessagesReceivedFromAgents { .. }
             | Self::EventsFromAgents { .. }
             | Self::PassiveSuggestionResult { .. }
-            | Self::OrchestrationConfigUpdate { .. } => None,
+            | Self::OrchestrationConfigUpdate { .. }
+            | Self::AgentWake => None,
         }
     }
 
@@ -3248,7 +3403,8 @@ impl AIAgentInput {
             Self::SummarizeConversation { context, .. } => Some(context),
             Self::MessagesReceivedFromAgents { .. }
             | Self::EventsFromAgents { .. }
-            | Self::OrchestrationConfigUpdate { .. } => None,
+            | Self::OrchestrationConfigUpdate { .. }
+            | Self::AgentWake => None,
         }
     }
 
@@ -3279,7 +3435,8 @@ impl AIAgentInput {
             | Self::MessagesReceivedFromAgents { .. }
             | Self::EventsFromAgents { .. }
             | Self::PassiveSuggestionResult { .. }
-            | Self::OrchestrationConfigUpdate { .. } => None,
+            | Self::OrchestrationConfigUpdate { .. }
+            | Self::AgentWake => None,
         }
     }
 
@@ -3506,8 +3663,6 @@ pub struct RequestMetadata {
     /// Whether this request is an automatic resume triggered by a previous error.
     pub is_auto_resume_after_error: bool,
 }
-
-pub use cloud_object_models::SuggestedLoggingId;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SuggestedRule {

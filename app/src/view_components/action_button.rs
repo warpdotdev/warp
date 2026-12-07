@@ -6,6 +6,7 @@ use pathfinder_geometry::vector::{Vector2F, vec2f};
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warp_core::ui::color::{ContrastingColor, coloru_with_opacity};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{AnsiColorIdentifier, Fill};
 use warpui::elements::{
@@ -26,7 +27,6 @@ use warpui::{
 
 use crate::settings_view::keybindings::{KeybindingChangedEvent, KeybindingChangedNotifier};
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::keybinding_name_to_keystroke;
 
 /// Maximum width of a tooltip before it soft-wraps.
@@ -441,6 +441,11 @@ impl ActionButton {
     pub fn set_tooltip(&mut self, tooltip: Option<impl Into<String>>, ctx: &mut ViewContext<Self>) {
         self.tooltip = tooltip.map(|t| t.into());
         ctx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn tooltip_for_test(&self) -> Option<&str> {
+        self.tooltip.as_deref()
     }
 
     pub fn clear_tooltip(&mut self, ctx: &mut ViewContext<Self>) {

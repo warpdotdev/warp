@@ -1,6 +1,7 @@
+use warp_search_core::item::SearchItem;
+
 use super::DiffSetSearchItem;
 use crate::code_review::diff_state::DiffMode;
-use crate::search::item::SearchItem;
 
 #[test]
 fn diffset_has_higher_priority_tier() {

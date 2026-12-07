@@ -1,8 +1,9 @@
+use ai::llm_id::LLMId;
 use url::Url;
 use warpui::App;
 
 use super::*;
-use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+use crate::ai::llms::{AvailableLLMs, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::server::server_api::ClientError;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
@@ -352,6 +353,8 @@ fn set_live_execution_session_marks_session_live_until_it_ends() {
 
 fn retry_request(prompt: impl Into<String>) -> SpawnAgentRequest {
     SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
+        metadata: Default::default(),
         prompt: Some(prompt.into()),
         mode: crate::server::server_api::ai::UserQueryMode::Normal,
         config: Some(AgentConfigSnapshot {

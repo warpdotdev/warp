@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use warpui::{App, EntityId};
 
 use super::{PersistedAIInputType, maybe_build_ai_query_upsert_event};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::persistence::ModelEvent;
 
@@ -21,6 +22,7 @@ fn user_query_message(task_id: &str, query: &str) -> warp_multi_agent_api::Messa
                 referenced_attachments: HashMap::new(),
                 mode: None,
                 intended_agent: Default::default(),
+                ..Default::default()
             },
         )),
         request_id: "request-id".to_owned(),

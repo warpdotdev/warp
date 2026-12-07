@@ -1,8 +1,13 @@
+use std::str::FromStr;
+
+use warp_graphql_schema::schema;
+
 use crate::object::ObjectMetadata;
 use crate::object_permissions::ObjectPermissions;
-use crate::queries::get_conversation_usage::{TokenUsage, ToolUsageMetadata, convert_token_usage};
+use crate::queries::get_conversation_usage::{
+    TokenUsage, ToolUsageMetadata, convert_token_usage, total_billed_cost_in_cents,
+};
 use crate::scalars::Time;
-use crate::schema;
 use crate::user::PublicUserProfile;
 
 #[derive(cynic::Enum, Clone, Copy, Debug)]
@@ -19,6 +24,7 @@ pub enum AICreditAvailabilityDenialReason {
     Delinquent,
     EnterpriseTeamSpendLimitHit,
     EnterprisePerUserSpendLimitHit,
+    EnterprisePerUnassignedUserSpendLimitHit,
     EnterpriseWorkspaceSpendLimitHit,
     #[cynic(fallback)]
     Other(String),
@@ -48,6 +54,8 @@ pub struct RequestLimitInfo {
     pub next_refresh_time: Time,
     pub request_limit: i32,
     pub requests_used_since_last_refresh: i32,
+    pub included_usage_cents: Option<f64>,
+    pub usage_cents_used_since_last_refresh: Option<f64>,
     pub request_limit_refresh_duration: RequestLimitRefreshDuration,
     pub is_unlimited_voice: bool,
     pub voice_request_limit: i32,
@@ -81,6 +89,10 @@ pub enum AgentTaskState {
 /// See platformerrors package for the canonical definitions.
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq)]
 pub enum PlatformErrorCode {
+    #[cynic(rename = "AGENT_STREAM_FAILURE")]
+    AgentStreamFailure,
+    #[cynic(rename = "AGENT_STREAM_NETWORK_ERROR")]
+    AgentStreamNetworkError,
     #[cynic(rename = "AUTHENTICATION_REQUIRED")]
     AuthenticationRequired,
     #[cynic(rename = "BUDGET_EXCEEDED")]
@@ -105,10 +117,37 @@ pub enum PlatformErrorCode {
     InvalidRequest,
     #[cynic(rename = "NOT_AUTHORIZED")]
     NotAuthorized,
+    #[cynic(rename = "OPERATION_NOT_SUPPORTED")]
+    OperationNotSupported,
     #[cynic(rename = "RESOURCE_UNAVAILABLE")]
     ResourceUnavailable,
     #[cynic(rename = "RESOURCE_NOT_FOUND")]
     ResourceNotFound,
+}
+
+impl FromStr for PlatformErrorCode {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "authentication_required" => Ok(Self::AuthenticationRequired),
+            "budget_exceeded" => Ok(Self::BudgetExceeded),
+            "content_policy_violation" => Ok(Self::ContentPolicyViolation),
+            "environment_setup_failed" => Ok(Self::EnvironmentSetupFailed),
+            "external_authentication_required" => Ok(Self::ExternalAuthenticationRequired),
+            "feature_not_available" => Ok(Self::FeatureNotAvailable),
+            "insufficient_credits" => Ok(Self::InsufficientCredits),
+            "integration_disabled" => Ok(Self::IntegrationDisabled),
+            "integration_not_configured" => Ok(Self::IntegrationNotConfigured),
+            "internal_error" => Ok(Self::InternalError),
+            "invalid_request" => Ok(Self::InvalidRequest),
+            "not_authorized" => Ok(Self::NotAuthorized),
+            "operation_not_supported" => Ok(Self::OperationNotSupported),
+            "resource_unavailable" => Ok(Self::ResourceUnavailable),
+            "resource_not_found" => Ok(Self::ResourceNotFound),
+            _ => Err(()),
+        }
+    }
 }
 
 #[derive(cynic::QueryFragment, Debug, Clone)]
@@ -155,6 +194,7 @@ pub enum AgentHarness {
     Oz,
     ClaudeCode,
     Gemini,
+    Pi,
     Codex,
     #[cynic(fallback)]
     Other(String),
@@ -201,7 +241,8 @@ pub struct ConversationUsageMetadata {
     pub context_window_segments: Vec<ContextWindowSegment>,
     pub credits_spent: f64,
     pub platform_credits_spent: f64,
-    pub total_provider_cost_in_cents: Option<f64>,
+    pub total_billed_cost_in_cents: Option<f64>,
+    pub total_platform_cost_in_cents: Option<f64>,
     pub summarized: bool,
     pub warp_token_usage: Vec<TokenUsage>,
     pub byok_token_usage: Vec<TokenUsage>,
@@ -215,7 +256,10 @@ impl From<&ConversationUsageMetadata> for persistence::model::ConversationUsageM
             context_window_usage: gql.context_window_usage as f32,
             credits_spent: gql.credits_spent as f32,
             platform_credits_spent: gql.platform_credits_spent as f32,
-            total_provider_cost_in_cents: gql.total_provider_cost_in_cents.map(|cost| cost as f32),
+            total_billed_cost_in_cents: total_billed_cost_in_cents(
+                gql.total_billed_cost_in_cents,
+                gql.total_platform_cost_in_cents,
+            ),
             credits_spent_for_last_block: None,
             // Not yet fetched by this GraphQL query (persisted-history
             // vertical, milestone 3) -- left `None` rather than fabricated.

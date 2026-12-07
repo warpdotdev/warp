@@ -13,11 +13,11 @@ use claude::ClaudeCodePluginManager;
 use codex::CodexPluginManager;
 use gemini::GeminiPluginManager;
 use opencode::OpenCodePluginManager;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
-use crate::features::FeatureFlag;
 use crate::terminal::CLIAgent;
 use crate::terminal::model::session::LocalCommandExecutor;
-use crate::terminal::shell::ShellType;
 
 /// Distinguishes whether the plugin instructions modal should show install or update steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,6 +289,7 @@ pub(crate) fn plugin_manager_for_with_shell(
         | CLIAgent::Codex
         | CLIAgent::Gemini
         | CLIAgent::Grok
+        | CLIAgent::Muse
         | CLIAgent::Amp
         | CLIAgent::Droid
         | CLIAgent::Copilot
@@ -297,6 +298,7 @@ pub(crate) fn plugin_manager_for_with_shell(
         | CLIAgent::Auggie
         | CLIAgent::CursorCli
         | CLIAgent::Hermes
+        | CLIAgent::Kiro
         | CLIAgent::Goose
         | CLIAgent::Vibe
         | CLIAgent::Antigravity

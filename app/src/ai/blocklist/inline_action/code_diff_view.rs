@@ -4,28 +4,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::ToggleableSetting;
+use ai::agent::action::FileEdit;
+use ai::agent::action_result::RequestFileEditsResult;
 use ai::diff_validation::{
     DiffDelta, DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs,
-    fuzzy_match_v4a_diffs, parse_line_numbers,
+    fuzzy_match_v4a_preview, parse_line_numbers,
 };
+use ai::paths::host_native_absolute_path;
+use ai::skills::SkillReference;
+use ai_types::AIAgentActionId;
 use anyhow::Result;
 use futures::FutureExt;
-use futures::future::BoxFuture;
+use futures::channel::oneshot;
+use futures::future::{BoxFuture, join_all};
 use lazy_static::lazy_static;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
-use warp_core::features::FeatureFlag;
 use warp_core::platform::SessionPlatform;
-use warp_core::settings::ToggleableSetting;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::CLAUDE_ORANGE;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::color::internal_colors::{fg_overlay_6, neutral_1, neutral_4};
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellLaunchData;
+use warp_util::file::FileSaveError;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
@@ -49,9 +60,7 @@ use warpui::{
 
 use super::malformed_line_heuristics::has_malformed_terminal_correction_signal;
 use crate::ai::agent::icons::{self, yellow_stop_icon};
-use crate::ai::agent::{
-    AIAgentActionId, AIIdentifiers, FileEdit, RequestFileEditsResult, ServerOutputId,
-};
+use crate::ai::agent::{AIIdentifiers, ServerOutputId};
 use crate::ai::blocklist::RequestedEditResolution;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
@@ -71,11 +80,10 @@ use crate::ai::blocklist::inline_action::inline_action_icons::{
 use crate::ai::blocklist::model::{AIBlockModel, AIBlockModelHelper};
 use crate::ai::blocklist::view_util::render_provider_icon_button;
 use crate::ai::mcp::{MCPProvider, mcp_provider_from_file_path};
-use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::prompt_suggestions::ACCEPT_PROMPT_SUGGESTION_KEYBINDING;
 use crate::ai::skills::{
-    SkillManager, SkillOpenOrigin, SkillReference, SkillTelemetryEvent,
-    icon_override_for_skill_name, render_skill_button, skill_path_from_location,
+    SkillManager, SkillOpenOrigin, SkillTelemetryEvent, icon_override_for_skill_name,
+    render_skill_button, skill_path_from_location,
 };
 use crate::code::diff_viewer::{DiffViewer, DisplayMode};
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -90,10 +98,7 @@ use crate::server::telemetry::{
     AgentModeCodeFileNavigationSource, ToggleCodeSuggestionsSettingSource,
 };
 use crate::settings::AISettings;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
@@ -105,7 +110,7 @@ use crate::view_components::compactible_action_button::{
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
-use crate::{TelemetryEvent, cmd_or_ctrl_shift, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, cmd_or_ctrl_shift};
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";
@@ -413,6 +418,7 @@ pub struct CodeDiffView {
     diff_session_type: DiffSessionType,
     /// Number of dispatched saves still in flight; guards revert while saving.
     pending_saves: usize,
+    revert_in_progress: bool,
 }
 
 impl CodeDiffView {
@@ -547,7 +553,10 @@ impl CodeDiffView {
             }
             #[cfg(not(target_family = "wasm"))]
             InlineDiffViewEvent::FailedToSave { error } => {
-                crate::safe_error!(
+                if me.revert_in_progress {
+                    return;
+                }
+                warp_core::safe_error!(
                     safe: ("Failed to save file for accepted AgentMode diffs"),
                     full: ("Failed to save file for accepted AgentMode diffs for {}: {}", file_path_clone, error)
                 );
@@ -846,6 +855,7 @@ impl CodeDiffView {
             session_platform,
             diff_session_type: DiffSessionType::Local,
             pending_saves: 0,
+            revert_in_progress: false,
         }
     }
 
@@ -1030,40 +1040,72 @@ impl CodeDiffView {
 
     /// Revert all changes by replacing file contents with the base version.
     /// For newly created files, this deletes them instead.
-    fn revert_changes(&mut self, ctx: &mut ViewContext<Self>) {
-        if !matches!(self.state, CodeDiffState::Accepted) || self.pending_saves > 0 {
-            log::warn!(
-                "Attempted to revert changes when not in a settled Accepted state - actual state: {:?}",
-                self.state
-            );
-            return;
+    fn revert_changes(&mut self, ctx: &mut ViewContext<Self>) -> Option<SaveFuture> {
+        if !matches!(self.state, CodeDiffState::Accepted)
+            || self.pending_saves > 0
+            || self.revert_in_progress
+        {
+            return None;
         }
-
-        let window_id = ctx.window_id();
-        for diff in &self.pending_diffs {
-            if let Err(err) = diff
-                .diff_view
-                .update(ctx, |v, ctx| v.restore_diff_base(ctx))
-            {
-                report_error!(anyhow::anyhow!("{err}").context("Failed to restore diff base"));
+        let restores = self
+            .pending_diffs
+            .iter()
+            .map(|diff| {
                 let file_name = diff
                     .diff_view
                     .as_ref(ctx)
                     .file_name()
-                    .unwrap_or_else(|| "file".to_string());
-                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(format!("Failed to revert changes to {file_name}")),
-                        window_id,
-                        ctx,
-                    );
-                });
+                    .unwrap_or_else(|| "file".to_owned());
+                let restore = diff
+                    .diff_view
+                    .update(ctx, |view, ctx| view.restore_and_save_diff(ctx))
+                    .unwrap_or_else(|error| {
+                        futures::future::ready(Err(Arc::new(FileSaveError::Other(error)))).boxed()
+                    });
+                async move { (file_name, restore.await) }
+            })
+            .collect::<Vec<_>>();
+        self.revert_in_progress = true;
+        let (tx, rx) = oneshot::channel();
+        let window_id = ctx.window_id();
+        ctx.spawn(
+            async move { join_all(restores).await },
+            move |me, outcomes, ctx| {
+                me.revert_in_progress = false;
+                let mut result = Ok(());
+                for (file_name, outcome) in outcomes {
+                    if let Err(error) = &outcome {
+                        log::error!("Failed to revert file edits: {error}");
+                        ToastStack::handle(ctx).update(ctx, |stack, ctx| {
+                            stack.add_ephemeral_toast(
+                                DismissibleToast::error(format!(
+                                    "Failed to revert changes to {file_name}"
+                                )),
+                                window_id,
+                                ctx,
+                            );
+                        });
+                    }
+                    result = result.and(outcome);
+                }
+                if result.is_ok() {
+                    me.state = CodeDiffState::Reverted;
+                    me.mark_action_as_reverted(ctx);
+                }
+                ctx.notify();
+                let _ = tx.send(result);
+            },
+        );
+        Some(
+            async move {
+                rx.await.unwrap_or_else(|_| {
+                    Err(Arc::new(FileSaveError::Other(
+                        "Revert completion was cancelled".to_owned(),
+                    )))
+                })
             }
-        }
-
-        self.state = CodeDiffState::Reverted;
-        self.mark_action_as_reverted(ctx);
-        ctx.notify();
+            .boxed(),
+        )
     }
 
     fn mark_action_as_reverted(&self, ctx: &mut ViewContext<Self>) {
@@ -1167,9 +1209,9 @@ impl CodeDiffView {
             self.button_mouse_states.scroll_icon_button.clone(),
             move |mouse_state| {
                 let background = if mouse_state.is_clicked() {
-                    blended_colors::fg_overlay_3(appearance.theme())
+                    internal_colors::fg_overlay_3(appearance.theme())
                 } else if mouse_state.is_mouse_over_element() {
-                    blended_colors::fg_overlay_2(appearance.theme())
+                    internal_colors::fg_overlay_2(appearance.theme())
                 } else {
                     background
                 };
@@ -1815,7 +1857,7 @@ impl CodeDiffView {
                                     appearance.ui_font_family(),
                                     FILE_TAB_FONT_SIZE,
                                 )
-                                .with_color(blended_colors::text_sub(theme, background))
+                                .with_color(internal_colors::text_sub(theme, background))
                                 .with_selectable(false)
                                 .finish(),
                             )
@@ -1888,7 +1930,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(true, true, false, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish()
         } else {
@@ -1924,7 +1966,7 @@ impl CodeDiffView {
                     .with_border(
                         Border::new(1.)
                             .with_sides(false, true, true, true)
-                            .with_border_fill(blended_colors::neutral_4(theme)),
+                            .with_border_fill(internal_colors::neutral_4(theme)),
                     )
                     .finish(),
                 DisplayMode::FullPane => {
@@ -1956,7 +1998,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(false, true, true, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish();
 
@@ -1985,15 +2027,15 @@ impl CodeDiffView {
     }
 
     fn position_id_for_file(&self, i: usize) -> String {
-        format!("CodeDiffView-{}-tab-{i}", &self.position_id_prefix)
+        format!("CodeDiffView-{}-tab-{i}", self.position_id_prefix)
     }
 
     fn position_id_for_inline_editor(&self) -> String {
-        format!("CodeDiffView-inline-editor-{}", &self.position_id_prefix)
+        format!("CodeDiffView-inline-editor-{}", self.position_id_prefix)
     }
 
     fn position_id_for_inline_speedbump(&self) -> String {
-        format!("CodeDiffView-inline-speedbump-{}", &self.position_id_prefix)
+        format!("CodeDiffView-inline-speedbump-{}", self.position_id_prefix)
     }
 
     fn position_id_for_accept_split_button(&self) -> String {
@@ -2358,7 +2400,7 @@ impl CodeDiffView {
                 .ai_settings_link_highlight_index
                 .clone(),
         )
-        .with_hyperlink_font_color(blended_colors::accent_fg_strong(theme).into())
+        .with_hyperlink_font_color(internal_colors::accent_fg_strong(theme).into())
         .register_default_click_handlers(|_, ctx, _| {
             ctx.dispatch_typed_action(CodeDiffViewAction::OpenSettings);
         })
@@ -2383,7 +2425,7 @@ impl CodeDiffView {
         .with_border(
             Border::new(1.)
                 .with_sides(false, true, true, true)
-                .with_border_fill(blended_colors::neutral_4(theme)),
+                .with_border_fill(internal_colors::neutral_4(theme)),
         );
 
         if self.is_inline_banner_expanded() {
@@ -2778,7 +2820,13 @@ pub fn convert_file_edits_to_file_diffs(
                                 }
 
                                 // Store the search content with its line range for later use
-                                search_blocks_with_ranges.push((line_range, search_content));
+                                search_blocks_with_ranges.push((
+                                    line_range,
+                                    search_content
+                                        .lines()
+                                        .map(str::to_owned)
+                                        .collect::<Vec<_>>(),
+                                ));
 
                                 search_and_replace_diffs.push(search_replace);
                             }
@@ -2794,26 +2842,14 @@ pub fn convert_file_edits_to_file_diffs(
 
                             // Build dummy content from V4A hunks using pre_context + old + post_context
                             for hunk in hunks {
-                                let mut hunk_content = String::new();
-                                if !hunk.pre_context.is_empty() {
-                                    hunk_content.push_str(&hunk.pre_context);
-                                    if !hunk_content.ends_with('\n') {
-                                        hunk_content.push('\n');
-                                    }
-                                }
-                                if !hunk.old.is_empty() {
-                                    hunk_content.push_str(&hunk.old);
-                                    if !hunk_content.ends_with('\n') {
-                                        hunk_content.push('\n');
-                                    }
-                                }
-                                if !hunk.post_context.is_empty() {
-                                    hunk_content.push_str(&hunk.post_context);
-                                }
+                                let hunk_lines = hunk.original_lines();
                                 // We don't have line numbers for V4A hunks in restored state,
                                 // so use None for the range
-                                if !hunk_content.is_empty() {
-                                    search_blocks_with_ranges.push((None, hunk_content));
+                                if !hunk_lines.is_empty() {
+                                    search_blocks_with_ranges.push((
+                                        None,
+                                        hunk_lines.into_iter().map(str::to_owned).collect(),
+                                    ));
                                 }
                             }
                         }
@@ -2836,13 +2872,12 @@ pub fn convert_file_edits_to_file_diffs(
             }
 
             // Create dummy file content with proper line numbering
-            let mut dummy_content = if max_line_number > 0 || !search_blocks_with_ranges.is_empty()
-            {
+            let dummy_lines = if max_line_number > 0 || !search_blocks_with_ranges.is_empty() {
                 search_blocks_with_ranges.sort_unstable_by_key(|(range, _)| {
                     range.as_ref().map(|r| r.start).unwrap_or(0)
                 });
 
-                let mut dummy_content = String::new();
+                let mut dummy_lines = Vec::new();
 
                 // If the first change is not at the start of the file, prepend an ellipsis
                 let first_start = search_blocks_with_ranges
@@ -2850,25 +2885,24 @@ pub fn convert_file_edits_to_file_diffs(
                     .filter_map(|(r, _)| r.as_ref().map(|r| r.start))
                     .min();
                 if first_start.is_some_and(|s| s > 1) {
-                    dummy_content.push_str("...\n");
+                    dummy_lines.push("...");
                 }
 
-                for (index, (_, search_content)) in search_blocks_with_ranges.iter().enumerate() {
+                for (index, (_, search_lines)) in search_blocks_with_ranges.iter().enumerate() {
                     if index > 0 {
                         // add "..." between each edit to indicate the separation
-                        dummy_content.push_str("...\n");
+                        dummy_lines.push("...");
                     }
-                    for search_line in search_content.lines() {
-                        dummy_content.push_str(search_line);
-                        dummy_content.push('\n');
-                    }
+                    dummy_lines.extend(search_lines.iter().map(String::as_str));
                 }
 
-                dummy_content
+                dummy_lines
             } else {
                 // No line numbers found, create minimal dummy content
-                String::new()
+                Vec::new()
             };
+            let mut dummy_content: String =
+                dummy_lines.iter().map(|line| format!("{line}\n")).collect();
 
             // For file deletions/moves we may not have any other context to show. Provide a minimal stub.
             if show_as_deleted && dummy_content.is_empty() {
@@ -2892,15 +2926,8 @@ pub fn convert_file_edits_to_file_diffs(
                 }
             }
 
-            // Handle V4A hunks using fuzzy_match_v4a_diffs
             if !v4a_hunks.is_empty() && !show_as_deleted {
-                let v4a_match_result =
-                    fuzzy_match_v4a_diffs(&path, &v4a_hunks, v4a_move_to.clone(), &dummy_content);
-                if let ai::diff_validation::DiffType::Update { deltas, .. } =
-                    v4a_match_result.diff_type
-                {
-                    applied_diffs.extend(deltas);
-                }
+                applied_diffs.extend(fuzzy_match_v4a_preview(&v4a_hunks, &dummy_lines));
             }
 
             // Add create diffs directly
@@ -2955,8 +2982,13 @@ impl DiffStorage for CodeDiffView {
                     ..
                 }) = diff_view.diff()
                 {
-                    deleted_paths.push(report_path.clone());
-                    report_path = rename.to_string_lossy().to_string();
+                    let target = StandardizedPath::try_new(&rename.to_string_lossy())
+                        .map(|target| target.to_string())
+                        .unwrap_or_else(|_| rename.to_string_lossy().to_string());
+                    if target != path {
+                        deleted_paths.push(report_path.clone());
+                        report_path = target;
+                    }
                 }
 
                 let changed_lines =
@@ -3093,3 +3125,10 @@ fn editor_range_to_file_context_range(range: Range<usize>) -> Range<usize> {
 fn file_context_range_to_editor_range(range: Range<usize>) -> Range<usize> {
     range.start.saturating_sub(1)..range.end.saturating_sub(1)
 }
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[path = "code_diff_persistence_tests.rs"]
+mod persistence_tests;
+#[cfg(test)]
+#[path = "code_diff_view_tests.rs"]
+mod tests;

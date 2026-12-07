@@ -8,7 +8,7 @@
 //! ffmpeg input device from `x11grab` (`$DISPLAY`) to `avfoundation`
 //! (`Capture screen 0:none`). The shared
 //! [`RecordingHandle`](crate::RecordingHandle) lifecycle, encode settings, and
-//! bounded-capture (`-t` input option / `-fs`) and playback-speed (`-vf setpts`)
+//! bounded-capture (`-t` input option / `-fs`)
 //! handling are identical to Linux; see the
 //! code-split note in the REMOTE-2160 spec for why the
 //! `wait_for_first_output` / `ffmpeg_error_tail` / SIGINT-finalize logic is
@@ -77,14 +77,7 @@ impl crate::Recorder for Recorder {
         // ScreenCaptureKit per-window pipeline replacing the avfoundation sidecar.
         // Follow-on; whole-screen only for now.
 
-        let path =
-            std::env::temp_dir().join(format!("warp-recording-{}.mp4", uuid::Uuid::new_v4()));
-        // ffmpeg's progress log goes to a file so its stderr pipe can never fill
-        // and stall capture over a long recording.
-        let log_path = path.with_extension("log");
-        let log_file = std::fs::File::create(&log_path).map_err(|e| RecordingError::Start {
-            reason: format!("failed to create the recording log file: {e}"),
-        })?;
+        let (path, log_path, log_file) = crate::recording_paths::new_recording_path()?;
 
         let mut command = new_ffmpeg_capture_command(&config, width, height);
         command
@@ -114,6 +107,7 @@ impl crate::Recorder for Recorder {
         Ok(RecordingHandle {
             width,
             height,
+            capture_origin: crate::Vector2I::new(0, 0),
             exit_state: Arc::new(Mutex::new(None)),
             path,
             started_at: Instant::now(),
@@ -194,15 +188,15 @@ impl crate::Recorder for Recorder {
 ///
 /// Mirrors [`crate::linux::recording::new_ffmpeg_capture_command`] structurally:
 /// the same `-y` / encode (`-c:v libx264 -preset ultrafast -pix_fmt yuv420p`) /
-/// bounded-capture (`-t` input option + `-fs` output option) / playback-speed
-/// (`-vf setpts`) contract, swapping only the input device from `x11grab` to
-/// `avfoundation` (`Capture screen 0:none`) and the avfoundation-specific input
+/// bounded-capture (`-t` input option + `-fs` output option) contract, swapping only the input device
+/// from `x11grab` to `avfoundation` (`Capture screen 0:none`) and the avfoundation-specific input
 /// options (`-framerate` / `-capture_cursor` / `-capture_mouse_clicks` /
 /// `-pixel_format uyvy422` / `-video_size`). The output path and stdio
 /// redirection are added by [`Recorder::start`] before spawning, so this builder
 /// is unit-testable without opening a display or launching ffmpeg.
 fn new_ffmpeg_capture_command(config: &RecordingConfig, width: u32, height: u32) -> Command {
     let mut command = Command::new("ffmpeg");
+    // Action offsets use wall-clock time, so the master must keep the same 1x timeline.
     command
         .arg("-y")
         .args(["-f", "avfoundation"])
@@ -211,10 +205,6 @@ fn new_ffmpeg_capture_command(config: &RecordingConfig, width: u32, height: u32)
         .args(["-capture_mouse_clicks", "1"])
         .args(["-pixel_format", "uyvy422"])
         .args(["-video_size", &format!("{width}x{height}")])
-        // Limit capture wall-clock time as an INPUT option so the
-        // duration bound is independent of the output setpts speed
-        // filter. As an output option, max_duration would be stretched
-        // by the playback multiplier (e.g. 4x → effectively 40 min at 4x).
         .arg("-t")
         .arg(format!("{:.3}", config.max_duration.as_secs_f64()))
         .args(["-i", AVFOUNDATION_INPUT])
@@ -222,13 +212,6 @@ fn new_ffmpeg_capture_command(config: &RecordingConfig, width: u32, height: u32)
         .args(["-preset", "ultrafast"])
         .args(["-pix_fmt", "yuv420p"])
         .args(["-r", &config.frame_rate.to_string()]);
-    // Apply playback speed: rescale presentation timestamps so the video
-    // plays faster than real time. A multiplier of 4 makes a 4-minute
-    // recording play in 1 minute. Values <= 1 are skipped (real-time).
-    if config.playback_speed_multiplier > 1.0 {
-        let setpts = format!("{:.6}*PTS", 1.0 / config.playback_speed_multiplier);
-        command.args(["-vf", &format!("setpts={setpts}")]);
-    }
     // Max file size is an output limit; stays as an output option.
     command
         .args(["-movflags", "+faststart"])

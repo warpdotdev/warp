@@ -1,16 +1,31 @@
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::pin::pin;
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use chrono::{Local, Utc};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
+use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions};
+use cloud_objects::ids::{ClientId, SyncId};
+use futures::channel::oneshot;
+use input_classifier::InputType;
 use parking_lot::FairMutex;
 use session_sharing_protocol::common::CLIAgentSessionState;
 use warp_cli::agent::Harness;
+use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
+use warp_features::FeatureFlag;
+use warp_server_auth::user_uid::TEST_USER_UID;
+use warp_terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
 use warp_terminal::model::escape_sequences::{BRACKETED_PASTE_END, BRACKETED_PASTE_START, C0};
+use warp_terminal::model::grid::Dimensions as _;
+use warpui::r#async::FutureExt as _;
 use warpui::notification::UserNotification;
 use warpui::platform::WindowStyle;
 use warpui::{App, EntityIdSet, Presenter, ReadModel, WindowInvalidation};
@@ -18,15 +33,14 @@ use warpui::{App, EntityIdSet, Presenter, ReadModel, WindowInvalidation};
 use super::*;
 use crate::ActiveAgentViewsModel;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentOutputStatus, AgentReviewCommentBatch,
-    FinishedAIAgentOutput, MessageId, Shared, TodoOperation, UserQueryMode,
+    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentOutputStatus, AgentReviewCommentBatch, FinishedAIAgentOutput,
+    MessageId, Shared, TodoOperation, UserQueryMode,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::agent_view::toolbar_item::AgentToolbarItemKind;
 use crate::ai::blocklist::agent_view::{
     AgentViewEntryBlock, AgentViewEntryOrigin, AgentViewState, EnterAgentBlockAction,
@@ -35,26 +49,18 @@ use crate::ai::blocklist::agent_view::{
 use crate::ai::blocklist::block::cli_controller::UserTakeOverReason;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::{
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig, InputType,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, FakeAIBlockModel, InputConfig,
     ResponseStream, ResponseStreamId,
 };
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
-use crate::ai::llms::LLMId;
-use crate::auth::user::TEST_USER_UID;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectMetadata, CloudObjectPermissions};
 use crate::code_review::comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentOrigin,
 };
 use crate::context_chips::prompt::Prompt;
 use crate::editor::{AutosuggestionLocation, AutosuggestionType, CrdtOperation};
-use crate::features::FeatureFlag;
 use crate::pane_group::focus_state::PaneGroupFocusState;
 use crate::pane_group::pane::PaneStack;
 use crate::pane_group::{BackingView, TerminalPaneId};
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::import::model::ImportedConfigModel;
@@ -64,18 +70,15 @@ use crate::terminal::alt_screen::should_intercept_mouse;
 use crate::terminal::block_list_element::{SnackbarPoint, SnackbarTranslationMode};
 use crate::terminal::block_list_viewport::{ClampingMode, ScrollLines};
 use crate::terminal::cli_agent_sessions::event::{
-    CLI_AGENT_NOTIFICATION_SENTINEL, CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource,
-    CLIAgentEventType,
+    CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType,
 };
 use crate::terminal::cli_agent_sessions::listener::CLIAgentSessionListener;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentRichInputCloseReason, CLIAgentSession,
     CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
 };
-use crate::terminal::model::ansi::{self, BootstrappedValue, InitShellValue, PreexecValue};
 use crate::terminal::model::block::AgentViewVisibility;
 use crate::terminal::model::blocks::{TotalIndex, insert_block};
-use crate::terminal::model::grid::Dimensions as _;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::AgentToolbarChipSelection;
 use crate::terminal::shared_session::shared_handlers::{
@@ -90,6 +93,7 @@ use crate::terminal::view::shared_session::ConversationEndedTombstoneView;
 use crate::terminal::{
     CLIAgent, MockTerminalManager, TerminalManager, TerminalModel, should_right_click_paste,
 };
+use crate::test_util::billing_unit::set_charge_unit;
 use crate::test_util::terminal::{
     add_window_with_id_and_terminal, initialize_app_for_terminal_view,
 };
@@ -98,6 +102,7 @@ use crate::view_components::find::FindWithinBlockState;
 use crate::workspace::view::tests::{initialize_app as initialize_workspace_app, mock_workspace};
 use crate::workspace::{ToastStack, WorkspaceAction};
 use crate::workspaces::user_workspaces::TeamlessScopeForTest;
+use crate::workspaces::workspace::ChargeUnit;
 
 fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView> {
     let tips_model = app.add_model(|_| Default::default());
@@ -1611,6 +1616,7 @@ fn agent_view_user_query_input(query: &str) -> AIAgentInput {
         user_query_mode: UserQueryMode::Normal,
         running_command: None,
         intended_agent: None,
+        base: None,
     }
 }
 
@@ -2095,6 +2101,53 @@ fn is_passive_conversation_is_false_for_a_directly_issued_user_query() {
 }
 
 #[test]
+fn turn_panel_does_not_insert_a_block_after_its_footer() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        set_charge_unit(&mut app, ChargeUnit::Cents);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let ai_block = terminal.update(&mut app, |view, ctx| {
+            view.insert_dummy_ai_block("query".to_string(), "response".to_string(), ctx)
+        });
+
+        let initial_content_ids = terminal.read(&app, |view, _| {
+            view.rich_content_views
+                .iter()
+                .map(|content| content.view_id())
+                .collect::<Vec<_>>()
+        });
+
+        ai_block.update(&mut app, |block, ctx| {
+            block.handle_action(&AIBlockAction::ToggleIsTurnPanelExpanded, ctx);
+        });
+        terminal.read(&app, |view, _| {
+            assert!(view.turn_panel_view_ids.contains_key(&ai_block.id()));
+            assert_eq!(
+                view.rich_content_views
+                    .iter()
+                    .map(|content| content.view_id())
+                    .collect::<Vec<_>>(),
+                initial_content_ids
+            );
+        });
+
+        ai_block.update(&mut app, |block, ctx| {
+            block.handle_action(&AIBlockAction::ToggleIsTurnPanelExpanded, ctx);
+        });
+        terminal.read(&app, |view, _| {
+            assert!(!view.turn_panel_view_ids.contains_key(&ai_block.id()));
+            assert_eq!(
+                view.rich_content_views
+                    .iter()
+                    .map(|content| content.view_id())
+                    .collect::<Vec<_>>(),
+                initial_content_ids
+            );
+        });
+    })
+}
+
+#[test]
 fn is_passive_conversation_is_recomputed_on_conversation_reassignment() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
@@ -2552,6 +2605,7 @@ fn agent_jump_user_query(query: &str) -> AIAgentInput {
         user_query_mode: UserQueryMode::Normal,
         running_command: None,
         intended_agent: None,
+        base: None,
     }
 }
 
@@ -2740,6 +2794,7 @@ fn restoring_conversation_to_new_pane_transfers_blocks_from_previous_terminal_su
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 }],
                 ctx,
             );
@@ -2854,6 +2909,7 @@ fn clicking_old_banner_for_open_conversation_focuses_current_terminal_surface_wi
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 }],
                 ctx,
             );
@@ -2994,6 +3050,7 @@ fn appended_exchange_renders_in_current_terminal_surface_after_conversation_tran
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 }],
                 ctx,
             );
@@ -3045,6 +3102,7 @@ fn appended_exchange_renders_in_current_terminal_surface_after_conversation_tran
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 }]);
                 let exchange_id = exchange.id;
                 conversation
@@ -3796,6 +3854,8 @@ fn cloud_mode_dispatched_agent_inserts_queued_user_query() {
                 .update(ctx, |model, ctx| {
                     model.spawn_agent_with_request(
                         SpawnAgentRequest {
+                            delegated_github_coauthor_user_uid: None,
+                            metadata: Default::default(),
                             prompt: Some("write the tests".to_string()),
                             mode: UserQueryMode::Normal,
                             config: None,
@@ -4105,15 +4165,17 @@ fn cmd_enter_from_active_non_empty_agent_view_requires_confirmation() {
         };
         let keystroke = warpui::keymap::Keystroke::parse(keystroke).expect("valid keystroke");
 
-        let handled = app
-            .dispatch_keystroke(window_id, &[terminal.id()], &keystroke, false)
-            .expect("dispatch should succeed");
-        assert!(
-            handled,
-            "new conversation keybinding should be handled from terminal context"
-        );
+        // Flush notifications only after both presses so rendering cannot consume the confirmation window.
+        app.update(|ctx| {
+            let handled = ctx
+                .dispatch_keystroke(window_id, &[terminal.id()], &keystroke, false)
+                .expect("dispatch should succeed");
+            assert!(
+                handled,
+                "new conversation keybinding should be handled from terminal context"
+            );
 
-        terminal.read(&app, |view, ctx| {
+            let view = terminal.as_ref(ctx);
             assert_eq!(
                 view.agent_view_controller()
                     .as_ref(ctx)
@@ -4122,15 +4184,15 @@ fn cmd_enter_from_active_non_empty_agent_view_requires_confirmation() {
                 Some(original_conversation_id),
                 "first keybinding press should keep the current conversation active"
             );
-        });
 
-        let handled = app
-            .dispatch_keystroke(window_id, &[terminal.id()], &keystroke, false)
-            .expect("dispatch should succeed");
-        assert!(
-            handled,
-            "new conversation keybinding should be handled from terminal context"
-        );
+            let handled = ctx
+                .dispatch_keystroke(window_id, &[terminal.id()], &keystroke, false)
+                .expect("dispatch should succeed");
+            assert!(
+                handled,
+                "new conversation keybinding should be handled from terminal context"
+            );
+        });
 
         terminal.read(&app, |view, ctx| {
             let new_conversation_id = view
@@ -4266,6 +4328,7 @@ fn pending_cloud_mode_query_waits_for_renderable_user_query_exchange() {
                     user_query_mode: UserQueryMode::default(),
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 },
                 ctx,
             );
@@ -4306,6 +4369,7 @@ fn pending_cloud_mode_query_clears_when_streaming_exchange_becomes_renderable() 
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 }],
                 ctx,
             );
@@ -7594,9 +7658,10 @@ fn shared_session_cancel_action_interrupts_running_agent_command() {
             start_conversation_with_running_agent_command(view, &server_conversation_token, ctx)
         });
 
-        terminal.update(&mut app, |view, ctx| {
-            view.handle_shared_session_cancel_action(server_conversation_token, ctx);
+        let cancelled = terminal.update(&mut app, |view, ctx| {
+            view.handle_shared_session_cancel_action(server_conversation_token, ctx)
         });
+        assert!(cancelled);
 
         assert_eq!(*pty_writes.borrow(), vec![vec![C0::ETX]]);
         terminal.read(&app, |_, ctx| {
@@ -7665,6 +7730,93 @@ fn shared_session_cancel_action_releases_agent_controlled_command_before_interru
     })
 }
 
+/// Binds the pane's AI controller to a harness-driven conversation with a turn in progress and
+/// installs the cancel sink, returning the conversation and the sink's receiver.
+fn start_harness_driven_conversation(
+    view: &mut TerminalView,
+    ctx: &mut ViewContext<TerminalView>,
+) -> (
+    AIConversationId,
+    async_channel::Receiver<crate::ai::blocklist::ExternalHarnessCancel>,
+) {
+    view.model
+        .lock()
+        .simulate_long_running_block("pi --acp", "running");
+    view.ai_controller.update(ctx, |controller, ctx| {
+        let conversation_id = controller.bind_native_prompt_conversation(None, ctx);
+        controller
+            .begin_external_harness_turn(conversation_id, Some("run-1".into()), ctx)
+            .unwrap();
+        let (sink, cancels) = async_channel::unbounded();
+        controller.set_external_harness_cancel_sink(sink);
+        (conversation_id, cancels)
+    })
+}
+
+#[test]
+fn stopping_a_harness_driven_conversation_goes_to_the_harness_not_the_pty() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        FeatureFlag::AgentView.set_enabled(true);
+
+        let terminal = add_window_with_terminal(&mut app, None);
+        let pty_writes = capture_pty_writes(&mut app, &terminal);
+        let (conversation_id, cancels) =
+            terminal.update(&mut app, start_harness_driven_conversation);
+
+        terminal.update(&mut app, |view, ctx| {
+            view.stop_local_agent_conversation(conversation_id, ctx);
+        });
+
+        assert!(cancels.try_recv().is_ok());
+        assert!(
+            pty_writes.borrow().is_empty(),
+            "a Ctrl-C would kill the agent instead of interrupting its turn"
+        );
+        terminal.read(&app, |_, ctx| {
+            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .expect("conversation should exist");
+            assert_eq!(
+                conversation.status(),
+                &ConversationStatus::InProgress,
+                "the harness settles the status once its agent answers the cancel"
+            );
+        });
+    })
+}
+
+#[test]
+fn stopping_a_harness_driven_conversation_falls_back_once_the_harness_stopped() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        FeatureFlag::AgentView.set_enabled(true);
+
+        let terminal = add_window_with_terminal(&mut app, None);
+        let pty_writes = capture_pty_writes(&mut app, &terminal);
+        let (conversation_id, cancels) =
+            terminal.update(&mut app, start_harness_driven_conversation);
+        // The turn driver owns the receiver; it is gone once the driver's run ended.
+        drop(cancels);
+
+        terminal.update(&mut app, |view, ctx| {
+            view.stop_local_agent_conversation(conversation_id, ctx);
+        });
+
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![vec![C0::ETX]],
+            "with nobody to take the cancel, the block is interrupted as for a native stop"
+        );
+        terminal.read(&app, |_, ctx| {
+            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .expect("conversation should exist");
+            assert_eq!(conversation.status(), &ConversationStatus::Cancelled);
+        });
+    })
+}
+
 #[test]
 fn shared_session_cancel_action_ignores_unknown_and_finished_conversations() {
     App::test((), |mut app| async move {
@@ -7680,17 +7832,18 @@ fn shared_session_cancel_action_ignores_unknown_and_finished_conversations() {
         });
 
         // A token that isn't bound to any conversation on this surface is a no-op.
-        terminal.update(&mut app, |view, ctx| {
+        let cancelled = terminal.update(&mut app, |view, ctx| {
             view.handle_shared_session_cancel_action(
                 SessionSharingServerConversationToken::new(),
                 ctx,
-            );
+            )
         });
+        assert!(!cancelled);
         assert!(pty_writes.borrow().is_empty());
 
         // A cancel that arrives after the conversation already finished must neither interrupt
         // the command nor overwrite the terminal status.
-        terminal.update(&mut app, |view, ctx| {
+        let cancelled = terminal.update(&mut app, |view, ctx| {
             BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
                 history.update_conversation_status(
                     view.view_id,
@@ -7699,8 +7852,9 @@ fn shared_session_cancel_action_ignores_unknown_and_finished_conversations() {
                     ctx,
                 );
             });
-            view.handle_shared_session_cancel_action(server_conversation_token, ctx);
+            view.handle_shared_session_cancel_action(server_conversation_token, ctx)
         });
+        assert!(!cancelled);
         assert!(pty_writes.borrow().is_empty());
         terminal.read(&app, |_, ctx| {
             let conversation = BlocklistAIHistoryModel::as_ref(ctx)
@@ -8560,6 +8714,34 @@ fn submit_cli_agent_rich_input_opencode_defers_enter_and_close() {
 }
 
 #[test]
+fn submit_cli_agent_rich_input_muse_uses_bracketed_paste() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+        let _cli_rich = FeatureFlag::CLIAgentRichInput.override_enabled(true);
+
+        let (_terminal, pty_writes) =
+            submit_rich_input_and_collect_pty_writes(&mut app, CLIAgent::Muse, "hello");
+
+        let writes = pty_writes.borrow();
+        assert_eq!(
+            writes.len(),
+            2,
+            "expected 2 PTY writes, got {}",
+            writes.len()
+        );
+
+        let mut expected_paste =
+            Vec::with_capacity(BRACKETED_PASTE_START.len() + 5 + BRACKETED_PASTE_END.len());
+        expected_paste.extend_from_slice(BRACKETED_PASTE_START);
+        expected_paste.extend_from_slice(b"hello");
+        expected_paste.extend_from_slice(BRACKETED_PASTE_END);
+        assert_eq!(writes[0], expected_paste);
+        assert_eq!(writes[1], b"\r");
+    })
+}
+
+#[test]
 fn attach_path_as_context_routes_to_open_cli_agent_rich_input() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
@@ -8602,13 +8784,9 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
         initialize_app_for_terminal_view(&mut app);
         let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
-        // The new path actually reads the file off disk, so we need a real
-        // file. Bytes don't have to be a valid PNG.
-        let mut image_path = std::env::temp_dir();
-        image_path.push(format!(
-            "warp-test-cli-agent-drop-{}.png",
-            std::process::id()
-        ));
+        // The in-memory clipboard accepts image bytes without decoding them.
+        let image_dir = tempfile::tempdir().expect("create image directory");
+        let image_path = image_dir.path().join("image.png");
         std::fs::write(&image_path, b"fake-png-bytes").expect("write tmp image");
         let image_path_str = image_path.to_string_lossy().into_owned();
 
@@ -8616,10 +8794,15 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
 
         let pty_writes: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
         let writes = pty_writes.clone();
+        let (paste_tx, paste_rx) = oneshot::channel();
+        let mut paste_tx = Some(paste_tx);
         app.update(|ctx| {
             ctx.subscribe_to_view(&terminal, move |_, event, _| {
                 if let Event::WriteBytesToPty { bytes } = event {
                     writes.borrow_mut().push(bytes.to_vec());
+                    if let Some(paste_tx) = paste_tx.take() {
+                        let _ = paste_tx.send(());
+                    }
                 }
             });
         });
@@ -8662,24 +8845,29 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
             view.drag_and_drop_files(&[image_path_str], ctx);
         });
 
-        // The paste flow is async (off-thread file read, then hop back to
-        // the view to write the clipboard + paste keystroke). Wait for the
-        // single PTY write of the platform-appropriate paste byte: 0x16
-        // (Ctrl+V) on macOS/Linux, or `ESC v` on Windows. Without the fix
-        // a shell-escaped path string is written here instead.
+        let paste_result = paste_rx.with_timeout(Duration::from_secs(5)).await;
+        assert!(
+            matches!(paste_result, Ok(Ok(()))),
+            "paste notification failed: {paste_result:?}; image: {image_path:?}; PTY writes: {:?}",
+            pty_writes.borrow()
+        );
         let expected_paste_bytes: Vec<u8> = if cfg!(windows) {
             vec![0x1b, b'v']
         } else {
             vec![0x16]
         };
-        assert_eventually!(
-            pty_writes.borrow().len() == 1 && pty_writes.borrow()[0] == expected_paste_bytes,
-            "expected single paste-keystroke PTY write {:?}; got {:?}",
-            expected_paste_bytes,
-            pty_writes.borrow()
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![expected_paste_bytes],
+            "expected a single paste-keystroke PTY write"
         );
 
-        std::fs::remove_file(&image_path).ok();
+        app.update(|ctx| {
+            let clipboard = ctx.clipboard().read();
+            let images = clipboard.images.expect("clipboard should contain an image");
+            assert_eq!(images.len(), 1);
+            assert_eq!(images[0].data, b"fake-png-bytes");
+        });
     })
 }
 
@@ -9926,6 +10114,7 @@ fn close_find_bar_clears_ai_block_find_highlights() {
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 },
                 ctx,
             );
@@ -10061,6 +10250,7 @@ fn copy_selected_text_from_ai_block() {
                     user_query_mode: UserQueryMode::Normal,
                     running_command: None,
                     intended_agent: None,
+                    base: None,
                 },
                 ctx,
             );

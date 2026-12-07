@@ -11,13 +11,13 @@ use warp_core::SessionId;
 #[cfg(not(target_family = "wasm"))]
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
+use warp_util::host_id::HostId;
 use warp_util::remote_path::{RemoteNavigationResult, RemotePath};
 use warp_util::standardized_path::StandardizedPath;
 #[cfg(not(target_family = "wasm"))]
 use warpui_core::r#async::FutureExt as _;
 use warpui_core::{Entity, ModelContext, ModelSpawner, SingletonEntity};
 
-use crate::HostId;
 use crate::auth::RemoteServerAuthContext;
 #[cfg(not(target_family = "wasm"))]
 use crate::client::ClientEvent;
@@ -927,6 +927,25 @@ impl HostRequestHandle {
             ))
             .await?;
         crate::host_response::write_file_result(&msg).map_err(HostRequestError::OperationFailed)
+    }
+
+    /// Renames a remote file and saves its content using the host's native filesystem semantics.
+    pub async fn rename_file(
+        &self,
+        path: String,
+        new_path: String,
+        content: String,
+    ) -> Result<(), HostRequestError> {
+        let msg = self
+            .send(crate::proto::host_scoped_request::Message::RenameFile(
+                crate::proto::RenameFile {
+                    path,
+                    new_path,
+                    content,
+                },
+            ))
+            .await?;
+        crate::host_response::rename_file_result(&msg).map_err(HostRequestError::OperationFailed)
     }
 
     /// Deletes a file on the remote host.

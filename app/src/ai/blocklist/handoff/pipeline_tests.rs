@@ -1,11 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ai::llm_id::LLMId;
 use chrono::Local;
+use cloud_objects::ids::{ServerId, SyncId};
 use futures::channel::oneshot;
 use tempfile::NamedTempFile;
+use warp_features::FeatureFlag;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::App;
 
@@ -18,9 +21,7 @@ use crate::ai::agent::{
 use crate::ai::blocklist::{
     PendingAttachment, PendingFile, RequestInput, ResponseStream, ResponseStreamId,
 };
-use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
-use crate::features::FeatureFlag;
-use crate::server::ids::{ServerId, SyncId};
+use crate::ai::llms::{AvailableLLMs, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{ForkConversationResponse, MockAIClient, SpawnAgentResponse};
 use crate::test_util::add_window_with_terminal;
@@ -46,6 +47,7 @@ fn exchange_with_working_directory(
             user_query_mode: UserQueryMode::Normal,
             running_command: None,
             intended_agent: None,
+            base: None,
         }],
         output_status,
         added_message_ids: HashSet::new(),
@@ -609,7 +611,7 @@ fn prepare_orders_guards_cancellation_token_check_and_attachment_transfer() {
                     .update_conversation_for_new_request_input(
                         RequestInput {
                             conversation_id,
-                            input_messages: HashMap::from([(task_id, Vec::new())]),
+                            input_messages: Vec::from([(task_id, Vec::new())]),
                             working_directory: None,
                             model_id: LLMId::from("test-model"),
                             coding_model_id: LLMId::from("test-coding-model"),

@@ -13,18 +13,18 @@
 
 use std::rc::Rc;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId,
-    AuthSecretSelection, BlocklistAIActionEvent, BlocklistAIActionModel,
-    BlocklistOrchestrationTelemetryEvent, Harness, HarnessAvailabilityEvent,
-    HarnessAvailabilityModel, LLMPreferences, LLMPreferencesEvent, ORCHESTRATION_WARP_WORKER_HOST,
-    OptionSnapshot, OrchestrationConfig, OrchestrationConfigState, OrchestrationConfigStatus,
-    OrchestrationEditState, OrchestrationEnteredEvent, OrchestrationEntrySource, ResolvedTeamScope,
-    RunAgentsCardDecision, RunAgentsExecutionMode, RunAgentsExecutor, RunAgentsExecutorEvent,
-    RunAgentsRequest, RunAgentsSpawningSnapshot, TeamContextResolver, UserWorkspaces,
-    UserWorkspacesEvent, persist_host_selection, resolve_auth_secret_selection_for_harness,
-    resolve_default_environment_id, resolve_default_host_slug, run_agents_card_decision_event,
-    should_show_auth_secret_picker,
+    AIActionStatus, AIAgentAction, AIAgentActionType, AuthSecretSelection, BlocklistAIActionEvent,
+    BlocklistAIActionModel, BlocklistOrchestrationTelemetryEvent, Harness,
+    HarnessAvailabilityEvent, HarnessAvailabilityModel, LLMPreferences, LLMPreferencesEvent,
+    ORCHESTRATION_WARP_WORKER_HOST, OptionSnapshot, OrchestrationConfig, OrchestrationConfigState,
+    OrchestrationConfigStatus, OrchestrationEditState, OrchestrationEnteredEvent,
+    OrchestrationEntrySource, ResolvedTeamScope, RunAgentsCardDecision, RunAgentsExecutionMode,
+    RunAgentsExecutor, RunAgentsExecutorEvent, RunAgentsRequest, RunAgentsSpawningSnapshot,
+    TeamContextResolver, UserWorkspaces, UserWorkspacesEvent, persist_host_selection,
+    resolve_auth_secret_selection_for_harness, resolve_default_environment_id,
+    resolve_default_host_slug, run_agents_card_decision_event, should_show_auth_secret_picker,
 };
 use warpui::SingletonEntity;
 use warpui_core::elements::tui::TuiElement;
@@ -456,7 +456,7 @@ impl TuiOrchestrationBlock {
         if self.spawning.is_some() || self.decided {
             return;
         }
-        self.action.action = AIAgentActionType::RunAgents(request.clone());
+        self.action.action = AIAgentActionType::RunAgents(Box::new(request.clone()));
         let new_state = Self::config_state_from_request(request, self.active_config.as_ref());
         let changed = self.request_fields != *request
             || self.orchestration_edit_state.orchestration_config_state != new_state;
@@ -476,7 +476,7 @@ impl TuiOrchestrationBlock {
             return;
         }
         self.entered_event_emitted = true;
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             BlocklistOrchestrationTelemetryEvent::OrchestrationEntered(OrchestrationEnteredEvent {
                 conversation_id: self.conversation_id,
                 plan_id: (!self.request_fields.plan_id.is_empty())
@@ -501,7 +501,7 @@ impl TuiOrchestrationBlock {
             &self.request_fields,
             self.active_config.as_ref(),
         );
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             BlocklistOrchestrationTelemetryEvent::RunAgentsCardDecision(event),
             ctx
         );

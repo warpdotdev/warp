@@ -5,8 +5,11 @@ mod query;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use clap::ValueEnum;
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::ids::{ServerId, SyncId};
 pub use entry::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationNavigationSubject,
     AgentConversationProvenance,
@@ -19,10 +22,13 @@ pub use query::query_conversation_entries;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 use warpui::color::ColorU;
 use warpui::windowing::{StateEvent, WindowManager};
@@ -33,33 +39,27 @@ use warpui::{
 
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentLiveSessionState, AmbientAgentTask, AmbientAgentTaskId,
-    AmbientAgentTaskState,
+    AgentSource, AmbientAgentLiveSessionState, AmbientAgentTask, AmbientAgentTaskState,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::orchestration_topology::orchestration_aware_conversation_status;
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::conversation_navigation::ConversationNavigationData;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::server::cloud_objects::update_manager::{UpdateManager, UpdateManagerEvent};
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL_RETRY_STRATEGY, is_transient_http_error,
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
-use crate::ui_components::icons::Icon;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
 
@@ -968,14 +968,15 @@ impl AgentConversationsModel {
     /// Fetches tasks and cloud conversation metadata async. Cloud conversation metadata is merged with
     /// metadata stored in local db in the BlocklistAIHistoryModel
     fn fetch_ambient_agent_tasks_and_cloud_convo_metadata(&mut self, ctx: &mut ModelContext<Self>) {
-        let Some(creator_uid) = AuthStateProvider::as_ref(ctx)
-            .get()
-            .user_id()
-            .map(|uid| uid.as_string())
-        else {
+        let auth_state = AuthStateProvider::as_ref(ctx).get();
+        let Some(creator_uid) = auth_state.user_id().map(|uid| uid.as_string()) else {
             // If we don't have a user ID, don't pull tasks
             return;
         };
+        // A service account has no personal runs to seed the view with, and its `user_id` is the
+        // `serviceAccount:`-prefixed telemetry ID rather than a principal UID the runs API's
+        // `creator` filter can resolve.
+        let personal_creator_uid = (!auth_state.is_service_account()).then_some(creator_uid);
 
         let ai_settings = AISettings::as_ref(ctx);
         if !ai_settings.is_any_ai_enabled(ctx) {
@@ -989,17 +990,24 @@ impl AgentConversationsModel {
         ctx.spawn_with_retry_on_error(
             move || {
                 let ai_client = ai_client.clone();
-                let creator_uid = creator_uid.clone();
+                let personal_creator_uid = personal_creator_uid.clone();
                 async move {
                     // Fetch personal tasks only on initialization; team tasks fetched by the view model when filters applied
-                    let personal_future = ai_client.list_ambient_agent_tasks(
-                        INITIAL_TASK_AMOUNT,
-                        TaskListFilter {
-                            creator_uid: Some(creator_uid),
-                            ..Default::default()
-                        },
-                        None,
-                    );
+                    let personal_future = async {
+                        let Some(creator_uid) = personal_creator_uid else {
+                            return Ok(Vec::new());
+                        };
+                        ai_client
+                            .list_ambient_agent_tasks(
+                                INITIAL_TASK_AMOUNT,
+                                TaskListFilter {
+                                    creator_uid: Some(creator_uid),
+                                    ..Default::default()
+                                },
+                                None,
+                            )
+                            .await
+                    };
                     let conversation_metadata_future =
                         ai_client.list_ai_conversation_metadata(None);
 
@@ -2079,6 +2087,9 @@ impl AgentConversationsModel {
         request_team_scope: RequestTeamScope,
         ctx: &mut ModelContext<Self>,
     ) {
+        if !AppExecutionMode::as_ref(ctx).can_fetch_agent_runs_for_management() {
+            return;
+        }
         let ai_client = ServerApiProvider::handle(ctx).as_ref(ctx).get_ai_client();
         let task_filter = self.build_task_list_filter(filters, current_user_uid);
         let current_user_uid = current_user_uid.to_string();
@@ -2151,7 +2162,7 @@ impl AgentConversationsModel {
                     .is_some_and(|creator| creator.uid == current_user_uid)
             })
             .collect::<Vec<_>>();
-        personal_tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        personal_tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
         retained_task_ids.extend(
             personal_tasks
                 .into_iter()
@@ -2174,10 +2185,10 @@ impl AgentConversationsModel {
         }
 
         for tasks in team_tasks.values_mut() {
-            tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
             retained_task_ids.extend(tasks.iter().take(MAX_TEAM_TASKS).map(|task| task.task_id));
         }
-        unscoped_shared_tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        unscoped_shared_tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
         retained_task_ids.extend(
             unscoped_shared_tasks
                 .into_iter()

@@ -1,5 +1,12 @@
 use std::collections::HashSet;
 
+use cloud_object_models::{
+    AmbientAgentEnvironment, BaseImage, CloudAmbientAgentEnvironment,
+    CloudAmbientAgentEnvironmentModel, GithubRepo,
+};
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, ServerId, SyncId};
 use comfy_table::Cell;
 use cynic::QueryBuilder;
 use futures::future;
@@ -10,30 +17,26 @@ use warp_cli::GlobalOptions;
 use warp_cli::agent::OutputFormat;
 use warp_cli::environment::{EnvironmentCommand, ImageCommand};
 use warp_cli::scope::ObjectScope;
+use warp_graphql::object::SpaceType;
 use warp_graphql::queries::get_oauth_connect_tx_status::OauthConnectTxStatus;
 use warp_graphql::queries::list_warp_dev_images::{
     ListWarpDevImages, ListWarpDevImagesResult, ListWarpDevImagesVariables,
 };
 use warp_graphql::queries::user_repo_auth_status::UserRepoAuthStatusEnum;
+use warp_server_auth::user_uid::UserUid;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use crate::CloudObjectTypeAndId;
 use crate::ai::agent_sdk::driver::WARP_DRIVE_SYNC_TIMEOUT;
 use crate::ai::agent_sdk::oauth_flow::poll_oauth_until_terminal;
 use crate::ai::agent_sdk::output::{self, TableFormat};
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, BaseImage, CloudAmbientAgentEnvironment,
-    CloudAmbientAgentEnvironmentModel, GithubRepo, environment_matches_scope,
-};
-use crate::auth::UserUid;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
+use crate::server::server_api::factory::FactoryClient;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::workspaces::user_profiles::UserProfiles;
 
@@ -101,6 +104,7 @@ pub fn run(
             description,
             remove_description,
             docker_image,
+            default_runner,
             repo,
             setup_command,
             remove_repo,
@@ -117,6 +121,7 @@ pub fn run(
                     description,
                     remove_description,
                     docker_image,
+                    default_runner,
                     repos,
                     setup_command,
                     remove_repos,
@@ -327,6 +332,10 @@ impl EnvironmentCommandRunner {
                 println!("Docker image: None");
             }
         }
+        println!(
+            "Default runner: {}",
+            env.default_runner_uid.as_deref().unwrap_or("None")
+        );
         if env.github_repos.is_empty() {
             println!("Repositories: None");
         } else {
@@ -861,6 +870,7 @@ impl EnvironmentCommandRunner {
         description: Option<String>,
         remove_description: bool,
         docker_image: Option<String>,
+        default_runner: Option<String>,
         add_repos: Vec<GithubRepo>,
         add_setup_commands: Vec<String>,
         remove_repos: Vec<GithubRepo>,
@@ -908,6 +918,7 @@ impl EnvironmentCommandRunner {
             // confirmed with the user and checked on auth.
             let environment_clone = environment.clone();
             let repos_clone = add_repos.clone();
+            let default_runner_clone = default_runner.clone();
             let execute_update = move |ctx: &mut ModelContext<Self>| {
                 Self::update_environment_after_auth_check(
                     &environment_clone,
@@ -916,6 +927,7 @@ impl EnvironmentCommandRunner {
                     description,
                     remove_description,
                     docker_image,
+                    default_runner_clone,
                     repos_clone,
                     add_setup_commands,
                     remove_repos,
@@ -930,16 +942,30 @@ impl EnvironmentCommandRunner {
                 Self::auth_repos_then_execute(add_repos, 1, "update", execute_update, ctx);
             };
 
-            // Check if any integrations are using this environment
-            if force {
-                auth_repos_before_update(ctx);
-            } else {
-                Self::confirm_if_integrations_using_environment(
-                    id,
-                    "update",
-                    auth_repos_before_update,
-                    ctx,
+            let confirm_then_update = move |ctx: &mut ModelContext<Self>| {
+                if force {
+                    auth_repos_before_update(ctx);
+                } else {
+                    Self::confirm_if_integrations_using_environment(
+                        id,
+                        "update",
+                        auth_repos_before_update,
+                        ctx,
+                    );
+                }
+            };
+            if let Some(uid) = default_runner {
+                let factory = ServerApiProvider::as_ref(ctx).get_factory_client();
+                let owner = environment.permissions().owner;
+                ctx.spawn(
+                    async move { validate_default_runner(factory.as_ref(), &uid, owner).await },
+                    move |_, result, ctx| match result {
+                        Ok(()) => confirm_then_update(ctx),
+                        Err(error) => super::report_fatal_error(error, ctx),
+                    },
                 );
+            } else {
+                confirm_then_update(ctx);
             }
         });
     }
@@ -953,6 +979,7 @@ impl EnvironmentCommandRunner {
         description: Option<String>,
         remove_description: bool,
         docker_image: Option<String>,
+        default_runner: Option<String>,
         add_repos: Vec<GithubRepo>,
         add_setup_commands: Vec<String>,
         remove_repos: Vec<GithubRepo>,
@@ -974,6 +1001,9 @@ impl EnvironmentCommandRunner {
 
         if let Some(new_docker_image) = docker_image {
             updated_env.base_image = Some(BaseImage::DockerImage(new_docker_image));
+        }
+        if let Some(uid) = default_runner {
+            updated_env.default_runner_uid = Some(uid);
         }
 
         for repo in add_repos {
@@ -1198,7 +1228,6 @@ struct ImageInfo {
     repository: String,
     tag: String,
 }
-
 impl TableFormat for ImageInfo {
     fn header() -> Vec<Cell> {
         vec![
@@ -1216,3 +1245,30 @@ impl TableFormat for ImageInfo {
         ]
     }
 }
+
+async fn validate_default_runner(
+    factory: &dyn FactoryClient,
+    uid: &str,
+    owner: Owner,
+) -> anyhow::Result<()> {
+    let runners = factory.get_runners(None, None).await?;
+    let runner = super::runner::resolve_runner(&runners, Some(uid), None)?;
+    let same_owner = match (owner, runner.scope.type_) {
+        (Owner::Team { team_uid }, SpaceType::Team) => {
+            runner.scope.uid.inner() == team_uid.to_string()
+        }
+        (Owner::User { user_uid }, SpaceType::User) => {
+            runner.scope.uid.inner() == user_uid.to_string()
+        }
+        (Owner::Team { .. }, SpaceType::User) | (Owner::User { .. }, SpaceType::Team) => false,
+    };
+    anyhow::ensure!(
+        same_owner,
+        "Runner '{uid}' must belong to the same owner as the environment"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "environment_tests.rs"]
+mod tests;

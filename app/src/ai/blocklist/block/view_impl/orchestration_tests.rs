@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use warp_cli::agent::Harness;
 use warpui::{App, EntityId};
 
@@ -6,7 +7,6 @@ use super::{
     participant_for_agent_id, transcript_avatar_tooltip, transcript_metadata,
 };
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 
 #[test]
@@ -110,11 +110,8 @@ fn participant_for_agent_id_uses_pill_style_child_agent_avatar() {
 #[test]
 fn participant_for_restored_child_run_id_resolves_to_agent_name() {
     use chrono::Utc;
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
     use uuid::Uuid;
-
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();
@@ -148,6 +145,7 @@ fn participant_for_restored_child_run_id_resolves_to_agent_name() {
                     autoexecute_override: None,
                     last_event_sequence: None,
                     pinned: false,
+                    use_warp_credits_instead_of_chatgpt: false,
                 })
                 .expect("child conversation data should serialize"),
                 last_modified_at: now,
@@ -168,6 +166,7 @@ fn participant_for_restored_child_run_id_resolves_to_agent_name() {
                             referenced_attachments: Default::default(),
                             mode: None,
                             intended_agent: Default::default(),
+                            ..Default::default()
                         },
                     )),
                     request_id: "request-1".to_string(),
@@ -202,6 +201,7 @@ fn participant_for_restored_child_run_id_resolves_to_agent_name() {
                     autoexecute_override: None,
                     last_event_sequence: None,
                     pinned: false,
+                    use_warp_credits_instead_of_chatgpt: false,
                 })
                 .expect("parent conversation data should serialize"),
                 last_modified_at: now - chrono::Duration::seconds(1),
@@ -222,6 +222,7 @@ fn participant_for_restored_child_run_id_resolves_to_agent_name() {
                             referenced_attachments: Default::default(),
                             mode: None,
                             intended_agent: Default::default(),
+                            ..Default::default()
                         },
                     )),
                     request_id: "request-2".to_string(),

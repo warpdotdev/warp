@@ -12,11 +12,17 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Result, anyhow, ensure};
+use cloud_objects::cloud_object::ObjectType;
+use cloud_objects::ids::ServerId;
 use itertools::Itertools;
 use session_sharing_protocol::common::SessionId;
 use url::Url;
+use warp_core::channel::ChannelState;
+use warp_core::{safe_info, send_telemetry_from_app_ctx};
 #[cfg(not(target_family = "wasm"))]
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_util::file_type::is_markdown_file;
 use warp_util::path::LineAndColumnArg;
 use warpui::notification::UserNotification;
 use warpui::platform::TerminationMode;
@@ -26,16 +32,14 @@ use self::docker::open_docker_container;
 use crate::ai::active_agent_views_model::{ActiveAgentViewsModel, ConversationOrTaskId};
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
-use crate::cloud_object::ObjectType;
+use crate::ai::chatgpt_subscription::{CHATGPT_LINK_URI_HOST, ChatGPTSubscriptionModel};
 use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
-use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::linear::{LinearAction, LinearIssueWork};
 use crate::root_view::{
     NewWorkspaceSource, OpenLaunchConfigArg, open_new_window_get_handles,
     open_new_with_workspace_source,
 };
-use crate::server::ids::ServerId;
 use crate::server::telemetry::{LaunchConfigUiLocation, TelemetryEvent};
 use crate::settings_view::{
     OpenTeamsSettingsModalArgs, SettingsSection, settings_widget_deeplink_target,
@@ -43,8 +47,8 @@ use crate::settings_view::{
 use crate::tab_configs::TabConfig;
 use crate::user_config::{load_launch_configs, load_tab_configs, tab_configs_dir};
 use crate::util::openable_file_type::{
-    is_file_openable_in_warp, is_markdown_file, is_runnable_shell_script,
-    renders_in_warp_notebook_viewer, starts_with_shebang,
+    is_file_openable_in_warp, is_runnable_shell_script, renders_in_warp_notebook_viewer,
+    starts_with_shebang,
 };
 use crate::view_components::DismissibleToast;
 use crate::workspace::auto_handoff::trigger_auto_handoff_to_cloud;
@@ -53,10 +57,7 @@ use crate::workspace::{
     AutoCloudHandoffTrigger, ToastStack, Workspace, WorkspaceAction, WorkspaceRegistry,
     active_terminal_in_window,
 };
-use crate::{
-    ChannelState, OpenPath, quake_mode_window_id, quake_mode_window_is_open, safe_info,
-    send_telemetry_from_app_ctx,
-};
+use crate::{OpenPath, quake_mode_window_id, quake_mode_window_is_open};
 
 const DESKTOP_REDIRECT_URI_PATH: &str = "/desktop_redirect";
 
@@ -126,6 +127,8 @@ pub enum UriHost {
     TabConfig,
     /// Focuses a specific terminal pane by its persistent session UUID.
     Session,
+    /// Result of a browser flow that links a ChatGPT account to the signed-in user.
+    ChatGPTLink,
 }
 
 impl FromStr for UriHost {
@@ -149,6 +152,9 @@ impl FromStr for UriHost {
             "linear" => Ok(Self::Linear),
             "tab_config" if FeatureFlag::TabConfigs.is_enabled() => Ok(Self::TabConfig),
             "session" => Ok(Self::Session),
+            CHATGPT_LINK_URI_HOST if FeatureFlag::ChatGPTSubscription.is_enabled() => {
+                Ok(Self::ChatGPTLink)
+            }
             _ => Err(anyhow!("Received url with unexpected host: {}", s)),
         }
     }
@@ -178,6 +184,14 @@ impl UriHost {
                             log::Level::Info,
                         );
                     });
+            }
+            UriHost::ChatGPTLink => {
+                ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| {
+                    model.handle_link_redirect(url, ctx);
+                });
+                if let Some(window_id) = primary_window_id {
+                    ctx.windows().show_window_and_focus_app(window_id);
+                }
             }
             UriHost::Team => {
                 match url.path_segments().into_iter().flatten().last() {
@@ -609,6 +623,8 @@ impl UriHost {
             // Handler picks the window itself based on `?new_window=true`.
             Self::TabConfig => W::Nothing,
             Self::Session => W::Nothing,
+            // The handler focuses the primary window itself once the result is recorded.
+            Self::ChatGPTLink => W::Nothing,
         }
     }
 }
@@ -1718,7 +1734,8 @@ fn validate_custom_uri(url: &Url) -> Result<UriHost> {
         | UriHost::Codex
         | UriHost::Linear
         | UriHost::TabConfig
-        | UriHost::Session => true,
+        | UriHost::Session
+        | UriHost::ChatGPTLink => true,
         // Auth and Home only allow the desktop redirect path
         UriHost::Auth | UriHost::Home => false,
     };
@@ -1738,7 +1755,9 @@ fn decode_uuid_hex(hex: &str) -> Option<Vec<u8>> {
         return None;
     }
 
-    hex.chunks_exact(2)
+    hex.as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let high = (pair[0] as char).to_digit(16)?;
             let low = (pair[1] as char).to_digit(16)?;

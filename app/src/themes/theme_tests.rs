@@ -1,8 +1,8 @@
 use settings_value::SettingsValue as _;
+use warp_core::ui::color::OPAQUE;
 
 use super::*;
 use crate::user_config;
-use crate::util::color::OPAQUE;
 
 fn custom_theme_json(path: &str) -> serde_json::Value {
     serde_json::json!({

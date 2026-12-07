@@ -2,24 +2,23 @@ use std::sync::Arc;
 
 use chrono::{Duration, Utc};
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
+use cloud_objects::cloud_object::{
+    GenericServerObject, GenericStringModel, Owner, Revision, ServerMetadata, ServerPermissions,
+};
+use cloud_objects::ids::{GenericStringObjectId, ServerId, SyncId};
 use settings::manager::SettingsManager;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use crate::NetworkStatus;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
-use crate::auth::AuthStateProvider;
-use crate::cloud_object::model::generic_string_model::GenericStringModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    GenericServerObject, Owner, Revision, ServerMetadata, ServerPermissions,
-};
 use crate::notebooks::manager::NotebookManager;
 use crate::search::ai_context_menu::rules::data_source::RulesDataSource;
-use crate::search::data_source::Query;
-use crate::search::mixer::SyncDataSource;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
@@ -30,10 +29,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
-type ServerAIFact = GenericServerObject<
-    crate::cloud_object::model::generic_string_model::GenericStringObjectId,
-    CloudAIFactModel,
->;
+type ServerAIFact = GenericServerObject<GenericStringObjectId, CloudAIFactModel>;
 
 fn mock_server_ai_fact(id: i64, name: &str, content: &str, revision: Revision) -> ServerAIFact {
     GenericServerObject::new(

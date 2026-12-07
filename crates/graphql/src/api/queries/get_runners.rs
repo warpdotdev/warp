@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::object::Space;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct GetRunnersVariables {
@@ -24,6 +25,12 @@ pub enum RunnerOs {
     Linux,
     #[cynic(rename = "MACOS")]
     Macos,
+    #[cynic(rename = "WINDOWS")]
+    Windows,
+    /// Absorbs values added by newer servers so one unfamiliar runner doesn't fail the whole
+    /// response. cynic refuses to serialize it, so it can't be sent back.
+    #[cynic(fallback)]
+    Unknown,
 }
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +39,9 @@ pub enum RunnerArch {
     X8664,
     #[cynic(rename = "AARCH64")]
     Aarch64,
+    /// A value newer than this client.
+    #[cynic(fallback)]
+    Unknown,
 }
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +55,9 @@ pub enum RunnerMacOsVersion {
     Macos26,
     #[cynic(rename = "MACOS_27")]
     Macos27,
+    /// A value newer than this client.
+    #[cynic(fallback)]
+    Unknown,
 }
 
 #[derive(cynic::QueryFragment, Debug)]

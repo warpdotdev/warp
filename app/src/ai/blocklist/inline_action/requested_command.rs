@@ -4,15 +4,22 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::AIAgentCitation;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{
+    AIAgentActionResultType, CallMCPToolResult, RequestCommandOutputResult,
+};
+use ai_types::AIAgentActionId;
 use lazy_static::lazy_static;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting as _;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::render::element::VerticalExpansionBehavior;
+use warp_features::FeatureFlag;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, ScrollableAppearance, SingleAxisConfig};
 use warpui::elements::{
@@ -31,11 +38,7 @@ use warpui::{
 
 use super::inline_action_icons::{self, icon_size};
 use crate::ai::agent::conversation::ConversationStatus;
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
-    AIAgentCitation, AIAgentOutputMessageType, CallMCPToolResult, RequestCommandOutputResult,
-    icons,
-};
+use crate::ai::agent::{AIAgentActionResult, AIAgentOutputMessageType, icons};
 use crate::ai::blocklist::action_model::AIActionStatus;
 use crate::ai::blocklist::block::cli_controller::{
     LongRunningCommandControlState, UserTakeOverReason,
@@ -64,7 +67,6 @@ use crate::settings::InputModeSettings;
 use crate::terminal::TerminalModel;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::model::block::Block;
-use crate::ui_components::blended_colors;
 use crate::ui_components::json_tree::{
     CopyJsonFn, JsonTreeColors, JsonTreeState, PathSegment, TREE_FONT_SIZE, ToggleFn,
     ToggleStringFn, render_json_tree,
@@ -210,7 +212,7 @@ pub(crate) fn mcp_result_to_renderable(result: &CallMCPToolResult) -> McpRendera
                 .content
                 .iter()
                 .filter_map(|c| {
-                    if let rmcp::model::RawContent::Text(t) = &c.raw {
+                    if let rmcp::model::ContentBlock::Text(t) = c {
                         Some(t.text.as_str())
                     } else {
                         None
@@ -778,6 +780,31 @@ impl RequestedCommandView {
     fn maybe_render_footer(&self, app: &AppContext) -> Option<Box<dyn Element>> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
+        if let Some(result) = self
+            .action_model
+            .as_ref(app)
+            .get_action_result(&self.action_id)
+            && let AIAgentActionResultType::RequestCommandOutput(
+                result @ RequestCommandOutputResult::TerminalBusy { .. },
+            ) = &result.result
+        {
+            return Some(
+                Container::new(
+                    Text::new(
+                        result.to_string(),
+                        appearance.ui_font_family(),
+                        appearance.ui_font_size(),
+                    )
+                    .with_color(internal_colors::text_sub(theme, theme.surface_1()))
+                    .finish(),
+                )
+                .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
+                .with_vertical_padding(4.)
+                .with_background(theme.surface_1())
+                .with_corner_radius(CornerRadius::with_bottom(Radius::Pixels(7.)))
+                .finish(),
+            );
+        }
 
         let citations_padding = 4.;
         let citations_font_size = appearance.monospace_font_size() - 2.;
@@ -828,7 +855,7 @@ impl RequestedCommandView {
                             appearance.ui_font_family(),
                             appearance.monospace_font_size() - 1.,
                         )
-                        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                         .with_selectable(false)
                         .finish(),
                     )
@@ -899,7 +926,7 @@ impl RequestedCommandView {
                         ConstrainedBox::new(
                             Icon::Info
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(theme, theme.surface_1()).into(),
+                                    internal_colors::text_sub(theme, theme.surface_1()).into(),
                                 )
                                 .finish(),
                         )
@@ -916,7 +943,7 @@ impl RequestedCommandView {
                         appearance.ui_font_family(),
                         font_size,
                     )
-                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                     .with_selectable(false)
                     .finish(),
                 )
@@ -1204,7 +1231,7 @@ impl RequestedCommandView {
                     .block_model
                     .is_first_action_in_output(&self.action_id, app)
                 {
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1213,7 +1240,7 @@ impl RequestedCommandView {
             Some(AIActionStatus::Queued) => {
                 title = self.get_header_title_text(app).into();
                 font_override = Some(appearance.monospace_font_family());
-                font_color_override = Some(blended_colors::text_disabled(
+                font_color_override = Some(internal_colors::text_disabled(
                     appearance.theme(),
                     appearance.theme().surface_2(),
                 ));
@@ -1271,7 +1298,7 @@ impl RequestedCommandView {
                         .block_model
                         .is_first_action_in_output(&self.action_id, app)
                     {
-                        font_color_override = Some(blended_colors::text_disabled(
+                        font_color_override = Some(internal_colors::text_disabled(
                             appearance.theme(),
                             appearance.theme().surface_2(),
                         ));
@@ -1293,7 +1320,7 @@ impl RequestedCommandView {
                     if self.action_type.is_requested_command() {
                         font_override = Some(appearance.monospace_font_family());
                     }
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1306,7 +1333,7 @@ impl RequestedCommandView {
                 // and then restored with an empty title as a result.
                 if title.is_empty() {
                     title = LOADING_MESSAGE.into();
-                    font_color_override = Some(blended_colors::text_disabled(
+                    font_color_override = Some(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_2(),
                     ));
@@ -1428,7 +1455,8 @@ impl RequestedCommandView {
                                 // All completed commands are expandable (including interrupted ones)
                                 RequestCommandOutputResult::Completed { .. } => true,
                                 // Cancelled before execution are not expandable
-                                RequestCommandOutputResult::CancelledBeforeExecution => false,
+                                RequestCommandOutputResult::CancelledBeforeExecution
+                                | RequestCommandOutputResult::TerminalBusy { .. } => false,
                                 _ => result.result.is_successful() || result.result.is_failed(),
                             }
                         }
@@ -1899,7 +1927,7 @@ impl View for RequestedCommandView {
                     appearance.monospace_font_family(),
                     appearance.monospace_font_size(),
                 )
-                .with_color(blended_colors::text_main(theme, theme.background()))
+                .with_color(internal_colors::text_main(theme, theme.background()))
                 .with_selectable(true)
                 .finish();
                 let mcp_selected_text = self.mcp_content_selected_text.clone();

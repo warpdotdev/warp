@@ -4,10 +4,10 @@ use std::future::Future;
 use std::pin::Pin;
 
 use anyhow::Error;
+use cloud_object_models::ProvidersConfig;
 use warpui::ModelSpawner;
 
 use super::terminal::TerminalDriver;
-use crate::ai::cloud_environments::ProvidersConfig;
 
 mod aws;
 mod gcp;
@@ -56,7 +56,7 @@ pub(crate) trait CloudProvider: Send {
 /// Build the set of cloud providers from an environment's provider configuration.
 pub(crate) fn load_providers(
     providers: &ProvidersConfig,
-    run_id: &str,
+    run_id: Option<&str>,
 ) -> Result<Vec<Box<dyn CloudProvider>>> {
     let mut result: Vec<Box<dyn CloudProvider>> = Vec::new();
 

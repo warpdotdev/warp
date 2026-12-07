@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use async_channel::Sender;
+use cloud_object_models::Workflow;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::markdown_parser::CODE_BLOCK_DEFAULT_MARKDOWN_LANG;
@@ -15,7 +16,14 @@ use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 use ui_components::lightbox::{LightboxImage, LightboxImageSource};
 use warp_completer::signatures::CommandRegistry;
+use warp_completer::util::parse_current_commands_and_tokens;
+use warp_completer::{ParsedTokenData, ParsedTokensSnapshot};
 use warp_core::r#async::debounce;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::{AnsiColorIdentifier, AnsiColors};
 use warp_editor::content::anchor::Anchor;
 use warp_editor::content::buffer::{Buffer, BufferEvent, EditOrigin};
 use warp_editor::content::mermaid_diagram::mermaid_asset_source;
@@ -25,6 +33,7 @@ use warp_editor::content::text::{
     CodeBlockType,
 };
 use warp_editor::editor::RunnableCommandModel;
+use warp_features::FeatureFlag;
 use warp_util::user_input::UserInput;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::elements::{
@@ -46,29 +55,20 @@ use super::model::ChildModelHandle;
 use super::view::EditorViewAction;
 use super::{NotebookWorkflow, rich_text_styles};
 use crate::ASSETS;
-use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
 use crate::drive::workflows::arguments::ArgumentsState;
 use crate::editor::InteractionState;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
 use crate::settings::FontSettings;
 use crate::terminal::input::DEBOUNCE_INPUT_DECORATION_PERIOD;
-use crate::terminal::input::decorations::{
-    ParsedTokenData, ParsedTokensSnapshot, parse_current_commands_and_tokens,
-};
-use crate::themes::theme::{AnsiColorIdentifier, AnsiColors};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::CustomAction;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 use crate::view_components::Dropdown;
 use crate::view_components::dropdown::DropdownAction;
 use crate::workflows::WorkflowType;
-use crate::workflows::workflow::Workflow;
 use crate::workspace::WorkspaceAction;
 
 lazy_static! {

@@ -2,12 +2,22 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, CloudWorkflow, CloudWorkflowModel,
+    Workflow,
+};
+use cloud_objects::cloud_object::CloudObjectGuest;
+use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, UserKind};
+use cloud_objects::ids::ClientId;
 use mockall::Sequence;
 use regex::Regex;
 use settings::{PrivatePreferences, PublicPreferences};
+use warp_features::FeatureFlag;
 use warp_graphql::billing::{
     BillingMetadata as GqlBillingMetadata, BonusGrantsInfo as GqlBonusGrantsInfo,
-    CustomerType as GqlCustomerType, DelinquencyStatus as GqlDelinquencyStatus,
+    ChargeUnit as GqlChargeUnit, CustomerType as GqlCustomerType,
+    DelinquencyStatus as GqlDelinquencyStatus,
     PurchaseAddOnCreditsPolicy as GqlPurchaseAddOnCreditsPolicy, Tier as GqlTier,
 };
 use warp_graphql::queries::get_workspaces_metadata_for_user::{
@@ -55,40 +65,32 @@ use warpui_extras::user_preferences;
 
 use super::*;
 use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
-use crate::ai::execution_profiles::ActionPermission;
 use crate::ai::llms::{
-    AvailableLLMs, LLMInfo, LLMModelHost, LLMProvider, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
+    AvailableLLMs, LLMInfo, LLMModelHost, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
 };
 use crate::auth::AuthManager;
+use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObject, CloudObjectGuest};
-use crate::drive::sharing::{SharingAccessLevel, Subject, UserKind};
-use crate::features::FeatureFlag;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ClientId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::{MockTeamClient, TeamClient};
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{
-    AISettings, AgentModeCommandExecutionPredicate, CodeSettings, FocusedTerminalInfo,
-};
+use crate::settings::{AISettings, CodeSettings, FocusedTerminalInfo};
 use crate::system::SystemStats;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel};
 use crate::workspaces::gql_convert::{
     PLACEHOLDER_WORKSPACE_UID, workspaces_metadata_response_from_gql,
 };
-use crate::workspaces::team::{Team, TeamMember, TeamVisibility};
+use crate::workspaces::team::{DiscoverableWorkspace, Team, TeamMember, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{
-    AdminEnablementSetting, ByoFirstPartyKey, EnforceableSetting, HostEnablementSetting,
-    LinkSharingSettings, LlmHostSettings, ManagedByokByoePolicy, MultiAdminPolicy,
-    PurchaseAddOnCreditsPolicy, SandboxedAgentSettings, SplitListSetting, TeamByoSettings,
-    TeamLinkSharingSettings, Workspace, WorkspaceMember, WorkspaceMemberUsageInfo,
+    AdminEnablementSetting, ByoFirstPartyKey, ChargeUnit, EnforceableSetting,
+    HostEnablementSetting, LinkSharingSettings, LlmHostSettings, ManagedByokByoePolicy,
+    MultiAdminPolicy, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings, SplitListSetting,
+    TeamByoSettings, TeamLinkSharingSettings, Workspace, WorkspaceMember, WorkspaceMemberUsageInfo,
 };
 
 #[derive(Default)]
@@ -239,7 +241,7 @@ fn test_loading_all_spaces_after_switching_from_offline() {
                         joinable_teams: vec![],
                         experiments: None,
                         ai_credit_availability: None,
-                        user_purchase_policy: None,
+                        user_tier: Default::default(),
                     },
                     pricing_info: None,
                 })
@@ -257,7 +259,7 @@ fn test_loading_all_spaces_after_switching_from_offline() {
                         joinable_teams: vec![],
                         experiments: None,
                         ai_credit_availability: None,
-                        user_purchase_policy: None,
+                        user_tier: Default::default(),
                     },
                     pricing_info: None,
                 })
@@ -417,7 +419,7 @@ fn test_aws_bedrock_credentials_respect_user_setting() {
                 joinable_teams: vec![],
                 experiments: None,
                 ai_credit_availability: None,
-                user_purchase_policy: None,
+                user_tier: Default::default(),
             },
             pricing_info: None,
         })
@@ -468,7 +470,7 @@ fn test_aws_bedrock_credentials_enforced_by_admin() {
                 joinable_teams: vec![],
                 experiments: None,
                 ai_credit_availability: None,
-                user_purchase_policy: None,
+                user_tier: Default::default(),
             },
             pricing_info: None,
         })
@@ -965,7 +967,7 @@ fn cli_scope_without_selection_is_teamless_without_teams() {
             let scope = UserWorkspaces::as_ref(ctx)
                 .team_scope_for_cli(&team_selection(None))
                 .expect("no selection should be teamless when the user has no teams");
-            assert!(matches!(scope, TeamScopeForCli::Personal));
+            assert!(matches!(scope, HeadlessTeamScope::Personal));
         });
     })
 }
@@ -981,7 +983,7 @@ fn cli_scope_without_selection_uses_the_sole_team() {
             let scope = UserWorkspaces::as_ref(ctx)
                 .team_scope_for_cli(&team_selection(None))
                 .expect("no selection should use the sole team");
-            assert!(matches!(scope, TeamScopeForCli::Team(uid) if uid == team_uid));
+            assert!(matches!(scope, HeadlessTeamScope::Team(uid) if uid == team_uid));
         });
     })
 }
@@ -1020,7 +1022,7 @@ fn cli_object_scope_personal_is_teamless_with_multiple_teams() {
             let scope = UserWorkspaces::as_ref(ctx)
                 .team_scope_for_cli_object(&object_scope(None, true))
                 .expect("explicit personal scope should not require a team");
-            assert!(matches!(scope, TeamScopeForCli::Personal));
+            assert!(matches!(scope, HeadlessTeamScope::Personal));
         });
     })
 }
@@ -1053,7 +1055,7 @@ fn cli_scope_bare_team_uses_the_sole_team() {
             let scope = UserWorkspaces::as_ref(ctx)
                 .team_scope_for_cli(&team_selection(Some(None)))
                 .expect("bare --team should use the sole team");
-            assert!(matches!(scope, TeamScopeForCli::Team(uid) if uid == team_uid));
+            assert!(matches!(scope, HeadlessTeamScope::Team(uid) if uid == team_uid));
         });
     })
 }
@@ -1095,7 +1097,7 @@ fn cli_scope_explicit_team_validates_the_uid_and_membership() {
             let scope = user_workspaces
                 .team_scope_for_cli(&team_selection(Some(Some(second_team_uid.to_string()))))
                 .expect("an explicit member team should resolve");
-            assert!(matches!(scope, TeamScopeForCli::Team(uid) if uid == second_team_uid));
+            assert!(matches!(scope, HeadlessTeamScope::Team(uid) if uid == second_team_uid));
 
             let invalid =
                 user_workspaces.team_scope_for_cli(&team_selection(Some(Some("invalid".into()))));
@@ -1909,7 +1911,7 @@ fn joining_a_workspace_team_retains_memberships_and_preserves_the_current_window
                         joinable_teams: vec![],
                         experiments: None,
                         ai_credit_availability: None,
-                        user_purchase_policy: None,
+                        user_tier: Default::default(),
                     },
                     pricing_info: None,
                 }),
@@ -3860,6 +3862,8 @@ fn test_remove_user_from_workspace_refreshes_state_only_on_success() {
                 is_unlimited: true,
                 request_limit: 0,
                 requests_used_since_last_refresh: 0,
+                included_usage_cents: None,
+                usage_cents_used_since_last_refresh: None,
                 is_request_limit_prorated: false,
             },
         });
@@ -3886,7 +3890,7 @@ fn test_remove_user_from_workspace_refreshes_state_only_on_success() {
                                 joinable_teams: vec![],
                                 experiments: None,
                                 ai_credit_availability: None,
-                                user_purchase_policy: None,
+                                user_tier: Default::default(),
                             },
                             pricing_info: None,
                         })
@@ -4065,7 +4069,7 @@ fn test_remove_user_from_team_success_emits_success_event_and_refreshes_members(
                         joinable_teams: vec![],
                         experiments: None,
                         ai_credit_availability: None,
-                        user_purchase_policy: None,
+                        user_tier: Default::default(),
                     },
                     pricing_info: None,
                 })
@@ -4128,6 +4132,7 @@ fn gql_tier(purchase_policy: Option<GqlPurchaseAddOnCreditsPolicy>) -> GqlTier {
     GqlTier {
         name: "Free".to_string(),
         description: "Free tier".to_string(),
+        charge_unit: GqlChargeUnit::Credits,
         warp_ai_policy: None,
         team_size_policy: None,
         shared_notebooks_policy: None,
@@ -4227,6 +4232,7 @@ fn gql_workspace(
                 auto_reload_enabled: false,
                 max_monthly_spend_cents: None,
                 selected_auto_reload_credit_denomination: None,
+                selected_auto_reload_usage_cents: None,
             },
             codebase_context_settings: GqlCodebaseContextSettings {
                 enabled: true,
@@ -4340,6 +4346,7 @@ fn gql_team_settings() -> GqlTeamSettings {
             auto_reload_enabled: false,
             max_monthly_spend_cents: None,
             selected_auto_reload_credit_denomination: None,
+            selected_auto_reload_usage_cents: None,
         },
         ambient_agent_settings: None,
         team_byo: None,
@@ -4539,6 +4546,19 @@ fn gql_user(
     user_purchase_policy: Option<GqlPurchaseAddOnCreditsPolicy>,
     workspaces: Vec<GqlWorkspace>,
 ) -> GqlUser {
+    gql_user_with_tier(
+        user_purchase_policy.map(|policy| UserPurchasePolicyTier {
+            charge_unit: GqlChargeUnit::Credits,
+            purchase_add_on_credits_policy: Some(policy),
+        }),
+        workspaces,
+    )
+}
+
+fn gql_user_with_tier(
+    user_tier: Option<UserPurchasePolicyTier>,
+    workspaces: Vec<GqlWorkspace>,
+) -> GqlUser {
     GqlUser {
         profile: GqlUserProfile {
             uid: "test-user".to_string(),
@@ -4548,15 +4568,146 @@ fn gql_user(
             denial_reason: warp_graphql::ai::AICreditAvailabilityDenialReason::None,
             credit_source: None,
         },
-        billing_metadata: user_purchase_policy.map(|policy| UserPurchasePolicyBillingMetadata {
-            tier: UserPurchasePolicyTier {
-                purchase_add_on_credits_policy: Some(policy),
-            },
-        }),
+        billing_metadata: user_tier.map(|tier| UserPurchasePolicyBillingMetadata { tier }),
         workspaces,
         experiments: None,
         discoverable_teams: vec![],
     }
+}
+
+fn discovery_options_for_test() -> DiscoveryOptions {
+    DiscoveryOptions {
+        workspaces: vec![DiscoverableWorkspace {
+            workspace_uid: ServerId::from(10).into(),
+            name: "Discoverable Workspace".to_string(),
+            open_teams: vec![DiscoverableTeam {
+                team_uid: ServerId::from(11).to_string(),
+                num_members: 2,
+                name: "Open Team".to_string(),
+                team_accepting_invites: true,
+            }],
+            member_count: 4,
+        }],
+        legacy_teams: vec![DiscoverableTeam {
+            team_uid: ServerId::from(12).to_string(),
+            num_members: 3,
+            name: "Legacy Team".to_string(),
+            team_accepting_invites: true,
+        }],
+    }
+}
+
+#[test]
+fn test_fetch_discovery_options_success_updates_model_and_emits_event() {
+    App::test((), |mut app| async move {
+        let returned_options = discovery_options_for_test();
+        let mut team_client = MockTeamClient::new();
+        team_client
+            .expect_get_discovery_options()
+            .times(1)
+            .return_once(move || Ok(returned_options));
+        app.add_singleton_model(|ctx| {
+            UserWorkspaces::mock(
+                Arc::new(team_client),
+                Arc::new(MockWorkspaceClient::new()),
+                vec![],
+                ctx,
+            )
+        });
+
+        let user_workspaces = UserWorkspaces::handle(&app);
+        let (sender, receiver) = async_channel::unbounded();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&user_workspaces, move |_, event, _| {
+                if let UserWorkspacesEvent::FetchDiscoveryOptionsSuccess(options) = event {
+                    let _ = sender.try_send(options.clone());
+                }
+            });
+        });
+
+        user_workspaces.update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.fetch_discovery_options(ctx);
+        });
+
+        let options = receiver
+            .recv()
+            .await
+            .expect("expected discovery-options success event");
+        assert_eq!(options.workspaces.len(), 1);
+        assert_eq!(options.workspaces[0].name, "Discoverable Workspace");
+        assert_eq!(options.legacy_teams.len(), 1);
+        app.read(|ctx| {
+            assert_eq!(UserWorkspaces::as_ref(ctx).joinable_teams.len(), 1);
+        });
+    })
+}
+
+#[test]
+fn test_join_workspace_from_discovery_with_team_forwards_target_and_updates_workspace() {
+    App::test((), |mut app| async move {
+        let workspace_uid: WorkspaceUid = ServerId::from(10).into();
+        let team_uid = ServerId::from(11);
+        let mut team_client = MockTeamClient::new();
+        team_client
+            .expect_join_workspace_from_discovery()
+            .withf(move |actual_workspace_uid, actual_team_uid| {
+                *actual_workspace_uid == workspace_uid && *actual_team_uid == Some(team_uid)
+            })
+            .times(1)
+            .return_once(move |_, _| {
+                Ok(WorkspacesMetadataWithPricing {
+                    metadata: WorkspacesMetadataResponse {
+                        workspaces: vec![Workspace::from_local_cache(
+                            workspace_uid,
+                            "Joined Workspace".to_string(),
+                            None,
+                            None,
+                        )],
+                        joinable_teams: vec![],
+                        experiments: None,
+                        ai_credit_availability: None,
+                        user_tier: Default::default(),
+                    },
+                    pricing_info: None,
+                })
+            });
+        app.add_singleton_model(PrivacySettings::mock);
+        app.add_singleton_model(|ctx| {
+            UserWorkspaces::mock(
+                Arc::new(team_client),
+                Arc::new(MockWorkspaceClient::new()),
+                vec![],
+                ctx,
+            )
+        });
+
+        let user_workspaces = UserWorkspaces::handle(&app);
+        let (sender, receiver) = async_channel::unbounded();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&user_workspaces, move |_, event, _| {
+                if let UserWorkspacesEvent::JoinWorkspaceFromDiscoverySuccess = event {
+                    let _ = sender.try_send(());
+                }
+            });
+        });
+
+        user_workspaces.update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.join_workspace_from_discovery(workspace_uid, Some(team_uid), ctx);
+        });
+
+        receiver
+            .recv()
+            .await
+            .expect("expected workspace discovery join success event");
+        app.read(|ctx| {
+            assert_eq!(
+                UserWorkspaces::as_ref(ctx)
+                    .current_workspace()
+                    .map(|workspace| workspace.uid),
+                Some(workspace_uid)
+            );
+        });
+    })
 }
 
 #[test]
@@ -4597,7 +4748,7 @@ fn test_user_level_policy_survives_placeholder_filtering_for_teamless_users() {
             "the placeholder workspace must stay filtered out"
         );
         assert_eq!(
-            response.user_purchase_policy,
+            response.user_tier.purchase_policy,
             Some(PurchaseAddOnCreditsPolicy {
                 enabled: false,
                 premium_enabled: true,
@@ -4629,6 +4780,83 @@ fn test_user_level_policy_survives_placeholder_filtering_for_teamless_users() {
             assert_eq!(
                 policy.map_or(0, |policy| policy.effective_premium_bps()),
                 1000
+            );
+        });
+    })
+}
+
+#[test]
+fn test_billing_unit_falls_back_to_the_user_level_tier_for_teamless_users() {
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![]);
+        register_ai_usage_model(&mut app);
+
+        let response = workspaces_metadata_response_from_gql(
+            gql_user_with_tier(
+                Some(UserPurchasePolicyTier {
+                    charge_unit: GqlChargeUnit::Cents,
+                    purchase_add_on_credits_policy: None,
+                }),
+                vec![gql_workspace(PLACEHOLDER_WORKSPACE_UID, None)],
+            ),
+            false,
+        );
+        assert_eq!(response.user_tier.charge_unit, ChargeUnit::Cents);
+        apply_workspaces_metadata(&mut app, response);
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(user_workspaces.current_workspace().is_none());
+            assert_eq!(
+                user_workspaces.charge_unit(),
+                ChargeUnit::Cents,
+                "the user-level tier should decide the charge unit without a workspace"
+            );
+        });
+    })
+}
+
+#[test]
+fn test_workspace_tier_decides_the_billing_unit_over_the_user_level_tier() {
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![]);
+        register_ai_usage_model(&mut app);
+
+        let mut dollars_workspace = gql_workspace("workspace_uid123456789", None);
+        dollars_workspace.billing_metadata.tier.charge_unit = GqlChargeUnit::Cents;
+        apply_workspaces_metadata(
+            &mut app,
+            workspaces_metadata_response_from_gql(
+                gql_user_with_tier(None, vec![dollars_workspace]),
+                false,
+            ),
+        );
+        app.read(|ctx| {
+            assert_eq!(
+                UserWorkspaces::as_ref(ctx).charge_unit(),
+                ChargeUnit::Cents,
+                "a cents-charged workspace tier should win without any user-level tier"
+            );
+        });
+
+        apply_workspaces_metadata(
+            &mut app,
+            workspaces_metadata_response_from_gql(
+                gql_user_with_tier(
+                    Some(UserPurchasePolicyTier {
+                        charge_unit: GqlChargeUnit::Cents,
+                        purchase_add_on_credits_policy: None,
+                    }),
+                    vec![gql_workspace("workspace_uid123456789", None)],
+                ),
+                false,
+            ),
+        );
+        app.read(|ctx| {
+            assert_eq!(
+                UserWorkspaces::as_ref(ctx).charge_unit(),
+                ChargeUnit::Credits,
+                "a credits-charged workspace tier should win over the user-level fallback"
             );
         });
     })

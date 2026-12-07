@@ -5,19 +5,20 @@ pub mod text {
 
     const CANCELLED_MESSAGE: &str = "<cancelled>";
 
-    use ai::agent::action_result::{FetchConversationResult, ReadSkillResult, UseComputerResult};
-    use itertools::Itertools;
-
-    use crate::AIAgentActionResultType;
-    use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo,
-        ArtifactCreatedData, CallMCPToolResult, FileGlobResult, FileGlobV2Result, GrepResult,
-        ReadFilesResult, ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SuggestNewConversationResult, SuggestPromptResult, TodoOperation,
-        UploadArtifactResult, WebFetchStatus, WebSearchStatus,
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CallMCPToolResult, FetchConversationResult, FileGlobResult,
+        FileGlobV2Result, GrepResult, ReadFilesResult, ReadMCPResourceResult, ReadSkillResult,
+        RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseResult,
+        SuggestNewConversationResult, SuggestPromptResult, UploadArtifactResult, UseComputerResult,
         WriteToLongRunningShellCommandResult,
     };
+    use itertools::Itertools;
 
+    use crate::ai::agent::{
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData,
+        TodoOperation, WebFetchStatus, WebSearchStatus,
+    };
     /// Format an agent input as a human-readable string. For action results, it's assumed that
     /// the action is shown immediately before this result.
     ///
@@ -38,7 +39,8 @@ pub mod text {
             | AIAgentInput::MessagesReceivedFromAgents { .. }
             | AIAgentInput::PassiveSuggestionResult { .. }
             | AIAgentInput::EventsFromAgents { .. }
-            | AIAgentInput::OrchestrationConfigUpdate { .. } => {
+            | AIAgentInput::OrchestrationConfigUpdate { .. }
+            | AIAgentInput::AgentWake => {
                 // Do not include the user query, since it's already provided as input to the agent.
                 Ok(())
             }
@@ -53,12 +55,22 @@ pub mod text {
                         exit_code,
                         ..
                     } => writeln!(w, "{output}\n\n (`{command}` exited with code {exit_code})"),
+                    RequestCommandOutputResult::ShellRecovered {
+                        command,
+                        output,
+                        status,
+                        ..
+                    } => writeln!(
+                        w,
+                        "{output}\n\n (`{command}` terminated the persistent shell: {status})"
+                    ),
                     RequestCommandOutputResult::LongRunningCommandSnapshot { command, .. } => {
                         writeln!(w, "`{command}` is still running...")
                     }
                     RequestCommandOutputResult::CancelledBeforeExecution => {
                         writeln!(w, "{CANCELLED_MESSAGE}")
                     }
+                    RequestCommandOutputResult::TerminalBusy { .. } => writeln!(w, "{result}"),
                     RequestCommandOutputResult::Denylisted { .. } => {
                         writeln!(
                             w,
@@ -66,6 +78,9 @@ pub mod text {
                         )
                     }
                 },
+                AIAgentActionResultType::DeniedByHook { reason } => {
+                    writeln!(w, "Denied by an agent hook: {reason}")
+                }
                 AIAgentActionResultType::WriteToLongRunningShellCommand(result) => match result {
                     WriteToLongRunningShellCommandResult::Snapshot { .. } => {
                         writeln!(w, "Command is still running...")
@@ -186,6 +201,7 @@ pub mod text {
                                     "{uri} ({})",
                                     mime_type.as_deref().unwrap_or("text/plain")
                                 )?,
+                                _ => writeln!(w, "unsupported resource contents")?,
                             }
                         }
                         Ok(())
@@ -200,14 +216,14 @@ pub mod text {
                         CallMCPToolResult::Success { result } => {
                             for content in &result.content {
                                 write!(w, "- ")?;
-                                match &content.raw {
-                                    rmcp::model::RawContent::Text(text_content) => {
+                                match content {
+                                    rmcp::model::ContentBlock::Text(text_content) => {
                                         writeln!(w, "{}", text_content.text)?;
                                     }
-                                    rmcp::model::RawContent::Image(image_content) => {
+                                    rmcp::model::ContentBlock::Image(image_content) => {
                                         writeln!(w, "{} image", image_content.mime_type)?;
                                     }
-                                    rmcp::model::RawContent::Resource(embedded_resource) => {
+                                    rmcp::model::ContentBlock::Resource(embedded_resource) => {
                                         match &embedded_resource.resource {
                                         rmcp::model::ResourceContents::TextResourceContents {
                                             uri,
@@ -224,23 +240,29 @@ pub mod text {
                                         } => {
                                             writeln!(w, "{uri} ({})", mime_type.as_deref().unwrap_or("text/plain"))?;
                                         }
+                                        _ => {
+                                            writeln!(w, "unsupported resource contents")?;
+                                        }
                                     };
                                     }
-                                    rmcp::model::RawContent::Audio(audio_content) => {
+                                    rmcp::model::ContentBlock::Audio(audio_content) => {
                                         writeln!(w, "{} audio", audio_content.mime_type)?;
                                     }
-                                    rmcp::model::RawContent::ResourceLink(raw_resource) => {
-                                        let rmcp::model::RawResource {
+                                    rmcp::model::ContentBlock::ResourceLink(resource) => {
+                                        let rmcp::model::Resource {
                                             uri,
                                             mime_type,
                                             name,
                                             ..
-                                        } = raw_resource;
+                                        } = resource;
                                         writeln!(
                                             w,
                                             "{name}: {uri} ({})",
                                             mime_type.as_deref().unwrap_or("unknown")
                                         )?;
+                                    }
+                                    _ => {
+                                        writeln!(w, "unsupported content block")?;
                                     }
                                 }
                             }
@@ -548,6 +570,26 @@ pub mod text {
         writeln!(w, "Sharing session at: {join_url}")
     }
 
+    /// Report a notice from the run's agent hooks, as one line.
+    pub fn hook_notice<W: Write>(kind: &str, text: &str, w: &mut W) -> io::Result<()> {
+        writeln!(w, "hook: {kind}: {}", super::single_line(text))
+    }
+
+    /// Report a problem with one of the run's hook sources, as one line.
+    pub fn hook_diagnostic<W: Write>(
+        source: &str,
+        severity: &str,
+        message: &str,
+        w: &mut W,
+    ) -> io::Result<()> {
+        writeln!(
+            w,
+            "hook: {severity}: {}: {}",
+            super::single_line(source),
+            super::single_line(message)
+        )
+    }
+
     /// Format a list of query patterns.
     fn format_queries<I: IntoIterator<Item = S>, S: fmt::Display>(queries: I) -> String {
         match queries.into_iter().exactly_one() {
@@ -576,19 +618,21 @@ pub mod json {
     use std::io::{self, Write};
     use std::ops::Range;
 
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CallMCPToolResult, FileContext, FileGlobResult, FileGlobV2Result,
+        GrepResult, ReadFilesFailedFile, ReadFilesResult, ReadMCPResourceResult,
+        RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseResult,
+        UploadArtifactResult, WriteToLongRunningShellCommandResult,
+    };
     use serde::Serialize;
+    use warp_util::local_or_remote_path::LocalOrRemotePath;
 
-    use crate::AIAgentActionResultType;
     use crate::ai::agent::comment::ReviewComment;
     use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
-        AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData, CallMCPToolResult, FileContext,
-        FileGlobResult, FileGlobV2Result, GrepResult, ReadFilesFailedFile, ReadFilesResult,
-        ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SubagentCall, TodoOperation, UploadArtifactResult,
-        WriteToLongRunningShellCommandResult,
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo,
+        ArtifactCreatedData, SubagentCall, TodoOperation,
     };
-    use crate::code::buffer_location::LocalOrRemotePath;
 
     /// JSON representation of messages in an agent conversation. This is intentionally not 1:1 with our internal `AIAgent*` types - it's
     /// a stable interface for callers.
@@ -634,6 +678,20 @@ pub mod json {
         ArtifactCreated(JsonArtifact<'a>),
         SkillInvoked {
             name: &'a str,
+        },
+        #[serde(rename = "hook_notice")]
+        HookNotice {
+            kind: &'a str,
+            conversation_id: Option<&'a str>,
+            local_conversation_id: &'a str,
+            action_id: Option<&'a str>,
+            text: &'a str,
+        },
+        #[serde(rename = "hook_diagnostic")]
+        HookDiagnostic {
+            source: &'a str,
+            severity: &'a str,
+            message: &'a str,
         },
     }
 
@@ -702,7 +760,11 @@ pub mod json {
     #[derive(Serialize)]
     #[serde(tag = "status", rename_all = "snake_case")]
     enum JsonRunCommandResult<'a> {
-        Complete { exit_code: i32, output: &'a str },
+        Complete {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            exit_code: Option<i32>,
+            output: &'a str,
+        },
         Running,
     }
 
@@ -823,7 +885,8 @@ pub mod json {
                 | AIAgentInput::MessagesReceivedFromAgents { .. }
                 | AIAgentInput::EventsFromAgents { .. }
                 | AIAgentInput::PassiveSuggestionResult { .. }
-                | AIAgentInput::OrchestrationConfigUpdate { .. } => None,
+                | AIAgentInput::OrchestrationConfigUpdate { .. }
+                | AIAgentInput::AgentWake => None,
                 // These input types should not occur in a SDK-run agent.
                 AIAgentInput::ResumeConversation { .. }
                 | AIAgentInput::TriggerPassiveSuggestion { .. } => None,
@@ -840,10 +903,18 @@ pub mod json {
                         output, exit_code, ..
                     } => Some(JsonMessage::ToolResult(JsonToolResult::RunCommand(
                         JsonRunCommandResult::Complete {
-                            exit_code: exit_code.value(),
+                            exit_code: Some(exit_code.value()),
                             output,
                         },
                     ))),
+                    RequestCommandOutputResult::ShellRecovered { output, status, .. } => {
+                        Some(JsonMessage::ToolResult(JsonToolResult::RunCommand(
+                            JsonRunCommandResult::Complete {
+                                exit_code: status.code(),
+                                output,
+                            },
+                        )))
+                    }
                     RequestCommandOutputResult::LongRunningCommandSnapshot { .. } => {
                         Some(JsonMessage::ToolResult(JsonToolResult::RunCommand(
                             JsonRunCommandResult::Running,
@@ -857,7 +928,15 @@ pub mod json {
                             "Command was not allowed to run due to presence on denylist",
                         ),
                     }),
+                    RequestCommandOutputResult::TerminalBusy { .. } => {
+                        Some(JsonMessage::ToolError {
+                            error: Cow::Owned(result.to_string()),
+                        })
+                    }
                 },
+                AIAgentActionResultType::DeniedByHook { .. } => Some(JsonMessage::ToolError {
+                    error: Cow::Owned(result.to_string()),
+                }),
                 AIAgentActionResultType::WriteToLongRunningShellCommand(result) => match result {
                     WriteToLongRunningShellCommandResult::Snapshot { .. } => {
                         Some(JsonMessage::ToolResult(JsonToolResult::RunCommand(
@@ -870,7 +949,7 @@ pub mod json {
                         ..
                     } => Some(JsonMessage::ToolResult(JsonToolResult::RunCommand(
                         JsonRunCommandResult::Complete {
-                            exit_code: exit_code.value(),
+                            exit_code: Some(exit_code.value()),
                             output,
                         },
                     ))),
@@ -943,7 +1022,7 @@ pub mod json {
                 },
                 AIAgentActionResultType::Grep(result) => match result {
                     GrepResult::Success { matched_files } => {
-                        use crate::ai::agent::GrepFileMatch;
+                        use ai::agent::action_result::GrepFileMatch;
                         let files: Vec<JsonFile> = matched_files
                             .iter()
                             .map(|m: &GrepFileMatch| JsonFile {
@@ -1329,6 +1408,41 @@ pub mod json {
         let message = JsonMessage::System(JsonSystemEvent::SharedSessionEstablished { join_url });
         write_message(&message, w)
     }
+
+    /// Write a notice from the run's agent hooks as a `hook_notice` record. `conversation_id` is
+    /// the server token `conversation_started` reports, once the server has assigned one.
+    pub fn hook_notice<W: Write>(
+        kind: &str,
+        conversation_id: Option<&str>,
+        local_conversation_id: &str,
+        action_id: Option<&str>,
+        text: &str,
+        w: &mut W,
+    ) -> io::Result<()> {
+        let message = JsonMessage::HookNotice {
+            kind,
+            conversation_id,
+            local_conversation_id,
+            action_id,
+            text,
+        };
+        write_message(&message, w)
+    }
+
+    /// Write a problem with one of the run's hook sources as a `hook_diagnostic` record.
+    pub fn hook_diagnostic<W: Write>(
+        source: &str,
+        severity: &str,
+        message: &str,
+        w: &mut W,
+    ) -> io::Result<()> {
+        let message = JsonMessage::HookDiagnostic {
+            source,
+            severity,
+            message,
+        };
+        write_message(&message, w)
+    }
 }
 
 use std::io::{self, BufWriter, Write};
@@ -1342,6 +1456,11 @@ use crate::code::editor_management::CodeSource;
 fn run_url(run_id: &str) -> String {
     let oz_root_url = ChannelState::oz_root_url();
     format!("{oz_root_url}/runs/{run_id}")
+}
+
+/// Joins `text`'s lines with spaces, so a record in text output stays on one line.
+fn single_line(text: &str) -> String {
+    text.lines().collect::<Vec<_>>().join(" ")
 }
 
 /// Execute a closure with a buffered stdout writer and flush it afterwards.

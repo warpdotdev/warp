@@ -1,7 +1,10 @@
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Expanded, Flex, Hoverable,
     MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable, Text,
@@ -12,15 +15,13 @@ use warpui::platform::Cursor;
 use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, EntityId, EventContext, SingletonEntity};
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent_conversations_model::entry::AgentConversationEntryId;
 use crate::ai::agent_conversations_model::{
     AgentConversationNavigationSubject, AgentConversationsModel,
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::terminal::view::TerminalAction;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction, WorkspaceRegistry};
 
 /// True if the conversation is open in some other visible pane. Hidden
@@ -36,7 +37,10 @@ pub(crate) fn is_conversation_open_in_other_visible_view(
     else {
         return false;
     };
-    if owner == self_terminal_view_id {
+    if owner == self_terminal_view_id
+        || BlocklistAIHistoryModel::as_ref(app).active_conversation_id(owner)
+            != Some(conversation_id)
+    {
         return false;
     }
     pane_group_id_containing_terminal_view(owner, app).is_some()
@@ -76,6 +80,8 @@ pub(crate) fn dispatch_focus_or_open_child_agent_pane(
     if let Some(owner_view_id) =
         BlocklistAIHistoryModel::as_ref(app).terminal_surface_id_for_conversation(&conversation_id)
         && owner_view_id != self_terminal_view_id
+        && BlocklistAIHistoryModel::as_ref(app).active_conversation_id(owner_view_id)
+            == Some(conversation_id)
         && let Some(owner_pane_group_id) =
             pane_group_id_containing_terminal_view(owner_view_id, app)
     {
@@ -182,9 +188,9 @@ pub(crate) fn conversation_navigation_card_with_icon(
 
     let mut hoverable = Hoverable::new(mouse_state, move |hover_state| {
         let background = if hover_state.is_hovered() {
-            blended_colors::fg_overlay_2(theme)
+            internal_colors::fg_overlay_2(theme)
         } else {
-            blended_colors::fg_overlay_1(theme)
+            internal_colors::fg_overlay_1(theme)
         };
 
         let mut text_column = Flex::column().with_child(
@@ -199,7 +205,7 @@ pub(crate) fn conversation_navigation_card_with_icon(
                 weight: Bold,
                 ..Default::default()
             })
-            .with_color(blended_colors::text_main(
+            .with_color(internal_colors::text_main(
                 theme,
                 appearance.theme().background(),
             ))
@@ -214,7 +220,7 @@ pub(crate) fn conversation_navigation_card_with_icon(
                 )
                 .soft_wrap(false)
                 .with_clip(ClipConfig::ellipsis())
-                .with_color(blended_colors::text_sub(
+                .with_color(internal_colors::text_sub(
                     theme,
                     appearance.theme().background(),
                 ))
@@ -247,7 +253,7 @@ pub(crate) fn conversation_navigation_card_with_icon(
             Container::new(
                 ConstrainedBox::new(
                     Icon::ChevronRight
-                        .to_warpui_icon(blended_colors::text_sub(theme, theme.background()).into())
+                        .to_warpui_icon(internal_colors::text_sub(theme, theme.background()).into())
                         .finish(),
                 )
                 .with_height(20.)

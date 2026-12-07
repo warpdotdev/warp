@@ -1,3 +1,5 @@
+#[cfg(any(macos, test))]
+mod click_sequence;
 #[cfg_attr(macos, path = "mac/mod.rs")]
 #[cfg_attr(linux, path = "linux/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
@@ -9,11 +11,17 @@ mod imp;
 mod mock;
 mod noop;
 mod overlay;
-#[cfg(any(macos, linux))]
+mod recording_action_log;
+#[cfg(not(noop))]
 mod recording_metadata;
-#[cfg(any(macos, linux, windows))]
+#[cfg(not(noop))]
+mod recording_paths;
+#[cfg(not(noop))]
+mod recording_post_process;
+mod recording_prepare;
+#[cfg(not(noop))]
 mod screenshot_utils;
-#[cfg(any(macos, linux))]
+#[cfg(not(noop))]
 mod thumbnail;
 
 use std::borrow::Cow;
@@ -31,6 +39,8 @@ pub use overlay::{
     ActionLogEntry, PointerEvent, PointerEventKind, is_meaningful_action_group, overlay_labels_for,
 };
 pub use pathfinder_geometry::vector::Vector2I;
+pub use recording_action_log::{ActionGroup, RecordingActionLog};
+pub use recording_prepare::{PreparedRecording, prepare_recording};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSecondsWithFrac, serde_as};
 use thiserror::Error;
@@ -42,6 +52,34 @@ pub enum Platform {
     Windows,
     LinuxX11,
     LinuxWayland,
+}
+
+/// Returns the scaling factor applied to a `width`x`height` capture so that it meets the given
+/// screenshot size constraints.
+///
+/// The scale factor is chosen to ensure that:
+/// 1. The longer edge is at most `max_long_edge_px` pixels (if specified)
+/// 2. The total number of pixels is at most `max_total_px` (if specified)
+/// 3. The scale factor is at most 1.0 (no upscaling)
+///
+/// This must stay in sync with the server-side logic in logic/ai/computer_use/utils.go.
+pub fn screenshot_scale_factor(
+    width: u32,
+    height: u32,
+    max_long_edge_px: Option<usize>,
+    max_total_px: Option<usize>,
+) -> f64 {
+    let long_edge = width.max(height);
+    let total_pixels = width * height;
+
+    let long_edge_scale = max_long_edge_px
+        .map(|max| max as f64 / long_edge as f64)
+        .unwrap_or(1.0);
+    let total_pixels_scale = max_total_px
+        .map(|max| (max as f64 / total_pixels as f64).sqrt())
+        .unwrap_or(1.0);
+
+    long_edge_scale.min(total_pixels_scale).min(1.0)
 }
 
 pub fn is_supported_on_current_platform() -> bool {
@@ -270,10 +308,10 @@ pub trait Actor: Send + Sync + 'static {
 
 /// Returns a recorder that can capture a video of the computer-use display.
 ///
-/// A real recorder is available on Linux (X11) and macOS (avfoundation); every
-/// other platform, and any `test-util` build, gets a no-op recorder that reports
-/// recording as unsupported. On macOS, setting `WARP_MOCK_RECORDER` opts into a
-/// mock recorder for UI testing (see `mock`).
+/// Real recorders are available on Linux (X11), macOS (avfoundation), and
+/// Windows (gdigrab). Other platforms and any `test-util` build get a no-op
+/// recorder. On macOS, setting `WARP_MOCK_RECORDER` opts into a mock recorder
+/// for UI testing (see `mock`).
 pub fn create_recorder() -> Box<dyn Recorder> {
     #[cfg(macos)]
     if std::env::var_os("WARP_MOCK_RECORDER").is_some() {
@@ -287,7 +325,7 @@ pub fn create_recorder() -> Box<dyn Recorder> {
 }
 
 /// Applies platform-specific post-processing and returns the path to upload.
-/// Linux trims inactive gaps and burns action overlays; other platforms return
+/// macOS trims inactive gaps; Linux and Windows also burn action overlays. Other platforms return
 /// `input` unchanged.
 pub async fn post_process_recording(
     input: &Path,
@@ -295,24 +333,39 @@ pub async fn post_process_recording(
     dimensions: (u32, u32),
     source_duration: Duration,
     frame_rate: u32,
+    end_card_enabled: bool,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(all(linux, not(noop)))]
+    #[cfg(not(noop))]
     {
-        imp::post_process_recording(input, entries, dimensions, source_duration, frame_rate).await
+        recording_post_process::post_process_recording(
+            input,
+            entries,
+            dimensions,
+            source_duration,
+            frame_rate,
+            end_card_enabled,
+        )
+        .await
     }
-    #[cfg(not(all(linux, not(noop))))]
+    #[cfg(noop)]
     {
-        let _ = (entries, dimensions, source_duration, frame_rate);
+        let _ = (
+            entries,
+            dimensions,
+            source_duration,
+            frame_rate,
+            end_card_enabled,
+        );
         Ok(input.to_path_buf())
     }
 }
 /// Reads the duration encoded in a finalized recording's media timeline.
 pub async fn finalized_video_duration(input: &Path) -> Result<Duration, RecordingError> {
-    #[cfg(any(macos, linux))]
+    #[cfg(not(noop))]
     {
         recording_metadata::video_duration(input).await
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(noop)]
     {
         let _ = input;
         Err(RecordingError::Finalize {
@@ -331,14 +384,13 @@ pub async fn finalized_video_duration(input: &Path) -> Result<Duration, Recordin
 ///
 /// Best-effort by design: the caller treats any error as "no thumbnail" and
 /// falls back to a plain link, never blocking the video upload or PR creation.
-/// Recording and ffmpeg are only available on macOS and Linux; every other
-/// platform reports thumbnail generation as unsupported (recording itself does
-/// not run there either).
+/// Recording and ffmpeg are available on macOS, Linux, and Windows; every other
+/// platform reports thumbnail generation as unsupported.
 pub async fn generate_video_thumbnail(
     video: &Path,
     artifact_uid: &str,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(any(macos, linux))]
+    #[cfg(not(noop))]
     {
         thumbnail::generate_video_thumbnail(
             video,
@@ -347,7 +399,7 @@ pub async fn generate_video_thumbnail(
         )
         .await
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(noop)]
     {
         let _ = (video, artifact_uid);
         Err(RecordingError::Finalize {
@@ -382,11 +434,6 @@ pub struct RecordingConfig {
     pub max_duration: Duration,
     /// Maximum output size in bytes before the runtime auto-stops recording.
     pub max_size_bytes: u64,
-    /// How many times faster the output video should play back relative to real
-    /// time. For example, 4.0 makes a 4-minute recording play in 1 minute. A
-    /// value of 0.0 or 1.0 means real-time (no speedup). Applied via an ffmpeg
-    /// presentation-timestamp rescale filter on the output video.
-    pub playback_speed_multiplier: f32,
     /// The surface to capture. `Screen` records the whole X display (legacy behavior);
     /// `Window` records the targeted window after making it foreground-visible when supported.
     pub target: Target,
@@ -400,10 +447,6 @@ impl Default for RecordingConfig {
             // NOTE: Bounds every capture so an unattended recording can't grow without bound (~10 min / 1 GiB).
             max_duration: Duration::from_secs(10 * 60),
             max_size_bytes: 1024 * 1024 * 1024,
-            // NOTE: 4x playback speed keeps demo videos short and watchable. A 4-minute
-            // recording plays in 1 minute. The server can override via the StartRecording
-            // tool call's playback_speed_multiplier field.
-            playback_speed_multiplier: 4.0,
             target: Target::Screen,
         }
     }
@@ -415,19 +458,20 @@ impl Default for RecordingConfig {
 pub struct RecordingHandle {
     width: u32,
     height: u32,
+    capture_origin: Vector2I,
     exit_state: RecordingExitState,
     // The live capture process plus the fields used to finalize it are only
-    // populated by the real Linux and macOS recorders; the no-op recorders never
+    // populated by the real platform recorders; the no-op recorders never
     // construct a handle.
-    #[cfg(any(linux, macos))]
+    #[cfg(not(noop))]
     path: PathBuf,
-    #[cfg(any(linux, macos))]
+    #[cfg(not(noop))]
     started_at: instant::Instant,
-    #[cfg(any(linux, macos))]
+    #[cfg(not(noop))]
     process: Option<tokio::process::Child>,
     // The handle owns and deletes partial output until `Recorder::stop`
     // validates the file and transfers its path to `RecordingOutput`.
-    #[cfg(any(linux, macos))]
+    #[cfg(not(noop))]
     cleanup_on_drop: bool,
 }
 
@@ -442,6 +486,11 @@ impl RecordingHandle {
         self.height
     }
 
+    /// The immutable physical-pixel geometry selected when capture started.
+    pub fn geometry(&self) -> RecordingGeometry {
+        RecordingGeometry::new(self.capture_origin, self.width, self.height)
+    }
+
     /// Checks whether capture exited without an explicit stop.
     pub fn poll_exit(&mut self) -> Option<RecordingExitKind> {
         if let Some(kind) = *self
@@ -452,7 +501,7 @@ impl RecordingHandle {
             return Some(kind);
         }
 
-        #[cfg(any(linux, macos))]
+        #[cfg(not(noop))]
         if let Some(process) = self.process.as_mut()
             && let Ok(Some(status)) = process.try_wait()
         {
@@ -477,28 +526,34 @@ impl RecordingHandle {
         let handle = Self {
             width,
             height,
+            capture_origin: Vector2I::new(0, 0),
             exit_state: exit_state.clone(),
-            #[cfg(any(linux, macos))]
+            #[cfg(not(noop))]
             path: PathBuf::new(),
-            #[cfg(any(linux, macos))]
+            #[cfg(not(noop))]
             started_at: instant::Instant::now(),
-            #[cfg(any(linux, macos))]
+            #[cfg(not(noop))]
             process: None,
-            #[cfg(any(linux, macos))]
+            #[cfg(not(noop))]
             cleanup_on_drop: false,
         };
         (handle, exit_state)
     }
 }
 
-#[cfg(any(linux, macos))]
+#[cfg(not(noop))]
 impl Drop for RecordingHandle {
     fn drop(&mut self) {
-        // A handle can be abandoned without reaching `Recorder::stop`, notably
-        // when a start action finishes after cancellation. The child process's
-        // kill-on-drop handles ffmpeg; this removes its partial output. A
-        // successful stop disables cleanup and transfers file ownership.
         if self.cleanup_on_drop {
+            // Windows can't delete a file ffmpeg still has open, and `Drop` can't `.await` a
+            // process reap, so cleanup runs on a background thread there instead of blocking
+            // (or leaking the file) here; see `windows::recording::spawn_abandoned_cleanup`.
+            // POSIX allows unlinking a still-open file, so mac/Linux clean up synchronously.
+            #[cfg(windows)]
+            if let Some(process) = self.process.take() {
+                imp::spawn_abandoned_cleanup(process, self.path.clone());
+                return;
+            }
             let _ = std::fs::remove_file(&self.path);
             let _ = std::fs::remove_file(self.path.with_extension("log"));
         }
@@ -522,6 +577,52 @@ pub struct RecordingOutput {
 pub enum RecordingCompletionStatus {
     Completed,
     StoppedEarly,
+}
+
+/// Why a recording was finalized.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum RecordingFinalizeReason {
+    StoppedByAgent,
+    RunEnded,
+    LimitReached,
+    FfmpegExited,
+    RunCancelled,
+    FinalizationDropped,
+}
+
+impl RecordingFinalizeReason {
+    /// Stable, machine-readable key identifying why finalization ran, used by
+    /// the `Recording.Stopped` telemetry event. Distinct from
+    /// [`RecordingFinalizeReason::termination_reason`], which is human-readable prose.
+    pub fn telemetry_key(self) -> &'static str {
+        match self {
+            Self::StoppedByAgent => "agent_stopped",
+            Self::RunEnded => "run_ended",
+            Self::LimitReached => "limit_reached",
+            Self::FfmpegExited => "encoding_failed",
+            Self::RunCancelled => "run_cancelled",
+            Self::FinalizationDropped => "finalization_dropped",
+        }
+    }
+
+    /// Explains to the agent why the recording stopped.
+    pub fn termination_reason(self, completion_status: RecordingCompletionStatus) -> &'static str {
+        match self {
+            Self::StoppedByAgent => match completion_status {
+                RecordingCompletionStatus::Completed => "Stopped by agent",
+                RecordingCompletionStatus::StoppedEarly => {
+                    "Recording stopped before the agent requested it"
+                }
+            },
+            Self::RunEnded => {
+                "Finalized because the agent run ended without stopping the recording"
+            }
+            Self::LimitReached => "Stopped at the configured duration or size limit",
+            Self::FfmpegExited => "Capture process exited before the recording was stopped",
+            Self::RunCancelled => "Recording was interrupted when the conversation was cancelled",
+            Self::FinalizationDropped => "Recording finalization ended without producing a result",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -548,8 +649,10 @@ pub enum Action {
     Wait(#[serde_as(as = "DurationSecondsWithFrac<f64>")] std::time::Duration),
     MouseDown {
         button: MouseButton,
-        #[serde(with = "Vector2IDef")]
-        at: Vector2I,
+        /// Where to press. `None` presses at the pointer's current position (e.g. after a
+        /// preceding `MouseMove`).
+        #[serde(default, with = "option_vector2i")]
+        at: Option<Vector2I>,
     },
     MouseUp {
         button: MouseButton,
@@ -680,19 +783,48 @@ pub struct Options {
 }
 
 /// Collects resolved pointer events during a recording so the finalize pass can burn in
-/// click/drag annotations. Only the Linux x11 actor populates it.
+/// click/drag annotations. The Linux X11 and Windows actors populate it.
 pub struct PointerSink {
     /// Capture start instant; event offsets are measured from here.
     pub started_at: instant::Instant,
     /// The surface being recorded, so the actor can resolve each event into the recording's
     /// capture-space pixels.
     pub recording_target: Target,
+    /// The immutable physical-pixel capture geometry selected by the recorder.
+    pub recording_geometry: RecordingGeometry,
     /// Events collected in dispatch order; drained by the caller after the batch completes.
     pub events: Arc<Mutex<Vec<PointerEvent>>>,
     /// Recording-scoped pointer session shared with every `UseComputer` call's sink, so a
     /// release in a later call reuses the last resolved capture-space point even when the
     /// press happened in an earlier call. See [`PointerSession`].
     pub session: PointerSession,
+}
+
+/// The physical-pixel bounds selected for a recording when capture starts.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct RecordingGeometry {
+    origin: Vector2I,
+    width: u32,
+    height: u32,
+}
+
+impl RecordingGeometry {
+    pub(crate) fn new(origin: Vector2I, width: u32, height: u32) -> Self {
+        Self {
+            origin,
+            width,
+            height,
+        }
+    }
+
+    /// Maps a physical desktop point into the captured frame and clamps it to the frame bounds.
+    pub fn frame_point(self, point: Vector2I) -> Vector2I {
+        let max_x = i64::from(self.width.saturating_sub(1));
+        let max_y = i64::from(self.height.saturating_sub(1));
+        let x = (i64::from(point.x()) - i64::from(self.origin.x())).clamp(0, max_x);
+        let y = (i64::from(point.y()) - i64::from(self.origin.y())).clamp(0, max_y);
+        Vector2I::new(x as i32, y as i32)
+    }
 }
 
 /// Recording-scoped pointer session state, shared between the recording
@@ -875,5 +1007,32 @@ impl From<Vector2IDef> for Vector2I {
     }
 }
 
+/// Serde helper for `Option<Vector2I>` fields, since `#[serde(with = "Vector2IDef")]` only
+/// applies to a bare `Vector2I`.
+mod option_vector2i {
+    use pathfinder_geometry::vector::Vector2I;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::Vector2IDef;
+
+    #[derive(Serialize, Deserialize)]
+    struct Wrapper(#[serde(with = "Vector2IDef")] Vector2I);
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<Vector2I>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.map(Wrapper).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Vector2I>, D::Error> {
+        Ok(Option::<Wrapper>::deserialize(deserializer)?.map(|wrapper| wrapper.0))
+    }
+}
+
+#[cfg(test)]
+mod action_serde_tests;
 #[cfg(test)]
 mod pointer_session_tests;

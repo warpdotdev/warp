@@ -1,6 +1,6 @@
 use serde_json::{Map, Value, json};
 use warp_cli::mcp::MCPSpec;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use super::build_mcp_servers_from_specs;
 
@@ -298,8 +298,9 @@ fn validation_rejects_invalid_entries() {
 
 #[test]
 fn serializes_mcp_servers_as_object_not_string() {
+    use cloud_object_models::AgentConfigSnapshot;
+
     use crate::ai::agent::UserQueryMode;
-    use crate::ai::ambient_agents::AgentConfigSnapshot;
     use crate::server::server_api::ai::SpawnAgentRequest;
 
     let uuid = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
@@ -308,6 +309,8 @@ fn serializes_mcp_servers_as_object_not_string() {
         .unwrap();
 
     let request = SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
+        metadata: Default::default(),
         prompt: Some("hello".to_string()),
         mode: UserQueryMode::Normal,
         config: Some(AgentConfigSnapshot {

@@ -4,9 +4,10 @@ use ai::agent::action_result::{
     RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
     RunAgentsResult,
 };
+use ai_types::{AIAgentActionId, TaskId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, Appearance, BlockId, RequestCommandOutputResult, TaskId,
+    AIActionStatus, AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
+    Appearance, BlockId, RequestCommandOutputResult,
 };
 use warp_core::command::ExitCode;
 use warpui::App;
@@ -18,6 +19,24 @@ use super::{
     tool_call_label_with_server,
 };
 use crate::tui_builder::TuiUiBuilder;
+
+#[test]
+fn terminal_busy_label_reports_not_started_instead_of_cancelled() {
+    let status = finished(AIAgentActionResultType::RequestCommandOutput(
+        RequestCommandOutputResult::TerminalBusy {
+            command: "ls".into(),
+            block_id: BlockId::new(),
+        },
+    ));
+    assert_eq!(
+        tool_call_display_state(Some(&status), false, None),
+        ToolCallDisplayState::Failed
+    );
+    assert_eq!(
+        tool_call_label(&command_action("ls"), Some(&status), false, None),
+        "`ls` not started (terminal busy)"
+    );
+}
 
 /// Builds a `Finished` status wrapping the given result.
 fn finished(result: AIAgentActionResultType) -> AIActionStatus {

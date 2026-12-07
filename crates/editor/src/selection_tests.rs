@@ -4,7 +4,7 @@ use serde_yaml::Value;
 use string_offset::CharOffset;
 use sum_tree::SumTree;
 use vec1::vec1;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::text::word_boundaries::WordBoundariesPolicy;
 use warpui_core::units::IntoPixels;

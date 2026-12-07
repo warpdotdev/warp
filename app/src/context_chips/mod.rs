@@ -21,9 +21,13 @@ use std::time::Duration;
 use context_chip::PromptGenerator;
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::contrast::{MinimumAllowedContrast, high_enough_contrast};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill, WarpTheme};
+use warp_features::FeatureFlag;
 use warpui::color::ColorU;
 use warpui::elements::Text;
 use warpui::fonts::{Properties, Weight};
@@ -34,11 +38,7 @@ pub use self::context_chip::{
 };
 use self::context_chip::{ChipFingerprintInput, ChipRuntimePolicy, ContextChip, RefreshConfig};
 use self::renderer::RendererStyles;
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
 use crate::themes::theme::PromptColors;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 /// The value of a context chip. Most chips produce plain text, but some
 /// (like `GitDiffStats`) carry structured data to avoid string round-trips.
@@ -648,7 +648,7 @@ pub fn chips_to_string(chips: impl Iterator<Item = ChipResult>) -> String {
 
 pub(crate) fn agent_view_chip_color(appearance: &Appearance) -> ColorU {
     let theme = appearance.theme();
-    readable_chip_label_color(theme, Fill::Solid(blended_colors::neutral_1(theme)))
+    readable_chip_label_color(theme, Fill::Solid(internal_colors::neutral_1(theme)))
 }
 
 /// The label/icon color for a chip drawn on `background`.

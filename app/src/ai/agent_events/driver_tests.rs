@@ -7,11 +7,11 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use warp_errors::AnyhowErrorExt as _;
+use warp_server_client::HttpStatusError;
 
 use super::*;
 use crate::ai::agent_events::driver::agent_event_failure_should_log_error;
 use crate::server::server_api::ai::AgentRunEvent;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 const ZERO_BACKOFF_STEPS: &[u64] = &[0];
 
@@ -95,7 +95,7 @@ fn make_run_event(
     ref_id: Option<&str>,
 ) -> AgentRunEvent {
     AgentRunEvent {
-        event_type: event_type.to_string(),
+        kind: serde_json::from_value(serde_json::json!({"event_type": event_type})).unwrap(),
         run_id: run_id.to_string(),
         ref_id: ref_id.map(|value| value.to_string()),
         execution_id: None,
@@ -370,11 +370,8 @@ fn failure_threshold_is_reached_at_and_above_limit() {
 }
 
 fn make_http_status_error(status: u16) -> anyhow::Error {
-    anyhow::Error::new(HttpStatusError {
-        status,
-        body: "not found".to_string(),
-    })
-    .context("SSE stream error")
+    anyhow::Error::new(HttpStatusError::new(status, "not found".to_string()))
+        .context("SSE stream error")
 }
 
 #[test]

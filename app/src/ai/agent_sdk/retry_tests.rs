@@ -4,17 +4,13 @@ use std::rc::Rc;
 use anyhow::{Result, anyhow};
 use futures::executor::block_on;
 use http::StatusCode;
+use warp_graphql::client::GraphQLError;
+use warp_server_client::HttpStatusError;
 
 use super::*;
-use crate::server::graphql::GraphQLError;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 fn http_err(status: u16) -> anyhow::Error {
-    HttpStatusError {
-        status,
-        body: format!("status {status} body"),
-    }
-    .into()
+    HttpStatusError::new(status, format!("status {status} body")).into()
 }
 
 fn graphql_http_err(status: StatusCode) -> anyhow::Error {

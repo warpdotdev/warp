@@ -134,14 +134,12 @@ fn pill_bar_scrollable_finite_under_capped_drag_preview() {
 #[test]
 fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
     use chrono::Utc;
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
     use uuid::Uuid;
     use warpui::App;
 
     use crate::ai::blocklist::BlocklistAIHistoryModel;
     use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in_spawn_order;
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
 
     App::test((), |app| async move {
         let parent_id = AIConversationId::new();
@@ -171,6 +169,7 @@ fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
                         autoexecute_override: None,
                         last_event_sequence: None,
                         pinned: false,
+                        use_warp_credits_instead_of_chatgpt: false,
                     })
                     .expect("child conversation data should serialize"),
                     last_modified_at: now,
@@ -191,6 +190,7 @@ fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
                                 referenced_attachments: Default::default(),
                                 mode: None,
                                 intended_agent: Default::default(),
+                                ..Default::default()
                             },
                         )),
                         request_id: "request-1".to_string(),
@@ -222,6 +222,7 @@ fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
                         autoexecute_override: None,
                         last_event_sequence: None,
                         pinned: false,
+                        use_warp_credits_instead_of_chatgpt: false,
                     })
                     .expect("parent conversation data should serialize"),
                     last_modified_at: now - chrono::Duration::seconds(1),
@@ -242,6 +243,7 @@ fn pill_bar_data_layer_finds_restored_children_before_pane_creation() {
                                 referenced_attachments: Default::default(),
                                 mode: None,
                                 intended_agent: Default::default(),
+                                ..Default::default()
                             },
                         )),
                         request_id: "request-2".to_string(),
@@ -491,12 +493,10 @@ fn drill_down_anchor_matches_root_anchoring_at_depth_one() {
 #[test]
 fn breadcrumbs_resolve_token_only_parent_linkage_after_restore() {
     use chrono::Utc;
+    use persistence::model::{AgentConversation, AgentConversationData, AgentConversationRecord};
     use warpui::App;
 
     use crate::ai::blocklist::BlocklistAIHistoryModel;
-    use crate::persistence::model::{
-        AgentConversation, AgentConversationData, AgentConversationRecord,
-    };
 
     fn user_query_task(
         conversation_id: AIConversationId,
@@ -517,6 +517,7 @@ fn breadcrumbs_resolve_token_only_parent_linkage_after_restore() {
                         referenced_attachments: Default::default(),
                         mode: None,
                         intended_agent: Default::default(),
+                        ..Default::default()
                     },
                 )),
                 request_id: format!("request-{conversation_id}"),
@@ -550,6 +551,7 @@ fn breadcrumbs_resolve_token_only_parent_linkage_after_restore() {
             autoexecute_override: None,
             last_event_sequence: None,
             pinned: false,
+            use_warp_credits_instead_of_chatgpt: false,
         };
         let child_data = AgentConversationData {
             server_conversation_token: None,
@@ -567,6 +569,7 @@ fn breadcrumbs_resolve_token_only_parent_linkage_after_restore() {
             autoexecute_override: None,
             last_event_sequence: None,
             pinned: false,
+            use_warp_credits_instead_of_chatgpt: false,
         };
 
         let conversations = vec![
@@ -629,6 +632,7 @@ fn conversation_server_token_assignment_rerenders_the_pill_bar() {
     use std::sync::Arc;
 
     use parking_lot::FairMutex;
+    use warp_terminal::event_listener::ChannelEventListener;
     use warpui::App;
     use warpui::r#async::executor::Background;
     use warpui::platform::WindowStyle;
@@ -636,7 +640,6 @@ fn conversation_server_token_assignment_rerenders_the_pill_bar() {
     use crate::ai::blocklist::agent_view::{AgentViewEntryOrigin, EphemeralMessageModel};
     use crate::terminal::TerminalModel;
     use crate::terminal::color::{self, Colors};
-    use crate::terminal::event_listener::ChannelEventListener;
     use crate::terminal::model::test_utils::block_size;
     use crate::test_util::settings::initialize_history_persistence_for_tests;
 

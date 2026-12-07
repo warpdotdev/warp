@@ -110,6 +110,7 @@ futures-util.workspace = true
 futures.workspace = true
 fuzzy_match.workspace = true
 getset.workspace = true
+globset.workspace = true
 handlebars.workspace = true
 hex.workspace = true
 http.workspace = true
@@ -128,7 +129,6 @@ lsp-types = "0.97.0"
 indexmap = { version = "2.0.2", features = ["serde"] }
 input_classifier.workspace = true
 instant.workspace = true
-ipc.workspace = true
 iso8601-duration.workspace = true
 itertools.workspace = true
 kmeans_colors = { version = "0.5", default-features = false, features = [
@@ -141,6 +141,7 @@ log.workspace = true
 log-panics = { version = "2.1.0", features = ["with-backtrace"] }
 lsp.workspace = true
 warp_logging.workspace = true
+warp_harness_usage.workspace = true
 sentry = { workspace = true, optional = true }
 lz4_flex = "0.11"
 markdown_parser.workspace = true
@@ -148,6 +149,7 @@ mcp.workspace = true
 memchr.workspace = true
 memo-map.workspace = true
 mermaid_to_svg.workspace = true
+non_structural_derive = "0.1.2"
 num-traits.workspace = true
 num_cpus = "1.13.0"
 oauth2.workspace = true
@@ -169,6 +171,7 @@ rand.workspace = true
 rangemap.workspace = true
 rayon.workspace = true
 regex-automata.workspace = true
+regex_dfas.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
@@ -229,6 +232,7 @@ warp-workflows.workspace = true
 warp_assets.workspace = true
 warp_channel_config.workspace = true
 warp_completer.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
@@ -307,6 +311,7 @@ axum.workspace = true
 build_cache.workspace = true
 cloud_object_persistence.workspace = true
 comfy-table = "7.1.4"
+computer_use_mcp.workspace = true
 inquire = "0.9.1"
 diesel = { workspace = true, features = ["sqlite", "chrono"] }
 diesel_migrations = { version = "2.2.0", features = ["sqlite"] }
@@ -322,10 +327,11 @@ opentelemetry.workspace = true
 opentelemetry-http.workspace = true
 opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
+preview_proxy.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing-opentelemetry.workspace = true
-tracing-subscriber.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"] }
 
 # AWS SDK (loading credentials for BYO LLM)
@@ -368,7 +374,8 @@ web-sys.workspace = true
 warp_web_event_bus.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-signal-hook = "0.3.17"
+signal-hook = { version = "0.3.17", features = ["extended-siginfo"] }
+signal-hook-tokio = { version = "0.3.1", features = ["futures-v0_3"] }
 nix = { workspace = true, features = [
     "fs",
     "hostname",
@@ -393,6 +400,7 @@ zbus.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 bytemuck.workspace = true
+ipc.workspace = true
 windows = { workspace = true, features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
@@ -443,15 +451,13 @@ warp_files = { workspace = true, features = ["test-util"] }
 repo_metadata = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "time", "test-util"] }
 
 [build-dependencies]
 anyhow = "1.0"
 cc = "1.0"
 cfg_aliases.workspace = true
-prost-build.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 walkdir = "2.3.2"
 warp_util.workspace = true
 
@@ -466,6 +472,7 @@ autoupdate = []
 figma_detection = []
 bundled_skills = []
 supergrok = []
+chatgpt_subscription = []
 gemini_enterprise = []
 agent_mode = []
 agent_mode_computer_use = []
@@ -497,7 +504,9 @@ creating_shared_sessions = []
 cross_repo_context = []
 codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
+managed_mcp_credential_refresh = []
 factory_mcp = []
+preview_urls_mcp = []
 default = [
     "agent_mode",
     "osc_hyperlinks",
@@ -615,6 +624,7 @@ default = [
     "cloud_mode_image_context",
     "agent_mode_computer_use",
     "background_computer_use",
+    "computer_use_mcp",
     "oz_platform_skills",
     "oz_identity_federation",
     "sync_ambient_plans",
@@ -676,6 +686,7 @@ default = [
     "settings_file",
     "directory_tab_colors",
     "git_credential_refresh",
+    "factory_deferred_repositories",
     "oz_handoff",
     "handoff_local_cloud",
     "pending_user_query_indicator",
@@ -688,6 +699,7 @@ default = [
     "solo_user_byok",
     "custom_model_routers",
     "supergrok",
+    "chatgpt_subscription",
     "gemini_enterprise",
     "billing_and_usage_page_v2",
     "remote_code_review",
@@ -695,16 +707,19 @@ default = [
     "terminal_lifecycle_recovery",
     "cloud_runners",
     "cloud_agent_runners",
+    "cloud_agent_execution_config",
     "file_backed_execution_profiles",
     "well_known_mcp_ids",
+    "managed_mcp_credential_refresh",
     "factory_mcp",
-    "wait_for_events_parent_registration",
-    "orchestration_unified_stack",
+    "preview_urls_mcp",
     "ime_marked_text",
     "ctrl_c_cancels_third_party_harness",
     "shell_widget_handoff",
     "native_shell_completions",
     "history_search_ranking_v2",
+    "cloud_agent_shell_respawn",
+    "acp_harness",
 ]
 # Enable this feature to automatically perform heap profiling.  NOTE: This will
 # substantially slow down program execution.
@@ -785,6 +800,7 @@ list_skills = []
 # include dependencies that should only exist in such environments.
 local_tty = ["warp_terminal/local_tty"]
 local_computer_use = []
+computer_use_mcp = []
 local_claude_codex_child_harnesses = []
 # This feature is enabled in build.rs when compiling for platforms which
 # have APIs for interacting with a local filesystem.  It can be used to
@@ -941,6 +957,8 @@ artifact_command = []
 cloud_environments = []
 cloud_runners = []
 cloud_agent_runners = []
+cloud_agent_execution_config = []
+session_agent_messages = []
 create_environment_slash_command = []
 summarize_conversation_command = []
 mcp_grouped_server_context = []
@@ -989,11 +1007,10 @@ file_based_mcp = []
 skill_arguments = []
 active_conversation_requires_interaction = []
 incremental_auto_reload = []
-wait_for_events_parent_registration = []
-orchestration_unified_stack = []
 pending_user_query_indicator = []
 queue_slash_command = []
 queued_prompts_v2 = ["queue_slash_command"]
+agent_prompt_steering = []
 inline_menu_headers = []
 directory_tab_colors = []
 hoa_code_review = []
@@ -1005,6 +1022,7 @@ pinned_tabs = []
 warp_control_cli = []
 agent_harness = []
 oz_handoff = []
+restore_local_subtree = []
 handoff_local_cloud = []
 hoa_notifications = []
 open_code_notifications = []
@@ -1025,12 +1043,15 @@ cloud_mode_setup_v2 = ["cloud_mode"]
 cloud_mode_input_v2 = ["cloud_mode"]
 handoff_cloud_cloud = ["cloud_mode_setup_v2"]
 git_credential_refresh = []
+factory_deferred_repositories = []
 prompt_cache_expiry_warning = []
 osc_hyperlinks = []
 ctrl_c_cancels_third_party_harness = []
 shell_widget_handoff = []
 history_search_ranking_v2 = []
 stored_screenshots = []
+cloud_agent_shell_respawn = []
+acp_harness = []
 
 [package.metadata.bundle.bin.warp-oss]
 category = "public.app-category.developer-tools"

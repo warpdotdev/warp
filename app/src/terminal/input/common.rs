@@ -3,7 +3,9 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::vec2f;
 use vim::vim::{VimMode, VimState};
 use warp_completer::completer::Description;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     AnchorPair, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, Element, EventHandler, Flex, OffsetPositioning, OffsetType, ParentAnchor,
@@ -15,15 +17,14 @@ use warpui::presenter::ChildView;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, EntityId, SingletonEntity, ViewHandle};
 
+use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::llms::{LLMPreferences, should_show_key_icon_for_model};
 use crate::ai::{AIRequestUsageModel, BuyCreditsBannerDisplayState};
-use crate::appearance::Appearance;
 use crate::settings::{AISettings, InputSettings};
 use crate::terminal::buy_credits_banner::BuyCreditsBanner;
 use crate::terminal::input::{Input, InputAction, InputSuggestionsMode, MenuPositioning};
 use crate::terminal::model::TerminalModel;
 use crate::terminal::view::{PADDING_LEFT, TerminalAction};
-use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
 /// Whether the terminal input message bar should be shown.
@@ -49,7 +50,7 @@ pub(super) fn render_vim_status(vim_state: &VimState, appearance: &Appearance) -
     let icon = match vim_state.mode {
         VimMode::Normal => Icon::VimNormalMode.to_warpui_icon(ansi_colors.green.into()),
         VimMode::Insert => {
-            use crate::themes::theme::Blend;
+            use warp_core::ui::color::blend::Blend;
             Icon::VimInsertMode.to_warpui_icon(
                 theme
                     .background()
@@ -510,6 +511,7 @@ pub(super) fn maybe_add_buy_credits_banner(
     );
     let is_using_api_key_for_current_model = should_show_key_icon_for_model(
         LLMPreferences::as_ref(app).get_active_base_model(scope, app, Some(terminal_view_id)),
+        BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_id),
         scope,
         app,
     );

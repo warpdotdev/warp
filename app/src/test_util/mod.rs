@@ -1,11 +1,10 @@
 pub mod ai_agent_tasks;
+pub mod billing_unit;
 pub mod settings;
 pub mod terminal;
 mod virtual_fs;
 
 pub use terminal::add_window_with_terminal;
-pub use virtual_fs::{Stub, VirtualFS};
-pub use warp_terminal::test_util::mock_blockgrid;
 
 macro_rules! assert_eventually {
     ($cond:expr_2021, $($arg:tt)+) => {

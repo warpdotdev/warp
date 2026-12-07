@@ -4,43 +4,50 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{Context, Result};
+use ai_types::AmbientAgentTaskId;
+use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
 use warp_core::safe_info;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
-use super::claude_transcript::read_jsonl;
 use super::codex_transcript::{
     CodexResumeInfo, CodexTranscriptEnvelope, codex_sessions_root, find_session_file,
-    parse_session_meta, rehydrate_codex_transcript,
+    rehydrate_codex_transcript,
+};
+use super::codex_usage::capture_transcript_with_usage;
+use super::harness_persistence::{
+    HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
 use super::json_utils::read_json_file_or_default;
+use super::skill_dirs_publish::HarnessSupportSkills;
+use super::transcript_persistence::{
+    UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
+};
 use super::{
-    HarnessRunner, JSONMCPServer, ResumePayload, SavePoint, ThirdPartyHarness, write_temp_file,
+    HarnessMcpSettings, HarnessRunner, ResolvedMCPServers, ResumePayload, SavePoint,
+    ThirdPartyHarness, install_docs_url, write_temp_file,
 };
+use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent_sdk::setup_observability::{
-    OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
-};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONTransportType;
+use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::server::server_api::ServerApi;
-use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
+use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
-use crate::terminal::model::block::BlockId;
 
 pub(crate) struct CodexHarness;
 
@@ -64,7 +71,7 @@ impl ThirdPartyHarness for CodexHarness {
     }
 
     fn install_docs_url(&self) -> Option<&'static str> {
-        Some("https://developers.openai.com/codex/cli")
+        install_docs_url(self.harness())
     }
 
     fn auth_check_command(&self) -> Option<String> {
@@ -122,6 +129,7 @@ impl ThirdPartyHarness for CodexHarness {
         system_prompt: Option<&str>,
         resumption_prompt: Option<&str>,
         context: Option<&str>,
+        _prompt_attribution: Option<&BaseUserQuery>,
         workspace_root: &Path,
         harness_working_dir: &Path,
         _task_id: Option<AmbientAgentTaskId>,
@@ -129,19 +137,31 @@ impl ThirdPartyHarness for CodexHarness {
         terminal_driver: ModelHandle<TerminalDriver>,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
+        skill_dirs: &[PathBuf],
+        factory_repository_contract: bool,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
-        resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+        resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_codex_environment_config(
-            workspace_root,
             harness_working_dir,
             system_prompt,
             resolved_env_vars,
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,
+        )
+        .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
+            harness: self.cli_agent().command_prefix().to_owned(),
+            error,
+        })?;
+        publish_skills_for_codex(
+            workspace_root,
+            harness_working_dir,
+            skill_dirs,
+            factory_repository_contract,
+            HarnessSupportSkills::Plugin,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -170,6 +190,7 @@ impl ThirdPartyHarness for CodexHarness {
         let client: Arc<dyn HarnessSupportClient> = server_api;
         Ok(Box::new(CodexHarnessRunner::new(
             self.cli_agent().command_prefix(),
+            &codex_config_overrides(resolved_mcp_servers),
             &owned_prompt,
             system_prompt,
             harness_working_dir,
@@ -187,17 +208,27 @@ impl ThirdPartyHarness for CodexHarness {
 /// `--dangerously-bypass-hook-trust` allows the orchestration plugin hooks installed by
 /// Warp to run without a manual hook review in unattended driver sessions. Driver setup
 /// verifies the Codex platform plugin before launching commands with this flag.
+/// `config_overrides` are passed as `-c` options.
 /// `Some(session_id)` indicates that we want to resume that prior session. Unlike claude,
 /// codex does not support assigning a session_id to a new conversation.
-fn codex_command(cli_name: &str, session_id: Option<&Uuid>, prompt_path: &str) -> String {
+fn codex_command(
+    cli_name: &str,
+    config_overrides: &[String],
+    session_id: Option<&Uuid>,
+    prompt_path: &str,
+) -> String {
+    let overrides: String = config_overrides
+        .iter()
+        .map(|config_override| format!("-c {} ", shell_quote(config_override)))
+        .collect();
     match session_id {
         Some(session_id) => format!(
-            "{cli_name} resume --dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {session_id} \
+            "{cli_name} resume {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {session_id} \
              \"$(cat '{prompt_path}')\""
         ),
         None => {
             format!(
-                "{cli_name} --dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} \"$(cat '{prompt_path}')\""
+                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} \"$(cat '{prompt_path}')\""
             )
         }
     }
@@ -219,6 +250,7 @@ struct CodexHarnessRunner {
     client: Arc<dyn HarnessSupportClient>,
     terminal_driver: ModelHandle<TerminalDriver>,
     state: Mutex<CodexRunnerState>,
+    persistence: HarnessPersistence,
     /// Codex session UUID. Populated lazily by [`HarnessRunner::handle_session_update`]
     /// once the codex hooks emit `SessionStart`. Set once (using `OnceLock`).
     session_id: OnceLock<Uuid>,
@@ -234,6 +266,7 @@ impl CodexHarnessRunner {
     #[allow(clippy::too_many_arguments)]
     fn new(
         cli_command: &str,
+        config_overrides: &[String],
         prompt: &str,
         _system_prompt: Option<&str>,
         harness_working_dir: &Path,
@@ -261,7 +294,12 @@ impl CodexHarnessRunner {
             None => (None, None, None),
         };
 
-        let command = codex_command(cli_command, session_id.as_ref(), &prompt_path);
+        let command = codex_command(
+            cli_command,
+            config_overrides,
+            session_id.as_ref(),
+            &prompt_path,
+        );
 
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
         if let Some(id) = session_id {
@@ -279,28 +317,70 @@ impl CodexHarnessRunner {
             client,
             terminal_driver,
             state: Mutex::new(CodexRunnerState::Preexec),
+            persistence: HarnessPersistence::default(),
             session_id: session_id_cell,
             transcript_path: transcript_path_cell,
             preexisting_conversation_id,
         })
     }
 
-    /// Return the filepath for the session transcript, walking the codex sessions tree to find it on the
-    /// first save call.
-    async fn resolve_transcript_path(&self) -> Option<PathBuf> {
+    /// Resolve and cache the current rollout path when Codex has created it.
+    async fn resolve_transcript_path(&self) -> Result<Option<PathBuf>> {
         if let Some(cached) = self.transcript_path.get() {
-            return Some(cached.clone());
+            return Ok(Some(cached.clone()));
         }
-        let session_id = self.session_id.get().copied()?;
-        let resolved = tokio::task::spawn_blocking(move || -> Option<PathBuf> {
-            let root = codex_sessions_root().ok()?;
-            find_session_file(&root, session_id)
-        })
-        .await
-        .ok()
-        .flatten()?;
-        let _ = self.transcript_path.set(resolved.clone());
-        Some(resolved)
+        let Some(session_id) = self.session_id.get().copied() else {
+            return Ok(None);
+        };
+        let root = codex_sessions_root().context("Failed to resolve Codex sessions root")?;
+        let resolved = tokio::task::spawn_blocking(move || find_session_file(&root, session_id))
+            .await
+            .context("Codex transcript discovery task failed")?;
+        if let Some(resolved) = &resolved {
+            let _ = self.transcript_path.set(resolved.clone());
+        }
+        Ok(resolved)
+    }
+
+    /// Capture and persist the Codex rollout when its session and path are available.
+    async fn capture_and_upload_transcript(
+        &self,
+        client: &dyn HarnessSupportClient,
+        conversation_id: &ServerConversationToken,
+        is_final: bool,
+        foreground: &ModelSpawner<AgentDriver>,
+    ) -> Result<UploadedTranscriptUsage> {
+        let capture =
+            capture_transcript_with_retry(self.persistence.is_reporting_enabled(), || async {
+                self.handle_session_update(foreground).await?;
+                let Some(session_id) = self.session_id.get().copied() else {
+                    return Ok(None);
+                };
+                let Some(transcript_path) = self.resolve_transcript_path().await? else {
+                    return Ok(None);
+                };
+                let identity = self.persistence.begin_capture();
+                tokio::task::spawn_blocking(move || {
+                    capture_transcript_with_usage(session_id, &transcript_path, is_final, identity)
+                })
+                .await
+                .context("Native transcript capture task failed")?
+                .map(Some)
+            })
+            .await?;
+        let Some(capture) = capture else {
+            if is_final {
+                log::warn!(
+                    "Codex session or rollout still unavailable at final save; \
+                     transcript was never uploaded"
+                );
+            } else {
+                log::debug!("Codex session or rollout not yet available");
+            }
+            return Ok(UploadedTranscriptUsage::empty());
+        };
+        log::info!("Uploading Codex transcript to conversation {conversation_id}");
+        upload_captured_transcript(client, conversation_id, capture).await
     }
 }
 
@@ -326,7 +406,7 @@ impl HarnessRunner for CodexHarnessRunner {
                 let id = setup_events
                     .record_result(SetupStep::ThirdPartyHarnessExternalConversation, async {
                         self.client
-                            .create_external_conversation(CODEX_CLI_FORMAT)
+                            .create_external_conversation(CODEX_CLI_FORMAT, Harness::Codex)
                             .await
                             .map_err(|e| {
                                 report_error!(&e);
@@ -352,10 +432,6 @@ impl HarnessRunner for CodexHarnessRunner {
             conversation_id,
             block_id: command_handle.block_id().clone(),
         };
-
-        setup_events
-            .post_timeline_event(OzRunTimelineEvent::AgentStarted)
-            .await;
 
         Ok(command_handle)
     }
@@ -423,22 +499,32 @@ impl HarnessRunner for CodexHarnessRunner {
         Ok(())
     }
 
+    fn persistence(&self) -> &HarnessPersistence {
+        &self.persistence
+    }
+
     async fn save_conversation(
         &self,
         save_point: SavePoint,
         foreground: &ModelSpawner<AgentDriver>,
-    ) -> Result<()> {
+    ) -> PersistenceOutcome {
         if matches!(save_point, SavePoint::Periodic)
             && !super::has_running_cli_agent(&self.terminal_driver, foreground).await
         {
             log::debug!("Will not save conversation, Codex not in progress");
-            return Ok(());
+            return PersistenceOutcome::skipped();
         }
 
         let (conversation_id, block_id) = match &*self.state.lock() {
             CodexRunnerState::Preexec => {
                 log::warn!("save_conversation called before start");
-                return Ok(());
+                return if matches!(save_point, SavePoint::Final) {
+                    PersistenceOutcome::failed(anyhow!(
+                        "Cannot finalize Codex persistence before the harness starts"
+                    ))
+                } else {
+                    PersistenceOutcome::skipped()
+                };
             }
             CodexRunnerState::Running {
                 conversation_id,
@@ -446,12 +532,11 @@ impl HarnessRunner for CodexHarnessRunner {
             } => (conversation_id.clone(), block_id.clone()),
         };
 
-        let session_id = self.session_id.get().copied();
-        let rollout_path = self.resolve_transcript_path().await;
         let client = self.client.as_ref();
 
         let is_final = matches!(save_point, SavePoint::Final);
-        futures::try_join!(
+        save_transcript_and_block(
+            self.capture_and_upload_transcript(client, &conversation_id, is_final, foreground),
             super::upload_current_block_snapshot(
                 foreground,
                 &self.terminal_driver,
@@ -459,58 +544,9 @@ impl HarnessRunner for CodexHarnessRunner {
                 &conversation_id,
                 block_id,
             ),
-            upload_transcript(client, &conversation_id, session_id, rollout_path, is_final),
-        )?;
-        Ok(())
-    }
-}
-
-/// Upload the codex session transcript to the server. No-ops if the session UUID hasn't
-/// been captured yet or no rollout file is on disk yet.
-async fn upload_transcript(
-    client: &dyn HarnessSupportClient,
-    conversation_id: &ServerConversationToken,
-    session_id: Option<Uuid>,
-    transcript_path: Option<PathBuf>,
-    is_final: bool,
-) -> Result<()> {
-    let Some(session_id) = session_id else {
-        if is_final {
-            log::warn!(
-                "Codex session id still unknown at final save; transcript was never uploaded"
-            );
-        } else {
-            log::debug!("Codex session id not yet known; skipping transcript upload");
-        }
-        return Ok(());
-    };
-    let Some(transcript_path) = transcript_path else {
-        if is_final {
-            log::warn!(
-                "No codex rollout file found at final save for session {session_id}; transcript was never uploaded"
-            );
-        } else {
-            log::debug!("No codex rollout file yet for session {session_id}");
-        }
-        return Ok(());
-    };
-    log::info!("Uploading codex transcript to conversation {conversation_id}");
-
-    let body = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-        let entries = read_jsonl(&transcript_path)?;
-        let metadata = parse_session_meta(entries.first()).unwrap_or_default();
-        let envelope = CodexTranscriptEnvelope::new(session_id, metadata, entries);
-        serde_json::to_vec(&envelope).context("Failed to serialize codex transcript")
-    })
-    .await
-    .context("read_envelope task panicked")??;
-
-    let target = client
-        .get_transcript_upload_target(conversation_id)
+        )
         .await
-        .with_context(|| format!("Failed to get transcript upload target for {conversation_id}"))?;
-    upload_to_target(client.http_client(), &target, body).await?;
-    Ok(())
+    }
 }
 
 const CODEX_CONFIG_DIR: &str = ".codex";
@@ -527,6 +563,7 @@ const CODEX_TRUST_LEVEL_TRUSTED: &str = "trusted";
 /// (codex `core/src/config/mod.rs`).
 const CODEX_OPENAI_BASE_URL_KEY: &str = "openai_base_url";
 const CODEX_CHECK_FOR_UPDATE_ON_STARTUP_KEY: &str = "check_for_update_on_startup";
+const CODEX_MCP_SERVERS_KEY: &str = "mcp_servers";
 const CODEX_MODEL_KEY: &str = "model";
 const CODEX_MODEL_REASONING_EFFORT_KEY: &str = "model_reasoning_effort";
 /// Target model for the `[notice.model_migrations]` table that suppresses Codex's
@@ -537,13 +574,12 @@ const CODEX_MODEL_REASONING_EFFORT_KEY: &str = "model_reasoning_effort";
 /// TODO: Ideally, we would make this server-driven so we don't depend on a client
 /// release to change this.
 const CODEX_MODEL_MIGRATIONS_TARGET: &str = "gpt-5.4";
-fn prepare_codex_environment_config(
-    workspace_root: &Path,
+pub(super) fn prepare_codex_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
     resolved_env_vars: &HashMap<OsString, OsString>,
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
-    resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+    resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
 ) -> Result<()> {
     let codex_dir = codex_config_dir()?;
@@ -569,7 +605,6 @@ fn prepare_codex_environment_config(
         third_party_harness_model_config,
         openai_base_url.as_deref(),
     )?;
-    publish_skills_for_codex(workspace_root, harness_working_dir);
     Ok(())
 }
 
@@ -587,14 +622,23 @@ fn prepare_codex_environment_config(
 /// `skill_dirs_publish::publish_skill`), with the conflict-resolution behavior
 /// depending on whether this run is sandboxed (see
 /// `warp_isolation_platform::detect`).
-fn publish_skills_for_codex(workspace_root: &Path, harness_working_dir: &Path) {
+pub(super) fn publish_skills_for_codex(
+    workspace_root: &Path,
+    harness_working_dir: &Path,
+    skill_dirs: &[PathBuf],
+    factory_repository_contract: bool,
+    harness_support_skills: HarnessSupportSkills,
+) -> Result<()> {
     let skill_root = harness_working_dir.join(".agents").join("skills");
     let is_sandbox = warp_isolation_platform::detect().is_some();
     let published = super::skill_dirs_publish::publish_skills_for_harness(
         &skill_root,
         workspace_root,
         is_sandbox,
-    );
+        skill_dirs,
+        factory_repository_contract,
+        harness_support_skills,
+    )?;
     super::skill_dirs_publish::exclude_published_skill_paths_from_git(
         harness_working_dir,
         &published,
@@ -609,6 +653,7 @@ fn publish_skills_for_codex(workspace_root: &Path, harness_working_dir: &Path) {
             )
         );
     }
+    Ok(())
 }
 
 fn codex_config_dir() -> Result<PathBuf> {
@@ -747,6 +792,14 @@ fn resolve_openai_base_url_from_secret(
             .as_ref()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty()),
+        ManagedSecretValue::LlmProviderApiKey {
+            provider_id,
+            base_url,
+            ..
+        } if provider_id == "openai" => base_url
+            .as_ref()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty()),
         _ => None,
     })
 }
@@ -765,7 +818,7 @@ fn resolve_openai_base_url_from_secret(
 fn prepare_codex_config_toml(
     config_toml_path: &Path,
     working_dir: &Path,
-    resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+    resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
     openai_base_url: Option<&str>,
 ) -> Result<()> {
@@ -791,6 +844,7 @@ fn prepare_codex_config_toml(
         set_codex_openai_base_url(&mut doc, url);
     }
     set_codex_check_for_update_on_startup(&mut doc, false);
+    disable_codex_native_orchestration(&mut doc);
     set_codex_model(&mut doc, third_party_harness_model_config);
     set_codex_model_reasoning_effort(&mut doc, third_party_harness_model_config);
 
@@ -833,6 +887,12 @@ fn set_codex_openai_base_url(doc: &mut toml_edit::DocumentMut, base_url: &str) {
 
 fn set_codex_check_for_update_on_startup(doc: &mut toml_edit::DocumentMut, enabled: bool) {
     doc[CODEX_CHECK_FOR_UPDATE_ON_STARTUP_KEY] = toml_edit::value(enabled);
+}
+
+fn disable_codex_native_orchestration(doc: &mut toml_edit::DocumentMut) {
+    // Native children bypass Oz's task tracking. V2 can override agents.enabled, so disable both.
+    doc["agents"]["enabled"] = toml_edit::value(false);
+    doc["features"]["multi_agent_v2"] = toml_edit::value(false);
 }
 
 fn set_codex_model_reasoning_effort(
@@ -934,20 +994,23 @@ fn set_codex_project_trust_level(
     proj_tbl["trust_level"] = toml_edit::value(trust_level);
 }
 
-/// Write resolved MCP servers into `[mcp_servers.<name>]` sections in the Codex config.
-fn write_codex_mcp_servers(
-    doc: &mut toml_edit::DocumentMut,
-    servers: &HashMap<String, JSONMCPServer>,
-) {
-    if servers.is_empty() {
+/// Write resolved MCP servers into `[mcp_servers.<name>]` sections in the Codex config, except for
+/// run-scoped servers, which [`codex_config_overrides`] passes to the invocation instead.
+fn write_codex_mcp_servers(doc: &mut toml_edit::DocumentMut, resolved: &ResolvedMCPServers) {
+    let mut servers = resolved
+        .configs
+        .iter()
+        .filter(|(name, _)| !resolved.is_run_scoped(name))
+        .peekable();
+    if servers.peek().is_none() {
         return;
     }
-    if !doc.contains_table("mcp_servers") {
+    if !doc.contains_table(CODEX_MCP_SERVERS_KEY) {
         let mut tbl = toml_edit::Table::new();
         tbl.set_implicit(true);
-        doc.insert("mcp_servers", toml_edit::Item::Table(tbl));
+        doc.insert(CODEX_MCP_SERVERS_KEY, toml_edit::Item::Table(tbl));
     }
-    let mcp_tbl = doc["mcp_servers"]
+    let mcp_tbl = doc[CODEX_MCP_SERVERS_KEY]
         .as_table_mut()
         .expect("mcp_servers table inserted above");
 
@@ -958,43 +1021,93 @@ fn write_codex_mcp_servers(
             .as_table_mut()
             .expect("mcp_servers entry is a table");
         entry.set_implicit(false);
+        set_codex_mcp_server_fields(entry, server, resolved.harness_settings.get(name));
+    }
+}
 
-        match &server.transport_type {
-            JSONTransportType::CLIServer {
-                command,
-                args,
-                env,
-                working_directory,
-            } => {
-                entry["command"] = toml_edit::value(command.as_str());
-                if !args.is_empty() {
-                    let mut arr = toml_edit::Array::new();
-                    for arg in args {
-                        arr.push(arg.as_str());
-                    }
-                    entry["args"] = toml_edit::value(arr);
-                }
-                if !env.is_empty() {
-                    let mut env_tbl = toml_edit::InlineTable::new();
-                    for (k, v) in env {
-                        env_tbl.insert(k, v.as_str().into());
-                    }
-                    entry["env"] = toml_edit::value(env_tbl);
-                }
-                if let Some(cwd) = working_directory {
-                    entry["cwd"] = toml_edit::value(cwd.as_str());
-                }
+/// Returns `-c` config overrides that give a single Codex invocation the run-scoped MCP servers,
+/// so they aren't left in config.toml after the run.
+fn codex_config_overrides(resolved: &ResolvedMCPServers) -> Vec<String> {
+    let mut overrides: Vec<_> = resolved
+        .configs
+        .iter()
+        .filter(|(name, _)| resolved.is_run_scoped(name))
+        .map(|(name, server)| {
+            let mut entry = toml_edit::InlineTable::new();
+            set_codex_mcp_server_fields(&mut entry, server, resolved.harness_settings.get(name));
+            format!("{CODEX_MCP_SERVERS_KEY}.{name}={entry}")
+        })
+        .collect();
+    overrides.sort();
+    overrides
+}
+
+/// Sets the keys of a Codex `[mcp_servers.<name>]` entry that configure `server`.
+fn set_codex_mcp_server_fields(
+    entry: &mut dyn toml_edit::TableLike,
+    server: &JSONMCPServer,
+    settings: Option<&HarnessMcpSettings>,
+) {
+    match &server.transport_type {
+        JSONTransportType::CLIServer {
+            command,
+            args,
+            env,
+            working_directory,
+        } => {
+            entry.insert("command", toml_edit::value(command.as_str()));
+            if !args.is_empty() {
+                entry.insert(
+                    "args",
+                    toml_edit::value(
+                        args.iter()
+                            .map(String::as_str)
+                            .collect::<toml_edit::Array>(),
+                    ),
+                );
             }
-            JSONTransportType::SSEServer { url, headers } => {
-                entry["url"] = toml_edit::value(url.as_str());
-                if !headers.is_empty() {
-                    let mut hdrs_tbl = toml_edit::InlineTable::new();
-                    for (k, v) in headers {
-                        hdrs_tbl.insert(k, v.as_str().into());
-                    }
-                    entry["http_headers"] = toml_edit::value(hdrs_tbl);
+            if !env.is_empty() {
+                let mut env_tbl = toml_edit::InlineTable::new();
+                for (k, v) in env {
+                    env_tbl.insert(k, v.as_str().into());
                 }
+                entry.insert("env", toml_edit::value(env_tbl));
             }
+            if let Some(cwd) = working_directory {
+                entry.insert("cwd", toml_edit::value(cwd.as_str()));
+            }
+        }
+        JSONTransportType::SSEServer { url, headers } => {
+            entry.insert("url", toml_edit::value(url.as_str()));
+            if !headers.is_empty() {
+                let mut hdrs_tbl = toml_edit::InlineTable::new();
+                for (k, v) in headers {
+                    hdrs_tbl.insert(k, v.as_str().into());
+                }
+                entry.insert("http_headers", toml_edit::value(hdrs_tbl));
+            }
+        }
+    }
+
+    if let Some(settings) = settings {
+        // Codex gives stdio MCP servers only an allowlist of its environment plus these.
+        if !settings.forwarded_env_vars.is_empty() {
+            entry.insert(
+                "env_vars",
+                toml_edit::value(
+                    settings
+                        .forwarded_env_vars
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<toml_edit::Array>(),
+                ),
+            );
+        }
+        if let Some(timeout) = settings.tool_timeout {
+            entry.insert(
+                "tool_timeout_sec",
+                toml_edit::value(timeout.as_secs() as i64),
+            );
         }
     }
 }

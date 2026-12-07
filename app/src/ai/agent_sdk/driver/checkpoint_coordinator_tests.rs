@@ -12,14 +12,16 @@ use mockito::{Matcher, Server};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 use uuid::Uuid;
+use warp_cli::agent::Harness;
 
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::test_support::build_test_http_client;
 use crate::ai::artifacts::Artifact;
 use crate::server::server_api::harness_support::{
-    CommitSnapshotRequest, CommitSnapshotResponse, ReportArtifactResponse, ResolvePromptRequest,
-    ResolvedHarnessPrompt, SnapshotUploadRequest, UploadTarget,
+    CommitSnapshotRequest, CommitSnapshotResponse, PullRequestMediaMarkdown,
+    ReportArtifactResponse, ResolvePromptRequest, ResolvedHarnessPrompt,
+    ScreenshotUploadTargetResponse, SnapshotUploadRequest, UploadTarget, WaitForEventsResponse,
 };
 
 fn fresh_task_id() -> AmbientAgentTaskId {
@@ -91,7 +93,23 @@ impl FailingUploadTargetsClient {
 
 #[async_trait]
 impl HarnessSupportClient for FailingUploadTargetsClient {
-    async fn create_external_conversation(&self, _format: &str) -> Result<ServerConversationToken> {
+    async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+
+    async fn create_external_conversation(
+        &self,
+        _format: &str,
+        _harness: Harness,
+    ) -> Result<ServerConversationToken> {
+        unimplemented!("not used by the coordinator")
+    }
+
+    async fn upload_conversation_data(
+        &self,
+        _conversation_id: &ServerConversationToken,
+        _conversation_data: &[u8],
+    ) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
     async fn get_transcript_upload_target(
@@ -115,12 +133,36 @@ impl HarnessSupportClient for FailingUploadTargetsClient {
     async fn report_artifact(&self, _artifact: &Artifact) -> Result<ReportArtifactResponse> {
         unimplemented!("not used by the coordinator")
     }
+    async fn get_screenshot_upload_target(
+        &self,
+        _mime_type: &str,
+        _size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
+        unimplemented!("not used by the coordinator")
+    }
     async fn notify_user(&self, _message: &str) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
     async fn finish_task(&self, _success: bool, _summary: &str) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
+    async fn report_transport(
+        &self,
+        _transport: warp_cli::agent::HarnessTransport,
+        _fallback_reason: Option<&'static str>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     async fn report_clean_shutdown(&self) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
@@ -128,6 +170,7 @@ impl HarnessSupportClient for FailingUploadTargetsClient {
         &self,
         _error_category: String,
         _error_message: String,
+        _exit_code: Option<u8>,
     ) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
@@ -147,7 +190,7 @@ impl HarnessSupportClient for FailingUploadTargetsClient {
     async fn fetch_transcript(&self) -> Result<bytes::Bytes> {
         unimplemented!("not used by the coordinator")
     }
-    fn http_client(&self) -> &http_client::Client {
+    fn external_http_client(&self) -> &http_client::Client {
         &self.http
     }
 }
@@ -191,7 +234,23 @@ impl RecordingClient {
 
 #[async_trait]
 impl HarnessSupportClient for RecordingClient {
-    async fn create_external_conversation(&self, _format: &str) -> Result<ServerConversationToken> {
+    async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+
+    async fn create_external_conversation(
+        &self,
+        _format: &str,
+        _harness: Harness,
+    ) -> Result<ServerConversationToken> {
+        unimplemented!("not used by the coordinator")
+    }
+
+    async fn upload_conversation_data(
+        &self,
+        _conversation_id: &ServerConversationToken,
+        _conversation_data: &[u8],
+    ) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
     async fn get_transcript_upload_target(
@@ -215,12 +274,36 @@ impl HarnessSupportClient for RecordingClient {
     async fn report_artifact(&self, _artifact: &Artifact) -> Result<ReportArtifactResponse> {
         unimplemented!("not used by the coordinator")
     }
+    async fn get_screenshot_upload_target(
+        &self,
+        _mime_type: &str,
+        _size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
+        unimplemented!("not used by the coordinator")
+    }
     async fn notify_user(&self, _message: &str) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
     async fn finish_task(&self, _success: bool, _summary: &str) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
+    async fn report_transport(
+        &self,
+        _transport: warp_cli::agent::HarnessTransport,
+        _fallback_reason: Option<&'static str>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     async fn report_clean_shutdown(&self) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
@@ -228,6 +311,7 @@ impl HarnessSupportClient for RecordingClient {
         &self,
         _error_category: String,
         _error_message: String,
+        _exit_code: Option<u8>,
     ) -> Result<()> {
         unimplemented!("not used by the coordinator")
     }
@@ -265,7 +349,7 @@ impl HarnessSupportClient for RecordingClient {
     async fn fetch_transcript(&self) -> Result<bytes::Bytes> {
         unimplemented!("not used by the coordinator")
     }
-    fn http_client(&self) -> &http_client::Client {
+    fn external_http_client(&self) -> &http_client::Client {
         &self.http
     }
 }

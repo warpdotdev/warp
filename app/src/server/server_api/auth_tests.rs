@@ -1,6 +1,6 @@
 use anyhow::Result;
+use warp_server_auth::credentials::{FirebaseToken, RefreshToken};
 
-use crate::auth::credentials::{FirebaseToken, RefreshToken};
 #[cfg(feature = "skip_login")]
 use crate::server::server_api::ServerApi;
 

@@ -2,15 +2,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 use warp::tui_export::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType,
     AIAgentText, AIAgentTextSection, AIAgentTodo, AIBlockModel, AIBlockOutputStatus,
-    AIConversation, AIConversationId, AIRequestType, Appearance, BlockHeightItem,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatus, ConversationStatusUpdate,
-    LLMId, MessageId, OutputStatusUpdateCallback, ReceivedMessageDisplay, RenderableAIError,
-    RichContentItem, RichContentType, ServerOutputId, Shared, TerminalModel, TodoOperation,
-    UserQueryMode, register_tui_session_view_test_singletons,
+    AIConversation, AIRequestType, Appearance, BlockHeightItem, BlocklistAIHistoryEvent,
+    BlocklistAIHistoryModel, ConversationStatus, ConversationStatusUpdate, LLMId, MessageId,
+    OutputStatusUpdateCallback, ReceivedMessageDisplay, RenderableAIError, RichContentItem,
+    RichContentType, ServerOutputId, Shared, TerminalModel, TodoOperation, UserQueryMode,
+    register_tui_session_view_test_singletons,
 };
 use warpui::event::ModifiersState;
 use warpui::platform::WindowStyle;
@@ -978,6 +979,7 @@ fn query_input(query: &str) -> AIAgentInput {
         user_query_mode: UserQueryMode::default(),
         running_command: None,
         intended_agent: None,
+        base: None,
     }
 }
 

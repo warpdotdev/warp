@@ -4,7 +4,12 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Duration, Local};
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, NotebookId, UserProfileWithUID,
+};
+use cloud_objects::ids::{ServerId, SyncId};
 use instant::Instant;
 use parking_lot::RwLock;
 use pathfinder_color::ColorU;
@@ -12,8 +17,13 @@ use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_cli::skill::SkillSpec;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::queries::get_runners::Runner;
+use warp_server_auth::user_uid::UserUid;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, SingleAxisConfig};
 use warpui::elements::{
@@ -34,9 +44,7 @@ use warpui::{
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent::conversation::AIAgentHarness;
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, StatusColorStyle,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, StatusColorStyle};
 use crate::ai::agent_conversations_model::entry::PrincipalType;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentRunDisplayStatus, TaskFetchError,
@@ -45,30 +53,23 @@ use crate::ai::agent_management::details_action_buttons::{
     ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
 };
 use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, OpenedFrom};
+use crate::ai::ambient_agents::cancel_task_with_toast;
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
-use crate::ai::ambient_agents::{AmbientAgentTaskId, cancel_task_with_toast};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::view_util::{UsageLabelKind, format_usage, usage_label};
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
+use crate::ai::blocklist::view_util::{
+    UsageLabelKind, effective_usage_unit, format_usage, usage_label,
+};
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
-use crate::appearance::Appearance;
-use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::notebooks::NotebookId;
-use crate::persistence::model::ChargedUsageTotals;
-use crate::send_telemetry_from_ctx;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::util::time_format::{format_approx_duration_from_now, human_readable_precise_duration};
 use crate::view_components::DismissibleToast;
@@ -79,7 +80,7 @@ use crate::view_components::copyable_text_field::{
     COPY_FEEDBACK_DURATION, CopyableTextFieldConfig, render_copyable_text_field,
 };
 use crate::workspace::{ForkedConversationDestination, ToastStack, WorkspaceAction};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const FIELD_SPACING: f32 = 16.0;
@@ -244,15 +245,8 @@ pub struct ConversationDetailsData {
     created_at: Option<DateTime<Local>>,
     /// Total credits spent on the conversation/task.
     credits: Option<f32>,
-    /// Total token count used, when the source provides it.
-    total_tokens: Option<u32>,
-    /// Cumulative per-category charged-usage breakdown (input/output/
-    /// cache-read/cache-write cost + token counts), gated by
-    /// `FeatureFlag::PricingTransparency`. `None` when the source doesn't
-    /// yet provide it — e.g. cloud task/REST-backed sources, which don't
-    /// carry the wire protocol's per-category charges (documented gap,
-    /// tracked for the REST vertical).
-    charged_usage: Option<ChargedUsageTotals>,
+    /// Total cost billed to the customer in US cents, when the source provides it.
+    cost_in_cents: Option<f32>,
     /// Total duration of the conversation.
     run_time: Option<Duration>,
     /// Artifacts created during the conversation (plans, PRs, branches).
@@ -359,13 +353,6 @@ impl ConversationDetailsData {
             .map(|m| Harness::from(m.harness))
             .or(Some(Harness::Oz));
 
-        let usage_totals = conversation.usage_totals();
-        let total_tokens: u32 = conversation
-            .token_usage()
-            .iter()
-            .map(|model| model.warp_tokens + model.byok_tokens + model.custom_endpoint_tokens)
-            .sum();
-
         ConversationDetailsData {
             mode: PanelMode::Conversation {
                 directory,
@@ -380,8 +367,7 @@ impl ConversationDetailsData {
             executor: None,
             created_at,
             credits: Some(conversation.credits_spent()),
-            total_tokens: (total_tokens > 0).then_some(total_tokens),
-            charged_usage: usage_totals.charged_usage,
+            cost_in_cents: conversation.usage_totals().total_cost_in_cents(),
             run_time,
             artifacts: conversation.artifacts().to_vec(),
             open_action: None,
@@ -447,11 +433,7 @@ impl ConversationDetailsData {
             created_at: Some(task.created_at.with_timezone(&Local)),
             artifacts: task.artifacts.clone(),
             credits,
-            // GAP: cloud tasks are sourced from the REST `AmbientAgentTask`,
-            // which doesn't yet carry a per-category charges breakdown
-            // (tracked for the REST vertical).
-            total_tokens: None,
-            charged_usage: None,
+            cost_in_cents: task.cost_in_cents(),
             run_time: task.run_time(),
             open_action,
             creator: task
@@ -506,6 +488,9 @@ impl ConversationDetailsData {
             let credits = task
                 .and_then(AmbientAgentTask::credits_used)
                 .or(entry.display.request_usage);
+            let cost_in_cents = task
+                .and_then(AmbientAgentTask::cost_in_cents)
+                .or(entry.display.cost_in_cents);
             let skill_spec = task
                 .and_then(|task| task.agent_config_snapshot.as_ref())
                 .and_then(|config| config.skill_spec.as_ref())
@@ -532,9 +517,7 @@ impl ConversationDetailsData {
                 executor,
                 created_at,
                 credits,
-                // GAP: see the `from_task` gap note above.
-                total_tokens: None,
-                charged_usage: None,
+                cost_in_cents,
                 run_time: task.and_then(AmbientAgentTask::run_time),
                 artifacts: entry.display.artifacts.clone(),
                 open_action,
@@ -562,11 +545,7 @@ impl ConversationDetailsData {
             executor: None,
             created_at,
             credits: entry.display.request_usage,
-            // GAP: this branch has no linked `AmbientAgentTask` and the
-            // entry's denormalized total is a bare credits figure with no
-            // token/breakdown counterpart.
-            total_tokens: None,
-            charged_usage: None,
+            cost_in_cents: entry.display.cost_in_cents,
             run_time: None,
             artifacts: entry.display.artifacts.clone(),
             open_action,
@@ -599,8 +578,7 @@ impl ConversationDetailsData {
             executor: None,
             created_at: None,
             credits: None,
-            total_tokens: None,
-            charged_usage: None,
+            cost_in_cents: None,
             run_time: None,
             artifacts: vec![],
             open_action: None,
@@ -643,11 +621,7 @@ impl ConversationDetailsData {
             executor: None,
             created_at: Some(created_at),
             credits: credits_used,
-            // GAP: this legacy management-view constructor only accepts a
-            // bare credits total; no token/breakdown source is threaded
-            // through it.
-            total_tokens: None,
-            charged_usage: None,
+            cost_in_cents: None,
             run_time: None,
             open_action,
             artifacts,
@@ -944,7 +918,9 @@ impl ConversationDetailsPanel {
                             .find_conversation_id_by_server_token(&server_token)
                             .map(DetailsPanelLocalContinuationInfo::Conversation)
                     }
-                    Some(Harness::Gemini | Harness::OpenCode | Harness::Unknown) => None,
+                    Some(Harness::Gemini | Harness::Pi | Harness::OpenCode | Harness::Unknown) => {
+                        None
+                    }
                 }
             }
         }
@@ -1179,7 +1155,7 @@ impl ConversationDetailsPanel {
                 border_radius: Some(warpui::elements::CornerRadius::with_all(
                     warpui::elements::Radius::Percentage(50.),
                 )),
-                background: Some(blended_colors::accent(theme).into()),
+                background: Some(internal_colors::accent(theme).into()),
                 font_color: Some(ColorU::black()),
                 font_family_id: Some(appearance.ui_font_family()),
                 font_weight: Some(warpui::fonts::Weight::Bold),
@@ -1199,7 +1175,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .with_selectable(true)
         .finish();
 
@@ -1241,7 +1217,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let agent_name_element = if let Some(uid) = &executor.uid {
@@ -1298,7 +1274,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let value_field = render_copyable_text_field(
@@ -1337,7 +1313,7 @@ impl ConversationDetailsPanel {
         let theme = appearance.theme();
         let ui_font_size = appearance.ui_font_size();
         if fetch_error.is_access_denied() {
-            let icon_color = blended_colors::text_sub(theme, theme.surface_1());
+            let icon_color = internal_colors::text_sub(theme, theme.surface_1());
             let notice_icon =
                 ConstrainedBox::new(Icon::Info.to_warpui_icon(icon_color.into()).finish())
                     .with_width(STATUS_ICON_SIZE)
@@ -1349,7 +1325,7 @@ impl ConversationDetailsPanel {
                 appearance.ui_font_family(),
                 ui_font_size,
             )
-            .with_color(blended_colors::text_main(theme, theme.surface_1()))
+            .with_color(internal_colors::text_main(theme, theme.surface_1()))
             .with_style(Properties::default().weight(Weight::Semibold))
             .with_selectable(true)
             .finish();
@@ -1380,7 +1356,7 @@ impl ConversationDetailsPanel {
 
             return Container::new(notice_row)
                 .with_uniform_padding(10.)
-                .with_background(coloru_with_opacity(blended_colors::neutral_2(theme), 70))
+                .with_background(coloru_with_opacity(internal_colors::neutral_2(theme), 70))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
                 .finish();
         }
@@ -1429,7 +1405,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .with_style(Properties::default().weight(Weight::Semibold))
         .finish();
 
@@ -1537,7 +1513,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let circle_bg = harness_display::circle_background(harness, theme);
@@ -1593,7 +1569,7 @@ impl ConversationDetailsPanel {
         let skill_name = skill_spec.skill_name();
         let theme = appearance.theme();
         let ui_font_size = appearance.ui_font_size();
-        let sub_color = blended_colors::text_sub(theme, theme.surface_1());
+        let sub_color = internal_colors::text_sub(theme, theme.surface_1());
 
         let icon = ConstrainedBox::new(Icon::Warp.to_warpui_icon(theme.foreground()).finish())
             .with_width(20.)
@@ -1681,7 +1657,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let value_field = render_copyable_text_field(
@@ -1723,7 +1699,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         Some(
@@ -1762,7 +1738,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let commands_text = setup_commands
@@ -1827,7 +1803,7 @@ impl ConversationDetailsPanel {
             appearance.ui_font_family(),
             ui_font_size,
         )
-        .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_1()))
         .finish();
 
         let mut section = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -1971,7 +1947,7 @@ impl ConversationDetailsPanel {
         let ui_font_size = appearance.ui_font_size();
 
         let label_text = Text::new(label.to_string(), appearance.ui_font_family(), ui_font_size)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let value_field = render_copyable_text_field(
@@ -2008,7 +1984,7 @@ impl ConversationDetailsPanel {
         let ui_font_size = appearance.ui_font_size();
 
         let label_text = Text::new(label.to_string(), appearance.ui_font_family(), ui_font_size)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let value_text = Text::new(value.to_string(), appearance.ui_font_family(), ui_font_size)
@@ -2193,7 +2169,9 @@ impl View for ConversationDetailsPanel {
         content.add_child(
             Container::new(
                 Container::new(Empty::new().finish())
-                    .with_border(Border::top(1.).with_border_fill(blended_colors::neutral_2(theme)))
+                    .with_border(
+                        Border::top(1.).with_border_fill(internal_colors::neutral_2(theme)),
+                    )
                     .finish(),
             )
             .with_margin_bottom(FIELD_SPACING)
@@ -2316,17 +2294,9 @@ impl View for ConversationDetailsPanel {
         }
 
         if let Some(credits) = self.data.credits {
-            let cost_in_cents = self
-                .data
-                .charged_usage
-                .map(|charged_usage| charged_usage.total_cost_in_cents());
-            let usage_display_unit = AISettings::as_ref(app).usage_display_unit;
-            let formatted = format_usage(
-                credits,
-                self.data.total_tokens,
-                cost_in_cents,
-                usage_display_unit,
-            );
+            let cost_in_cents = self.data.cost_in_cents;
+            let usage_display_unit = effective_usage_unit(cost_in_cents, app);
+            let formatted = format_usage(credits, cost_in_cents, usage_display_unit);
             let label = usage_label(
                 UsageLabelKind::DetailsPanel,
                 cost_in_cents,
@@ -2424,7 +2394,7 @@ impl View for ConversationDetailsPanel {
                     1.,
                     Container::new(scrollable_content)
                         .with_border(
-                            Border::left(1.).with_border_fill(blended_colors::neutral_2(theme)),
+                            Border::left(1.).with_border_fill(internal_colors::neutral_2(theme)),
                         )
                         .finish(),
                 )

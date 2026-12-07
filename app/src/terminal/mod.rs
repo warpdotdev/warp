@@ -3,13 +3,12 @@ use model::alt_screen::AltScreen;
 use model::blocks::BlockList;
 pub use model::terminal_model::TerminalModel;
 use ordered_float::Float;
+use warp_terminal::SizeInfo;
 mod package_installers;
 pub use history::{
     History, HistoryEntry, HistoryEvent, LinkedWorkflowData, ShellHost, UpArrowHistoryConfig,
 };
 pub use view::{Event, TerminalView};
-pub use warp_terminal::shell::{self, ShellLaunchData};
-pub use warp_terminal::{CellSizeAndWindowPadding, ClipboardType, SizeInfo};
 use warpui::geometry::vector::Vector2F;
 use warpui::units::Lines;
 use warpui::{AppContext, SingletonEntity, WindowId};
@@ -35,7 +34,6 @@ pub mod conversation_restoration;
 pub mod dynamic_enum_suggestions;
 pub mod enable_auto_reload_modal;
 pub mod event;
-pub mod event_listener;
 pub mod find;
 pub mod general_settings;
 pub mod grid_renderer;
@@ -70,6 +68,7 @@ pub mod settings;
 mod share_block_modal;
 pub mod shared_session;
 mod shell_launch_state;
+pub mod shell_recovery;
 pub mod universal_developer_input;
 
 pub mod ssh;

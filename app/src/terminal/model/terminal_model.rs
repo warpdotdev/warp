@@ -4,6 +4,7 @@ use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use async_channel::Sender;
 use base64::Engine;
 use itertools::Either;
@@ -14,77 +15,76 @@ use session_sharing_protocol::common::{
 use session_sharing_protocol::sharer::SessionSourceType;
 use string_offset::CharOffset;
 use warp_completer::meta::Span;
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_errors::report_error;
-pub use warp_terminal::event::ExitReason;
-use warp_terminal::event::validate_and_decode_in_band_command_output_to_bytes;
-pub use warp_terminal::model::{BlockIndex, RangeInModel};
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_features::FeatureFlag;
+use warp_terminal::event::{
+    ExecutedExecutorCommandEvent, ExitReason, ObservedExitStatus,
+    validate_and_decode_in_band_command_output_to_bytes,
+};
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
+    BootstrappedValue, ClearValue, CommandFinishedValue, CompletionMetadata, ExitShellValue,
+    ExternalShellWidgetSelectionValue, FinishUpdateValue, Handler, InitShellValue,
+    InitSubshellValue, InputBufferValue, Mode, PendingHook, PreInteractiveSSHSessionValue,
+    PrecmdValue, PreexecValue, PromptMetadata, SSHValue, SourcedRcFileForWarpValue,
+};
+use warp_terminal::model::block_filter::BlockFilterQuery;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::completions::{ShellCompletion, ShellCompletionUpdate};
+use warp_terminal::model::escape_sequences::ModeProvider;
+use warp_terminal::model::grid::IndexRegion;
+use warp_terminal::model::grid::grid_handler::{
+    ContainsPoint, FragmentBoundary, GridHandler, Link, PossiblePath, TermMode,
+};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::{ITermImage, ITermImageMetadata};
+use warp_terminal::model::kitty::{
+    DeletionType, KittyAction, KittyChunk, KittyMessage, KittyResponse, PendingKittyMessage,
+    create_kitty_error_reply, create_kitty_ok_reply,
+};
+use warp_terminal::model::secrets::{
+    ObfuscateSecrets, RespectObfuscatedSecrets, Secret, SecretAndHandle, SecretHandle,
+};
+use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{
+    BlockId, BlockIndex, KeyboardModes, KeyboardModesApplyBehavior, RangeInModel, ansi,
+};
+use warp_terminal::shell::{ShellLaunchData, ShellName, ShellType};
 use warpui::AppContext;
 use warpui::assets::asset_cache::Asset;
 use warpui::r#async::executor::Background;
 use warpui::image_cache::ImageType;
 
 use super::super::{AltScreen, BlockList};
-use super::ansi::{BootstrappedValue, FinishUpdateValue, InputBufferValue, Mode, PendingHook};
 use super::block::{
-    AgentInteractionMetadata, Block, BlockId, BlockMetadata, BlockSize, BlockState,
-    BlocklistEnvVarMetadata, SerializedBlock,
+    AgentInteractionMetadata, Block, BlockMetadata, BlockSize, BlockState, BlocklistEnvVarMetadata,
+    SerializedBlock,
 };
-use super::blockgrid::BlockGrid;
 use super::blocks::{ActiveBlockCompletion, BlockFilter};
-use super::grid::grid_handler::{
-    ContainsPoint, FragmentBoundary, GridHandler, Link, PossiblePath, TermMode,
-};
-use super::image_map::StoredImageMetadata;
-use super::index::Point;
-use super::kitty::{
-    DeletionType, KittyAction, KittyChunk, KittyMessage, KittyResponse, PendingKittyMessage,
-    create_kitty_error_reply, create_kitty_ok_reply,
-};
 use super::lifecycle::{
     BlockLifecycleCoordinator, CommandStartKind, IgnoreReason, LifecycleAction, LifecycleInput,
     LifecycleSnapshot, LifecycleTransition, PreexecObservation, StartCommandOutcome,
 };
-use super::secrets::{RespectObfuscatedSecrets, SecretAndHandle};
-use super::selection::ScrollDelta;
-use super::session::{BootstrapSessionType, InBandCommandOutputReceiver, SessionId};
-use super::{Secret, SecretHandle};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use super::session::{BootstrapSessionType, InBandCommandOutputReceiver};
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::terminal::available_shells::AvailableShell;
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
-    BootstrappedEvent, Event, ExecutedExecutorCommandEvent, InitSubshellEvent,
-    SourcedRcFileInSubshellEvent, SshLoginStatus, TerminalMode,
+    BootstrappedEvent, Event, InitSubshellEvent, SourcedRcFileInSubshellEvent, SshLoginStatus,
+    TerminalMode,
 };
-use crate::terminal::event_listener::ChannelEventListener;
 pub use crate::terminal::history::HistoryEntry;
-use crate::terminal::model::ansi;
-use crate::terminal::model::ansi::{
-    ClearValue, CommandFinishedValue, CompletionMetadata, ExitShellValue,
-    ExternalShellWidgetSelectionValue, Handler, InitShellValue, InitSubshellValue,
-    PreInteractiveSSHSessionValue, PrecmdValue, PreexecValue, PromptMetadata, SSHValue,
-    SourcedRcFileForWarpValue,
-};
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::completions::{ShellCompletion, ShellCompletionUpdate};
-use crate::terminal::model::escape_sequences::ModeProvider;
-use crate::terminal::model::grid::IndexRegion;
-use crate::terminal::model::index::VisibleRow;
-use crate::terminal::model::iterm_image::{ITermImage, ITermImageMetadata};
-use crate::terminal::model::secrets::ObfuscateSecrets;
 use crate::terminal::model::session::SessionInfo;
 use crate::terminal::shared_session::ai_agent::encode_agent_response_event;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
-use crate::terminal::shell::{ShellName, ShellType};
 use crate::terminal::ssh::util::{InteractiveSshCommand, SshLoginState};
 use crate::terminal::{
-    BlockPadding, ShellHost, ShellLaunchData, ShellLaunchState, SizeUpdate, SizeUpdateReason,
-    color, ssh,
+    BlockPadding, ShellHost, ShellLaunchState, SizeUpdate, SizeUpdateReason, color, ssh,
 };
 
 /// Max size of the window title stack.
@@ -472,6 +472,8 @@ pub struct TerminalModel {
 
     /// Whether or not the underlying shell process has terminated.
     handled_exit: bool,
+    pending_shell_recovery_status: Option<ObservedExitStatus>,
+    shell_replacement_pending: bool,
 
     /// The shell type of the login shell for this session.
     shell_launch_state: ShellLaunchState,
@@ -984,7 +986,7 @@ impl TerminalModel {
         is_inverted: bool,
         session_startup_path: Option<PathBuf>,
     ) -> Self {
-        use super::session::get_local_hostname;
+        use warp_terminal::model::session::get_local_hostname;
 
         let mut terminal_model = Self::new(
             restored_blocks,
@@ -1107,6 +1109,8 @@ impl TerminalModel {
             is_receiving_kitty_image_data: IsReceivingKittyActionData::No,
             did_receive_rc_file_dcs: None,
             handled_exit: false,
+            pending_shell_recovery_status: None,
+            shell_replacement_pending: false,
             env_var_collection_name: None,
             shell_launch_state: shell_state,
             obfuscate_secrets,
@@ -1499,16 +1503,78 @@ impl TerminalModel {
         self.ignore_bootstrapping_messages = true;
     }
 
+    /// Reacts to the PTY going away. For a shared ambient agent session with shell respawn
+    /// enabled, a shell process exit is only announced via [`Event::ShellExitObserved`] so the
+    /// owning surface can decide between recovering the shell and calling
+    /// [`Self::finalize_exit`]; every other terminal and reason finalizes immediately.
     pub fn exit(&mut self, reason: ExitReason) {
-        // If we've already responded to the shell/event loop exiting, there's
-        // nothing more to do.
+        if self.shell_replacement_pending {
+            self.shell_process_info = None;
+            let status = match reason {
+                ExitReason::ShellProcessExited { status } => status,
+                ExitReason::PtySpawnFailed
+                | ExitReason::PtyDisconnected
+                | ExitReason::ProcessKilled
+                | ExitReason::ShellNotFound => ObservedExitStatus::Unavailable,
+            };
+            self.event_proxy
+                .send_app_event(Event::ShellExitObserved { status });
+            return;
+        }
+        let ExitReason::ShellProcessExited { status } = reason else {
+            self.finalize_exit(reason);
+            return;
+        };
         if self.handled_exit {
             return;
+        }
+        if !FeatureFlag::CloudAgentShellRespawn.is_enabled()
+            || !self.is_shared_ambient_agent_session()
+        {
+            self.finalize_exit(reason);
+            return;
+        }
+        // The pty is going away, so its descriptor must not be read again: the
+        // OS is free to hand the same number to an unrelated file.
+        self.shell_process_info = None;
+        self.event_proxy
+            .send_app_event(Event::ShellExitObserved { status });
+    }
+
+    /// Commits to replacing the exited shell: the interrupted block is finished with `status`
+    /// once the replacement shell initializes instead of the terminal becoming read-only.
+    pub fn prepare_shell_recovery(&mut self, status: ObservedExitStatus) {
+        self.pending_shell_recovery_status = Some(status);
+        self.exit_alt_screen(true);
+    }
+
+    pub fn prepare_shell_replacement(&mut self) {
+        self.shell_replacement_pending = true;
+        self.shell_process_info = None;
+    }
+
+    pub fn finish_shell_replacement(&mut self, succeeded: bool) {
+        if self.shell_replacement_pending && !succeeded {
+            let transition = self.plan_lifecycle_transition(LifecycleInput::Exit, None, None, None);
+            self.handled_exit = true;
+            self.shell_process_info = None;
+            self.ignore_bootstrapping_messages = true;
+            self.commit_lifecycle_transition(&transition);
+        }
+        self.shell_replacement_pending = false;
+    }
+
+    /// Makes the terminal read-only and emits [`Event::Exit`]. Returns `false` if the exit was
+    /// already handled.
+    pub fn finalize_exit(&mut self, reason: ExitReason) -> bool {
+        if self.handled_exit {
+            return false;
         }
         log::debug!("Terminal model exiting: reason={reason:?}");
         let transition = self.plan_lifecycle_transition(LifecycleInput::Exit, None, None, None);
 
         self.handled_exit = true;
+        self.pending_shell_recovery_status = None;
         // The pty is going away, so its descriptor must not be read again: the
         // OS is free to hand the same number to an unrelated file.
         self.shell_process_info = None;
@@ -1520,6 +1586,7 @@ impl TerminalModel {
         self.block_list.active_block_mut().finish(0);
         self.event_proxy.send_app_event(Event::Exit { reason });
         self.commit_lifecycle_transition(&transition);
+        true
     }
 
     pub fn is_read_only(&self) -> bool {
@@ -3184,7 +3251,8 @@ impl ansi::Handler for TerminalModel {
             self.pending_session_info = Some(pending_session_info.clone());
 
             if self.block_list().is_bootstrapped() {
-                self.block_list_mut().reinit_shell();
+                let interrupted_status = self.pending_shell_recovery_status.take();
+                self.block_list_mut().reinit_shell(interrupted_status);
             }
 
             self.emit_handler_event(HandlerEvent::InitShell {

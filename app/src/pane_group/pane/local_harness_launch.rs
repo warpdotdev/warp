@@ -3,29 +3,27 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig, HarnessModelConfig};
 use shell_words::quote as shell_quote;
 use uuid::Uuid;
-use warp_cli::agent::Harness;
+use warp_cli::agent::{Harness, HarnessTransport};
+use warp_terminal::shell::ShellType;
 
 use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::ai::agent_sdk::driver::harness::claude_code::prepare_claude_environment_config;
 use crate::ai::agent_sdk::driver::harness::{
-    HarnessKind, harness_kind, harness_model_env_vars,
+    HarnessKind, HarnessSupportSkills, harness_env_vars, harness_kind,
     remove_claude_externally_managed_listener_env_vars,
 };
 use crate::ai::agent_sdk::{task_env_vars, validate_cli_installed};
-use crate::ai::ambient_agents::task::{
-    HarnessConfig, HarnessModelConfig, normalize_orchestrator_agent_name,
-};
-use crate::ai::ambient_agents::{AgentConfigSnapshot, AmbientAgentTaskId};
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::local_harness_setup::local_harness_product_disabled_message;
 use crate::server::server_api::ai::AIClient;
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::cli_agent_sessions::plugin_manager::{
     CliAgentPluginManager, plugin_manager_for,
 };
-use crate::terminal::shell::ShellType;
-
 #[derive(Clone)]
 pub(super) struct PreparedLocalHarnessLaunch {
     pub command: String,
@@ -144,7 +142,7 @@ pub(super) fn local_child_task_config(
         .as_deref()
         .and_then(normalize_orchestrator_agent_name);
     match harness {
-        Harness::Oz | Harness::Unknown => None,
+        Harness::Oz | Harness::Pi | Harness::Unknown => None,
         Harness::Claude | Harness::OpenCode | Harness::Gemini | Harness::Codex => {
             Some(AgentConfigSnapshot {
                 name: agent_name,
@@ -162,6 +160,7 @@ pub(super) async fn prepare_local_harness_child_launch(
     model_id: Option<String>,
     parent_run_id: Option<String>,
     agent_name: Option<String>,
+    metadata: HashMap<String, String>,
     shell_type: Option<ShellType>,
     startup_directory: Option<PathBuf>,
     ai_client: Arc<dyn AIClient>,
@@ -199,7 +198,8 @@ pub(super) async fn prepare_local_harness_child_launch(
                     )
                 })?;
             let HarnessKind::ThirdParty(third_party_harness) =
-                harness_kind(harness).map_err(|error: AgentDriverError| error.to_string())?
+                harness_kind(harness, HarnessTransport::Pty)
+                    .map_err(|error: AgentDriverError| error.to_string())?
             else {
                 unreachable!("Claude resolves to a third-party harness")
             };
@@ -210,8 +210,15 @@ pub(super) async fn prepare_local_harness_child_launch(
             // auth/session state. We still prepare harness config files here,
             // but there are no Warp-managed secrets to materialize into the
             // hidden child pane.
-            prepare_claude_environment_config(&working_dir, &working_dir, &HashMap::new())
-                .map_err(|error| error.to_string())?;
+            prepare_claude_environment_config(
+                &working_dir,
+                &working_dir,
+                &HashMap::new(),
+                &ai::skills::parse_skills_dirs_env(),
+                false,
+                HarnessSupportSkills::Plugin,
+            )
+            .map_err(|error| error.to_string())?;
             if let Some(manager) = plugin_manager_for(third_party_harness.cli_agent()) {
                 ensure_local_claude_child_plugins(manager.as_ref()).await;
             }
@@ -220,7 +227,8 @@ pub(super) async fn prepare_local_harness_child_launch(
         }
         Harness::Codex => {
             let HarnessKind::ThirdParty(third_party_harness) =
-                harness_kind(harness).map_err(|error: AgentDriverError| error.to_string())?
+                harness_kind(harness, HarnessTransport::Pty)
+                    .map_err(|error: AgentDriverError| error.to_string())?
             else {
                 unreachable!("Codex resolves to a third-party harness")
             };
@@ -235,11 +243,13 @@ pub(super) async fn prepare_local_harness_child_launch(
             build_local_codex_child_command(&prompt)
         }
         Harness::OpenCode => {
-            validate_cli_installed("opencode", Some("https://opencode.ai/docs"))
+            validate_cli_installed("opencode", Some("https://opencode.ai/docs"), None)
                 .map_err(|error: AgentDriverError| error.to_string())?;
             build_local_opencode_child_command(&prompt)
         }
-        Harness::Gemini => unreachable!("normalize_local_child_harness filters out Gemini"),
+        Harness::Gemini | Harness::Pi => {
+            unreachable!("normalize_local_child_harness filters out Gemini and Pi")
+        }
     };
 
     let task_id = ai_client
@@ -248,6 +258,7 @@ pub(super) async fn prepare_local_harness_child_launch(
             None,
             parent_run_id.clone(),
             local_child_task_config(harness, agent_name),
+            metadata,
             team_scope,
         )
         .await
@@ -269,10 +280,19 @@ pub(super) async fn prepare_local_harness_child_launch(
     // Propagate the selected model to Claude Code via ANTHROPIC_MODEL.
     // Codex local children never receive a model override — the UI
     // ensures model_id is empty for local Codex.
-    env_vars.extend(harness_model_env_vars(
+    let (harness_env, harness_config_dir) = harness_env_vars(
         harness,
+        HarnessTransport::Pty,
         harness_model_config.as_ref(),
-    ));
+    )
+    .map_err(|error| error.to_string())?;
+    // A harness config dir is deleted when dropped, which would happen before the child
+    // launches; only Pi creates one, and Pi is filtered out of local children above.
+    debug_assert!(
+        harness_config_dir.is_none(),
+        "local harness children cannot own a harness config dir"
+    );
+    env_vars.extend(harness_env);
 
     Ok(PreparedLocalHarnessLaunch {
         command,

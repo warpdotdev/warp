@@ -1,14 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
     WindowId,
 };
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::{AgentConversationEntry, AgentConversationEntryId};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
 use crate::ai::blocklist::orchestration_event_streamer::{
@@ -251,6 +250,17 @@ impl ActiveAgentViewsModel {
                 ctx.emit(ActiveAgentViewsEvent::ConversationClosed { conversation_id });
             }
         }
+    }
+
+    /// Whether the terminal view still belongs to an attached pane, including hidden child panes.
+    pub(crate) fn is_terminal_view_attached(
+        &self,
+        terminal_view_id: EntityId,
+        ctx: &AppContext,
+    ) -> bool {
+        self.agent_view_handles
+            .get(&terminal_view_id)
+            .is_some_and(|handles| handles.controller.upgrade(ctx).is_some())
     }
 
     pub fn handle_pane_focus_change(

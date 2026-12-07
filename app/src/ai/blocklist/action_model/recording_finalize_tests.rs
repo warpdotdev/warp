@@ -1,6 +1,5 @@
 use ai::agent::action_result::StopRecordingResult;
 use computer_use::RecordingHandle;
-use instant::Instant;
 use warpui::{App, SingletonEntity};
 
 use super::super::recording_controller::ActiveRecording;
@@ -23,15 +22,14 @@ fn cancellation_finalization_skips_upload_even_without_actions() {
         });
 
         let (handle, _exit_state) = RecordingHandle::new_test(1, 1);
+        let action_log =
+            computer_use::RecordingActionLog::new(computer_use::Target::Screen, handle.geometry());
         let recording = ActiveRecording {
             id: "recording".to_string(),
             conversation_id: AIConversationId::new(),
             handle,
-            started_at: Instant::now(),
             frame_rate: 15,
-            target: computer_use::Target::Screen,
-            pointer_session: computer_use::PointerSession::new(),
-            actions: Vec::new(),
+            action_log,
             summary: None,
             description: None,
             pending_group: None,
@@ -66,15 +64,14 @@ fn agent_discard_finalization_skips_upload() {
         });
 
         let (handle, _exit_state) = RecordingHandle::new_test(1, 1);
+        let action_log =
+            computer_use::RecordingActionLog::new(computer_use::Target::Screen, handle.geometry());
         let recording = ActiveRecording {
             id: "recording".to_string(),
             conversation_id: AIConversationId::new(),
             handle,
-            started_at: Instant::now(),
             frame_rate: 15,
-            target: computer_use::Target::Screen,
-            pointer_session: computer_use::PointerSession::new(),
-            actions: Vec::new(),
+            action_log,
             summary: None,
             description: None,
             pending_group: None,
@@ -110,15 +107,14 @@ fn empty_actions_finalization_is_an_error_without_upload() {
         });
 
         let (handle, _exit_state) = RecordingHandle::new_test(1, 1);
+        let action_log =
+            computer_use::RecordingActionLog::new(computer_use::Target::Screen, handle.geometry());
         let recording = ActiveRecording {
             id: "recording".to_string(),
             conversation_id: AIConversationId::new(),
             handle,
-            started_at: Instant::now(),
             frame_rate: 15,
-            target: computer_use::Target::Screen,
-            pointer_session: computer_use::PointerSession::new(),
-            actions: Vec::new(),
+            action_log,
             summary: None,
             description: None,
             pending_group: None,

@@ -1,13 +1,24 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ::settings::Setting as _;
 use async_compat::CompatExt as _;
+use cloud_object_models::{
+    CloudMCPServer, CloudTemplatableMCPServer, GalleryData, JsonTemplate, MCPServer, StaticEnvVar,
+    TemplatableMCPServer, TransportType,
+};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
+use futures::channel::oneshot;
+use http_client::is_warp_server_origin;
 use mcp::oauth::{
     self, AuthContext, CallbackResult, FILE_BASED_MCP_CREDENTIALS_KEY,
     FileBasedPersistedCredentialsMap, OAuthCallbackMode, PersistedCredentials,
     PersistedCredentialsMap, TEMPLATABLE_MCP_CREDENTIALS_KEY, load_credentials_from_secure_storage,
     write_to_secure_storage,
 };
+use mcp::refreshable_headers::RefreshableHeaders;
 use mcp::runtime::{error_to_user_message, spawn_server};
 use parking_lot::Mutex;
 use simple_logger::manager::LogManager;
@@ -15,10 +26,10 @@ use url::Url;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
-use warp_core::safe_error;
-use warp_core::settings::Setting as _;
+use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::auth::AuthEvent;
 use warpui::windowing::WindowManager;
 use warpui::{AppContext, ModelContext, SingletonEntity};
@@ -27,29 +38,25 @@ use super::{
     MCPServerState, SpawnedServerInfo, TemplatableMCPServerInfo, TemplatableMCPServerManager,
     TemplatableMCPServerManagerEvent,
 };
+use crate::GlobalResourceHandlesProvider;
 use crate::ai::mcp::file_based_manager::FileBasedMCPManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
-use crate::ai::mcp::templatable::{CloudTemplatableMCPServer, GalleryData};
 use crate::ai::mcp::templatable_installation::VariableValue;
 use crate::ai::mcp::templatable_manager::FigmaMcpStatus;
 use crate::ai::mcp::{
-    Author, CloudMCPServer, FileBasedMCPManager, JsonTemplate, MCPGalleryManager, MCPServer,
-    MCPServerExt, MCPServerUpdate, ParsedTemplatableMCPServerResult, StaticEnvVar,
-    TemplatableMCPServer, TemplatableMCPServerInstallation, TransportType, builtin, logs,
+    Author, FileBasedMCPManager, MCPGalleryManager, MCPServerExt, MCPServerUpdate,
+    ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation, builtin, logs,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
     CloudObject, CloudObjectLocation, CloudObjectLookup as _, CloudObjectMetadataExt,
-    CloudObjectUuidLookup as _, GenericStringObjectFormat, JsonObjectType, Space,
+    CloudObjectUuidLookup as _, Space,
 };
-use crate::drive::CloudObjectTypeAndId;
 use crate::persistence::{
     ModelEvent, database_file_path_for_current_scope, establish_ro_connection,
 };
 use crate::server::cloud_objects::update_manager::{InitiatedBy, UpdateManager};
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::{
     MCPServerModel, MCPServerTelemetryTransportType, MCPTemplateCreationSource, TelemetryEvent,
@@ -58,7 +65,6 @@ use crate::settings::AISettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{GlobalResourceHandlesProvider, send_telemetry_from_ctx};
 
 /// Controls the behavior of `spawn_server_impl`.
 enum SpawnMode {
@@ -103,6 +109,36 @@ pub enum McpIntegration {
 }
 
 impl TemplatableMCPServerManager {
+    pub(crate) fn replace_runtime_environment(
+        &mut self,
+        environment: HashMap<String, String>,
+        ctx: &mut ModelContext<Self>,
+    ) -> (
+        Vec<TemplatableMCPServerInstallation>,
+        Vec<oneshot::Receiver<()>>,
+    ) {
+        let uuids: HashSet<_> = self
+            .active_servers
+            .keys()
+            .chain(self.spawned_servers.keys())
+            .copied()
+            .collect();
+        let retained = uuids
+            .iter()
+            .filter(|uuid| {
+                !self.cli_spawned_server_uuids.contains(uuid)
+                    && !self.builtin_server_uuids.contains(uuid)
+            })
+            .filter_map(|uuid| self.reconnectable_installation(*uuid).cloned())
+            .collect();
+        self.runtime_environment = environment;
+        let stopped = uuids
+            .into_iter()
+            .map(|uuid| self.shutdown_server_and_wait(uuid, ctx))
+            .collect();
+        (retained, stopped)
+    }
+
     /// Returns `true` if the given MCP integration is currently running.
     pub fn is_mcp_server_running(&self, integration: McpIntegration) -> bool {
         match integration {
@@ -139,6 +175,7 @@ impl TemplatableMCPServerManager {
                 // Pass the state value through as the CSRF token; rmcp will validate it
                 // against the token it stored when generating the authorization URL.
                 csrf_token: state.to_string(),
+                issuer: query_params.get("iss").map(|issuer| issuer.to_string()),
             },
             None => CallbackResult::Error {
                 error: error.map(|e| e.to_string()),
@@ -395,8 +432,10 @@ impl TemplatableMCPServerManager {
             cloud_templatable_mcp_servers: Default::default(),
             server_states: Default::default(),
             active_servers: Default::default(),
+            runtime_environment: Default::default(),
             spawned_servers: Default::default(),
             reconnectable_ephemeral_installations: Default::default(),
+            refreshable_headers: Default::default(),
             server_credentials: Default::default(),
             file_based_server_credentials: Default::default(),
             locally_installed_servers,
@@ -755,13 +794,25 @@ impl TemplatableMCPServerManager {
         );
     }
 
-    /// Spawns an ephemeral MCP server started via the CLI (`oz agent run --mcp`).
+    /// Spawns an ephemeral MCP server started via the CLI (`oz agent run --mcp`). With
+    /// `refreshable_headers`, its connection sends those headers, which their owner can replace
+    /// while the server runs.
     pub fn spawn_cli_ephemeral_server(
         &mut self,
         installation: TemplatableMCPServerInstallation,
+        refreshable_headers: Option<RefreshableHeaders>,
         ctx: &mut ModelContext<Self>,
     ) {
         self.cli_spawned_server_uuids.insert(installation.uuid());
+        match refreshable_headers {
+            Some(refreshable_headers) => {
+                self.refreshable_headers
+                    .insert(installation.uuid(), refreshable_headers);
+            }
+            None => {
+                self.refreshable_headers.remove(&installation.uuid());
+            }
+        }
         self.spawn_ephemeral_server(installation, ctx);
     }
 
@@ -828,7 +879,10 @@ impl TemplatableMCPServerManager {
         log::info!("Spawning the built-in Factory MCP server");
         self.builtin_server_uuids.insert(installation_uuid);
         self.builtin_server_token = Some(token.clone());
-        self.spawn_ephemeral_server(builtin::factory_mcp_installation(&token), ctx);
+        // No ambient headers here: this path only ever runs for interactive (GUI/TUI)
+        // clients, which have no active ambient task. CLI/cloud agent runs attach their
+        // own run-scoped installation instead (see AgentDriver::builtin_factory_mcp_for_run).
+        self.spawn_ephemeral_server(builtin::factory_mcp_installation(&token, &[]), ctx);
     }
 
     /// Spawns a new MCP server from a given installation UUID.
@@ -913,6 +967,15 @@ impl TemplatableMCPServerManager {
             }
         };
 
+        if let Err(error) = self.apply_runtime_environment(&mut server.transport_type) {
+            log::error!("Could not apply managed MCP authentication environment: {error:#}");
+            self.change_server_state(installation_uuid, MCPServerState::FailedToStart, ctx);
+            self.notify_reconnect_waiters(
+                installation_uuid,
+                Err("Managed authentication environment is unavailable".into()),
+            );
+            return;
+        }
         // If we're executing a CLI MCP server, ensure that the environment variables includes
         // PATH.
         if let TransportType::CLIServer(cli_server) = &mut server.transport_type {
@@ -1126,15 +1189,22 @@ impl TemplatableMCPServerManager {
         let should_persist = mode.should_persist_running_state_to_sqlite();
         let should_send_telemetry = mode.should_send_telemetry();
 
+        let refreshable_headers = with_warp_server_iap_headers(
+            self.refreshable_headers.get(&installation_uuid).cloned(),
+            &server.transport_type,
+            ctx,
+        );
         self.change_server_state(installation_uuid, MCPServerState::Starting, ctx);
         let task = ctx.spawn(
             spawn_server(
                 server_name,
                 description,
                 installation_uuid,
+                installation.warp_id().map(str::to_owned),
                 server.transport_type.clone(),
                 logger.clone(),
                 auth_context,
+                refreshable_headers,
             )
             .compat(),
             move |me, server_info: Result<_, rmcp::RmcpError>, ctx| {
@@ -1218,6 +1288,15 @@ impl TemplatableMCPServerManager {
 
     /// Shuts down a running MCP server.
     pub fn shutdown_server(&mut self, installation_uuid: Uuid, ctx: &mut ModelContext<'_, Self>) {
+        drop(self.shutdown_server_and_wait(installation_uuid, ctx));
+    }
+
+    fn shutdown_server_and_wait(
+        &mut self,
+        installation_uuid: Uuid,
+        ctx: &mut ModelContext<Self>,
+    ) -> oneshot::Receiver<()> {
+        let (complete, receiver) = oneshot::channel();
         log::debug!("Trying to shut down a MCP server with installation uuid {installation_uuid}");
 
         Self::persist_is_mcp_running(installation_uuid, false, ctx);
@@ -1231,6 +1310,7 @@ impl TemplatableMCPServerManager {
         }
         self.reconnectable_ephemeral_installations
             .remove(&installation_uuid);
+        self.refreshable_headers.remove(&installation_uuid);
         self.notify_reconnect_waiters(installation_uuid, Err("Server shut down".to_string()));
         // Close the log stream now rather than when async teardown drops the
         // last logger clone, so an immediate respawn of the same server can
@@ -1248,14 +1328,17 @@ impl TemplatableMCPServerManager {
                 ctx.spawn(server_info.shutdown(), move |me, _, ctx| {
                     me.change_server_state(installation_uuid, MCPServerState::NotRunning, ctx);
                     ctx.dispatch_global_action("workspace:save_app", ());
+                    let _ = complete.send(());
                 });
             }
             _ => {
                 self.change_server_state(installation_uuid, MCPServerState::NotRunning, ctx);
+                let _ = complete.send(());
             }
         }
 
         log::debug!("Successfully shut down server with installation uuid {installation_uuid}");
+        receiver
     }
 
     pub fn get_installation_by_template_uuid(
@@ -1980,4 +2063,35 @@ impl TemplatableMCPServerManager {
         self.file_based_server_credentials
             .contains_key(&installation_hash)
     }
+}
+
+/// Adds the Warp client's IAP headers, read on every request, to an HTTP connection to
+/// warp-server: staging IAP routing rejects warp-server requests without them. Other servers, and
+/// builds without IAP, get `refreshable_headers` back unchanged.
+fn with_warp_server_iap_headers(
+    refreshable_headers: Option<RefreshableHeaders>,
+    transport_type: &TransportType,
+    ctx: &AppContext,
+) -> Option<RefreshableHeaders> {
+    let TransportType::ServerSentEvents(server) = transport_type else {
+        return refreshable_headers;
+    };
+    let is_warp_server = Url::parse(&server.url).is_ok_and(|url| is_warp_server_origin(&url));
+    if !is_warp_server
+        || ChannelState::iap_config().is_none()
+        || !ctx.has_singleton_model::<ServerApiProvider>()
+    {
+        return refreshable_headers;
+    }
+    let refreshable_headers =
+        refreshable_headers.or_else(|| RefreshableHeaders::new(HashMap::new(), None).ok())?;
+    let server_api = ServerApiProvider::as_ref(ctx).get();
+    refreshable_headers.set_source(Arc::new(move || {
+        server_api
+            .iap_headers()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect()
+    }));
+    Some(refreshable_headers)
 }

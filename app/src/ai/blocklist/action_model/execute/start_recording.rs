@@ -1,19 +1,21 @@
 use std::time::SystemTime;
 
+use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::{AIAgentActionResultType, RecordingStarted, StartRecordingResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::AIAgentActionType;
 use crate::ai::blocklist::action_model::RecordingTelemetryEvent;
-use crate::ai::blocklist::action_model::recording_controller::RecordingController;
+use crate::ai::blocklist::action_model::recording_controller::{
+    RecordingController, video_recording_enabled,
+};
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::blocklist::action_model::recording_finalize::spawn_recording_exit_watcher;
-use crate::send_telemetry_from_ctx;
 
 pub struct StartRecordingExecutor;
 
@@ -31,7 +33,7 @@ impl StartRecordingExecutor {
         // Recording is only offered within an already-approved computer-use
         // subagent, so approval extends to it. Still require the feature flag.
         matches!(action.action, AIAgentActionType::StartRecording { .. })
-            && FeatureFlag::VideoRecording.is_enabled()
+            && video_recording_enabled()
     }
 
     pub(super) fn execute(
@@ -49,7 +51,6 @@ impl StartRecordingExecutor {
             max_size_bytes,
             summary,
             description,
-            playback_speed_multiplier,
             window,
         } = action.action.clone()
         else {
@@ -81,12 +82,6 @@ impl StartRecordingExecutor {
                 // frame rate 0 means unspecified, and absent limits would otherwise
                 // leave the capture unbounded.
                 let defaults = computer_use::RecordingConfig::default();
-                // Use server-provided integer speed multiplier (> 1 means faster
-                // playback); fall back to the client default (4x) when absent.
-                let playback_speed_multiplier = playback_speed_multiplier
-                    .filter(|&s| s > 1)
-                    .map(|s| s as f32)
-                    .unwrap_or(defaults.playback_speed_multiplier);
                 let resolved_frame_rate = if frame_rate > 0 {
                     frame_rate
                 } else {
@@ -96,7 +91,6 @@ impl StartRecordingExecutor {
                     frame_rate: resolved_frame_rate,
                     max_duration: max_duration.unwrap_or(defaults.max_duration),
                     max_size_bytes: max_size_bytes.unwrap_or(defaults.max_size_bytes),
-                    playback_speed_multiplier,
                     target,
                 };
                 // Carry the resolved frame rate to the completion callback so the

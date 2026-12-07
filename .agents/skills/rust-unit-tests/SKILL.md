@@ -56,12 +56,12 @@ Tests cost real maintenance, and a bad test costs more than no test. Skip or del
 Don't chase a coverage number. Coverage says a line executed, not that anything was verified, and a target reliably turns into a ceiling.
 
 ## Where unit tests live
-- Put unit tests in separate files named `${filename}_tests.rs` or `mod_test.rs`.
+- Put unit tests in separate files named `${filename}_tests.rs` or `mod_tests.rs`.
 - Include the test module at the end of the corresponding source file:
 
 ```rust
 #[cfg(test)]
-#[path = "filename_tests.rs"] // or "mod_test.rs"
+#[path = "filename_tests.rs"] // or "mod_tests.rs"
 mod tests;
 ```
 
@@ -194,7 +194,7 @@ VirtualFS::test("case", |_dirs, mut fs| {
 ```
 - Feature flags (scoped):
 ```rust
-use warp::features::FeatureFlag; // or `use crate::features::FeatureFlag;` inside the app crate
+use warp_features::FeatureFlag;
 let _flag = FeatureFlag::CreatingSharedSessions.override_enabled(true);
 ```
 - UI numeric assertions (lines):
@@ -224,14 +224,11 @@ cargo nextest run -E 'test(<substring>)'
 cargo test --doc
 ```
 
-## Linting and formatting
-Run before submitting changes:
+## Final validation order
+After the relevant tests pass, run Clippy, fix its findings, and then format once:
 ```bash
+cargo clippy -p <package_name> --all-targets --tests -- -D warnings
 ./script/format
-cargo clippy --workspace --all-targets --all-features --tests -- -D warnings
 ```
 
-For a full local check before a PR, you can also run:
-```bash
-./script/presubmit
-```
+Do not rerun tests or Clippy after formatting, and do not add a full `./script/presubmit` run, unless the user, task, or approved spec explicitly requires it. Follow the repository's Implementation Validation Order in `AGENTS.md` for invalidation and follow-up changes.

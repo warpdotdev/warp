@@ -11,25 +11,34 @@ use std::ops::Not;
 #[cfg(feature = "local_fs")]
 use std::path::PathBuf;
 use std::sync::LazyLock;
+use std::time::Duration;
 
-use ::ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent, ApiKeys, CustomEndpointParams};
+use ::ai::api_keys::{
+    ApiKeyManager, ApiKeyManagerEvent, ApiKeys, ChatGPTConnectFailure, CustomEndpointParams,
+};
 #[cfg(not(target_family = "wasm"))]
 use ::ai::grok_subscription::oauth::{
     self, ManualCodeExchange, OauthCancellationHandle, TokenResponse,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use chrono::{DateTime, Local};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use settings::{Setting, ToggleableSetting};
 use strum::IntoEnumIterator;
-#[cfg(not(target_family = "wasm"))]
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warpui::r#async::Timer;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     Empty, Expanded, Flex, FormattedTextElement, HighlightedHyperlink, Hoverable, HyperlinkLens,
@@ -70,16 +79,15 @@ use super::{
 };
 use crate::ai::AIRequestUsageModel;
 #[cfg(not(target_family = "wasm"))]
-use crate::ai::aws_credentials::refresh_aws_credentials;
+use crate::ai::aws_credentials::refresh_local_chain_aws_credentials;
 use crate::ai::blocklist::agent_view::agent_input_footer::editor::{
     AgentToolbarEditorMode, AgentToolbarInlineEditor,
 };
+use crate::ai::chatgpt_subscription::{ChatGPTSubscriptionEvent, ChatGPTSubscriptionModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::geap_credentials::force_refresh_geap_credentials;
-use crate::ai::llms::{LLMId, LLMPreferences, LLMProvider, is_using_api_key_for_provider};
-use crate::appearance::{Appearance, AppearanceEvent};
-use crate::auth::AuthStateProvider;
+use crate::ai::llms::{LLMPreferences, is_using_api_key_for_provider};
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextColors, TextOptions,
@@ -100,8 +108,6 @@ use crate::settings::{
     ShowConversationHistory, ShowHintText, ThinkingDisplayMode, VOICE_INPUT_LANGUAGES,
     VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, DangerSecondaryTheme, SecondaryTheme,
@@ -109,7 +115,7 @@ use crate::view_components::action_button::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::workspaces::workspace::{AdminEnablementSetting, CustomerType};
-use crate::{TelemetryEvent, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, UserWorkspaces};
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;
@@ -364,9 +370,11 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
 
         let ai_context = context.clone() & id!(flags::IS_ANY_AI_ENABLED);
         let mode_bindings: Vec<FixedBinding> = PromptSubmissionMode::iter()
+            .filter(PromptSubmissionMode::is_available)
             .map(|mode| {
                 let context_flag = match mode {
                     PromptSubmissionMode::Interrupt => flags::PROMPT_SUBMISSION_INTERRUPT,
+                    PromptSubmissionMode::Steer => flags::PROMPT_SUBMISSION_STEER,
                     PromptSubmissionMode::Queue => flags::PROMPT_SUBMISSION_QUEUE,
                 };
                 FixedBinding::empty(
@@ -381,8 +389,8 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             .collect();
         app.register_fixed_bindings(mode_bindings);
 
-        // The LRC submission mode only applies (and is only shown) when the default
-        // prompt submission mode is Interrupt, so its palette entries are gated on it.
+        // The LRC submission mode does not apply (and is not shown) when the default
+        // prompt submission mode is Queue, so its palette entries are gated on it.
         let lrc_mode_bindings: Vec<FixedBinding> = LongRunningCommandSubmissionMode::iter()
             .map(|mode| {
                 let context_flag = match mode {
@@ -398,9 +406,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
                     builder(SettingsAction::WarpAgent(
                         WarpAgentPageAction::SetLongRunningCommandSubmissionMode(mode),
                     )),
-                    ai_context.clone()
-                        & id!(flags::PROMPT_SUBMISSION_INTERRUPT)
-                        & !id!(context_flag),
+                    ai_context.clone() & !id!(flags::PROMPT_SUBMISSION_QUEUE) & !id!(context_flag),
                 )
                 .with_group(bindings::BindingGroup::WarpAi.as_str())
             })
@@ -608,6 +614,14 @@ fn member_byo_keys_allowed_for_view(ctx: &ViewContext<WarpAgentPageView>) -> boo
 #[cfg(not(target_family = "wasm"))]
 const GROK_OAUTH_CONNECT_TOAST_OBJECT_ID: &str = "grok_oauth_connect_toast";
 
+/// Object id shared by the ChatGPT connect-flow toasts, so a completion toast
+/// automatically replaces whichever one is currently showing.
+const CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID: &str = "chatgpt_oauth_connect_toast";
+
+/// How long a ChatGPT connect attempt stays pending without a deep-link result. Covers
+/// warp-server's transaction TTL plus time for the browser to sign in to Warp beforehand.
+const CHATGPT_OAUTH_PENDING_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
 /// A SuperGrok connect attempt's terminal outcome, applied once the loopback
 /// listener is confirmed released (see `GrokOauthAttempt::released`) --
 /// that's what makes a subsequent Connect safe to retry.
@@ -675,6 +689,10 @@ pub struct WarpAgentPageView {
     grok_oauth_attempt: Option<GrokOauthAttempt>,
     #[cfg(not(target_family = "wasm"))]
     grok_code_editor: ViewHandle<EditorView>,
+
+    /// Identifies the ChatGPT connect attempt this page started, if one is in
+    /// flight, so a stale timeout can't cancel a newer attempt.
+    chatgpt_oauth_attempt: Option<Uuid>,
 }
 
 impl WarpAgentPageView {
@@ -973,8 +991,8 @@ impl WarpAgentPageView {
         });
         #[cfg(feature = "local_fs")]
         {
-            let is_enabled = warp_core::features::FeatureFlag::CustomModelRouters.is_enabled()
-                && is_any_ai_enabled;
+            let is_enabled =
+                warp_features::FeatureFlag::CustomModelRouters.is_enabled() && is_any_ai_enabled;
             add_router_button.update(ctx, |button, ctx| {
                 button.set_disabled(!is_enabled, ctx);
             });
@@ -1160,6 +1178,41 @@ impl WarpAgentPageView {
             },
         );
 
+        if FeatureFlag::ChatGPTSubscription.is_enabled() {
+            // The connection lives on the server, so re-check it whenever the
+            // page is opened rather than trusting whatever was last cached.
+            ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| model.refresh(ctx));
+            ctx.subscribe_to_model(
+                &ApiKeyManager::handle(ctx),
+                |me, _, event, ctx| match event {
+                    ApiKeyManagerEvent::ChatGPTConnectionUpdated => {
+                        me.on_chatgpt_connection_updated(ctx);
+                    }
+                    ApiKeyManagerEvent::ChatGPTConnectFailed(failure) => {
+                        me.on_chatgpt_connect_failed(*failure, ctx)
+                    }
+                    ApiKeyManagerEvent::KeysUpdated => {}
+                },
+            );
+            ctx.subscribe_to_model(
+                &ChatGPTSubscriptionModel::handle(ctx),
+                |_, _, event, ctx| {
+                    let ChatGPTSubscriptionEvent::DisconnectFailed = event;
+                    let window_id = ctx.window_id();
+                    crate::ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                        toast_stack.add_ephemeral_toast(
+                            crate::view_components::DismissibleToast::error(
+                                "Couldn't disconnect your ChatGPT subscription. Please try again."
+                                    .to_string(),
+                            ),
+                            window_id,
+                            ctx,
+                        );
+                    });
+                },
+            );
+        }
+
         Self {
             page: Self::build_page(ctx),
             self_handle,
@@ -1189,6 +1242,7 @@ impl WarpAgentPageView {
             grok_oauth_attempt: None,
             #[cfg(not(target_family = "wasm"))]
             grok_code_editor,
+            chatgpt_oauth_attempt: None,
         }
     }
 
@@ -1912,6 +1966,174 @@ impl WarpAgentPageView {
         });
     }
 
+    /// Links a ChatGPT account to this Warp account. warp-server issues a browser URL that links
+    /// to whichever Warp account the browser is signed in as (prompting for sign-in first when it
+    /// has none), runs the confidential OAuth exchange, and hands the result back via the
+    /// `chatgpt_link` deep link, which settles the attempt.
+    fn start_chatgpt_oauth(&mut self, ctx: &mut ViewContext<Self>) {
+        use crate::ToastStack;
+        use crate::view_components::{DismissibleToast, ToastLink};
+        use crate::workspace::WorkspaceAction;
+
+        let attempt_id = Uuid::new_v4();
+        self.chatgpt_oauth_attempt = Some(attempt_id);
+        ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
+            manager.set_chatgpt_oauth_pending(true, ctx);
+        });
+
+        let start_url = ChatGPTSubscriptionModel::handle(ctx)
+            .update(ctx, |model, _ctx| model.begin_link_attempt());
+        ctx.spawn(start_url, move |me, result, ctx| {
+            if me.chatgpt_oauth_attempt != Some(attempt_id) {
+                return;
+            }
+            match result {
+                Ok(authorize_url) => {
+                    ctx.open_url(&authorize_url);
+                    let window_id = ctx.window_id();
+                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                        let toast = DismissibleToast::default(
+                            "Opening your browser to connect your ChatGPT subscription. You may \
+                             be asked to sign in to Warp first…"
+                                .to_string(),
+                        )
+                        .with_object_id(CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID.to_string())
+                        .with_link(
+                            ToastLink::new("Copy URL".to_string()).with_onclick_action(
+                                WorkspaceAction::CopyTextToClipboard(authorize_url),
+                            ),
+                        );
+                        toast_stack.add_persistent_toast(toast, window_id, ctx);
+                    });
+                }
+                Err(err) => {
+                    log::warn!("Failed to start ChatGPT link: {err:#}");
+                    me.cancel_chatgpt_oauth(ctx);
+                    let window_id = ctx.window_id();
+                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                        toast_stack.add_ephemeral_toast(
+                            DismissibleToast::error(
+                                "Couldn't start connecting your ChatGPT subscription. Please \
+                                 try again."
+                                    .to_string(),
+                            )
+                            .with_object_id(CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID.to_string()),
+                            window_id,
+                            ctx,
+                        );
+                    });
+                }
+            }
+            ctx.notify();
+        });
+
+        // The browser flow has no cancel signal of its own, so time out the pending state. The
+        // server's transaction TTL only starts once the browser is signed in to Warp, so allow
+        // extra time for that sign-in.
+        ctx.spawn(
+            Timer::after(CHATGPT_OAUTH_PENDING_TIMEOUT),
+            move |me, _, ctx| {
+                if me.chatgpt_oauth_attempt == Some(attempt_id) {
+                    me.cancel_chatgpt_oauth(ctx);
+                }
+            },
+        );
+        ctx.notify();
+    }
+
+    /// Abandons the in-flight ChatGPT connect attempt, if any. The browser tab stays open; its
+    /// deep link is ignored once it arrives.
+    fn cancel_chatgpt_oauth(&mut self, ctx: &mut ViewContext<Self>) {
+        use crate::ToastStack;
+
+        if self.chatgpt_oauth_attempt.take().is_none() {
+            return;
+        }
+        ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, _ctx| {
+            model.cancel_link_attempt();
+        });
+        ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
+            manager.set_chatgpt_oauth_pending(false, ctx);
+        });
+        let window_id = ctx.window_id();
+        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+            toast_stack.remove_toast_by_identifier(
+                CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID.to_string(),
+                window_id,
+                ctx,
+            );
+        });
+        ctx.notify();
+    }
+
+    /// Re-renders on any server-reported change and settles this page's connect
+    /// attempt once the manager stops reporting it as pending. Success is
+    /// confirmed by the workspace-level ChatGPT plan modal rather than a toast;
+    /// a failure event, if the server reported one, follows and adds its own.
+    fn on_chatgpt_connection_updated(&mut self, ctx: &mut ViewContext<Self>) {
+        use crate::ToastStack;
+
+        if self.chatgpt_oauth_attempt.is_some()
+            && !ApiKeyManager::as_ref(ctx).chatgpt_oauth_pending()
+        {
+            self.chatgpt_oauth_attempt = None;
+            let window_id = ctx.window_id();
+            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+                toast_stack.remove_toast_by_identifier(
+                    CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID.to_string(),
+                    window_id,
+                    ctx,
+                );
+            });
+        }
+        ctx.notify();
+    }
+
+    /// Shows an error once the browser flow finishes without a linked ChatGPT account.
+    fn on_chatgpt_connect_failed(
+        &mut self,
+        failure: ChatGPTConnectFailure,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        use crate::ToastStack;
+        use crate::view_components::DismissibleToast;
+
+        self.chatgpt_oauth_attempt = None;
+        let message = match failure {
+            ChatGPTConnectFailure::AlreadyLinked => {
+                "Couldn't connect your ChatGPT subscription. That ChatGPT account is already \
+                 connected to a different Warp account, or this Warp account already has a \
+                 ChatGPT account connected. Disconnect it first, then try again."
+            }
+            ChatGPTConnectFailure::EmailUnverified => {
+                "Couldn't connect your ChatGPT subscription. Verify the email on your ChatGPT \
+                 account with OpenAI, then try again."
+            }
+            ChatGPTConnectFailure::Denied => {
+                "ChatGPT subscription not connected. Warp needs your permission in the browser \
+                 to use your plan."
+            }
+            ChatGPTConnectFailure::AccountMismatch => {
+                "Couldn't connect your ChatGPT subscription. Your browser is signed in to a \
+                 different Warp account than this one. Sign in to this account in the browser, \
+                 then try again."
+            }
+            ChatGPTConnectFailure::Unknown => {
+                "Couldn't connect your ChatGPT subscription. Please try again."
+            }
+        };
+        let window_id = ctx.window_id();
+        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
+            toast_stack.add_ephemeral_toast(
+                DismissibleToast::error(message.to_string())
+                    .with_object_id(CHATGPT_OAUTH_CONNECT_TOAST_OBJECT_ID.to_string()),
+                window_id,
+                ctx,
+            );
+        });
+        ctx.notify();
+    }
+
     /// Tears down a cancelled attempt: clears state and dismisses the
     /// connect toast.
     #[cfg(not(target_family = "wasm"))]
@@ -2255,7 +2477,7 @@ impl WarpAgentPageView {
     ) -> Vec<ViewHandle<super::custom_router_view::CustomRouterView>> {
         use super::custom_router_view::{CustomRouterView, CustomRouterViewEvent};
         use crate::user_config::WarpConfig;
-        if !warp_core::features::FeatureFlag::CustomModelRouters.is_enabled() {
+        if !warp_features::FeatureFlag::CustomModelRouters.is_enabled() {
             return Vec::new();
         }
         let routers: Vec<crate::ai::custom_model_routers::CustomModelRouter> =
@@ -2369,6 +2591,9 @@ pub enum WarpAgentPageAction {
     ConnectGrokSubscription,
     CancelGrokSubscriptionConnect,
     DisconnectGrokSubscription,
+    ConnectChatGPTSubscription,
+    CancelChatGPTSubscriptionConnect,
+    DisconnectChatGPTSubscription,
 
     #[cfg(feature = "local_fs")]
     SetConversationLayout(crate::util::file::external_editor::settings::OpenConversationPreference),
@@ -2780,7 +3005,7 @@ impl TypedActionView for WarpAgentPageView {
             WarpAgentPageAction::RefreshAwsBedrockCredentials => {
                 #[cfg(not(target_family = "wasm"))]
                 ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
-                    drop(refresh_aws_credentials(manager, ctx));
+                    refresh_local_chain_aws_credentials(manager, ctx);
                 });
                 ctx.notify();
             }
@@ -2945,6 +3170,18 @@ impl TypedActionView for WarpAgentPageView {
                         "SuperGrok subscription disconnected".to_string(),
                     );
                     toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+                });
+                ctx.notify();
+            }
+            WarpAgentPageAction::ConnectChatGPTSubscription => {
+                self.start_chatgpt_oauth(ctx);
+            }
+            WarpAgentPageAction::CancelChatGPTSubscriptionConnect => {
+                self.cancel_chatgpt_oauth(ctx);
+            }
+            WarpAgentPageAction::DisconnectChatGPTSubscription => {
+                ChatGPTSubscriptionModel::handle(ctx).update(ctx, |model, ctx| {
+                    model.disconnect(ctx);
                 });
                 ctx.notify();
             }
@@ -3645,7 +3882,7 @@ impl SettingsWidget for PromptSubmissionModeWidget {
     type View = WarpAgentPageView;
 
     fn search_terms(&self) -> &str {
-        "oz agent ai default prompt submission mode queue interrupt auto-queue long-running long running lrc"
+        "oz agent ai default prompt submission mode queue interrupt steer next turn auto-queue long-running long running lrc"
     }
 
     fn should_render(&self, _app: &AppContext) -> bool {
@@ -3680,9 +3917,9 @@ impl SettingsWidget for PromptSubmissionModeWidget {
             &view.default_prompt_submission_mode_dropdown,
         ));
 
-        // Only meaningful in Interrupt mode: with Queue selected, prompts already
-        // queue until the end of the full response, so the LRC mode is hidden.
-        if ai_settings.default_prompt_submission_mode == PromptSubmissionMode::Interrupt {
+        // With Queue selected, prompts already queue until the end of the full response, so
+        // the LRC mode is hidden.
+        if ai_settings.default_prompt_submission_mode != PromptSubmissionMode::Queue {
             column.add_child(
                 Container::new(render_dropdown_item(
                     appearance,
@@ -4009,6 +4246,7 @@ impl OtherAIWidget {
         ctx: &mut ViewContext<WarpAgentPageView>,
     ) -> ViewHandle<Dropdown<WarpAgentPageAction>> {
         let items: Vec<DropdownItem<WarpAgentPageAction>> = PromptSubmissionMode::iter()
+            .filter(PromptSubmissionMode::is_available)
             .map(|mode| {
                 DropdownItem::new(
                     mode.display_name(),
@@ -4794,6 +5032,9 @@ struct ApiKeysWidget {
     grok_cancel_button: ViewHandle<ActionButton>,
     grok_cancelling_button: ViewHandle<ActionButton>,
     grok_disconnect_button: ViewHandle<ActionButton>,
+    chatgpt_connect_button: ViewHandle<ActionButton>,
+    chatgpt_cancel_button: ViewHandle<ActionButton>,
+    chatgpt_disconnect_button: ViewHandle<ActionButton>,
 
     can_use_warp_credits_for_fallback: SwitchStateHandle,
     upgrade_highlight_index: HighlightedHyperlink,
@@ -4933,7 +5174,7 @@ impl ApiKeysWidget {
         });
 
         let grok_connect_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("Connect", SecondaryTheme)
+            ActionButton::new("Continue with Grok", SecondaryTheme)
                 .with_size(ButtonSize::Small)
                 .on_click(|ctx| {
                     ctx.dispatch_typed_action(WarpAgentPageAction::ConnectGrokSubscription);
@@ -4961,7 +5202,35 @@ impl ApiKeysWidget {
                     ctx.dispatch_typed_action(WarpAgentPageAction::DisconnectGrokSubscription);
                 })
         });
-        for button in [&grok_connect_button, &grok_disconnect_button] {
+        let chatgpt_connect_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("Continue with ChatGPT", SecondaryTheme)
+                .with_size(ButtonSize::Small)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(WarpAgentPageAction::ConnectChatGPTSubscription);
+                })
+        });
+        let chatgpt_cancel_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("Cancel", SecondaryTheme)
+                .with_size(ButtonSize::Small)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(
+                        WarpAgentPageAction::CancelChatGPTSubscriptionConnect,
+                    );
+                })
+        });
+        let chatgpt_disconnect_button = ctx.add_typed_action_view(|_| {
+            ActionButton::new("Disconnect", SecondaryTheme)
+                .with_size(ButtonSize::Small)
+                .on_click(|ctx| {
+                    ctx.dispatch_typed_action(WarpAgentPageAction::DisconnectChatGPTSubscription);
+                })
+        });
+        for button in [
+            &grok_connect_button,
+            &grok_disconnect_button,
+            &chatgpt_connect_button,
+            &chatgpt_disconnect_button,
+        ] {
             button.update(ctx, |button, ctx| {
                 button.set_disabled(
                     !(is_any_ai_enabled && is_byo_enabled && member_byo_keys_allowed),
@@ -4972,7 +5241,12 @@ impl ApiKeysWidget {
 
         // The Grok subscription is BYO auth, so keep the buttons' enablement
         // in sync with the BYO API key policy, like the editors above.
-        let grok_buttons = [grok_connect_button.clone(), grok_disconnect_button.clone()];
+        let grok_buttons = [
+            grok_connect_button.clone(),
+            grok_disconnect_button.clone(),
+            chatgpt_connect_button.clone(),
+            chatgpt_disconnect_button.clone(),
+        ];
         ctx.subscribe_to_model(&workspace_handle, move |_, workspace, event, ctx| {
             if is_team_policy_change_for_window(event, ctx.window_id()) {
                 let is_any_ai_enabled = AISettings::handle(ctx).as_ref(ctx).is_any_ai_enabled(ctx);
@@ -5002,10 +5276,14 @@ impl ApiKeysWidget {
             }
         });
 
-        // Re-render the SuperGrok row whenever the stored tokens change (the
-        // connect flow completes, a disconnect, or a background refresh).
+        // Re-render the subscription rows whenever the stored tokens or the
+        // server-reported ChatGPT connection change (a connect flow completing,
+        // a disconnect, or a background refresh).
         ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |_, _, event, ctx| {
-            if matches!(event, ApiKeyManagerEvent::KeysUpdated) {
+            if matches!(
+                event,
+                ApiKeyManagerEvent::KeysUpdated | ApiKeyManagerEvent::ChatGPTConnectionUpdated
+            ) {
                 ctx.notify();
             }
         });
@@ -5018,6 +5296,9 @@ impl ApiKeysWidget {
             grok_cancel_button,
             grok_cancelling_button,
             grok_disconnect_button,
+            chatgpt_connect_button,
+            chatgpt_cancel_button,
+            chatgpt_disconnect_button,
 
             can_use_warp_credits_for_fallback: Default::default(),
             upgrade_highlight_index: Default::default(),
@@ -5213,7 +5494,7 @@ impl ApiKeysWidget {
             CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             self.description_learn_more_index.clone(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())
@@ -5319,7 +5600,7 @@ impl ApiKeysWidget {
             )
             .with_child(
                 Text::new_inline(
-                    "Premium or SuperGrok subscription",
+                    "Premium or SuperGrok plan",
                     appearance.ui_font_family(),
                     CONTENT_FONT_SIZE,
                 )
@@ -5345,7 +5626,7 @@ impl ApiKeysWidget {
 
         let description = Container::new(
             Text::new(
-                "Connect your SuperGrok subscription to use Grok models in the Warp Agent through your xAI account.",
+                "Connect your SuperGrok plan to use Grok models in the Warp Agent through your xAI account.",
                 appearance.ui_font_family(),
                 CONTENT_FONT_SIZE,
             )
@@ -5370,6 +5651,123 @@ impl ApiKeysWidget {
                 // Tokens stored before the connection time was tracked.
                 None => "Connected.".to_string(),
             };
+            let check = ConstrainedBox::new(
+                Icon::Check
+                    .to_warpui_icon(appearance.theme().ansi_fg_green().into())
+                    .finish(),
+            )
+            .with_width(12.)
+            .with_height(12.)
+            .finish();
+            let status_text = Text::new_inline(
+                connected_text,
+                appearance.ui_font_family(),
+                CONTENT_FONT_SIZE,
+            )
+            .with_color(styles::description_font_color(is_enabled, app).into())
+            .finish();
+            column.add_child(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(4.)
+                    .with_child(check)
+                    .with_child(status_text)
+                    .finish(),
+            );
+        }
+
+        column.finish()
+    }
+
+    /// The "Connect ChatGPT subscription" row. Unlike SuperGrok, the connection
+    /// lives on warp-server, so the row renders the last server-reported status.
+    fn render_chatgpt_subscription_row(
+        &self,
+        appearance: &Appearance,
+        is_enabled: bool,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let manager = ApiKeyManager::as_ref(app);
+        let chatgpt_connection = manager.chatgpt_connection();
+        let is_connecting = manager.chatgpt_oauth_pending() && chatgpt_connection.is_none();
+
+        let text_color = styles::header_font_color(is_enabled, app);
+        let label = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.)
+            .with_child(
+                Text::new_inline("Use your", appearance.ui_font_family(), CONTENT_FONT_SIZE)
+                    .with_color(text_color.into())
+                    .finish(),
+            )
+            .with_child(
+                ConstrainedBox::new(Icon::OpenAILogo.to_warpui_icon(text_color).finish())
+                    .with_width(14.)
+                    .with_height(14.)
+                    .finish(),
+            )
+            .with_child(
+                Text::new_inline(
+                    "OpenAI ChatGPT plan",
+                    appearance.ui_font_family(),
+                    CONTENT_FONT_SIZE,
+                )
+                .with_color(text_color.into())
+                .finish(),
+            )
+            .finish();
+
+        let mut buttons = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(8.);
+        if chatgpt_connection.is_some() {
+            buttons.add_child(self.chatgpt_disconnect_button.as_ref(app).render(app));
+        } else if is_connecting {
+            buttons.add_child(self.chatgpt_cancel_button.as_ref(app).render(app));
+        } else {
+            buttons.add_child(self.chatgpt_connect_button.as_ref(app).render(app));
+        }
+
+        let header_row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(Shrinkable::new(1., label).finish())
+            .with_child(buttons.finish())
+            .finish();
+
+        let description = Container::new(
+            Text::new(
+                "Connect your ChatGPT plan to use OpenAI models in the Warp Agent through your OpenAI account.",
+                appearance.ui_font_family(),
+                CONTENT_FONT_SIZE,
+            )
+            .with_color(styles::description_font_color(is_enabled, app).into())
+            .soft_wrap(true)
+            .finish(),
+        )
+        .with_margin_right(styles::TOGGLE_WIDTH_MARGIN)
+        .finish();
+
+        let mut column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(header_row)
+            .with_child(description);
+
+        if let Some(connection) = chatgpt_connection {
+            let connected_at = DateTime::<Local>::from(connection.connected_at);
+            let account = connection
+                .email
+                .as_deref()
+                .map(|email| format!(" as {email}"))
+                .unwrap_or_default();
+            let mut connected_text = format!(
+                "Connected{account} on {}.",
+                connected_at.format("%m/%d/%Y at %-I:%M%P")
+            );
+            if !connection.token_sharing_active {
+                connected_text.push_str(" Reconnect to use your plan for requests.");
+            }
             let check = ConstrainedBox::new(
                 Icon::Check
                     .to_warpui_icon(appearance.theme().ansi_fg_green().into())
@@ -5520,7 +5918,7 @@ impl SettingsWidget for ApiKeysWidget {
     type View = WarpAgentPageView;
 
     fn search_terms(&self) -> &str {
-        "api keys bring your own byo openai anthropic google claude gemini gpt custom inference endpoint grok supergrok xai subscription"
+        "api keys bring your own byo openai anthropic google claude gemini gpt custom inference endpoint grok supergrok xai chatgpt subscription plan"
     }
 
     fn should_render(&self, app: &AppContext) -> bool {
@@ -5641,6 +6039,18 @@ impl SettingsWidget for ApiKeysWidget {
             }
         }
 
+        if FeatureFlag::ChatGPTSubscription.is_enabled() && show_provider_keys {
+            column.add_child(
+                Container::new(self.render_chatgpt_subscription_row(
+                    appearance,
+                    provider_keys_enabled,
+                    app,
+                ))
+                .with_margin_top(16.)
+                .finish(),
+            );
+        }
+
         // Warp credit fallback applies to member-provided API keys, not custom endpoints.
         if is_byo_enabled && show_provider_keys {
             column.add_child(
@@ -5705,7 +6115,7 @@ impl SettingsWidget for ApiKeysWidget {
                 appearance.ui_font_size(),
                 appearance.ui_font_family(),
                 appearance.ui_font_family(),
-                blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+                internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
                 self.upgrade_highlight_index.clone(),
             )
             .with_hyperlink_font_color(appearance.theme().accent().into_solid())

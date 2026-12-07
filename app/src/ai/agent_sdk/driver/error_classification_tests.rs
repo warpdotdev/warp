@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::platform_error::PlatformErrorInfo;
+use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
 
-use super::classify_driver_error;
-use crate::ai::agent_sdk::driver::AgentDriverError;
+use super::{classify_driver_error, markdown_code_span};
+use crate::ai::agent::{RenderableAIError, TransientNetworkErrorKind};
+use crate::ai::agent_sdk::driver::environment::{PrepareEnvironmentError, SetupCommandPhase};
 use crate::ai::agent_sdk::driver::terminal::{BootstrapError, ShareSessionError};
+use crate::ai::agent_sdk::driver::{AgentDriverError, HarnessSetupStage};
 use crate::server::server_api::ai::TaskGitCredentialsError;
 
 fn assert_state_and_code(
@@ -22,20 +24,65 @@ fn assert_state_and_code(
 }
 
 #[test]
+fn setup_timeout_reports_failed_with_command_and_duration() {
+    for (phase, timeout_seconds) in [
+        (SetupCommandPhase::Execute, 1800),
+        (SetupCommandPhase::ResetWorkingDirectory, 30),
+    ] {
+        let error = AgentDriverError::from(PrepareEnvironmentError::SetupCommandTimedOut {
+            command_index: 2,
+            command: "./setup.sh".to_string(),
+            phase,
+            timeout_seconds,
+        });
+        assert!(matches!(
+            &error,
+            AgentDriverError::SetupCommandTimedOut { .. }
+        ));
+        let (state, update) = classify_driver_error(&error);
+        assert_eq!(state, AgentTaskState::Failed);
+        assert_eq!(
+            update.error_code,
+            Some(PlatformErrorCode::EnvironmentSetupFailed)
+        );
+        assert!(update.message.contains("Setup command #2"));
+        assert!(update.message.contains("./setup.sh"));
+        assert!(update.message.contains(&format!("{timeout_seconds}s")));
+    }
+}
+
+#[test]
 fn retryable_dependency_credentials_failure_is_error_with_structured_metadata() {
+    let info = PlatformErrorInfo {
+        error_message: Some("GitHub is temporarily unavailable.".to_string()),
+        code: PlatformErrorCode::ResourceUnavailable,
+        http_status: Some(503),
+        user_facing_messages: BTreeMap::from([
+            (
+                PlatformErrorMessageFormat::PlainText,
+                "GitHub is temporarily unavailable.".to_string(),
+            ),
+            (
+                PlatformErrorMessageFormat::Markdown,
+                "**GitHub** is temporarily unavailable.".to_string(),
+            ),
+        ]),
+        detail: Some("Repository access could not be resolved.".to_string()),
+        retryable: true,
+        is_user_error: Some(false),
+        metadata: BTreeMap::from([
+            ("provider".to_string(), "github".to_string()),
+            ("resource".to_string(), "installation".to_string()),
+        ]),
+        debug: Some("request-id=dogfood-only".to_string()),
+        metrics_category: Some("dependency_unavailable".to_string()),
+        trace_id: Some("0123456789abcdef".to_string()),
+    };
     let (state, update) = classify_driver_error(&AgentDriverError::GitCredentialsFetchFailed(
         TaskGitCredentialsError::Platform {
             message: "External dependency is unavailable.".to_string(),
             detail: Some("Repository access could not be resolved.".to_string()),
-            info: PlatformErrorInfo {
-                code: PlatformErrorCode::ResourceUnavailable,
-                retryable: true,
-                metadata: BTreeMap::from([
-                    ("provider".to_string(), "github".to_string()),
-                    ("resource".to_string(), "installation".to_string()),
-                ]),
-                debug: None,
-            },
+            info: Box::new(info.clone()),
         },
     ));
 
@@ -45,9 +92,7 @@ fn retryable_dependency_credentials_failure_is_error_with_structured_metadata() 
         Some(PlatformErrorCode::ResourceUnavailable)
     );
     let platform_error = update.platform_error.expect("structured platform error");
-    assert!(platform_error.retryable);
-    assert_eq!(platform_error.metadata["provider"], "github");
-    assert_eq!(platform_error.metadata["resource"], "installation");
+    assert_eq!(*platform_error, info);
     assert!(
         update
             .message
@@ -61,15 +106,25 @@ fn user_credentials_failure_remains_failed() {
         TaskGitCredentialsError::Platform {
             message: "Repository was not found.".to_string(),
             detail: None,
-            info: PlatformErrorInfo {
+            info: Box::new(PlatformErrorInfo {
+                error_message: Some("Repository was not found.".to_string()),
                 code: PlatformErrorCode::ResourceNotFound,
+                http_status: Some(404),
+                user_facing_messages: BTreeMap::from([(
+                    PlatformErrorMessageFormat::PlainText,
+                    "Repository was not found.".to_string(),
+                )]),
+                detail: None,
                 retryable: false,
+                is_user_error: Some(true),
                 metadata: BTreeMap::from([
                     ("provider".to_string(), "github".to_string()),
                     ("resource".to_string(), "repository".to_string()),
                 ]),
                 debug: None,
-            },
+                metrics_category: Some("resource_not_found".to_string()),
+                trace_id: None,
+            }),
         },
     ));
 
@@ -252,6 +307,53 @@ fn environment_setup_failed_is_failed() {
         Some(PlatformErrorCode::EnvironmentSetupFailed),
     );
 }
+#[test]
+fn setup_command_failure_has_plain_text_and_markdown_status_messages() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::SetupCommand {
+        command: "echo '```'".to_string(),
+        output: Some("```\npermission denied".to_string()),
+    });
+    let (state, update) = classify_driver_error(&error);
+
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    let plain_text = "Environment setup failed: Failed to run setup command: echo '```'\nCommand output:\n```\npermission denied. Check your repository URLs and setup commands.";
+    assert_eq!(update.message, plain_text);
+    let messages = &update.platform_error.as_ref().unwrap().user_facing_messages;
+    assert_eq!(messages[&PlatformErrorMessageFormat::PlainText], plain_text);
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "Failed to run setup command ````echo '```'````:\n\n    ```\n    permission denied\n\nCheck your repository URLs and setup commands."
+    );
+}
+
+#[test]
+fn setup_command_markdown_quotes_backticks_at_command_boundaries() {
+    assert_eq!(markdown_code_span("`echo`"), "`` `echo` ``");
+}
+
+#[test]
+fn setup_command_failure_without_output_retains_plain_text_fallback() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::SetupCommand {
+        command: "./setup.sh".to_string(),
+        output: None,
+    });
+    let (_, update) = classify_driver_error(&error);
+    assert_eq!(
+        update.message,
+        "Environment setup failed: Failed to run setup command: ./setup.sh. Check your repository URLs and setup commands."
+    );
+    assert!(
+        update
+            .platform_error
+            .unwrap()
+            .user_facing_messages
+            .is_empty()
+    );
+}
 
 #[test]
 fn setup_command_exited_shell_is_failed_with_env_setup_and_names_command() {
@@ -350,14 +452,51 @@ fn share_session_timeout_gets_internal_error() {
 
 #[test]
 fn share_session_failed_includes_reason() {
+    let reason = "Reached maximum number of session sharing reconnection attempts without making ordered event progress";
     let (state, update) = classify_driver_error(&AgentDriverError::ShareSessionFailed {
-        error: ShareSessionError::Failed("server rejected".into()),
+        error: ShareSessionError::Failed(reason.into()),
     });
     assert_eq!(state, AgentTaskState::Error);
-    assert!(update.message.contains("server rejected"));
+    assert!(update.message.contains(reason));
 }
 
 // --- Conversation-level outcomes ---
+
+#[test]
+fn conversation_error_classifies_network_failure() {
+    let error = AgentDriverError::ConversationError {
+        error: RenderableAIError::transient_network_error(
+            false,
+            false,
+            TransientNetworkErrorKind::UnfinishedExchange,
+        ),
+    };
+
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AgentStreamNetworkError)
+    );
+    assert!(!update.platform_error.unwrap().retryable);
+}
+
+#[test]
+fn conversation_error_classifies_server_stream_failure() {
+    let error = AgentDriverError::ConversationError {
+        error: RenderableAIError::AgentStreamFailure {
+            error_message: "Response stream finished with an internal error.".into(),
+        },
+    };
+
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AgentStreamFailure)
+    );
+    assert!(!update.platform_error.unwrap().retryable);
+}
 
 #[test]
 fn conversation_cancelled_is_cancelled() {
@@ -390,8 +529,111 @@ fn harness_auth_check_failed_is_failed_with_auth_required() {
         update.error_code,
         Some(PlatformErrorCode::AuthenticationRequired)
     );
-    assert!(update.message.contains("authentication check failed"));
-    assert!(update.message.contains("claude"));
+    assert_eq!(
+        update.message,
+        "Harness 'claude' authentication check failed: exit code 1. Verify that the \
+         authentication secret configured for this harness is correct."
+    );
+}
+
+#[test]
+fn harness_auth_check_failed_does_not_double_punctuate_detail() {
+    let detail = "Authentication required: Configure an API key or log in with an OAuth provider.";
+    let (state, update) = classify_driver_error(&AgentDriverError::HarnessAuthCheckFailed {
+        harness: "pi".into(),
+        detail: detail.into(),
+    });
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AuthenticationRequired)
+    );
+    assert_eq!(
+        update.message,
+        "Harness 'pi' authentication check failed: Authentication required: Configure an API \
+         key or log in with an OAuth provider. Verify that the authentication secret \
+         configured for this harness is correct."
+    );
+}
+
+#[test]
+fn harness_auth_check_failed_is_categorized_for_metrics() {
+    let (_, update) = classify_driver_error(&AgentDriverError::HarnessAuthCheckFailed {
+        harness: "claude".into(),
+        detail: "exit code 1".into(),
+    });
+    let platform_error = update.platform_error.expect("structured platform error");
+    assert_eq!(
+        platform_error.metrics_category.as_deref(),
+        Some("acp_auth_failed")
+    );
+}
+
+// --- Harness setup failures ---
+
+#[test]
+fn harness_setup_failed_is_failed_with_reason() {
+    let (state, update) = classify_driver_error(&AgentDriverError::HarnessSetupFailed {
+        harness: "pi".into(),
+        stage: None,
+        reason: "the agent did not complete its handshake within 60s".into(),
+    });
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert_eq!(
+        update.message,
+        "Harness 'pi' setup failed: the agent did not complete its handshake within 60s"
+    );
+    let platform_error = update.platform_error.expect("structured platform error");
+    assert!(platform_error.metadata.is_empty());
+    assert_eq!(platform_error.metrics_category, None);
+}
+
+#[test]
+fn harness_setup_failed_at_an_acp_stage_carries_the_stage_for_metrics() {
+    let stages = [
+        (HarnessSetupStage::Manifest, "manifest"),
+        (HarnessSetupStage::Validate, "validate"),
+        (HarnessSetupStage::BridgeSpawn, "bridge_spawn"),
+        (HarnessSetupStage::BridgeAccept, "bridge_accept"),
+        (HarnessSetupStage::Initialize, "initialize"),
+        (HarnessSetupStage::SessionOpen, "session_open"),
+        (HarnessSetupStage::ModelConfig, "model_config"),
+        (
+            HarnessSetupStage::ExternalConversation,
+            "external_conversation",
+        ),
+        (HarnessSetupStage::BeginTurn, "begin_turn"),
+    ];
+    for (stage, label) in stages {
+        let (state, update) = classify_driver_error(&AgentDriverError::HarnessSetupFailed {
+            harness: "codex".into(),
+            stage: Some(stage),
+            reason: "boom".into(),
+        });
+        assert_eq!(state, AgentTaskState::Failed);
+        assert_eq!(
+            update.error_code,
+            Some(PlatformErrorCode::EnvironmentSetupFailed)
+        );
+        let platform_error = update.platform_error.expect("structured platform error");
+        assert_eq!(
+            platform_error
+                .metadata
+                .get("harness_stage")
+                .map(String::as_str),
+            Some(label),
+            "{stage:?}"
+        );
+        assert_eq!(
+            platform_error.metrics_category,
+            Some(format!("acp_{label}_failed")),
+            "{stage:?}"
+        );
+    }
 }
 
 // --- Runtime failure detection ---
@@ -451,19 +693,5 @@ fn sandbox_deadline_reached_on_free_plan_suggests_upgrading() {
     assert_eq!(
         update.message,
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
-    );
-}
-
-// --- SIGTERM abort ---
-
-#[test]
-fn terminated_by_signal_is_failed_with_no_error_code() {
-    let (state, update) = classify_driver_error(&AgentDriverError::TerminatedBySignal);
-    assert_eq!(state, AgentTaskState::Failed);
-    assert!(update.error_code.is_none());
-    assert_eq!(
-        update.message,
-        "The agent process was terminated (SIGTERM) before the run completed, most likely \
-         because the instance or worker hosting the run was shut down."
     );
 }
