@@ -12,6 +12,9 @@ After creating a pull request, report it to Oz by running:
 
 Replace `<url>` with the full pull request URL and `<branch>` with the branch name.
 
+For Self-improvement runs, this reports the artifact only. Use `oz-self-improvement`
+after artifact reporting to submit change metadata and the complete assessment before finishing.
+
 ## Artifacts block in the pull request description
 
 The pull request description carries one managed artifacts block holding the video recordings, screenshots and plans this run produced. When creating a pull request or refreshing its managed artifacts (for example after reporting more screenshots or recordings), run:

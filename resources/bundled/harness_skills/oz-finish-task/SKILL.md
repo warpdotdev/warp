@@ -3,6 +3,10 @@ name: oz-finish-task
 description: Reports a task as succeeded or blocked. This MUST be used before stopping. For child agents, also sends the summary to the parent.
 ---
 # Finish Task
+For a server-dispatched Self-improvement run, first submit the complete assessment with
+`oz-self-improvement`, including no-change outcomes and reports after feedback or revisions.
+Artifact reporting alone is not an assessment. Do not finish successfully if that report failed.
+
 You MUST use run the command below before stopping when your task is complete or has ended unsuccessfully, even if it was purely informational. A plain-text final response does not replace reporting completion through this command:
 
 ```sh

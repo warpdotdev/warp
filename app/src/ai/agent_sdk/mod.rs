@@ -291,6 +291,9 @@ fn dispatch_command(
             }
             harness_support::run(ctx, global_options, args)
         }
+        CliCommand::SelfImprovement(args) => {
+            harness_support::run_self_improvement(ctx, global_options, args)
+        }
         CliCommand::Artifact(artifact_cmd) => {
             if !FeatureFlag::ArtifactCommand.is_enabled() {
                 return Err(anyhow::anyhow!("invalid value 'artifact'"));
@@ -2333,6 +2336,7 @@ fn command_requires_auth(command: &CliCommand) -> bool {
         CliCommand::Secret(_) => true,
         CliCommand::Federate(_) => true,
         CliCommand::HarnessSupport(_) => true,
+        CliCommand::SelfImprovement(_) => true,
         CliCommand::Artifact(_) => true,
         CliCommand::ApiKey(_) => true,
         CliCommand::Runner(_) => true,
@@ -2651,6 +2655,9 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
         CliCommand::Federate(federate_cmd) => match federate_cmd {
             FederateCommand::IssueToken(_) => CliTelemetryEvent::FederateIssueToken,
             FederateCommand::IssueGcpToken(_) => CliTelemetryEvent::FederateIssueGcpToken,
+        },
+        CliCommand::SelfImprovement(_) => CliTelemetryEvent::HarnessSupportReportArtifact {
+            artifact_type: "self_improvement_assessment",
         },
         CliCommand::HarnessSupport(args) => match &args.command {
             HarnessSupportCommand::Ping => CliTelemetryEvent::HarnessSupportPing,

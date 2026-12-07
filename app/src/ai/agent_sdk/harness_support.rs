@@ -21,6 +21,9 @@ use warp_cli::harness_support::{
     NotifyUserArgs, ReportArtifactArgs, ReportArtifactCommand, ReportExternalReferenceArgs,
     ReportShutdownArgs, ScreenshotArtifactArgs, TaskStatus, VideoArtifactArgs, WaitForEventsArgs,
 };
+use warp_cli::self_improvement::{
+    SelfImprovementArgs, SelfImprovementCommand, SelfImprovementReport,
+};
 use warp_features::FeatureFlag;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelHandle, SingletonEntity};
@@ -84,6 +87,50 @@ pub fn run(
             report_shutdown(ctx, runner, shutdown_args, global_options.output_format)
         }
     }
+}
+
+pub fn run_self_improvement(
+    ctx: &mut AppContext,
+    global_options: GlobalOptions,
+    args: SelfImprovementArgs,
+) -> Result<()> {
+    if !FeatureFlag::AgentHarness.is_enabled() {
+        anyhow::bail!("This feature is not enabled");
+    }
+    set_ambient_task_context_from_run_id(ctx, &args.run_id)?;
+    let runner = ctx.add_singleton_model(|_| HarnessSupportRunner);
+    runner.update(ctx, |_, ctx| {
+        let client = ServerApiProvider::as_ref(ctx).get_harness_support_client();
+        ctx.spawn(
+            async move {
+                let SelfImprovementCommand::Report { file } = args.command;
+                let report = if file == Path::new("-") {
+                    SelfImprovementReport::from_reader(std::io::stdin().lock())?
+                } else {
+                    SelfImprovementReport::from_reader(
+                        std::fs::File::open(&file)
+                            .context("Could not open Self-improvement report")?,
+                    )?
+                };
+                client.report_self_improvement(&report).await
+            },
+            move |_, result, ctx| match result {
+                Ok(()) => {
+                    match global_options.output_format {
+                        OutputFormat::Json | OutputFormat::Ndjson => {
+                            println!("{{\"reported\":true}}")
+                        }
+                        OutputFormat::Pretty | OutputFormat::Text => {
+                            println!("Self-improvement assessment reported.");
+                        }
+                    }
+                    ctx.terminate_app(TerminationMode::ForceTerminate, None);
+                }
+                Err(err) => super::report_fatal_error(err, ctx),
+            },
+        );
+    });
+    Ok(())
 }
 
 /// Fetch the current run by ID and print its info.

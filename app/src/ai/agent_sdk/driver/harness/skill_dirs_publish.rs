@@ -103,6 +103,16 @@ pub(super) fn publish_skills_for_harness(
         bundled_skill_dirs.extend(skill_dirs_from_source_dirs(
             bundled_harness_support_skills_dir(),
         ));
+    } else if let Some(root) = bundled_harness_support_skills_dir() {
+        bundled_skill_dirs.extend(
+            [
+                "oz-self-improvement",
+                "oz-publish-pr-media",
+                "oz-report-external-reference",
+            ]
+            .into_iter()
+            .map(|name| root.join(name)),
+        );
     }
     let configured_skill_dirs = skill_dirs_from_source_dirs(&source_dirs);
     let deferred_skill_dir = if factory_repository_contract {

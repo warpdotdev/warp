@@ -11,6 +11,7 @@ use cynic::MutationBuilder;
 #[cfg(test)]
 use mockall::automock;
 use warp_cli::agent::{Harness, HarnessTransport};
+use warp_cli::self_improvement::SelfImprovementReport;
 use warp_graphql::mutations::report_harness_transport::{
     HarnessTransport as GraphQLHarnessTransport, HarnessTransportFallbackReason,
     ReportHarnessTransport, ReportHarnessTransportInput, ReportHarnessTransportResult,
@@ -484,6 +485,9 @@ pub trait HarnessSupportClient: 'static + Send + Sync {
     /// Report an artifact created by a third-party harness back to the Oz platform.
     async fn report_artifact(&self, artifact: &Artifact) -> Result<ReportArtifactResponse>;
 
+    /// Submit the current Self-improvement fixer's complete assessment.
+    async fn report_self_improvement(&self, report: &SelfImprovementReport) -> Result<()>;
+
     /// Get a presigned upload target for a screenshot captured by a third-party harness. The
     /// returned artifact UID is reported with [`Artifact::Screenshot`] once the upload completes.
     async fn get_screenshot_upload_target(
@@ -755,6 +759,11 @@ impl HarnessSupportClient for ServerApi {
 
     async fn report_artifact(&self, artifact: &Artifact) -> Result<ReportArtifactResponse> {
         self.post_public_api("harness-support/report-artifact", artifact)
+            .await
+    }
+
+    async fn report_self_improvement(&self, report: &SelfImprovementReport) -> Result<()> {
+        self.post_public_api_unit("harness-support/self-improvement/report", report)
             .await
     }
 

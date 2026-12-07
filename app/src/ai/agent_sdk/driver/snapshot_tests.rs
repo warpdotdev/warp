@@ -9,6 +9,7 @@ use mockito::{Matcher, Server, ServerGuard};
 use tempfile::{Builder as TempDirBuilder, TempDir};
 use tokio::runtime::Runtime;
 use warp_cli::agent::Harness;
+use warp_cli::self_improvement::SelfImprovementReport;
 
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
@@ -120,6 +121,10 @@ impl TestClient {
 
 #[async_trait]
 impl HarnessSupportClient for TestClient {
+    async fn report_self_improvement(&self, _: &SelfImprovementReport) -> Result<()> {
+        unimplemented!("not used by upload_snapshot_from_declarations_file")
+    }
+
     async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
         unimplemented!("not used by upload_snapshot_from_declarations_file")
     }

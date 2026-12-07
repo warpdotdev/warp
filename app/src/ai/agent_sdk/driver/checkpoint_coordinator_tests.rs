@@ -13,6 +13,7 @@ use tempfile::TempDir;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_cli::self_improvement::SelfImprovementReport;
 
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
@@ -93,6 +94,10 @@ impl FailingUploadTargetsClient {
 
 #[async_trait]
 impl HarnessSupportClient for FailingUploadTargetsClient {
+    async fn report_self_improvement(&self, _: &SelfImprovementReport) -> Result<()> {
+        unimplemented!("not used by the coordinator")
+    }
+
     async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
         unimplemented!("not used by the coordinator")
     }
@@ -234,6 +239,10 @@ impl RecordingClient {
 
 #[async_trait]
 impl HarnessSupportClient for RecordingClient {
+    async fn report_self_improvement(&self, _: &SelfImprovementReport) -> Result<()> {
+        unimplemented!("not used by the coordinator")
+    }
+
     async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
         unimplemented!("not used by the coordinator")
     }

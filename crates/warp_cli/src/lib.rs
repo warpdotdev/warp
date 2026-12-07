@@ -39,6 +39,7 @@ pub mod provider;
 pub mod runner;
 pub mod schedule;
 pub mod secret;
+pub mod self_improvement;
 pub mod share;
 pub mod task;
 // Each of these variables is injected under both its `OZ_` and its `WARP_` name, carrying the
@@ -623,6 +624,10 @@ pub enum CliCommand {
     #[command(hide = true)]
     HarnessSupport(crate::harness_support::HarnessSupportArgs),
 
+    /// Submit a Self-improvement run assessment.
+    #[command(hide = true)]
+    SelfImprovement(crate::self_improvement::SelfImprovementArgs),
+
     /// Manage artifacts.
     #[command(subcommand)]
     Artifact(crate::artifact::ArtifactCommand),
@@ -655,6 +660,7 @@ impl CliCommand {
             CliCommand::Secret(command) => command.as_str_for_tracing(),
             CliCommand::Federate(command) => command.as_str_for_tracing(),
             CliCommand::HarnessSupport(args) => args.command.as_str_for_tracing(),
+            CliCommand::SelfImprovement(_) => "self-improvement report",
             CliCommand::Artifact(command) => command.as_str_for_tracing(),
             CliCommand::ApiKey(command) => command.as_str_for_tracing(),
             CliCommand::MemoryStore(command) => command.as_str_for_tracing(),
