@@ -144,3 +144,30 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
     );
     assert!(config.gateway.is_none());
 }
+
+#[test]
+fn acp_gateway_credentials_stay_out_of_shared_terminal_environment() {
+    use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
+
+    for (harness, transport, protocol, names) in [
+        (Harness::Codex, HarnessTransport::Acp, GatewayProtocol::OpenAiResponses,
+         vec!["WARP_CODEX_GATEWAY_API_KEY", "CODEX_CONFIG", "MODEL_PROVIDER"]),
+        (Harness::Claude, HarnessTransport::Acp, GatewayProtocol::AnthropicMessages,
+         vec!["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]),
+        (Harness::Pi, HarnessTransport::Pty, GatewayProtocol::OpenAiResponses,
+         vec!["WARP_PI_GATEWAY_API_KEY"]),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let (_, config) = split_run_options(AgentDriverOptions {
+            working_dir: root.path().to_path_buf(),
+            selected_harness: harness,
+            harness_transport: transport,
+            gateway: Some(gateway(protocol)),
+            ..Default::default()
+        }).unwrap();
+        for name in names {
+            assert!(!config.resolved_env_vars.contains_key(&OsString::from(name)), "{harness}: {name}");
+        }
+        assert!(config.gateway.is_some());
+    }
+}

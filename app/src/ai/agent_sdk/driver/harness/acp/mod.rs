@@ -21,6 +21,7 @@ mod bridge;
 mod cli_transcript;
 mod connection;
 mod inbox;
+mod gateway_environment;
 mod launch;
 mod manifest;
 mod mapping;
@@ -462,6 +463,7 @@ impl ThirdPartyHarness for AcpHarness {
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
             launch: self.manifest.launch.clone(),
+            gateway_env: gateway.map(|gateway| self.gateway_config(gateway).map(|config| config.env)).transpose()?.unwrap_or_default(),
             program_candidates: self.manifest.program_candidates(),
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),
@@ -566,6 +568,7 @@ struct CliSession {
 pub(crate) struct AcpHarnessRunner {
     harness: Harness,
     launch: AcpLaunchSpec,
+    gateway_env: HashMap<OsString, OsString>,
     /// Names the bridge may launch `launch.program` under, preferred first.
     program_candidates: Vec<String>,
     /// The prompt the server resolved for this execution, echoed into the conversation.
@@ -916,6 +919,16 @@ impl HarnessRunner for AcpHarnessRunner {
         let command = bridge_command(listener.launch_file(), shell_family).map_err(|error| {
             self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}"))
         })?;
+        let gateway_environment = if self.gateway_env.is_empty() {
+            None
+        } else {
+            Some(gateway_environment::GatewayEnvironment::new(
+                &self.gateway_env,
+                &command,
+                shell_family,
+            ).map_err(|error| self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}")))?)
+        };
+        let command = gateway_environment.as_ref().map(|environment| environment.command(shell_family)).unwrap_or(command);
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {

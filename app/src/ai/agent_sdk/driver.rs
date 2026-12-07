@@ -994,7 +994,9 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
-    if let Some(config) = gateway_config {
+    if harness::fixed_transport(selected_harness).unwrap_or(harness_transport) != HarnessTransport::Acp
+        && let Some(config) = gateway_config
+    {
         env_vars.extend(config.env);
     }
     let credential_store_owner = credential_store_owner
