@@ -55,6 +55,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::AgentMode,
         #[cfg(feature = "shared_session_long_running_commands")]
         FeatureFlag::SharedSessionWriteToLongRunningCommands,
+        #[cfg(feature = "lrc_activity_signal")]
+        FeatureFlag::LrcActivitySignal,
         #[cfg(feature = "resize_fix")]
         FeatureFlag::ResizeFix,
         #[cfg(feature = "richtext_multiselect")]
