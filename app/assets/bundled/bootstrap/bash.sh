@@ -226,6 +226,15 @@
          # Save the contents of $_ so that it can be restored later on.
          # https://stackoverflow.com/questions/40944532/bash-preserve-in-a-debug-trap#40944702
          __bp_last_argument_prev_command="${1:-}"
+         if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
+             local diagnostic_stdout_tty=0
+             [[ -t 1 ]] && diagnostic_stdout_tty=1
+             builtin printf 'debug bash=%s pid=%s subshell=%s tty=%s inside=%s completion=%s readline=%s interactive=%s history_size=%s options=%s\n' \
+                 "$BASH_VERSION" "$BASHPID" "$BASH_SUBSHELL" "$diagnostic_stdout_tty" \
+                 "${__bp_inside_preexec:-0}" "${COMP_LINE:+set}" "${READLINE_LINE+x}" \
+                 "${__bp_preexec_interactive_mode:+set}" "${HISTSIZE-unset}" "$-" \
+                 >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
+         fi
          # Don't invoke preexecs if we are inside of another preexec.
          if (( __bp_inside_preexec > 0 )); then
            return
@@ -282,6 +291,10 @@
              export LC_ALL=C
              HISTTIMEFORMAT='' builtin history 1 | sed '1 s/^ *[0-9][0-9]*[* ] //'
          )
+         if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
+             builtin printf 'history command_length=%s\n' "${#this_command}" \
+                 >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
+         fi
 
          # Sanity check to make sure we have something to invoke our function with.
          if [[ -z "$this_command" ]]; then
