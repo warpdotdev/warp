@@ -994,7 +994,8 @@ fn split_run_options(
         error,
     })?;
     env_vars.extend(harness_env);
-    if harness::fixed_transport(selected_harness).unwrap_or(harness_transport) != HarnessTransport::Acp
+    if harness::fixed_transport(selected_harness).unwrap_or(harness_transport)
+        != HarnessTransport::Acp
         && let Some(config) = gateway_config
     {
         env_vars.extend(config.env);

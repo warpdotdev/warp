@@ -41,7 +41,9 @@ impl GatewayEnvironment {
                     }),
                 "Invalid gateway environment name"
             );
-            let value = value.to_str().context("Invalid gateway environment value")?;
+            let value = value
+                .to_str()
+                .context("Invalid gateway environment value")?;
             ensure!(!value.contains('\0'), "Invalid gateway environment value");
             match shell_family {
                 ShellFamily::Posix => {
@@ -66,8 +68,12 @@ impl GatewayEnvironment {
         }
         file.write_all(script.as_bytes())
             .context("Failed to write ACP gateway launcher")?;
-        file.flush().context("Failed to flush ACP gateway launcher")?;
-        Ok(Self { file, bridge_command: bridge_command.to_owned() })
+        file.flush()
+            .context("Failed to flush ACP gateway launcher")?;
+        Ok(Self {
+            file,
+            bridge_command: bridge_command.to_owned(),
+        })
     }
 
     pub(super) fn command(&self, shell_family: ShellFamily) -> String {
@@ -85,7 +91,9 @@ impl GatewayEnvironment {
                      [Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value, 'Process') \
                      }}; Remove-Item -LiteralPath '{path}' -Force; {bridge}; exit $LASTEXITCODE"
                 ).replace('\'', "''");
-                format!("& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command '{script}' | Out-Host")
+                format!(
+                    "& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command '{script}' | Out-Host"
+                )
             }
         }
     }

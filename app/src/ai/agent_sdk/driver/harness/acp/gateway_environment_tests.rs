@@ -1,10 +1,11 @@
+use command::blocking::Command;
+
 use super::*;
 
 #[cfg(unix)]
 #[test]
 fn launcher_hides_credentials_from_xtrace_and_deletes_file_before_exec() {
     use std::os::unix::fs::PermissionsExt as _;
-    use std::process::Command;
 
     let value = "clé with '\n`$() ; echo leaked\n";
     let env = HashMap::from([(OsString::from("GATEWAY_TEST_KEY"), OsString::from(value))]);
@@ -15,13 +16,23 @@ fn launcher_hides_credentials_from_xtrace_and_deletes_file_before_exec() {
     )
     .unwrap();
     assert_eq!(
-        launcher.file.as_file().metadata().unwrap().permissions().mode() & 0o777,
+        launcher
+            .file
+            .as_file()
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
         0o600
     );
     let command = launcher.command(ShellFamily::Posix);
     assert!(!command.contains(value));
     let output = Command::new("bash")
-        .args(["-xc", &format!("{command}; test \"$GATEWAY_TEST_KEY\" = parent")])
+        .args([
+            "-xc",
+            &format!("{command}; test \"$GATEWAY_TEST_KEY\" = parent"),
+        ])
         .env("GATEWAY_TEST_KEY", "parent")
         .output()
         .unwrap();
@@ -50,8 +61,6 @@ fn unlaunched_gateway_file_is_removed_on_drop() {
 #[cfg(windows)]
 #[test]
 fn powershell_launcher_scopes_credentials_and_preserves_exit_status() {
-    use std::process::Command;
-
     let root = tempfile::tempdir().unwrap();
     let output_file = root.path().join("received.txt");
     let output_path = output_file.display().to_string().replace('\'', "''");

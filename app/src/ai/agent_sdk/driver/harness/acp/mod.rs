@@ -20,8 +20,8 @@ mod attachments;
 mod bridge;
 mod cli_transcript;
 mod connection;
-mod inbox;
 mod gateway_environment;
+mod inbox;
 mod launch;
 mod manifest;
 mod mapping;
@@ -463,7 +463,10 @@ impl ThirdPartyHarness for AcpHarness {
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
             launch: self.manifest.launch.clone(),
-            gateway_env: gateway.map(|gateway| self.gateway_config(gateway).map(|config| config.env)).transpose()?.unwrap_or_default(),
+            gateway_env: gateway
+                .map(|gateway| self.gateway_config(gateway).map(|config| config.env))
+                .transpose()?
+                .unwrap_or_default(),
             program_candidates: self.manifest.program_candidates(),
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),
@@ -922,13 +925,21 @@ impl HarnessRunner for AcpHarnessRunner {
         let gateway_environment = if self.gateway_env.is_empty() {
             None
         } else {
-            Some(gateway_environment::GatewayEnvironment::new(
-                &self.gateway_env,
-                &command,
-                shell_family,
-            ).map_err(|error| self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}")))?)
+            Some(
+                gateway_environment::GatewayEnvironment::new(
+                    &self.gateway_env,
+                    &command,
+                    shell_family,
+                )
+                .map_err(|error| {
+                    self.setup_failed(HarnessSetupStage::BridgeSpawn, format!("{error:#}"))
+                })?,
+            )
         };
-        let command = gateway_environment.as_ref().map(|environment| environment.command(shell_family)).unwrap_or(command);
+        let command = gateway_environment
+            .as_ref()
+            .map(|environment| environment.command(shell_family))
+            .unwrap_or(command);
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {
