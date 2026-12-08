@@ -443,6 +443,7 @@ register_error!(TranscribeError);
 pub struct ServerApi {
     base_client: Arc<BaseClient>,
     session_message_task: Mutex<Option<String>>,
+    session_lifecycle_task: Mutex<Option<String>>,
     // TODO(jeff): Make `TelemetryApi` another type of client, and move it off `ServerApi`.
     telemetry_api: TelemetryApi,
     last_server_time: Arc<Mutex<Option<ServerTime>>>,
@@ -514,6 +515,7 @@ impl ServerApi {
             telemetry_api,
             last_server_time: Arc::new(Mutex::new(None)),
             session_message_task: Mutex::new(None),
+            session_lifecycle_task: Mutex::new(None),
         }
     }
 
@@ -556,6 +558,10 @@ impl ServerApi {
 
     pub(crate) fn uses_session_agent_messages(&self, task_id: &str) -> bool {
         self.session_message_task.lock().as_deref() == Some(task_id)
+    }
+
+    pub(crate) fn uses_session_lifecycle_events(&self, task_id: &str) -> bool {
+        self.session_lifecycle_task.lock().as_deref() == Some(task_id)
     }
 
     /// Sets the ambient agent task ID to be sent with all subsequent requests.
