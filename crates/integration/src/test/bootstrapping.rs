@@ -397,6 +397,18 @@ PROMPT_COMMAND=('printf "\033]0;TEST_TAB_TITLE\a"' 'echo hello')
             "Assert the user's tab title used",
             "TEST_TAB_TITLE".to_string(),
         ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "PROMPT_COMMAND+=(':')".to_string(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "echo after_prompt_callback".to_string(),
+            ExpectedExitStatus::Success,
+            "after_prompt_callback",
+        ))
 }
 
 /// Ensures that the zsh bootstrap script's precmd/preexec hooks work correctly when the user
