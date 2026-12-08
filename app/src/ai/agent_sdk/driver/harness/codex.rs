@@ -20,7 +20,7 @@ use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
-use warp_terminal::shell::ShellType;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -136,7 +136,7 @@ impl ThirdPartyHarness for CodexHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
-        _: ShellType,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -198,6 +198,7 @@ impl ThirdPartyHarness for CodexHarness {
             harness_working_dir,
             client,
             terminal_driver,
+            shell_type,
             codex_resume,
         )?))
     }
@@ -218,19 +219,29 @@ fn codex_command(
     config_overrides: &[String],
     session_id: Option<&Uuid>,
     prompt_path: &str,
+    shell_type: ShellType,
 ) -> String {
     let overrides: String = config_overrides
         .iter()
         .map(|config_override| format!("-c {} ", shell_quote(config_override)))
         .collect();
+    let prompt = match shell_type {
+        ShellType::PowerShell => format!(
+            "\"$(Get-Content -LiteralPath {} -Raw -Encoding UTF8)\"",
+            shell_quote_arg(prompt_path, shell_type)
+        ),
+        ShellType::Bash | ShellType::Zsh | ShellType::Fish => {
+            format!("\"$(cat '{prompt_path}')\"")
+        }
+    };
     match session_id {
         Some(session_id) => format!(
             "{cli_name} resume {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {session_id} \
-             \"$(cat '{prompt_path}')\""
+             {prompt}"
         ),
         None => {
             format!(
-                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} \"$(cat '{prompt_path}')\""
+                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {prompt}"
             )
         }
     }
@@ -274,10 +285,10 @@ impl CodexHarnessRunner {
         harness_working_dir: &Path,
         client: Arc<dyn HarnessSupportClient>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<CodexResumeInfo>,
     ) -> Result<Self, AgentDriverError> {
         let temp_file = write_temp_file("oz_prompt_", prompt, ".txt")?;
-        let prompt_path = temp_file.path().display().to_string();
 
         let (session_id, preexisting_conversation_id, transcript_path) = match resume {
             Some(CodexResumeInfo {
@@ -300,7 +311,8 @@ impl CodexHarnessRunner {
             cli_command,
             config_overrides,
             session_id.as_ref(),
-            &prompt_path,
+            &temp_file.path().display().to_string(),
+            shell_type,
         );
 
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
