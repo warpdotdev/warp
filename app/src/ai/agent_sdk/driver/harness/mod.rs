@@ -22,6 +22,7 @@ use warp_cli::{
 use warp_core::channel::ChannelState;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 use warp_util::path::resolve_executable;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
@@ -329,6 +330,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
