@@ -2981,8 +2981,7 @@ pub struct TerminalView {
     is_pending_aws_login: bool,
     /// `true` if this view explicitly requested a PTY shutdown.
     ///
-    /// Once set, this remains true for the rest of the view's lifecycle and
-    /// suppresses `AgentExitedShellProcess` telemetry so manual shutdown paths
+    /// Once set, this remains true for the rest of the view's lifecycle so manual shutdown paths
     /// (tab close, update relaunch, etc.) are not attributed to agent commands.
     manual_pty_shutdown_requested: bool,
     pending_cloud_shell_recovery: Option<CloudShellRecoveryRequest>,
@@ -12186,14 +12185,8 @@ impl TerminalView {
         );
     }
 
-    /// Sends telemetry if an AI-requested command caused the shell to exit, and
-    /// returns the conversation that issued that command along with the
-    /// (secret-redacted) command text so the caller can finalize it as a
-    /// shell-exit failure.
-    fn maybe_send_agent_exited_shell_telemetry(
-        &self,
-        ctx: &mut ViewContext<Self>,
-    ) -> Option<(AIConversationId, String)> {
+    /// Returns the conversation and secret-redacted command responsible for the shell exit.
+    fn agent_command_for_shell_exit(&self) -> Option<(AIConversationId, String)> {
         let model = self.model.lock();
         let block_list = model.block_list();
         let blocks = block_list.blocks();
@@ -12221,22 +12214,6 @@ impl TerminalView {
         redact_secrets(&mut command);
 
         let conversation_id = agent_block.ai_conversation_id();
-        let server_output_id = conversation_id.and_then(|conversation_id| {
-            BlocklistAIHistoryModel::as_ref(ctx)
-                .conversation(&conversation_id)
-                .and_then(|conversation| {
-                    conversation
-                        .latest_exchange()
-                        .and_then(|e| e.output_status.server_output_id())
-                })
-        });
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AgentExitedShellProcess {
-                command: command.clone(),
-                server_output_id,
-            },
-            ctx
-        );
         conversation_id.map(|conversation_id| (conversation_id, command))
     }
 
@@ -12639,8 +12616,7 @@ impl TerminalView {
             }
             ModelEvent::Exit { reason } => {
                 if !self.manual_pty_shutdown_requested
-                    && let Some((conversation_id, command)) =
-                        self.maybe_send_agent_exited_shell_telemetry(ctx)
+                    && let Some((conversation_id, command)) = self.agent_command_for_shell_exit()
                 {
                     // The agent's command caused the shell to exit. Finalize the
                     // conversation as a failure (with a message naming the command)
