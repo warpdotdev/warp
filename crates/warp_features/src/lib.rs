@@ -883,6 +883,8 @@ pub enum FeatureFlag {
     CloudAgentExecutionConfig,
     /// Delivers cloud agent messages through typed shared-session wakes.
     SessionAgentMessages,
+    /// Delivers cloud agent lifecycle events through typed shared-session wakes.
+    SessionLifecycleEvents,
     /// Enables on-demand Factory repository checkouts and their credential scope.
     FactoryDeferredRepositories,
     /// Gates the driver behavior that writes GitHub credentials to disk
@@ -1111,6 +1113,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::AgentPromptSteering,
     FeatureFlag::CwdScopedCloudSkills,
     FeatureFlag::SessionAgentMessages,
+    FeatureFlag::SessionLifecycleEvents,
 ];
 
 /// Features enabled for feature preview build users (e.g.: Friends of Warp).

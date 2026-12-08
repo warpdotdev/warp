@@ -11,6 +11,7 @@ pub struct ExecutionBootstrapVariables {
     pub execution_id: cynic::Id,
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
+    pub supports_session_lifecycle_events: bool,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -32,12 +33,16 @@ impl ExecutionBootstrap {
     {
         let supports_deferred_repositories = variables.supports_deferred_repositories;
         let supports_session_agent_messages = variables.supports_session_agent_messages;
+        let supports_session_lifecycle_events = variables.supports_session_lifecycle_events;
         let mut builder = cynic::OperationBuilder::query().with_variables(variables);
         if supports_deferred_repositories {
             builder = builder.with_feature_enabled("deferred_repositories");
         }
         if supports_session_agent_messages {
             builder = builder.with_feature_enabled("session_agent_messages");
+        }
+        if supports_session_lifecycle_events {
+            builder = builder.with_feature_enabled("session_lifecycle_events");
         }
         builder.build()
     }
@@ -65,7 +70,7 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
-    #[arguments(executionId: $execution_id, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages)]
+    #[arguments(executionId: $execution_id, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
     pub execution_config: ExecutionConfiguration,
     pub attachments: Vec<TaskAttachment>,
 }
@@ -74,6 +79,8 @@ pub struct BootstrapTask {
 pub struct ExecutionConfiguration {
     #[cynic(feature = "session_agent_messages")]
     pub session_agent_messages: Option<bool>,
+    #[cynic(feature = "session_lifecycle_events")]
+    pub session_lifecycle_events: Option<bool>,
     pub task_id: cynic::Id,
     pub execution_id: cynic::Id,
     pub conversation_id: Option<cynic::Id>,
