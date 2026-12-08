@@ -1778,6 +1778,7 @@ fn unregister_streamer_consumer_tolerates_closed_terminal_window() {
         });
     });
 }
+
 // ── Skill-loading integration test ───────────────────────────────────────────
 
 /// Verifies that `load_environment_skills` loads every skill from an env repo
