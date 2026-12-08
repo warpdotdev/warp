@@ -226,25 +226,6 @@
          # Save the contents of $_ so that it can be restored later on.
          # https://stackoverflow.com/questions/40944532/bash-preserve-in-a-debug-trap#40944702
          __bp_last_argument_prev_command="${1:-}"
-         if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
-             local diagnostic_stdout_tty=0
-             [[ -t 1 ]] && diagnostic_stdout_tty=1
-             local diagnostic_command_kind=other diagnostic_history=off
-             case "${BASH_COMMAND:-}" in
-                 __bp_precmd_invoke_cmd) diagnostic_command_kind=precmd ;;
-                 __bp_interactive_mode) diagnostic_command_kind=interactive_mode ;;
-                 warp_report_input) diagnostic_command_kind=input_report ;;
-                 'sleep 4') diagnostic_command_kind=test_sleep ;;
-                 *warp_run_generator_command*) diagnostic_command_kind=generator ;;
-             esac
-             [[ -o history ]] && diagnostic_history=on
-             builtin printf 'debug time=%s kind=%s history=%s bash=%s pid=%s subshell=%s tty=%s inside=%s completion=%s readline=%s interactive=%s history_size=%s options=%s\n' \
-                 "$EPOCHREALTIME" "$diagnostic_command_kind" "$diagnostic_history" \
-                 "$BASH_VERSION" "$BASHPID" "$BASH_SUBSHELL" "$diagnostic_stdout_tty" \
-                 "${__bp_inside_preexec:-0}" "${COMP_LINE:+set}" "${READLINE_LINE+x}" \
-                 "${__bp_preexec_interactive_mode:+set}" "${HISTSIZE-unset}" "$-" \
-                 >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
-         fi
          # Don't invoke preexecs if we are inside of another preexec.
          if (( __bp_inside_preexec > 0 )); then
            return
@@ -281,10 +262,6 @@
          fi
 
          if  __bp_in_prompt_command "${BASH_COMMAND:-}"; then
-             if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
-                 builtin printf 'skip prompt_command_match\n' \
-                     >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
-             fi
              # Prompt callbacks can run after __bp_interactive_mode. They must not consume the
              # flag that enables preexec for the next user command.
              return
@@ -304,17 +281,6 @@
              export LC_ALL=C
              HISTTIMEFORMAT='' builtin history 1 | sed '1 s/^ *[0-9][0-9]*[* ] //'
          )
-         if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
-             local diagnostic_history_kind=other
-             case "$this_command" in
-                 'sleep 4') diagnostic_history_kind=test_sleep ;;
-                 *warp_run_generator_command*) diagnostic_history_kind=generator ;;
-                 *warp_report_input*) diagnostic_history_kind=input_report ;;
-             esac
-             builtin printf 'history kind=%s command_length=%s\n' \
-                 "$diagnostic_history_kind" "${#this_command}" \
-                 >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
-         fi
 
          # Sanity check to make sure we have something to invoke our function with.
          if [[ -z "$this_command" ]]; then
