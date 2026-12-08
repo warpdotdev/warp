@@ -792,6 +792,59 @@ fn a_standby_loads_hooks_only_after_it_claims_a_task() {
 }
 
 #[test]
+fn prepared_workspace_keeps_incoming_assignment_commands() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let root = tempfile::tempdir().unwrap();
+        let terminal = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| terminal::TerminalDriver::create_from_existing_view(terminal, ctx));
+        let driver = app
+            .add_model(|ctx| AgentDriver::new_for_test(root.path().into(), terminal_driver, ctx));
+        let mut configuration = config();
+        configuration.assignment_commands = Some(vec!["configure-assigned-worker".into()]);
+        let (mut options, ..) = app.update(|ctx| {
+            build_execution_task_and_options(
+                None,
+                HarnessTransport::Pty,
+                configuration,
+                RepositoryContract {
+                    supports_deferred_repositories: true,
+                    use_factory_repositories: false,
+                },
+                root.path().into(),
+                None,
+                Vec::new(),
+                ctx,
+            )
+            .unwrap()
+        });
+        options.team_scope = Some(HeadlessTeamScope::Personal);
+        let mut prepared_configuration = options.workspace.clone();
+        prepared_configuration.assignment_commands = vec!["previous-worker".into()];
+        let (_, run_config) = split_run_options(options).unwrap();
+
+        driver.update(&mut app, |driver, ctx| {
+            driver.workspace = Some(WorkspaceState::Prepared(StandbyWorkspace {
+                harness: Harness::Oz,
+                configuration: prepared_configuration,
+                repositories: Vec::new(),
+                skills: Default::default(),
+            }));
+            driver.apply_run_configuration(run_config, ctx);
+
+            let Some(WorkspaceState::Prepared(prepared)) = &driver.workspace else {
+                panic!("expected prepared workspace");
+            };
+            assert_eq!(
+                prepared.configuration.assignment_commands,
+                ["configure-assigned-worker"]
+            );
+        });
+    });
+}
+
+#[test]
 fn prewarmed_workspace_reuse_checks_setup_and_checkouts() {
     let first = environment::WorkspaceConfiguration::from_resolved(
         Vec::new(),
@@ -800,6 +853,8 @@ fn prewarmed_workspace_reuse_checks_setup_and_checkouts() {
     )
     .unwrap();
     let mut second = first.clone();
+    second.assignment_commands = vec!["configure-other-worker".into()];
+    assert!(first.same_preparation(&second));
     second.factory_skill_dirs = Some(vec!["new-skills".into()]);
     assert!(first.same_preparation(&second));
     second.setup_commands.push("different-setup".into());

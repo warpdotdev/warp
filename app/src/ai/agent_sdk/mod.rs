@@ -762,6 +762,7 @@ fn build_execution_task_and_options(
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
             workspace.factory_definition_sha = factory_definition_sha;
+            workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },
         computer_use_config: harness_takes_computer_use_config(selected_harness).then(|| {

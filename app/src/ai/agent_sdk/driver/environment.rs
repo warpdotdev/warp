@@ -248,6 +248,7 @@ pub(crate) struct WorkspaceConfiguration {
     pub source_repos: Vec<SourceRepo>,
     pub deferred_repos: Vec<ResolvedRepository>,
     pub setup_commands: Vec<String>,
+    pub assignment_commands: Vec<String>,
     /// Overrides `WARP_SKILL_DIRS` when present, including an empty list.
     pub factory_skill_dirs: Option<Vec<PathBuf>>,
     /// The server-provided Factory definition folders within `factory_skill_dirs`, before
@@ -392,6 +393,7 @@ impl WorkspaceConfiguration {
             source_repos,
             deferred_repos: Vec::new(),
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
@@ -416,6 +418,7 @@ impl WorkspaceConfiguration {
                 .collect(),
             deferred_repos,
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
@@ -505,6 +508,7 @@ pub(crate) fn prepare_environment(
         let WorkspaceConfiguration {
             source_repos,
             setup_commands,
+            assignment_commands: _,
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
