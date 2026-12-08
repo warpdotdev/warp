@@ -40,7 +40,7 @@ use super::cli_transcript::CliTranscriptKind;
 use super::connection::{AcpConnection, RpcError};
 use super::protocol::{
     self, AgentCapabilities, LoadSessionParams, LoadSessionResponse, McpServer, NewSessionParams,
-    NewSessionResponse, ResumeSessionParams, ResumeSessionResponse,
+    NewSessionResponse, ResumeSessionParams, ResumeSessionResponse, SessionRequestMeta,
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::driver::{AgentDriverError, HarnessSetupStage};
@@ -403,12 +403,14 @@ pub(super) const FALLBACK_SESSION_PHASE: &str =
 /// falls back to `session/new` with a fresh phase on `clock`; a request that fails for any other
 /// reason (the agent went away, the connection broke) is the handshake's error, since the same
 /// connection cannot open a session either. What a `session/load` replays is discarded whether
-/// the agent then answers with the session or with an error.
+/// the agent then answers with the session or with an error. Every request that opens the
+/// session, the fallback included, carries `meta`.
 pub(super) async fn open_session(
     connection: &AcpConnection,
     plan: SessionPlan,
     cwd: String,
     mcp_servers: Vec<McpServer>,
+    meta: Option<SessionRequestMeta>,
     clock: &PhaseClock,
 ) -> Result<(NewSessionResponse, SessionOrigin)> {
     let origin = match plan {
@@ -424,6 +426,7 @@ pub(super) async fn open_session(
                                 session_id: session_id.clone(),
                                 cwd: cwd.clone(),
                                 mcp_servers: mcp_servers.clone(),
+                                meta: meta.clone(),
                             },
                         )
                         .await
@@ -436,6 +439,7 @@ pub(super) async fn open_session(
                                 session_id: session_id.clone(),
                                 cwd: cwd.clone(),
                                 mcp_servers: mcp_servers.clone(),
+                                meta: meta.clone(),
                             },
                         )
                         .await
@@ -462,7 +466,11 @@ pub(super) async fn open_session(
     let session = connection
         .request(
             protocol::METHOD_SESSION_NEW,
-            NewSessionParams { cwd, mcp_servers },
+            NewSessionParams {
+                cwd,
+                mcp_servers,
+                meta,
+            },
         )
         .await
         .context("session/new failed")?;

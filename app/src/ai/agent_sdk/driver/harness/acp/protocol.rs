@@ -87,13 +87,13 @@ pub(super) struct AgentCapabilities {
     pub extra: serde_json::Map<String, Value>,
 }
 
-/// The session methods beyond `session/new` and `session/load` that the agent supports. Each is
-/// announced by an object (currently always empty) under its name; this client only uses
-/// `resume`.
+/// The session features beyond `session/new` and `session/load` that the agent supports. Each is
+/// announced by an object under its name; this client only uses `resume` and `systemPrompt`.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct SessionCapabilities {
     resume: Option<Value>,
+    system_prompt: Option<Value>,
 }
 
 impl SessionCapabilities {
@@ -101,6 +101,11 @@ impl SessionCapabilities {
     /// replaying its history the way `session/load` does, and so is preferred to it.
     pub(super) fn supports_resume(&self) -> bool {
         self.resume.is_some()
+    }
+
+    /// Whether the agent takes a system prompt on the requests that open a session.
+    pub(super) fn supports_system_prompt(&self) -> bool {
+        self.system_prompt.is_some()
     }
 }
 
@@ -126,6 +131,8 @@ pub(super) struct AgentInfo {
 pub(super) struct NewSessionParams {
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
 }
 
 /// Reopens a session the agent persisted, in place of `session/new`.
@@ -135,6 +142,8 @@ pub(super) struct ResumeSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
 }
 
 /// Reopens a session the agent persisted, in place of `session/new`, with the agent replaying
@@ -145,6 +154,40 @@ pub(super) struct LoadSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
+}
+
+/// Adapter-specific extension data on a request that opens a session.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SessionRequestMeta {
+    system_prompt: LaunchSystemPrompt,
+}
+
+/// claude-agent-acp's system prompt options for one launch of a session.
+#[derive(Serialize, Clone)]
+struct LaunchSystemPrompt {
+    /// Text added after Claude Code's own system prompt.
+    append: String,
+    /// Whether Claude Code records the prompt with the session and reuses that record on every
+    /// later launch, ignoring the prompt that launch was given.
+    snapshot: bool,
+}
+
+impl SessionRequestMeta {
+    /// Has claude-agent-acp add `text` after Claude Code's own system prompt for this launch
+    /// only, so a reopened session takes the prompt it is reopened with. The adapter's
+    /// spec-level `systemPrompt` field cannot ask for that, and wins over this one when both
+    /// are sent.
+    pub(super) fn claude_system_prompt(text: String) -> Self {
+        Self {
+            system_prompt: LaunchSystemPrompt {
+                append: text,
+                snapshot: false,
+            },
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
