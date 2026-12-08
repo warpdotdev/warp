@@ -2809,7 +2809,12 @@ impl AgentDriver {
                     return Err(AgentDriverError::InvalidRuntimeState);
                 }
             };
-            Self::run_assignment_commands(&foreground, assignment_commands, &setup_events).await?;
+            if !assignment_commands.is_empty() {
+                Self::run_assignment_commands(&foreground, assignment_commands, &setup_events)
+                    .await?;
+                Self::read_setup_vars(&foreground, true, matches!(&task.harness, HarnessKind::Oz))
+                    .await?;
+            }
             if matches!(&task.harness, HarnessKind::Oz) {
                 let managed_mcp_client = foreground
                     .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_managed_mcp_client())

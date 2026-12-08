@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::future::Future;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -19,7 +21,7 @@ use crate::ai::agent_sdk::driver::environment::{
 };
 use crate::ai::agent_sdk::driver::harness::HarnessKind;
 use crate::ai::agent_sdk::driver::{
-    AgentDriver, AgentDriverError, AgentRunPrompt, Task, WorkspaceState,
+    AgentDriver, AgentDriverError, AgentDriverOptions, AgentRunPrompt, Task, split_run_options,
 };
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::server::server_api::ai::MockAIClient;
@@ -117,6 +119,8 @@ impl Shell {
             .env("WARP_EXECUTION_ID", "assigned-execution")
             .env("MANAGED_SECRET", "fixture-value")
             .env("OZ_WORKSPACE_ROOT", root)
+            .env("WARP_VARS_FILE", root.join(".warp.vars"))
+            .env("RUNTIME_VALUE", "configured")
             .env("TEST_ROOT", root)
             .current_dir(root)
             .stdin(Stdio::piped())
@@ -264,17 +268,40 @@ fn assignment_lifecycle(prewarmed: bool) {
         let root = tempfile::tempdir().unwrap();
         let view = add_window_with_terminal(&mut app, None);
         let terminal = app.update(|ctx| TerminalDriver::create_from_existing_view(view, ctx));
+        let mut workspace = WorkspaceConfiguration::from_resolved(
+            Vec::new(),
+            Vec::new(),
+            vec!["printf setup >> order; printf 'FILE_VALUE=setup\\nUNCHANGED_FILE=setup\\n' >> \"$WARP_VARS_FILE\"".into()],
+        ).unwrap();
+        workspace.assignment_commands = vec![
+            "test \"$WARP_METADATA_WORKER:$OZ_RUN_ID:$WARP_RUN_ID:$WARP_EXECUTION_ID:$MANAGED_SECRET\" = assigned-worker:assigned-run:assigned-run:assigned-execution:fixture-value && printf assignment >> order && export OZ_WORKSPACE_ROOT=/exported && export UNCHANGED_FILE=exported".into(),
+            "printf 'FILE_VALUE=assignment\\nASSIGNMENT_ONLY=added\\nRUNTIME_VALUE=forged\\nMANAGED_SECRET=forged\\nOZ_RUN_ID=forged\\nWARP_METADATA_WORKER=forged\\n' >> \"$WARP_VARS_FILE\"".into(),
+        ];
+        let configuration = || {
+            split_run_options(AgentDriverOptions {
+                working_dir: root.path().into(),
+                workspace: workspace.clone(),
+                environment_variables: HashMap::from([
+                    (
+                        "OZ_WORKSPACE_ROOT".into(),
+                        root.path().to_string_lossy().into_owned(),
+                    ),
+                    ("RUNTIME_VALUE".into(), "configured".into()),
+                    ("OZ_RUN_ID".into(), "assigned-run".into()),
+                    ("WARP_METADATA_WORKER".into(), "assigned-worker".into()),
+                ]),
+                secrets: HashMap::from([(
+                    "MANAGED_SECRET".into(),
+                    warp_managed_secrets::ManagedSecretValue::raw_value("fixture-value"),
+                )]),
+                ..Default::default()
+            })
+            .unwrap()
+            .1
+        };
         let driver = app.add_model(|ctx| {
             let mut driver = AgentDriver::new_for_test(root.path().into(), terminal.clone(), ctx);
-            let mut workspace = WorkspaceConfiguration::from_resolved(
-                Vec::new(),
-                Vec::new(),
-                vec!["printf setup >> order".into()],
-            ).unwrap();
-            workspace.assignment_commands = vec![
-                "test \"$WARP_METADATA_WORKER:$OZ_RUN_ID:$WARP_RUN_ID:$WARP_EXECUTION_ID:$MANAGED_SECRET\" = assigned-worker:assigned-run:assigned-run:assigned-execution:fixture-value && printf assignment >> order && export OZ_WORKSPACE_ROOT=/exported".into(),
-            ];
-            driver.workspace = Some(WorkspaceState::Pending(workspace));
+            driver.apply_run_configuration(configuration(), ctx);
             driver
         });
         let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
@@ -302,6 +329,11 @@ fn assignment_lifecycle(prewarmed: bool) {
                 std::fs::read_to_string(root.path().join("order")).unwrap(),
                 "setup"
             );
+            driver.update(&mut app, |driver, ctx| {
+                driver.apply_run_configuration(configuration(), ctx);
+                let mut mcp = HashMap::new();
+                driver.merge_assignment_setup_vars(&mut mcp);
+            });
             shell = Shell::new(root.path());
             terminal.update(&mut app, |driver, _| {
                 let (tx, rx) = futures::channel::oneshot::channel();
@@ -334,7 +366,32 @@ fn assignment_lifecycle(prewarmed: bool) {
         driver.read(&app, |driver, _| {
             assert_eq!(driver.working_dir, root.path());
             assert_eq!(driver.harness_working_dir, root.path());
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("FILE_VALUE")],
+                "assignment"
+            );
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("ASSIGNMENT_ONLY")],
+                "added"
+            );
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("RUNTIME_VALUE")],
+                "configured"
+            );
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("MANAGED_SECRET")],
+                "fixture-value"
+            );
+            assert_eq!(driver.resolved_env_vars[OsStr::new("OZ_RUN_ID")], "");
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("WARP_METADATA_WORKER")],
+                "assigned-worker"
+            );
         });
+        assert_eq!(
+            shell.execute("bash -c 'test \"$FILE_VALUE:$ASSIGNMENT_ONLY:$RUNTIME_VALUE:$MANAGED_SECRET:$OZ_RUN_ID:$WARP_METADATA_WORKER:$OZ_WORKSPACE_ROOT:$UNCHANGED_FILE\" = assignment:added:configured:fixture-value:assigned-run:assigned-worker:/exported:exported'"),
+            0,
+        );
     });
 }
 
