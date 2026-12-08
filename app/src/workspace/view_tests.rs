@@ -4264,6 +4264,19 @@ fn test_open_tab_config_with_group_places_tabs_in_one_named_group() {
 
         workspace.update(&mut app, |workspace, ctx| {
             workspace.open_tab_config_with_params(tab_config.clone(), HashMap::new(), None, ctx);
+        });
+        workspace.update(&mut app, |workspace, ctx| {
+            for group in workspace.tab_groups.values_mut() {
+                group.collapsed = true;
+            }
+            let ungrouped_index = workspace
+                .tabs
+                .iter()
+                .position(|tab| tab.group_id.is_none())
+                .unwrap();
+            workspace.activate_tab(ungrouped_index, ctx);
+        });
+        workspace.update(&mut app, |workspace, ctx| {
             workspace.open_tab_config_with_params(tab_config.clone(), HashMap::new(), None, ctx);
         });
 
@@ -4275,6 +4288,7 @@ fn test_open_tab_config_with_group_places_tabs_in_one_named_group() {
                 .map(|group| group.id)
                 .collect();
             assert_eq!(work_group_ids.len(), 1);
+            assert!(workspace.tab_groups[&work_group_ids[0]].collapsed);
 
             let member_indices: Vec<usize> = workspace
                 .tabs

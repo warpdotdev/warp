@@ -7363,7 +7363,6 @@ impl Workspace {
             tab.group_id = Some(group_id);
         }
         self.move_tab_to_index(tab_index, target, ctx);
-        self.expand_tab_group(group_id, ctx);
 
         ctx.dispatch_global_action("workspace:save_app", ());
         ctx.notify();
