@@ -10,6 +10,7 @@
 //!
 //! Adding a new canonical state is a one-enum-variant + one `expected` arm + one `*_inputs`
 //! arm change; the table test below enforces every surface agrees.
+use ai_types::AIConversationId;
 use chrono::Utc;
 use warp_cli::agent::Harness;
 
@@ -17,7 +18,7 @@ use super::{
     CLISessionInputs, TerminalIconInputs, agent_conversation_entry_icon_variant,
     agent_icon_variant_for_run, agent_icon_variant_from_terminal_inputs,
 };
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent_conversations_model::entry::{
     AgentConversationBackingData, AgentConversationCapabilities, AgentConversationDisplayData,
     AgentConversationIdentity, AgentConversationPrincipal,

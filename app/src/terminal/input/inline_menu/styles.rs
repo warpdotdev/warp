@@ -5,10 +5,9 @@
 //! visual design matching the Figma specifications.
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::{Fill, WarpTheme};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::color::ColorU;
 use warpui::{AppContext, SingletonEntity};
-
-use crate::search::result_renderer::ItemHighlightState;
 
 /// Font size used for inline menu items.
 pub fn font_size(appearance: &Appearance) -> f32 {

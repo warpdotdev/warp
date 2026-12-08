@@ -1,12 +1,12 @@
 use warp_core::semantic_selection::SemanticSelection;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::block_filter::BlockFilterQuery;
+use warp_terminal::model::index::{Point, Side};
 use warpui::App;
 use warpui::text::SelectionType;
 
-use crate::terminal::block_filter::BlockFilterQuery;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::blocks::BlockListPoint;
-use crate::terminal::model::index::{Point, Side};
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::shared_session::tests::terminal_model_for_viewer;
 use crate::terminal::{GridType, SizeInfo, SizeUpdate, SizeUpdateReason, TerminalModel};

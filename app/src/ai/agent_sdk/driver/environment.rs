@@ -9,7 +9,7 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use chrono::Utc;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AmbientAgentEnvironment, CodeForge, SourceRepo};
 use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
@@ -20,6 +20,8 @@ use warp_cli::agent::{
 use warp_completer::completer::CommandExitStatus;
 use warp_core::command::ExitCode;
 use warp_core::{safe_info, safe_warn};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::r#async::{FutureExt, Timer};
 use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 
@@ -37,11 +39,7 @@ use crate::ai::agent_sdk::environment_snapshot::{
     EnvironmentSnapshot, EnvironmentSnapshotReporter, RepositoryRevision,
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
-use crate::terminal::model::BlockId;
-use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
-use crate::terminal::shell::ShellType;
 
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
@@ -281,6 +279,7 @@ impl WorkspaceConfiguration {
         execution_id: String,
         working_dir: PathBuf,
         supports_deferred_repositories: bool,
+        hooks: &[super::hooks::ConfiguredHookSource],
     ) -> anyhow::Result<()> {
         let records = |repos: &[ResolvedRepository]| -> anyhow::Result<Vec<PreparationRepository>> {
             repos
@@ -306,13 +305,52 @@ impl WorkspaceConfiguration {
                 })
                 .collect()
         };
+        let eager = records(&self.resolved_repos)?;
+        let deferred = records(&self.deferred_repos)?;
+        let eager_identities = eager
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let deferred_identities = deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let mut deferred_hooks = Vec::new();
+        for source in hooks {
+            if !source.allow_deferred {
+                continue;
+            }
+            if let super::hooks::ConfiguredHookLocation::Repository { repo, path } =
+                &source.location
+            {
+                let Some(code_forge) = repository_forge_for_repo(repo) else {
+                    continue;
+                };
+                let identity = RepositoryIdentity {
+                    code_forge,
+                    repo_owner: repo.owner.clone(),
+                    repo_name: repo.repo.clone(),
+                };
+                if !eager_identities.contains(&identity.identity())
+                    && deferred_identities.contains(&identity.identity())
+                {
+                    deferred_hooks.push(super::environment_preparation::DeferredHookSpec {
+                        repo: identity,
+                        path: path.clone(),
+                        format: source.format,
+                        strict: source.policy.strict,
+                    });
+                }
+            }
+        }
         let policy = PreparationPolicy {
             task_id,
             execution_id,
             working_dir: working_dir.clone(),
             supports_deferred_repositories,
-            eager: records(&self.resolved_repos)?,
-            deferred: records(&self.deferred_repos)?,
+            eager,
+            deferred,
+            deferred_hooks,
         };
         policy.validate()?;
         self.preparation_policy = Some(policy);

@@ -7,6 +7,10 @@ use std::time::Duration;
 
 use crate::{Action, Key, MouseButton, ScrollDirection, TargetedAction, Vector2I};
 
+#[cfg(any(linux, windows))]
+#[path = "overlay_end_card.rs"]
+pub(crate) mod end_card;
+
 /// A group of semantic actions dispatched in one `UseComputer` call.
 ///
 /// One entry represents one *successful* `UseComputer` call: `offset` is when

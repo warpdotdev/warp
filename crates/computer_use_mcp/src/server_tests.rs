@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
@@ -6,8 +8,8 @@ use rmcp::{ServiceError, ServiceExt};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::RecordingDestination;
-use crate::test_util::{FakeActorLog, FakeRecorder, test_config};
+use crate::test_util::{FULL_SCREEN_IMAGE, FakeActorLog, FakeRecorder, test_config};
+use crate::{RecordingDestination, ScreenshotDestination};
 
 async fn connect(log: &FakeActorLog) -> RunningService<RoleClient, ()> {
     connect_with_config(test_config(), log).await
@@ -91,13 +93,37 @@ async fn recording_tools_are_listed_when_recording_is_enabled() {
     assert!(names.contains(&"stop_recording".to_owned()));
 }
 
+fn reporting_config(cli: &Path) -> ComputerUseMcpConfig {
+    ComputerUseMcpConfig {
+        screenshots: Some(ScreenshotDestination {
+            cli: cli.to_owned(),
+            run_id: "run-1".to_owned(),
+        }),
+        ..test_config()
+    }
+}
+
+#[tokio::test]
+async fn report_screenshot_is_listed_when_there_is_a_run_to_publish_to() {
+    let config = reporting_config(Path::new("/nonexistent/oz"));
+    let client = connect_with_config(config, &FakeActorLog::default()).await;
+    let names: Vec<_> = client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|tool| tool.name.to_string())
+        .collect();
+    assert!(names.contains(&"report_screenshot".to_owned()));
+}
+
 /// Transcript viewers outside this repository title tool calls from these names, so renaming
 /// a tool or an argument means updating `tool_contract.json` and those viewers together.
 #[tokio::test]
 async fn tools_match_the_published_contract() {
     let config = ComputerUseMcpConfig {
         recording: Some(RecordingDestination::Directory(std::env::temp_dir())),
-        ..test_config()
+        ..reporting_config(Path::new("/nonexistent/oz"))
     };
     let client = connect_with_config(config, &FakeActorLog::default()).await;
     let sorted_strings = |value: Option<&Value>, read: fn(&Value) -> Vec<String>| {
@@ -160,7 +186,53 @@ async fn screenshot_returns_text_and_a_png() {
     assert!(text(&result).starts_with("Screenshot is "));
     let image = result.content[1].as_image().expect("image content");
     assert_eq!(image.mime_type, "image/png");
-    assert_eq!(STANDARD.decode(&image.data).unwrap(), b"\x89PNG fake");
+    assert_eq!(STANDARD.decode(&image.data).unwrap(), FULL_SCREEN_IMAGE);
+}
+
+#[tokio::test]
+async fn reporting_without_a_screenshot_is_a_tool_error() {
+    let config = reporting_config(Path::new("/nonexistent/oz"));
+    let client = connect_with_config(config, &FakeActorLog::default()).await;
+    let result = call(
+        &client,
+        "report_screenshot",
+        json!({ "description": "Settings page" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.is_error, Some(true));
+    assert!(text(&result).starts_with("No screenshot found"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn report_screenshot_publishes_the_image_the_screenshot_tool_returned() {
+    use crate::test_util::{REPORT_SCREENSHOT_CLI_BODY, fake_cli};
+
+    let temp = tempfile::tempdir().unwrap();
+    let cli = fake_cli(temp.path(), REPORT_SCREENSHOT_CLI_BODY);
+    let client = connect_with_config(reporting_config(&cli), &FakeActorLog::default()).await;
+    let screenshot = call(&client, "screenshot", json!({})).await.unwrap();
+    let returned = screenshot.content[1].as_image().expect("image content");
+
+    let result = call(
+        &client,
+        "report_screenshot",
+        json!({ "description": "Settings page" }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result.is_error, Some(false));
+    assert_eq!(result.content.len(), 1, "the result is text only");
+    assert_eq!(
+        serde_json::from_str::<Value>(text(&result)).unwrap(),
+        json!({ "status": "uploaded", "artifact_uid": "artifact-123" })
+    );
+    assert_eq!(
+        std::fs::read(temp.path().join("reported-image")).unwrap(),
+        STANDARD.decode(&returned.data).unwrap()
+    );
 }
 
 #[tokio::test]

@@ -9,12 +9,13 @@ use ordered_float::OrderedFloat;
 use serde::Serialize;
 use sysinfo::ProcessesToUpdate;
 use warp_core::channel::ChannelState;
+use warp_core::send_telemetry_from_app_ctx;
 use warpui::{App, AppContext, Entity, ModelContext, SingletonEntity};
 
 use crate::server::telemetry;
 use crate::system::memory_footprint;
 use crate::terminal::TerminalView;
-use crate::{TelemetryEvent, send_telemetry_from_app_ctx, send_telemetry_sync_from_ctx};
+use crate::{TelemetryEvent, send_telemetry_sync_from_ctx};
 
 /// The threshold at which we emit a memory usage warning, in bytes.
 const MEMORY_USAGE_WARNING_THRESHOLD_BYTES: u64 = Byte::GIGABYTE.as_u64() * 10;
@@ -363,12 +364,7 @@ impl ResourceUsageReporter {
         };
 
         // Don't send a report unless the user has been active recently.
-        if Utc::now().signed_duration_since(last_active_time) > Self::USER_RECENTLY_ACTIVE_INTERVAL
-        {
-            return false;
-        }
-
-        true
+        Utc::now().signed_duration_since(last_active_time) <= Self::USER_RECENTLY_ACTIVE_INTERVAL
     }
 
     /// Sends a resource usage report.

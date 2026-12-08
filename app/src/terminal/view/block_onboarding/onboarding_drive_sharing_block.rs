@@ -1,5 +1,7 @@
+use cloud_objects::drive::CloudObjectTypeAndId;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{
     Border, Container, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Text,
 };
@@ -10,9 +12,7 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, View, ViewContext};
 
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::drive::CloudObjectTypeAndId;
 use crate::terminal::view::telemetry::SharingDialogSource;
-use crate::ui_components::icons::Icon;
 use crate::workspace::WorkspaceAction;
 
 /// A rich onboarding block that prompts the user to share a newly-created personal Warp Drive

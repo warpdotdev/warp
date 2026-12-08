@@ -7,8 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use cloud_object_models::{
+    AmbientAgentEnvironment, HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState,
+};
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::{FutureExt as _, StreamExt as _};
@@ -19,13 +23,16 @@ use warp_cli::agent::Harness;
 use warp_cli::mcp::MCPSpec;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_graphql::response_context::ResponseContext;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
@@ -40,8 +47,6 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
     COMPUTER_USE_MCP_INSTALLATION_UUID, COMPUTER_USE_MCP_SERVER_NAME,
@@ -52,13 +57,9 @@ use crate::ai::mcp::file_mcp_watcher::PendingScan;
 use crate::ai::mcp::parsing::normalize_mcp_json;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    FileMCPWatcher, FileMCPWatcherEvent, JSONMCPServer, JSONTransportType, MCPProvider,
-    MCPServerState, ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager,
+    FileMCPWatcher, FileMCPWatcherEvent, MCPProvider, ParsedTemplatableMCPServerResult,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
-use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::managed_mcp::{ManagedMcpClient, MockManagedMcpClient};
 use crate::terminal::History;
@@ -545,7 +546,7 @@ fn managed_resolver_leases_the_expiring_credential_of_a_url_server() {
 }
 
 #[test]
-fn managed_resolver_leases_nothing_while_credential_refresh_is_disabled() {
+fn managed_resolver_retains_leases_while_run_credential_refresh_is_disabled() {
     let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(false);
     let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
     let expires_at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
@@ -556,7 +557,7 @@ fn managed_resolver_leases_nothing_while_credential_refresh_is_disabled() {
     );
 
     assert_eq!(resolved.ephemeral_installations.len(), 1);
-    assert!(resolved.leases.is_empty());
+    assert_eq!(resolved.leases.len(), 1);
 }
 
 #[test]
@@ -2436,13 +2437,27 @@ fn stdio_server(server: &JSONMCPServer) -> (&str, &[String], &HashMap<String, St
 }
 
 fn computer_use_server(harness: Harness) -> Option<JSONMCPServer> {
-    computer_use_mcp_server(harness, "/opt/oz".to_owned(), None, true, HashMap::new())
+    computer_use_server_on(harness, None)
+}
+
+fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JSONMCPServer> {
+    let model = model_id.map(|model_id| HarnessModelConfig {
+        model_id: model_id.to_owned(),
+        reasoning_level: None,
+    });
+    let cli = "/opt/oz".to_owned();
+    computer_use_mcp_server(harness, model.as_ref(), cli, None, true, HashMap::new())
 }
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    for (harness, model_family) in [(Harness::Claude, "anthropic"), (Harness::Codex, "openai")] {
-        let server = computer_use_server(harness).expect("harness takes MCP servers");
+    // Claude Code and Codex each run one family of models, whichever model the run names.
+    for (harness, model_id, model_family) in [
+        (Harness::Claude, "openai/gpt-5", "anthropic"),
+        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+    ] {
+        let server =
+            computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
         assert_eq!(command, "/opt/oz");
         assert_eq!(args, ["computer-use-mcp", "--model-family", model_family]);
@@ -2451,7 +2466,6 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
         Harness::Gemini,
         Harness::Oz,
         Harness::OpenCode,
-        Harness::Pi,
         Harness::Unknown,
     ] {
         assert!(computer_use_server(harness).is_none(), "{harness}");
@@ -2459,10 +2473,26 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
 }
 
 #[test]
-fn computer_use_mcp_server_attaches_recordings_to_the_run() {
+fn pi_computer_use_mcp_server_follows_the_provider_of_the_run_model() {
+    for (model_id, model_family) in [
+        (Some("openai/gpt-5"), "openai"),
+        (Some("google/gemini-2.5-pro"), "anthropic"),
+        (Some("default"), "anthropic"),
+        (None, "anthropic"),
+    ] {
+        let server = computer_use_server_on(Harness::Pi, model_id).expect("Pi takes MCP servers");
+        let (_, args, _) = stdio_server(&server);
+        let expected = ["computer-use-mcp", "--model-family", model_family];
+        assert_eq!(args, expected, "{model_id:?}");
+    }
+}
+
+#[test]
+fn computer_use_mcp_server_gets_the_run_id_whether_or_not_recording_is_enabled() {
     let args_for = |run_id: Option<&str>, recording_enabled| {
         let server = computer_use_mcp_server(
             Harness::Claude,
+            None,
             "/opt/oz".to_owned(),
             run_id.map(str::to_owned),
             recording_enabled,
@@ -2487,7 +2517,9 @@ fn computer_use_mcp_server_attaches_recordings_to_the_run() {
             "computer-use-mcp",
             "--model-family",
             "anthropic",
-            "--no-recording"
+            "--no-recording",
+            "--run-id",
+            "run-1"
         ]
     );
     assert_eq!(
@@ -2554,4 +2586,5 @@ fn configured_servers_take_precedence_over_the_computer_use_mcp() {
     );
     assert!(settings.run_scoped);
     assert!(servers.is_run_scoped(COMPUTER_USE_MCP_SERVER_NAME));
+    assert!(settings.stateful);
 }

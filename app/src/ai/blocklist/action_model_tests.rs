@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::action_result::AIAgentActionResultType;
+use ai_types::TaskId;
+
 use super::*;
-use crate::ai::agent::AIAgentActionResultType;
-use crate::ai::agent::task::TaskId;
 
 fn make_action_result(id: &str) -> Arc<AIAgentActionResult> {
     Arc::new(AIAgentActionResult {
@@ -102,17 +103,16 @@ fn finished_results_stay_in_original_action_order() {
 }
 
 mod hooks {
-    use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
-    use ai::agent::action_result::RequestCommandOutputResult;
+    use ai::agent::action::{
+        AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
+    };
+    use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
     use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
     use ai::hooks::{DeclaredBinding, HookBoundary, HookPayload};
+    use ai_types::{AIAgentActionId, TaskId};
     use warpui::App;
 
-    use crate::ai::agent::task::TaskId;
-    use crate::ai::agent::{
-        AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-        CancellationReason,
-    };
+    use crate::ai::agent::{AIAgentAction, CancellationReason};
     use crate::ai::blocklist::hooks::pre_tool::{PreToolHookState, cached_state};
     use crate::ai::blocklist::hooks::test_utils::{
         HookTestApp, action_model, hook_test_app, let_background_work_settle, settle, shell_action,

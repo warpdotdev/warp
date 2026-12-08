@@ -5,8 +5,8 @@ use serde_json::json;
 use warp_cli::GlobalOptions;
 use warp_cli::agent::OutputFormat;
 use warp_cli::federate::{FederateCommand, IssueGcpTokenArgs, IssueTokenArgs};
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, SingletonEntity as _};
 

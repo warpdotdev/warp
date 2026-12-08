@@ -2,11 +2,10 @@
 
 use std::io::Write as _;
 
+use cloud_object_models::AgentConfigSnapshot;
 use serde_json::json;
 use warp_cli::mcp::MCPSpec;
-use warp_core::features::FeatureFlag;
-
-use crate::ai::ambient_agents::AgentConfigSnapshot;
+use warp_features::FeatureFlag;
 
 fn write_temp(suffix: &str, contents: &str) -> tempfile::NamedTempFile {
     let mut file = tempfile::Builder::new().suffix(suffix).tempfile().unwrap();

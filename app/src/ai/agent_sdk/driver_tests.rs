@@ -6,11 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai::agent::action_result::{AIAgentActionResultType, UploadArtifactResult};
 use ai::hooks::test_util::{LatencyRunner, ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{HookBoundary, HookRegistry};
-use ai::skills::{SkillReference, SkillScope};
+use ai::llm_id::LLMId;
+use ai::skills::{SkillDescriptor, SkillReference, SkillScope};
+use ai_types::{AIConversationId, AmbientAgentTaskId, TaskId};
 use chrono::Local;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{CodeForge, GithubRepo, SourceRepo};
 use command::blocking::Command as ProcessCommand;
 use futures::channel::oneshot;
 use futures::executor::block_on;
@@ -47,18 +50,16 @@ use super::{
     idle_window_for_cli_session_status, idle_window_for_terminal_status,
     setup_failure_status_update, terminal_status_log_outcome,
 };
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
-use crate::ai::agent::task::TaskId;
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, ArtifactCreatedData, CancellationReason, MessageId, RenderableAIError,
-    UploadArtifactResult,
+    AIAgentActionResult, AIAgentAttachment, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
+    ArtifactCreatedData, CancellationReason, MessageId, RenderableAIError,
 };
 use crate::ai::agent_sdk::driver::environment::PrepareEnvironmentError;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
+use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
 use crate::ai::blocklist::hooks::{HookRuntime, RunSurface};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -69,9 +70,7 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel,
     QueuedQueryOrigin, RequestInput, ResponseStream, ResponseStreamId,
 };
-use crate::ai::cloud_environments::{GithubRepo, SourceRepo};
-use crate::ai::llms::LLMId;
-use crate::ai::skills::{SkillDescriptor, SkillManager};
+use crate::ai::skills::SkillManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{
@@ -80,7 +79,6 @@ use crate::terminal::cli_agent_sessions::{
 use crate::test_util::assert_eventually;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 use crate::workspace::view::tests::initialize_app as initialize_workspace_test_app;
-
 // ── IdleTimeoutSender tests ──────────────────────────────────────────────────────
 
 #[test]
@@ -135,6 +133,128 @@ fn delayed_shared_session_report_preserves_occurrence_time() {
         });
         assert_eventually!(request.matched(), "session report was not delivered");
         request.assert();
+    });
+}
+
+#[test]
+fn harness_setup_reports_in_progress_for_a_harness_driving_the_native_conversation() {
+    App::test((), |mut app| async move {
+        let in_progress = {
+            let mut server = ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {"input": {
+                        "taskId": HOOK_TASK_ID,
+                        "taskState": "IN_PROGRESS",
+                    }}
+                })))
+                .with_body(
+                    json!({"data": {"updateAgentTask": {
+                        "__typename": "UpdateAgentTaskOutput",
+                        "responseContext": {"serverVersion": null}
+                    }}})
+                    .to_string(),
+                )
+                .expect(1)
+                .create()
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let temp = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal, ctx);
+            let mut driver =
+                AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx);
+            driver.task_id = Some(HOOK_TASK_ID.parse().unwrap());
+            driver
+        });
+        let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
+        let setup_events = app.read(|ctx| {
+            SetupClientEventReporter::noop(
+                ServerApiProvider::as_ref(ctx).get(),
+                ctx.background_executor().clone(),
+            )
+        });
+        let HarnessKind::ThirdParty(harness) =
+            harness_kind(Harness::Codex, HarnessTransport::Acp).unwrap()
+        else {
+            panic!("expected a third-party harness");
+        };
+
+        let _harness_exit_rx =
+            AgentDriver::setup_harness(harness.as_ref(), &foreground, &setup_events)
+                .await
+                .expect("harness setup should succeed");
+
+        in_progress.assert();
+    });
+}
+
+#[test]
+fn in_progress_report_is_retried_after_a_request_timeout() {
+    App::test((), |mut app| async move {
+        let (timed_out, accepted) = {
+            let mut server = ChannelState::mock_server();
+            let timed_out = server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .with_status(408)
+                .expect(1)
+                .create();
+            let accepted = server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {"input": {
+                        "taskId": HOOK_TASK_ID,
+                        "taskState": "IN_PROGRESS",
+                    }}
+                })))
+                .with_body(
+                    json!({"data": {"updateAgentTask": {
+                        "__typename": "UpdateAgentTaskOutput",
+                        "responseContext": {"serverVersion": null}
+                    }}})
+                    .to_string(),
+                )
+                .expect(1)
+                .create();
+            (timed_out, accepted)
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let ai_client = app.read(|ctx| ServerApiProvider::as_ref(ctx).get_ai_client());
+
+        let result =
+            super::report_task_in_progress(HOOK_TASK_ID.parse().unwrap(), &ai_client).await;
+
+        assert!(result.is_ok(), "{result:?}");
+        timed_out.assert();
+        accepted.assert();
+    });
+}
+
+#[test]
+fn in_progress_report_is_not_retried_after_a_permanent_failure() {
+    App::test((), |mut app| async move {
+        let rejected = {
+            let mut server = ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2?op=UpdateAgentTask")
+                .with_status(400)
+                .expect(1)
+                .create()
+        };
+        initialize_app_for_terminal_view(&mut app);
+        let ai_client = app.read(|ctx| ServerApiProvider::as_ref(ctx).get_ai_client());
+
+        let result =
+            super::report_task_in_progress(HOOK_TASK_ID.parse().unwrap(), &ai_client).await;
+
+        assert!(
+            result.is_err(),
+            "a rejected report should surface its error"
+        );
+        rejected.assert();
     });
 }
 
@@ -1638,6 +1758,27 @@ fn docker_registry_secret_never_injected_as_env_var() {
     }
 }
 
+#[test]
+fn unregister_streamer_consumer_tolerates_closed_terminal_window() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let window_id = terminal_view.read(&app, |_, ctx| terminal_view.window_id(ctx));
+        let temp = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal_view, ctx);
+            AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx)
+        });
+
+        app.update(|ctx| ctx.simulate_window_closed(window_id));
+
+        driver.update(&mut app, |driver, ctx| {
+            driver.unregister_streamer_consumer(ctx);
+        });
+    });
+}
+
 // ── Skill-loading integration test ───────────────────────────────────────────
 
 /// Verifies that `load_environment_skills` loads every skill from an env repo
@@ -1791,8 +1932,7 @@ fn overlap_repo_in_env_and_global_scopes_repo_skills_and_keeps_selection() {
 
 fn load_overlap_repo_as_env_and_global(cwd_scoped: bool) {
     App::test((), |mut app| async move {
-        let _flag =
-            warp_core::features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
+        let _flag = warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(cwd_scoped);
         initialize_app_for_terminal_view(&mut app);
 
         let temp = TempDir::new().unwrap();
@@ -1932,7 +2072,7 @@ fn write_flat_skill(skills_dir: &Path, name: &str) {
 #[test]
 fn factory_reference_folders_remain_home_skills_across_cwd_changes() {
     App::test((), |mut app| async move {
-        let _flag = warp_core::features::FeatureFlag::CwdScopedCloudSkills.override_enabled(true);
+        let _flag = warp_features::FeatureFlag::CwdScopedCloudSkills.override_enabled(true);
         initialize_app_for_terminal_view(&mut app);
         let temp = TempDir::new().unwrap();
         let working_dir = dunce::canonicalize(temp.path()).unwrap();
@@ -2266,6 +2406,7 @@ fn worker_hook_source(dir: &Path) -> hooks::ConfiguredHookSource {
         },
         kind: ai::hooks::HookSourceKind::FactoryAgent,
         policy: ai::hooks::HookSourcePolicy::default(),
+        allow_deferred: false,
     }
 }
 
@@ -2931,7 +3072,7 @@ fn conversation_with_in_progress_mock_stream(
     terminal_id: warpui::EntityId,
     ai_controller: &warpui::ModelHandle<crate::ai::blocklist::BlocklistAIController>,
 ) -> (
-    crate::ai::agent::conversation::AIConversationId,
+    ai_types::AIConversationId,
     warpui::ModelHandle<ResponseStream>,
 ) {
     let stream_id = ResponseStreamId::new_for_test();
@@ -3007,10 +3148,7 @@ fn complete_mock_stream_successfully(app: &mut App, stream: &warpui::ModelHandle
 
 /// Enqueues a single buffered child message for `conversation_id`, as if a child
 /// agent's report had just arrived over the orchestration SSE stream.
-fn enqueue_buffered_child_message(
-    app: &mut App,
-    conversation_id: crate::ai::agent::conversation::AIConversationId,
-) {
+fn enqueue_buffered_child_message(app: &mut App, conversation_id: ai_types::AIConversationId) {
     OrchestrationEventService::handle(app).update(app, |service, ctx| {
         service.enqueue_event_batch(
             conversation_id,
@@ -3908,7 +4046,7 @@ fn driver_wired_for_resumed_conversation(
     app: &mut App,
     terminal_view: warpui::ViewHandle<crate::terminal::TerminalView>,
     idle_on_complete: Option<Duration>,
-    resumed_conversation_id: crate::ai::agent::conversation::AIConversationId,
+    resumed_conversation_id: ai_types::AIConversationId,
 ) -> warpui::ModelHandle<AgentDriver> {
     let temp = TempDir::new().unwrap();
     let driver_handle = app.add_model(|ctx| {
@@ -4131,7 +4269,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
         );
         return;
     }
-    let _factory_mcp = warp_core::features::FeatureFlag::FactoryMcp.override_enabled(false);
+    let _factory_mcp = warp_features::FeatureFlag::FactoryMcp.override_enabled(false);
     for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
         for use_factory_repositories in [true, false] {
             for (harness, skill_parent) in [
@@ -4140,7 +4278,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                 (Harness::Gemini, ".gemini"),
             ] {
                 App::test((), |mut app| async move {
-                    let _capability = warp_core::features::FeatureFlag::FactoryDeferredRepositories
+                    let _capability = warp_features::FeatureFlag::FactoryDeferredRepositories
                         .override_enabled(!use_factory_repositories);
                     let should_activate = use_factory_repositories;
                     initialize_workspace_test_app(&mut app);
@@ -4327,6 +4465,7 @@ fn deferred_execution_policy_reaches_every_launch_and_legacy_clears_inheritance(
                             "42".into(),
                             root.path().to_owned(),
                             capability,
+                            &[],
                         )
                         .unwrap();
                 }

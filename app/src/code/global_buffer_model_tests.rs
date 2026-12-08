@@ -1,5 +1,5 @@
+use ::remote_server::proto::TextEdit;
 use lsp::LspManagerModel;
-use remote_server::proto::TextEdit;
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
@@ -48,7 +48,7 @@ impl GlobalBufferModel {
         &mut self,
         file_id: warp_util::file::FileId,
         expected_server_version: u64,
-        edits: Vec<remote_server::proto::TextEdit>,
+        edits: Vec<::remote_server::proto::TextEdit>,
         client_version: ContentVersion,
     ) {
         let Some(state) = self.buffers.get_mut(&file_id) else {

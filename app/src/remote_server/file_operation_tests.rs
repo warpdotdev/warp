@@ -3,14 +3,14 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use ::remote_server::manager::RemoteServerManager;
+use ::remote_server::proto::{
+    ClientMessage, DeleteFile, RenameFile, ServerMessage, host_scoped_request,
+};
+use ::remote_server::protocol::RequestId;
 use ai::project_context::model::ProjectContextModel;
 use lsp::LspManagerModel;
 use prost::Message;
-use remote_server::manager::RemoteServerManager;
-use remote_server::proto::{
-    ClientMessage, DeleteFile, RenameFile, ServerMessage, host_scoped_request,
-};
-use remote_server::protocol::RequestId;
 use warp_files::FileModel;
 use warpui::{App, ModelHandle};
 

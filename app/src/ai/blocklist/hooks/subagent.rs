@@ -9,14 +9,13 @@ use ai::hooks::{
     DispatchOutcome, HookBoundary, HookNotice, HookNoticeKind, HookPermissionPolicy,
     PermissionDecision, PermissionFloors, RunFacts, SubagentLaunch, WarpPermissionResult,
 };
+use ai_types::{AIAgentActionId, AIConversationId};
 use futures::FutureExt;
 use futures::future::{BoxFuture, join_all};
 use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_subagent_start};
 use super::{HookRuntime, report_denial};
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// Reason a child is kept back with when a hook asked for a confirmation nobody can give.
@@ -52,16 +51,13 @@ pub(crate) fn begin(
     action_id: &AIAgentActionId,
     conversation_id: AIConversationId,
     active_session: &ModelHandle<ActiveSession>,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
 ) -> Option<PendingChildren> {
-    if !HookRuntime::is_active(ctx) {
-        return None;
-    }
-    let runtime = HookRuntime::as_ref(ctx);
-    let snapshot = runtime.snapshot(ctx);
+    let snapshot = HookRuntime::active_snapshot(ctx)?;
     if !snapshot.has_bindings_for(HookBoundary::SubagentStart) {
         return None;
     }
+    let runtime = HookRuntime::as_ref(ctx);
     let site = EnvelopeSite::new(conversation_id, active_session);
     let is_headless = runtime.is_headless(ctx);
     let dispatcher = runtime.dispatcher();

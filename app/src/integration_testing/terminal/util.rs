@@ -10,10 +10,9 @@ use regex::Regex;
 use warp_core::command::ExitCode;
 #[cfg(windows)]
 use warp_core::paths::base_config_dir;
-
-use crate::terminal::local_tty::shell::{DirectShellStarter, ShellStarter, ShellStarterSource};
-use crate::terminal::shell;
-use crate::terminal::shell::ShellType;
+use warp_terminal::local_tty::shell::{DirectShellStarter, ShellStarter, ShellStarterSource};
+use warp_terminal::shell;
+use warp_terminal::shell::ShellType;
 
 /// Returns the shell starter along with the version of the shell about to be run.
 pub fn current_shell_starter_and_version() -> (DirectShellStarter, String) {

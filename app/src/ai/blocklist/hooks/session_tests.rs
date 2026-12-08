@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{DeclaredBinding, HookBoundary, HookPayload, HookRegistry};
+use ai::llm_id::LLMId;
 use chrono::Local;
 use instant::Instant;
 use warpui::{App, SingletonEntity};
@@ -15,8 +16,6 @@ use crate::ai::blocklist::hooks::test_utils::{
     let_background_work_settle, settle,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, RequestInput, ResponseStreamId};
-use crate::ai::llms::LLMId;
-
 fn session_binding() -> DeclaredBinding {
     test_binding(
         test_source_id("session"),

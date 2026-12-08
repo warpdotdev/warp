@@ -11,9 +11,9 @@
 //! only drive `Updated` events so observers re-render when auth or workspace
 //! metadata changes.
 
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 

@@ -6,7 +6,7 @@
 
 use anyhow::Result;
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features;
+use warp_features::{FeatureFlag, PREVIEW_FLAGS};
 
 fn main() -> Result<()> {
     ChannelState::set(
@@ -14,8 +14,8 @@ fn main() -> Result<()> {
             Channel::Preview,
             warp_channel_config::load_config!("preview"),
         )
-        .with_additional_features(features::PREVIEW_FLAGS)
-        .with_additional_features(&[features::FeatureFlag::ForceLogin]),
+        .with_additional_features(PREVIEW_FLAGS)
+        .with_additional_features(&[FeatureFlag::ForceLogin]),
     );
 
     warp_tui::run()

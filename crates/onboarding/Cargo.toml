@@ -12,7 +12,7 @@ path = "src/bin/main.rs"
 required-features = ["bin"]
 
 [features]
-bin = ["warpui_core/log_named_telemetry_events"]
+bin = ["dep:warpui", "dep:warp_logging", "warpui_core/log_named_telemetry_events"]
 
 [dependencies]
 ai.workspace = true
@@ -29,11 +29,14 @@ serde_json.workspace = true
 strum.workspace = true
 strum_macros.workspace = true
 uuid.workspace = true
+warp_features.workspace = true
 warp_core = { workspace = true }
 warp_errors.workspace = true
-warpui.workspace = true
+warpui = { workspace = true, optional = true }
 warpui_core.workspace = true
-warp_logging.workspace = true
+warp_logging = { workspace = true, optional = true }
 
 [dev-dependencies]
 warp_core = { workspace = true, features = ["test-util"] }
+warp_logging.workspace = true
+warpui.workspace = true

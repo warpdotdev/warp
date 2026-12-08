@@ -2938,16 +2938,20 @@ type PopulateMerkleTreeCacheOutput implements Response {
 union PopulateMerkleTreeCacheResult = PopulateMerkleTreeCacheOutput | UserFacingError
 
 input PrewarmedSandboxConfigInput {
+  standbyCredentialRenewalContractVersion: Int
   githubCredentialContractVersion: Int
   runnerPreparationContractVersion: Int
   sandboxId: ID!
   supportsAgentHooks: Boolean
+  supportsDeferredAgentHooks: Boolean
   supportsDeferredRepositories: Boolean
 }
 
 union PrewarmedSandboxConfigResult = PrewarmedSandboxConfiguration | UserFacingError
 
 type PrewarmedSandboxConfiguration {
+  standbyCredentialRenewalContractVersion: Int!
+  standbyAssignmentMarginSeconds: Int!
   preparationKind: String!
   runnerPreparationContractVersion: Int
   environmentVariables: [PrewarmedSandboxVariable!]!
@@ -4032,7 +4036,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -5417,6 +5421,7 @@ type InferenceProviderClientConfigs {
 
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
+  sessionLifecycleEvents: Boolean!
   taskId: ID!
   executionId: ID!
   conversationId: ID
@@ -5499,6 +5504,7 @@ type AgentHookSource {
   level: AgentHookLevel!
   strict: Boolean!
   onAsk: AgentHookOnAsk!
+  allowDeferred: Boolean!
 }
 
 enum CodeForge {

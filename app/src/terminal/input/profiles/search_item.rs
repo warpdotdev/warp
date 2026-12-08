@@ -1,7 +1,10 @@
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{ConstrainedBox, Container, Flex, Highlight, ParentElement as _, Text};
 use warpui::fonts::{Properties, Style, Weight};
 use warpui::prelude::CrossAxisAlignment;
@@ -9,8 +12,6 @@ use warpui::text_layout::ClipConfig;
 use warpui::{AppContext, Element, SingletonEntity as _};
 
 use crate::ai::execution_profiles::ExecutionProfileId;
-use crate::appearance::Appearance;
-use crate::search::{ItemHighlightState, SearchItem};
 use crate::terminal::input::inline_menu::styles as inline_styles;
 use crate::terminal::input::profiles::data_source::SelectProfileMenuItem;
 

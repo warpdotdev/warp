@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use warp_errors::report_error;
 use warp_graphql::ai::AgentTaskState;
@@ -17,8 +18,7 @@ use crate::ai::agent::api::convert_conversation::{
     RestorationMode, convert_conversation_data_to_ai_conversation,
 };
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    LocalChildRestorationStatus,
+    AIAgentHarness, AIConversation, ConversationStatus, LocalChildRestorationStatus,
 };
 use crate::server::retry_strategies::{
     MAX_ATTEMPTS, is_transient_graphql_or_http_error, with_bounded_retry_using,

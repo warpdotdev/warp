@@ -3,25 +3,24 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use regex::Regex;
+use secret_redaction::RegexDisplayInfo;
 use serde::{Deserialize, Serialize};
 use settings::macros::{define_settings_group, maybe_define_setting, register_settings_events};
 use settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
-use warp_core::features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::update_user_settings::UpdateUserSettingsInput;
-pub use warp_terminal::model::secrets::RegexDisplayInfo;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+#[cfg(any(test, feature = "test-util"))]
+use warp_server_client::auth::MockAuthClient;
+use warp_server_client::auth::{AuthClient, SyncedUserSettings};
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, UpdateModel};
 
 use super::cloud_preferences_syncer::CloudPreferencesSyncer;
 use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
-use crate::auth::AuthStateProvider;
-use crate::auth::auth_state::AuthState;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
-#[cfg(any(test, feature = "test-util"))]
-use crate::server::server_api::auth::MockAuthClient;
-use crate::server::server_api::auth::{AuthClient, SyncedUserSettings};
 use crate::terminal::safe_mode_settings::SafeModeSettings;
 use crate::workspaces::workspace::EnterpriseSecretRegex;
 
@@ -616,7 +615,7 @@ impl PrivacySettings {
         let num_existing_regexes = new_user_secret_regex_list.len();
 
         // Add all the default regexes if they don't already exist
-        for default_regex in crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES {
+        for default_regex in secret_redaction::regexes::DEFAULT_REGEXES_WITH_NAMES {
             match Regex::new(default_regex.pattern) {
                 Ok(regex) => {
                     let custom_regex = CustomSecretRegex {

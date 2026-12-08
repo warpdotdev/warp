@@ -1,6 +1,10 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
+use ai::llm_id::LLMId;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use chrono::Local;
 use warp_multi_agent_api::request::input::tool_call_result::Result as ToolCallResult;
 use warp_multi_agent_api::response_event::StreamInit;
@@ -8,15 +12,11 @@ use warp_multi_agent_api::run_shell_command_result::Result as RunShellCommandRes
 use warpui::integration::TestStep;
 use warpui::{App, AppContext, SingletonEntity, WindowId, async_assert};
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentExchange,
-    AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType,
-    AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, RequestCommandOutputResult, Shared,
+    AIAgentAction, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
 };
 use crate::ai::blocklist::{BlocklistAIHistoryModel, ResponseStreamId};
-use crate::ai::llms::LLMId;
 use crate::integration_testing::step::new_step_with_default_assertions;
 use crate::integration_testing::terminal::assert_active_block_received_precmd;
 use crate::integration_testing::view_getters::{single_terminal_view_for_tab, workspace_view};

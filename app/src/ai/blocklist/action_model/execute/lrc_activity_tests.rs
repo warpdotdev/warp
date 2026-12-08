@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use instant::Instant;
+use warp_terminal::model::BlockId;
 
 use super::sampler::aggregate_state;
 use super::{BlockActivity, LrcActivityMonitor, LrcProcessState, PidSample, ProcessSample};
-use crate::terminal::model::block::BlockId;
 
 /// A process tree sample from `(pid, cpu_ms)` pairs.
 fn process_sample(pids: &[(u32, u64)]) -> ProcessSample {

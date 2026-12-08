@@ -8,15 +8,14 @@ use std::sync::Arc;
 
 #[cfg(feature = "local_tty")]
 use settings::Setting as _;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
+#[cfg(feature = "local_tty")]
+use warp_util::path::file_exists_and_is_executable;
 #[cfg(feature = "local_tty")]
 use warpui::{AppContext, ModelContext};
 use warpui::{Entity, SingletonEntity};
 
-use super::ShellLaunchData;
 use super::session_settings::{NewSessionShell, StartupShell};
-use super::shell::ShellType;
-#[cfg(feature = "local_tty")]
-use crate::util::path::file_exists_and_is_executable;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct LocalConfig {
@@ -26,7 +25,7 @@ struct LocalConfig {
 }
 
 #[cfg(feature = "local_tty")]
-impl crate::terminal::local_tty::shell::AvailableShell for AvailableShell {
+impl warp_terminal::local_tty::shell::AvailableShell for AvailableShell {
     fn get_valid_shell_path_and_type(&self) -> Option<ShellLaunchData> {
         AvailableShell::get_valid_shell_path_and_type(self)
     }
@@ -37,7 +36,7 @@ impl TryFrom<StartupShell> for LocalConfig {
 
     #[cfg(feature = "local_tty")]
     fn try_from(value: StartupShell) -> Result<Self, Self::Error> {
-        use crate::terminal::local_tty::shell::supported_shell_path_and_type;
+        use warp_terminal::local_tty::shell::supported_shell_path_and_type;
 
         let command = value.shell_command().ok_or(())?;
         let (path, shell_type) = supported_shell_path_and_type(command).ok_or(())?;
@@ -403,7 +402,7 @@ impl TryFrom<&str> for AvailableShell {
     type Error = ();
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        use crate::terminal::local_tty::shell::supported_shell_path_and_type;
+        use warp_terminal::local_tty::shell::supported_shell_path_and_type;
         let (path, shell_type) = supported_shell_path_and_type(value).ok_or(())?;
         let command = path
             .file_name()
@@ -609,7 +608,7 @@ impl AvailableShells {
         value: AvailableShell,
         ctx: &mut ModelContext<Self>,
     ) -> anyhow::Result<()> {
-        use warp_core::features::FeatureFlag;
+        use warp_features::FeatureFlag;
 
         use super::session_settings::SessionSettings;
         SessionSettings::handle(ctx).update(ctx, |settings, ctx| {
@@ -629,7 +628,7 @@ impl AvailableShells {
         paths_to_search: &[PathBuf],
         fallback_path: Option<&Path>,
     ) -> Vec<AvailableShell> {
-        use warp_core::features::FeatureFlag;
+        use warp_features::FeatureFlag;
 
         if !FeatureFlag::ShellSelector.is_enabled() {
             return vec![
@@ -727,7 +726,7 @@ impl AvailableShells {
     fn locate_msys2_executables() -> Vec<PathBuf> {
         use std::env;
 
-        use warp_core::features::FeatureFlag;
+        use warp_features::FeatureFlag;
 
         let mut paths = Vec::new();
 

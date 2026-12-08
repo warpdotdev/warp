@@ -42,7 +42,7 @@ pub(crate) use team_required::{
     toast_message as cloud_agent_team_required_toast_message,
 };
 pub use tips::{CloudModeTip, get_cloud_mode_tips};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::geometry::vector::Vector2F;
 use warpui::{AppContext, ModelHandle, ViewHandle, WindowId};
 

@@ -1,9 +1,8 @@
 use anyhow::Context as _;
+use cloud_object_models::TemplatableMCPServer;
 use serde_json::{Map, Value};
 use warp_cli::mcp::MCPSpec;
-use warp_core::features::FeatureFlag;
-
-use crate::ai::mcp::TemplatableMCPServer;
+use warp_features::FeatureFlag;
 
 /// Build the `mcp_servers` map to send to the public ambient-agent API.
 ///

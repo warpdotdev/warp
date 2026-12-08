@@ -1,7 +1,7 @@
+use ai_types::AmbientAgentTaskId;
 use session_sharing_protocol::common::ParticipantId;
 
 use super::{PendingCliHarnessPromptQueue, QueuedCliHarnessPrompt};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 
 fn fixed_task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440a00"

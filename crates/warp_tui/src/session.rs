@@ -8,6 +8,7 @@
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::PathBuf;
 
+use ::settings::Setting as _;
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use anyhow::{Context, Result, anyhow};
@@ -24,7 +25,6 @@ use warp::tui_export::{
 };
 use warp::{TuiLoginEvent, TuiLoginModel, TuiLoginPhase};
 use warp_core::channel::ChannelState;
-use warp_core::settings::Setting as _;
 use warp_core::telemetry::TelemetryEvent as _;
 use warp_errors::report_error;
 use warpui::SingletonEntity as _;

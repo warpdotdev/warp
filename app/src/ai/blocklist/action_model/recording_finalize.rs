@@ -3,17 +3,18 @@ use std::path::Path;
 use std::time::Duration;
 
 use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+use ai_types::AIConversationId;
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use futures::channel::oneshot;
+use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-pub(crate) use super::recording_controller::FinalizeReason;
 use super::recording_controller::{
     ActiveRecording, FinalizationClaim, FinalizedRecording, RecordingController,
     StopRecordingControllerError,
 };
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_sdk::artifact_upload::{FileArtifactUploadRequest, FileArtifactUploader};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
@@ -142,11 +143,17 @@ async fn finalize_recording(
     // blocked/thinking gaps) and burn the remapped overlay pills into the video
     // before upload. Best-effort: on any failure the original 1x capture is
     // uploaded unannotated (a no-cut video beats no video).
-    let prepared =
-        match computer_use::prepare_recording(&output, action_log.entries(), frame_rate).await {
-            Ok(prepared) => prepared,
-            Err(error) => return StopRecordingResult::Error(error.to_string()),
-        };
+    let prepared = match computer_use::prepare_recording(
+        &output,
+        action_log.entries(),
+        frame_rate,
+        FeatureFlag::VideoRecordingEndCard.is_enabled(),
+    )
+    .await
+    {
+        Ok(prepared) => prepared,
+        Err(error) => return StopRecordingResult::Error(error.to_string()),
+    };
 
     // Keep a handle on the finalized video path for thumbnail extraction and
     // cleanup before it is moved into the upload request; the thumbnail reads

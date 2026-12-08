@@ -3,13 +3,14 @@ use std::time::SystemTime;
 use ai::api_keys::{ApiKeyManager, ChatGPTConnection, ChatGPTConnectionStatus};
 use futures::FutureExt;
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::{
-    AISettings, AuthManager, AuthManagerEvent, AuthStateProvider, CloudPreferencesSyncer,
-    FEATURE_INTROS, FeatureIntroId, FreeAiRemovalModalDecision, OneTimeModalModel,
-    free_ai_removal_modal_decision, hoa_onboarding,
+    AISettings, AuthManager, AuthManagerEvent, CloudPreferencesSyncer, FEATURE_INTROS,
+    FeatureIntroId, FreeAiRemovalModalDecision, OneTimeModalModel, free_ai_removal_modal_decision,
+    hoa_onboarding,
 };
 use crate::test_util::terminal::{
     add_window_with_id_and_terminal, add_window_with_terminal, initialize_app_for_terminal_view,

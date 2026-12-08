@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
+use warp_terminal::shell::ShellLaunchData;
 use warpui::{AppContext, SingletonEntity, ViewContext, WindowId};
 
 use super::Workspace;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::available_shells::AvailableShell;
 #[cfg(feature = "local_tty")]
 use crate::terminal::available_shells::AvailableShells;

@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ::remote_server::setup::RemotePlatform;
 use anyhow::Context as _;
 use futures::{AsyncWriteExt as _, TryStreamExt as _};
 use http_client::StatusCode;
-use remote_server::setup::RemotePlatform;
 use remote_server::transport::Error;
 
 const REMOTE_SERVER_TARBALL_CACHE_FILE_NAME: &str = "oz.tar.gz";
@@ -36,8 +36,8 @@ pub(super) async fn install(socket_path: &Path) -> Result<(), Error> {
     let client_tarball_path = cached_remote_server_tarball(&platform)
         .await
         .map_err(Error::Other)?;
-    let timeout = remote_server::setup::SCP_INSTALL_TIMEOUT;
-    let install_dir = remote_server::setup::remote_server_dir();
+    let timeout = ::remote_server::setup::SCP_INSTALL_TIMEOUT;
+    let install_dir = ::remote_server::setup::remote_server_dir();
     let remote_tarball_name = format!("oz-upload-{}.tar.gz", uuid::Uuid::new_v4());
     let remote_tarball_path = format!("{install_dir}/{remote_tarball_name}");
 
@@ -47,7 +47,7 @@ pub(super) async fn install(socket_path: &Path) -> Result<(), Error> {
     let mkdir_output = remote_server::ssh::run_ssh_command(
         socket_path,
         &format!("mkdir -p {install_dir}"),
-        remote_server::setup::CHECK_TIMEOUT,
+        ::remote_server::setup::CHECK_TIMEOUT,
     )
     .await
     .map_err(Error::from)?;
@@ -71,7 +71,7 @@ pub(super) async fn install(socket_path: &Path) -> Result<(), Error> {
     .map_err(Error::Other)?;
 
     log::info!("Running extraction via install script with tarball at {remote_tarball_path}");
-    let script = remote_server::setup::install_script(Some(&remote_tarball_path));
+    let script = ::remote_server::setup::install_script(Some(&remote_tarball_path));
 
     let output = remote_server::ssh::run_ssh_script(socket_path, &script, timeout)
         .await
@@ -99,7 +99,7 @@ fn remote_server_tarball_cache_temp_dir() -> PathBuf {
 }
 
 fn current_remote_server_tarball_cache_version() -> &'static str {
-    remote_server::setup::remote_server_artifact_version()
+    ::remote_server::setup::remote_server_artifact_version()
 }
 
 fn remote_server_tarball_cache_path(platform: &RemotePlatform) -> PathBuf {
@@ -137,7 +137,7 @@ async fn cached_remote_server_tarball(platform: &RemotePlatform) -> anyhow::Resu
         let _ = async_fs::remove_file(&cache_path).await;
     }
 
-    let url = remote_server::setup::download_tarball_url(platform);
+    let url = ::remote_server::setup::download_tarball_url(platform);
     log::info!(
         "Downloading remote-server tarball from {url} into cache at {}",
         cache_path.display()

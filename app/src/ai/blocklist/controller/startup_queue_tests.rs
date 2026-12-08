@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use async_channel::unbounded;
 use chrono::Utc;
 use futures::executor::block_on;
@@ -12,24 +14,20 @@ use warp_multi_agent_api::request::input::UserQuery as ApiUserQuery;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warp_multi_agent_api::user_query_origin::Variant as UserQueryOriginVariant;
 use warp_multi_agent_api::{AgentType, ResponseEvent, UserQueryOrigin, response_event};
+use warp_terminal::model::BlockId;
 use warpui::{App, ModelContext};
 
 use super::*;
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentActionResultType, AIAgentContext, AIAgentInput,
-    CancellationReason, RequestCommandOutputResult,
-};
+use crate::ai::agent::{AIAgentActionResult, AIAgentContext, AIAgentInput, CancellationReason};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::block::FinishReason;
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
 };
 use crate::ai::blocklist::{BlocklistAIControllerEvent, QueuedQueryOrigin};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::view::Event as TerminalEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 fn start_injection_command(

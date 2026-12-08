@@ -7,14 +7,14 @@ use parking_lot::Mutex;
 use settings::Setting as _;
 use tempfile::tempdir;
 use url::Url;
+use warp_terminal::shell::ShellType;
+use warp_util::file_type::is_markdown_file;
 use warp_util::path::LineAndColumnArg;
 use warpui::{App, ModelHandle, SingletonEntity, WindowId};
 
 use super::{LinkTarget, NotebookLinks, ResolveError, SessionSource};
-use crate::notebooks::file::is_markdown_file;
 use crate::notebooks::link::LinkEvent;
 use crate::terminal::model::session::Session;
-use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::util::file::external_editor::EditorSettings;
 use crate::util::openable_file_type::FileTarget;
@@ -54,7 +54,7 @@ fn local_file_location(path: impl Into<PathBuf>, line: usize, column: Option<usi
 lazy_static! {
     // ActiveSession holds a weak reference to the session, so we need this strong one to keep it
     // alive.
-    static ref TEST_SESSION: Arc<Session> = Arc::new(Session::test().with_shell_launch_data(crate::terminal::ShellLaunchData::Executable { executable_path: PathBuf::from("/bin/bash"), shell_type: ShellType::Bash }));
+    static ref TEST_SESSION: Arc<Session> = Arc::new(Session::test().with_shell_launch_data(warp_terminal::shell::ShellLaunchData::Executable { executable_path: PathBuf::from("/bin/bash"), shell_type: ShellType::Bash }));
 }
 
 /// Initialize the app and link resolver. For test purposes, we only care about the base
