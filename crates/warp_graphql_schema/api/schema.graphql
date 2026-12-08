@@ -4033,7 +4033,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -5418,6 +5418,7 @@ type InferenceProviderClientConfigs {
 
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
+  sessionLifecycleEvents: Boolean!
   taskId: ID!
   executionId: ID!
   conversationId: ID
