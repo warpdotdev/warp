@@ -5,9 +5,9 @@ use std::path::Path;
 use build_cache::metadata::write_cache_metadata;
 use cloud_object_models::{CodeForge, SourceRepo};
 use warp_isolation_platform::IsolationPlatformType;
+use warp_terminal::shell::ShellType;
 
 use super::{build_export_command, repository_cache_source, should_setup_cache};
-use crate::terminal::shell::ShellType;
 
 #[test]
 fn gate_matrix_requires_namespace_and_nonempty_root() {

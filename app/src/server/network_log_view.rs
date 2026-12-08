@@ -8,6 +8,9 @@
 //! so the user can pick up items captured since the pane was opened. The
 //! pane header also exposes a refresh icon that reloads the snapshot in
 //! place.
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_server_client::network_logging::NetworkLogModel;
@@ -20,7 +23,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::code::editor::scroll::{ScrollPosition, ScrollTrigger};
 use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView};
 use crate::editor::InteractionState;
@@ -28,7 +30,6 @@ use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view::{self, HeaderContent, StandardHeader, StandardHeaderOptions};
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent, PaneHeaderAction};
 use crate::ui_components::buttons::icon_button_with_color;
-use crate::ui_components::{blended_colors, icons};
 
 /// Header text for the network log pane.
 pub const NETWORK_LOG_HEADER_TEXT: &str = "Network log";
@@ -149,7 +150,7 @@ impl NetworkLogView {
             icons::Icon::Refresh,
             false, /* active */
             self.refresh_button_mouse_state.clone(),
-            blended_colors::text_sub(theme, theme.background()).into(),
+            internal_colors::text_sub(theme, theme.background()).into(),
         )
         .with_tooltip(move || {
             ui_builder

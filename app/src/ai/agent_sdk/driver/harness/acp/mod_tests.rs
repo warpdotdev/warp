@@ -9,6 +9,7 @@ use static_assertions::assert_not_impl_any;
 use tempfile::TempDir;
 use url::Url;
 use warp_cli::agent::HarnessTransport;
+use warp_terminal::shell::ShellType;
 use warpui::App;
 use warpui::r#async::FutureExt as _;
 
@@ -21,7 +22,6 @@ use crate::server::server_api::ServerApiProvider;
 use crate::terminal::History;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::SessionInfo;
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::Event;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 

@@ -6,23 +6,25 @@ use std::io;
 
 use instant::Instant;
 use pathfinder_color::ColorU;
+use regex_dfas::RegexDFAs;
 use warp_errors::report_error;
+use warp_terminal::SizeInfo;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
+    self, Attr, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
+};
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::grid_handler::{PerformResetGridChecks, RegexIter};
+use warp_terminal::model::grid::{Cursor, Dimensions as _, RespectDisplayedOutput};
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
+use warp_terminal::model::selection::ScrollDelta;
 use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
 use warpui::units::{IntoLines as _, Lines};
 
-use super::ansi::{self, Attr, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata};
 use super::block::{BlockGridPoint, BlockSize};
-use super::blockgrid::BlockGrid;
 use super::bootstrap::BootstrapStage;
-use super::find::RegexDFAs;
-use super::grid::grid_handler::{PerformResetGridChecks, RegexIter};
-use super::grid::{Cursor, Dimensions as _, RespectDisplayedOutput};
-use super::index::{Point, VisibleRow};
-use super::selection::ScrollDelta;
-use super::{ObfuscateSecrets, RespectObfuscatedSecrets};
-use crate::terminal::SizeInfo;
 use crate::terminal::event::Event;
-use crate::terminal::event_listener::ChannelEventListener;
 
 macro_rules! delegate {
     ($self:ident.$method:ident( $( $arg:expr_2021 ),* )) => {
@@ -819,7 +821,7 @@ impl HeaderGrid {
 // Utilities used in tests for HeaderGrid.
 #[cfg(test)]
 impl HeaderGrid {
-    pub fn command_cursor_flags(&self) -> &super::cell::Flags {
+    pub fn command_cursor_flags(&self) -> &warp_terminal::model::cell::Flags {
         self.prompt_and_command_grid
             .grid_storage()
             .cursor()

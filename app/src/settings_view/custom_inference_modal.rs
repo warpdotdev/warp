@@ -1,4 +1,6 @@
 use ::ai::api_keys::{CustomEndpoint, CustomEndpointSchema, validate_custom_endpoint_url};
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     Border, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
@@ -14,13 +16,11 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::{Appearance, AppearanceEvent};
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
 };
 use crate::modal::{Modal, ModalViewState};
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme};
 use crate::view_components::dropdown::DropdownEvent;
 use crate::view_components::{Dropdown, DropdownItem};
@@ -650,10 +650,8 @@ impl CustomEndpointModal {
             EditorEvent::Escape => {
                 self.cancel(ctx);
             }
-            EditorEvent::Edited(_) => {
-                if !self.validate_url_field(ctx) {
-                    ctx.notify();
-                }
+            EditorEvent::Edited(_) if !self.validate_url_field(ctx) => {
+                ctx.notify();
             }
             _ => {}
         }

@@ -1,4 +1,7 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{
     Align, Container, CrossAxisAlignment, Flex, MouseStateHandle, ParentElement, Shrinkable,
@@ -9,10 +12,7 @@ use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
 use super::render_block_banner;
-use crate::appearance::Appearance;
 use crate::terminal::view::{RememberForWarpification, TerminalAction};
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
 
 const CLOSE_BUTTON_DIAMETER: f32 = 20.0;
 const STANDARD_PADDING: f32 = 8.0;
@@ -160,7 +160,7 @@ fn render_yes_button(
                 height: Some(36.),
                 font_size: Some(appearance.ui_font_size() + 2.),
                 font_weight: Some(Weight::Bold),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -171,7 +171,7 @@ fn render_yes_button(
             })
             .with_hovered_styles(UiComponentStyles {
                 background: Some(appearance.theme().surface_3().into()),
-                border_color: Some(blended_colors::accent(appearance.theme()).into()),
+                border_color: Some(internal_colors::accent(appearance.theme()).into()),
                 ..Default::default()
             }),
     };

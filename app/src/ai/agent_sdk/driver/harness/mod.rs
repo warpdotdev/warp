@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
 use tempfile::{NamedTempFile, TempDir};
 use uuid::Uuid;
 use warp_cli::agent::{Harness, HarnessTransport};
@@ -19,6 +21,8 @@ use warp_cli::{
 };
 use warp_core::channel::ChannelState;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_util::path::resolve_executable;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use super::terminal::{CommandHandle, TerminalDriver};
@@ -31,16 +35,12 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::attachment_utils::DownloadedAttachment;
-use crate::ai::mcp::JSONMCPServer;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
-use crate::terminal::model::block::{BlockId, SerializedBlock};
-use crate::util::path::resolve_executable;
+use crate::terminal::model::block::SerializedBlock;
 
 pub(crate) mod acp;
 pub(crate) mod claude_code;
@@ -189,6 +189,9 @@ pub(crate) struct HarnessMcpSettings {
     /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
     /// runs pass it per invocation instead.
     pub(crate) run_scoped: bool,
+    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
+    /// servers on demand hold one connection to it for the whole run instead.
+    pub(crate) stateful: bool,
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.

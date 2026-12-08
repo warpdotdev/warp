@@ -41,6 +41,7 @@ use ai::hooks::{
     HookBindingId, HookBoundary, HookDiagnostic, HookEnvelope, HookMessenger, HookVerdict,
     MergedEffects, PromptProvenance, TurnStopStatus,
 };
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
@@ -49,7 +50,7 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_turn_stop};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
 };
@@ -228,16 +229,15 @@ fn pending_stop_for(
     conversation_id: AIConversationId,
     status: TurnStopStatus,
     active_session: &ModelHandle<ActiveSession>,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
 ) -> Option<PendingTurnStop> {
-    if !HookRuntime::is_active(ctx) || !owns_turn_lifecycle(conversation_id, ctx) {
+    let snapshot = HookRuntime::active_snapshot(ctx)?;
+    if !owns_turn_lifecycle(conversation_id, ctx)
+        || !snapshot.has_bindings_for(HookBoundary::TurnStop)
+    {
         return None;
     }
     let runtime = HookRuntime::as_ref(ctx);
-    let snapshot = runtime.snapshot(ctx);
-    if !snapshot.has_bindings_for(HookBoundary::TurnStop) {
-        return None;
-    }
     let continuation_count = runtime
         .turn_stops
         .chains

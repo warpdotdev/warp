@@ -8,10 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState};
 use futures::channel::oneshot;
 use futures::future::{self, Either};
-use futures::{StreamExt as _, stream};
+use futures::{FutureExt as _, StreamExt as _, stream};
 use handlebars::get_arguments;
 use instant::Instant;
 use itertools::Itertools as _;
@@ -24,10 +26,12 @@ use warp_cli::{
     WS_SERVER_URL_OVERRIDE_ENV,
 };
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_managed_mcp_client_config::CreateManagedMcpClientConfigOutput;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::AMBIENT_WORKLOAD_TOKEN_HEADER;
 use warpui::r#async::{FutureExt as _, TimeoutError};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, ModelSpawner, SingletonEntity};
@@ -37,17 +41,14 @@ use super::managed_mcp_refresh::{self, ManagedMcpLease, ManagedMcpRefresh};
 use super::{AgentDriver, AgentDriverError, git_credentials};
 use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::{BlocklistAIPermissions, video_recording_enabled};
 use crate::ai::mcp::file_based_manager::{FileBasedMCPManager, FileBasedMCPManagerEvent};
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, normalize_mcp_json, resolve_json};
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    JSONMCPServer, JSONTransportType, MCPServerState, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager, VariableType, VariableValue, builtin,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
+    builtin,
 };
-use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskStatusUpdate;
 use crate::server::server_api::managed_mcp::ManagedMcpClient;
@@ -125,6 +126,7 @@ fn log_unresolved_secret_refs(
 struct ResolvedMcpSpecs {
     local_uuids: Vec<Uuid>,
     ephemeral_installations: Vec<TemplatableMCPServerInstallation>,
+    unrefreshable_managed_credentials: Vec<String>,
     /// The expiring credentials among `ephemeral_installations`.
     leases: Vec<ManagedMcpLease>,
 }
@@ -137,6 +139,7 @@ enum ResolvedMcpSpec {
     ManagedInstallations {
         installations: Vec<TemplatableMCPServerInstallation>,
         leases: Vec<ManagedMcpLease>,
+        unrefreshable_credential: bool,
     },
     Skipped,
 }
@@ -148,9 +151,14 @@ impl ResolvedMcpSpec {
         warp_id: &str,
     ) -> Self {
         let leases = managed_mcp_refresh::leases_for_installations(config, &installations, warp_id);
+        let carries_credential =
+            config.authorization_header_value.is_some() || config.expires_at.is_some();
+        let unrefreshable_credential =
+            carries_credential && (leases.is_empty() || leases.len() != installations.len());
         Self::ManagedInstallations {
             installations,
             leases,
+            unrefreshable_credential,
         }
     }
 }
@@ -384,7 +392,16 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
         .cloned()
         .collect::<Vec<_>>();
     let resolved_mcp_specs =
-        resolve_mcp_specs(&mcp_specs, managed_mcp_client, task_id, foreground).await?;
+        resolve_mcp_specs(&mcp_specs, managed_mcp_client.clone(), task_id, foreground).await?;
+    if matches!(mode, McpStartupMode::Standby)
+        && !resolved_mcp_specs
+            .unrefreshable_managed_credentials
+            .is_empty()
+    {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Standby managed MCP credentials cannot be refreshed"
+        )));
+    }
     let mut existing_uuids = resolved_mcp_specs.local_uuids;
     let mut ephemeral_installations = resolved_mcp_specs.ephemeral_installations;
     if matches!(mode, McpStartupMode::Standby) {
@@ -404,9 +421,15 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
             .await?;
     }
     let leases = match mode {
-        McpStartupMode::Run => resolved_mcp_specs.leases,
-        // An assignment resolves its servers again, so standby credentials are never refreshed.
-        McpStartupMode::Standby => Vec::new(),
+        McpStartupMode::Run if !FeatureFlag::ManagedMcpCredentialRefresh.is_enabled() => Vec::new(),
+        McpStartupMode::Run | McpStartupMode::Standby => resolved_mcp_specs.leases,
+    };
+
+    #[cfg(not(target_family = "wasm"))]
+    let standby_registration = if matches!(mode, McpStartupMode::Standby) {
+        foreground.spawn(|me, _| me.standby_renewal.clone()).await?
+    } else {
+        None
     };
 
     attach_builtin_mcp_servers(
@@ -450,6 +473,37 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
 
     foreground
         .spawn(move |me, ctx| {
+            #[cfg(not(target_family = "wasm"))]
+            let result = start_mcp_servers_concurrently(
+                me,
+                existing_uuids,
+                ephemeral_installations,
+                leases,
+                profile_allowlist,
+                mode,
+                ctx,
+            );
+            #[cfg(not(target_family = "wasm"))]
+            {
+                if let Some(registration) = standby_registration
+                    && let Some(refresh) = me.managed_mcp_refresh.take()
+                    && let Err(error) = registration.register(
+                        refresh
+                            .run_standby(
+                                managed_mcp_client,
+                                registration.clone(),
+                                super::standby_renewal::Clock::default(),
+                            )
+                            .boxed(),
+                    )
+                {
+                    return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+                        error,
+                    ))));
+                }
+                Either::Left(result)
+            }
+            #[cfg(target_family = "wasm")]
             start_mcp_servers_concurrently(
                 me,
                 existing_uuids,
@@ -527,6 +581,18 @@ fn start_mcp_servers_concurrently(
         )
     }));
 
+    let lease_count = leases.len();
+    if matches!(mode, McpStartupMode::Standby)
+        && leases.iter().any(|lease| {
+            !ephemeral_installations
+                .iter()
+                .any(|installation| installation.uuid() == lease.installation_id)
+        })
+    {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential lost its installation"),
+        ))));
+    }
     let refresh = ManagedMcpRefresh::new(leases.into_iter().filter(|lease| {
         ephemeral_installations
             .iter()
@@ -536,6 +602,11 @@ fn start_mcp_servers_concurrently(
         .as_ref()
         .map(ManagedMcpRefresh::headers)
         .unwrap_or_default();
+    if matches!(mode, McpStartupMode::Standby) && refreshable_headers.len() != lease_count {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential cannot be refreshed"),
+        ))));
+    }
     me.managed_mcp_refresh = refresh;
 
     let wait = wait_for_mcp_servers_started(me, named_servers, ctx);
@@ -937,7 +1008,15 @@ impl AgentDriver {
                 ResolvedMcpSpec::ManagedInstallations {
                     installations,
                     leases,
+                    unrefreshable_credential,
                 } => {
+                    if unrefreshable_credential {
+                        resolved.unrefreshable_managed_credentials.extend(
+                            installations.iter().map(|installation| {
+                                installation.templatable_mcp_server().name.clone()
+                            }),
+                        );
+                    }
                     resolved.ephemeral_installations.extend(installations);
                     resolved.leases.extend(leases);
                 }
@@ -1564,20 +1643,44 @@ impl AgentDriver {
 /// only use it to decide whether to get the computer use MCP server.
 pub(crate) fn harness_takes_computer_use_config(harness: Harness) -> bool {
     harness == Harness::Oz
-        || (FeatureFlag::ComputerUseMcp.is_enabled()
-            && computer_use_model_family(harness).is_some())
+        || (FeatureFlag::ComputerUseMcp.is_enabled() && harness_hosts_computer_use_mcp(harness))
 }
 
-/// The model family whose conventions the computer use MCP server follows for `harness`, or `None`
-/// when `harness` can't be given the server.
-fn computer_use_model_family(harness: Harness) -> Option<&'static str> {
+/// Whether `harness` can be given the computer use MCP server for the length of one run.
+fn harness_hosts_computer_use_mcp(harness: Harness) -> bool {
+    match harness {
+        Harness::Claude | Harness::Codex | Harness::Pi => true,
+        // Gemini only reads MCP servers from settings files that outlive the run, which would
+        // leave it in control of the computer after the run ends.
+        Harness::Gemini => false,
+        Harness::Oz | Harness::OpenCode | Harness::Unknown => false,
+    }
+}
+
+/// The model family whose conventions the computer use MCP server follows for a run of `harness`
+/// on `model`, or `None` when `harness` can't be given the server.
+fn computer_use_model_family(
+    harness: Harness,
+    model: Option<&HarnessModelConfig>,
+) -> Option<&'static str> {
     match harness {
         Harness::Claude => Some("anthropic"),
         Harness::Codex => Some("openai"),
-        // Gemini only reads MCP servers from settings files that outlive the run, which would
-        // leave it in control of the computer after the run ends.
-        Harness::Gemini => None,
-        Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => None,
+        Harness::Pi => Some(pi_computer_use_model_family(model)),
+        Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+    }
+}
+
+/// Pi runs models from any provider, so the family follows the provider in the run's
+/// `provider/model` id. Anthropic is the fallback because its screenshot limits are the smaller
+/// ones: a model of an unrecognized family is never sent a larger image than either family takes.
+fn pi_computer_use_model_family(model: Option<&HarnessModelConfig>) -> &'static str {
+    let provider = model
+        .and_then(|model| model.model_id.split_once('/'))
+        .map(|(provider, _)| provider);
+    match provider {
+        Some("openai") => "openai",
+        Some(_) | None => "anthropic",
     }
 }
 
@@ -1593,9 +1696,10 @@ const COMPUTER_USE_MCP_ENV_VARS: &[&str] = &[
 ];
 
 /// Variables the computer use MCP server needs from the harness's environment: the Warp CLI that
-/// uploads recordings authenticates with the API key, proves it belongs to the run with the
-/// workload token on platforms that supply one through the environment, only reaches a server
-/// behind IAP as the run it finds in its environment, and honors the server URL overrides.
+/// uploads recordings and screenshots authenticates with the API key, proves it belongs to the
+/// run with the workload token on platforms that supply one through the environment, only reaches
+/// a server behind IAP as the run it finds in its environment, and honors the server URL
+/// overrides.
 const COMPUTER_USE_MCP_FORWARDED_ENV_VARS: &[&str] = &[
     "WARP_API_KEY",
     "WARP_WORKLOAD_TOKEN",
@@ -1626,8 +1730,10 @@ impl AgentDriver {
 
     /// Returns the computer use MCP server to give `harness`, or `None` when computer use isn't
     /// enabled for this run. This mirrors the gate Oz applies before offering its own computer use
-    /// tools, except that the run must allow computer use without asking: a third-party harness
-    /// can't surface Warp's approval prompt.
+    /// tools, with two exceptions. The run must allow computer use without asking: a third-party
+    /// harness can't surface Warp's approval prompt. And a team policy can't enable computer use
+    /// for a run that didn't select it: the run's selection is how the server says whether it set
+    /// this run up for computer use on a third-party harness.
     fn builtin_computer_use_mcp_for_run(
         &self,
         harness: Harness,
@@ -1645,12 +1751,11 @@ impl AgentDriver {
             .ai_controller()
             .as_ref(ctx)
             .team_context(ctx);
-        let permission = BlocklistAIPermissions::as_ref(ctx).get_computer_use_setting(
-            Some(terminal_view.id()),
+        if !BlocklistAIPermissions::as_ref(ctx).computer_use_allowed_without_asking(
+            terminal_view.id(),
             &scope,
             ctx,
-        );
-        if !permission.is_always_allow() {
+        ) {
             return None;
         }
         if !computer_use::is_supported_on_current_platform() {
@@ -1669,6 +1774,7 @@ impl AgentDriver {
         let env = computer_use_mcp_env(&self.resolved_env_vars, |name| std::env::var_os(name));
         computer_use_mcp_server(
             harness,
+            self.third_party_harness_model_config.as_ref(),
             cli_path,
             self.task_id.map(|task_id| task_id.to_string()),
             video_recording_enabled(),
@@ -1704,29 +1810,35 @@ fn attach_computer_use_mcp(servers: &mut ResolvedMCPServers, server: JSONMCPServ
                     // The server controls the computer, so it must not stay configured once the
                     // run that was allowed to use it ends.
                     run_scoped: true,
+                    // Held mouse buttons, the screenshot that coordinates and `report_screenshot`
+                    // refer to, and a recording in progress all live in the server process.
+                    stateful: true,
                 },
             );
         }
     }
 }
 
-/// Builds the stdio MCP server entry that serves computer use to `harness` from the CLI at
-/// `cli_path`, or `None` when `harness` can't be given the server. Screen recordings are attached
-/// to `run_id` when there is one, and saved locally otherwise.
+/// Builds the stdio MCP server entry that serves computer use to a run of `harness` on `model`
+/// from the CLI at `cli_path`, or `None` when `harness` can't be given the server. Screen
+/// recordings and reported screenshots are attached to `run_id` when there is one; otherwise
+/// recordings are saved locally and screenshots can't be reported.
 fn computer_use_mcp_server(
     harness: Harness,
+    model: Option<&HarnessModelConfig>,
     cli_path: String,
     run_id: Option<String>,
     recording_enabled: bool,
     env: HashMap<String, String>,
 ) -> Option<JSONMCPServer> {
-    let model_family = computer_use_model_family(harness)?;
+    let model_family = computer_use_model_family(harness, model)?;
     let mut args: Vec<String> = ["computer-use-mcp", "--model-family", model_family]
         .map(str::to_owned)
         .to_vec();
     if !recording_enabled {
         args.push("--no-recording".to_owned());
-    } else if let Some(run_id) = run_id {
+    }
+    if let Some(run_id) = run_id {
         args.extend(["--run-id".to_owned(), run_id]);
     }
     Some(JSONMCPServer {

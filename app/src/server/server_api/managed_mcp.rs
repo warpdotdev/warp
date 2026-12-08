@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use cynic::MutationBuilder;
 #[cfg(test)]
 use mockall::automock;
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfig, CreateManagedMcpClientConfigInput,
     CreateManagedMcpClientConfigOutput, CreateManagedMcpClientConfigResult,
@@ -13,7 +14,6 @@ use warp_graphql::mutations::create_managed_mcp_client_config::{
 };
 
 use super::ServerApi;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 
 /// The server's refusal to issue a managed MCP client config, which asking again cannot change.
 #[derive(Debug, thiserror::Error)]

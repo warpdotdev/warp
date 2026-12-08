@@ -7,7 +7,11 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
 use thiserror::Error;
 use validator::ValidateEmail;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::{safe_info, send_telemetry_from_ctx};
 use warp_errors::report_error;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Element, Fill,
@@ -26,14 +30,10 @@ use super::SettingsSection;
 use super::settings_page::{
     MatchData, PAGE_PADDING, PageType, SettingsPageMeta, SettingsPageViewHandle, SettingsWidget,
 };
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions};
 use crate::server::server_api::referral::{ReferralInfo, ReferralsClient};
 use crate::server::telemetry::TelemetryEvent;
-use crate::ui_components::blended_colors;
 use crate::view_components::ToastFlavor;
-use crate::{safe_info, send_telemetry_from_ctx};
 
 const HEADER_FONT_SIZE: f32 = 18.;
 const HEADER_MARGIN_BOTTOM: f32 = 32.;
@@ -776,7 +776,7 @@ impl ReferralsWidget {
                         12.,
                         appearance.ui_font_family(),
                         appearance.ui_font_family(),
-                        blended_colors::text_sub(
+                        internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ),
@@ -824,14 +824,14 @@ impl ReferralsWidget {
         let (icon_color, label_color, label_font_weight): (ColorU, ColorU, Option<Weight>) =
             match view.referral_claimed_count() {
                 Some(claimed_referrals) if claimed_referrals >= reward.required_referral_count => (
-                    blended_colors::accent(appearance.theme()).into(),
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                    internal_colors::accent(appearance.theme()).into(),
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background()),
                     Some(Weight::Bold),
                 ),
 
                 _ => (
-                    blended_colors::text_sub(appearance.theme(), appearance.theme().background()),
-                    blended_colors::text_sub(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_sub(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_sub(appearance.theme(), appearance.theme().background()),
                     None,
                 ),
             };
@@ -939,7 +939,7 @@ impl ReferralsWidget {
             .finish()
         } else {
             let gray: ColorU =
-                blended_colors::text_sub(appearance.theme(), appearance.theme().background());
+                internal_colors::text_sub(appearance.theme(), appearance.theme().background());
 
             Container::new(
                 ConstrainedBox::new(
@@ -976,12 +976,12 @@ impl ReferralsWidget {
         current_count: usize,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
-        let completed_color = blended_colors::accent(appearance.theme());
+        let completed_color = internal_colors::accent(appearance.theme());
 
         let dot_color = if current_count > lower_count {
             completed_color
         } else {
-            blended_colors::text_sub(appearance.theme(), appearance.theme().background()).into()
+            internal_colors::text_sub(appearance.theme(), appearance.theme().background()).into()
         };
 
         let line = ConstrainedBox::new(
@@ -1066,7 +1066,7 @@ impl ReferralsWidget {
                             .span(claimed_count_text)
                             .with_style(UiComponentStyles {
                                 font_size: Some(CLAIMED_REFERRALS_COUNT_FONT_SIZE),
-                                font_color: Some(blended_colors::text_sub(
+                                font_color: Some(internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().background(),
                                 )),
@@ -1085,7 +1085,7 @@ impl ReferralsWidget {
                             .wrappable_text(current_referrals_label.to_string(), true)
                             .with_style(UiComponentStyles {
                                 font_size: Some(CLAIMED_REFERRALS_LABEL_FONT_SIZE),
-                                font_color: Some(blended_colors::text_sub(
+                                font_color: Some(internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().background(),
                                 )),

@@ -147,7 +147,7 @@ fn can_resolve_cwd_to_native_path_accepts_windows_drive_path() {
 #[test]
 fn can_resolve_cwd_to_native_path_rejects_unix_encoded_path_on_windows() {
     let session_info =
-        SessionInfo::new_for_test().with_shell_type(crate::terminal::shell::ShellType::Bash);
+        SessionInfo::new_for_test().with_shell_type(warp_terminal::shell::ShellType::Bash);
     let session = Session::new(session_info, Arc::new(TestCommandExecutor::default()));
     assert!(!session.can_resolve_cwd_to_native_path("/E:/CLAUDE-BASE"));
 }

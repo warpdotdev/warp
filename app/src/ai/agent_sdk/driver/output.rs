@@ -5,19 +5,20 @@ pub mod text {
 
     const CANCELLED_MESSAGE: &str = "<cancelled>";
 
-    use ai::agent::action_result::{FetchConversationResult, ReadSkillResult, UseComputerResult};
-    use itertools::Itertools;
-
-    use crate::AIAgentActionResultType;
-    use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo,
-        ArtifactCreatedData, CallMCPToolResult, FileGlobResult, FileGlobV2Result, GrepResult,
-        ReadFilesResult, ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SuggestNewConversationResult, SuggestPromptResult, TodoOperation,
-        UploadArtifactResult, WebFetchStatus, WebSearchStatus,
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CallMCPToolResult, FetchConversationResult, FileGlobResult,
+        FileGlobV2Result, GrepResult, ReadFilesResult, ReadMCPResourceResult, ReadSkillResult,
+        RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseResult,
+        SuggestNewConversationResult, SuggestPromptResult, UploadArtifactResult, UseComputerResult,
         WriteToLongRunningShellCommandResult,
     };
+    use itertools::Itertools;
 
+    use crate::ai::agent::{
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData,
+        TodoOperation, WebFetchStatus, WebSearchStatus,
+    };
     /// Format an agent input as a human-readable string. For action results, it's assumed that
     /// the action is shown immediately before this result.
     ///
@@ -617,19 +618,21 @@ pub mod json {
     use std::io::{self, Write};
     use std::ops::Range;
 
+    use ai::agent::action::AIAgentActionType;
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CallMCPToolResult, FileContext, FileGlobResult, FileGlobV2Result,
+        GrepResult, ReadFilesFailedFile, ReadFilesResult, ReadMCPResourceResult,
+        RequestCommandOutputResult, RequestFileEditsResult, SearchCodebaseResult,
+        UploadArtifactResult, WriteToLongRunningShellCommandResult,
+    };
     use serde::Serialize;
+    use warp_util::local_or_remote_path::LocalOrRemotePath;
 
-    use crate::AIAgentActionResultType;
     use crate::ai::agent::comment::ReviewComment;
     use crate::ai::agent::{
-        AIAgentActionType, AIAgentInput, AIAgentOutput, AIAgentOutputMessage,
-        AIAgentOutputMessageType, AIAgentTodo, ArtifactCreatedData, CallMCPToolResult, FileContext,
-        FileGlobResult, FileGlobV2Result, GrepResult, ReadFilesFailedFile, ReadFilesResult,
-        ReadMCPResourceResult, RequestCommandOutputResult, RequestFileEditsResult,
-        SearchCodebaseResult, SubagentCall, TodoOperation, UploadArtifactResult,
-        WriteToLongRunningShellCommandResult,
+        AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTodo,
+        ArtifactCreatedData, SubagentCall, TodoOperation,
     };
-    use crate::code::buffer_location::LocalOrRemotePath;
 
     /// JSON representation of messages in an agent conversation. This is intentionally not 1:1 with our internal `AIAgent*` types - it's
     /// a stable interface for callers.
@@ -1019,7 +1022,7 @@ pub mod json {
                 },
                 AIAgentActionResultType::Grep(result) => match result {
                     GrepResult::Success { matched_files } => {
-                        use crate::ai::agent::GrepFileMatch;
+                        use ai::agent::action_result::GrepFileMatch;
                         let files: Vec<JsonFile> = matched_files
                             .iter()
                             .map(|m: &GrepFileMatch| JsonFile {

@@ -10,10 +10,11 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIConversationId,
-    BlockId, BlocklistAIActionModel, CancellationReason, RequestCommandOutputResult, TerminalModel,
+    AIActionStatus, AIAgentAction, AIAgentActionResultType, AIAgentActionType, BlockId,
+    BlocklistAIActionModel, CancellationReason, RequestCommandOutputResult, TerminalModel,
 };
 use warpui_core::r#async::Timer;
 use warpui_core::elements::MouseStateHandle;

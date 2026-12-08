@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use chrono::TimeDelta;
+use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 #[cfg(not(feature = "skip_login"))]
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
@@ -15,7 +16,6 @@ use super::environment_preparation::{FILE_ENV, MODE_ENV, PreparationPolicy};
 use super::*;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::ambient_agents::task::TaskAttachment;
-use crate::ai::cloud_environments::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::prewarmed_sandbox::PrewarmedSandboxControlEvent;
 use crate::terminal::model::blocks::BlockHeightItem;
@@ -262,6 +262,16 @@ fn codex_pty_assignment_applies_run_environment_and_model() {
         Harness::Codex,
         HarnessTransport::Pty,
         "pty",
+    );
+}
+
+#[test]
+fn pi_acp_assignment_applies_run_environment_and_model() {
+    assert_third_party_assignment(
+        warp_graphql::ai::AgentHarness::Pi,
+        Harness::Pi,
+        HarnessTransport::Acp,
+        "acp",
     );
 }
 
@@ -736,7 +746,8 @@ fn a_standby_loads_hooks_only_after_it_claims_a_task() {
             "path": hooks_dir.display().to_string(),
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]))
         .unwrap();
         let (mut options, ..) = app.update(|ctx| {

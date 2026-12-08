@@ -10,6 +10,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use ai::hooks::HookBoundary;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
@@ -19,9 +21,7 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_session_start};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::llms::LLMId;
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// The variables a conversation's `session.start` hooks set.
@@ -89,13 +89,8 @@ pub(crate) fn barrier(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) -> Option<BoxFuture<'static, SessionEnv>> {
-    if !HookRuntime::is_installed(ctx) {
-        return None;
-    }
+    let snapshot = HookRuntime::active_snapshot(ctx)?;
     let runtime = HookRuntime::handle(ctx);
-    if !HookRuntime::is_active(ctx) {
-        return None;
-    }
     match runtime
         .as_ref(ctx)
         .session_starts
@@ -123,7 +118,6 @@ pub(crate) fn barrier(
         mark_done(ctx);
         return None;
     }
-    let snapshot = runtime.as_ref(ctx).snapshot(ctx);
     if !snapshot.has_bindings_for(HookBoundary::SessionStart) {
         mark_done(ctx);
         return None;

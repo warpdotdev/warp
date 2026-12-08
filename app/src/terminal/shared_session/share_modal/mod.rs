@@ -4,6 +4,7 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use style::{DENIED_MODAL_WIDTH, MODAL_HEIGHT, MODAL_WIDTH};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::keymap::FixedBinding;
 use warpui::presenter::ChildView;
 use warpui::ui_components::components::UiComponentStyles;
@@ -15,7 +16,6 @@ use warpui::{
 use crate::modal::{Modal, ModalEvent};
 use crate::pane_group::TerminalPaneId;
 use crate::terminal::TerminalModel;
-use crate::ui_components::icons::Icon;
 
 mod body;
 mod denied_body;

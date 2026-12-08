@@ -1,3 +1,4 @@
+use cloud_object_models::EnvVarValue;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     Align, ConstrainedBox, Container, Flex, ParentElement, SavePosition, Shrinkable, Stack,
@@ -11,7 +12,6 @@ use crate::editor::{
     EditOrigin, EditorOptions, EditorView, Event as EditorEvent, InteractionState,
     PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
-use crate::env_vars::EnvVarValue;
 use crate::env_vars::active_env_var_collection_data::SavingStatus;
 use crate::env_vars::view::env_var_collection::{
     DESCRIPTION_EDITOR_POSITION, EditorType, EnvVarCollectionView, ROW_SPACING,

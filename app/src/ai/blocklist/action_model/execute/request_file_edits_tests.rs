@@ -2,12 +2,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ai::diff_validation::{AIRequestedCodeDiff, DiffType};
+use ai_types::TaskId;
 use async_channel::unbounded;
 use futures::FutureExt;
 use warpui::{App, AppContext, EntityId};
 
 use super::*;
-use crate::ai::agent::task::TaskId;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::ModelEventDispatcher;
 

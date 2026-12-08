@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use regex::escape;
+use regex_dfas::RegexDFAs;
+use warp_terminal::model::BlockId;
 use warpui::ModelSpawner;
 
 use super::AgentDriver;
 use super::terminal::BlockOutputMatch;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionStatus;
-use crate::terminal::model::block::BlockId;
-use crate::terminal::model::find::RegexDFAs;
 
 const SCAN_INTERVALS: &[Duration] = &[
     Duration::from_secs(5),

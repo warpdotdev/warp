@@ -1,4 +1,6 @@
-use crate::cloud_object::{Owner, Space};
+use cloud_objects::cloud_object::Owner;
+
+use crate::cloud_object::Space;
 
 mod embedded_fuzzy_match;
 mod notebooks;

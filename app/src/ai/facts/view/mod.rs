@@ -1,6 +1,13 @@
 use std::path::PathBuf;
 
+use cloud_object_models::{AIFact, CloudAIFact, CloudAIFactModel};
+use cloud_objects::cloud_object::{
+    CloudObjectSyncStatus, GenericStringObjectFormat, JsonObjectType,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::SyncId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::{
     Align, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
@@ -13,18 +20,12 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use super::{AIFact, CloudAIFact, CloudAIFactModel};
-use crate::cloud_object::{
-    CloudObject, CloudObjectSyncStatus, GenericStringObjectFormat, JsonObjectType,
-};
-use crate::drive::CloudObjectTypeAndId;
+use crate::cloud_object::CloudObject;
 use crate::network::NetworkStatus;
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
-use crate::server::ids::SyncId;
 use crate::server::sync_queue::SyncQueue;
-use crate::ui_components::icons::Icon;
 
 pub mod rule;
 pub mod rule_editor;

@@ -13,8 +13,9 @@ use std::collections::HashMap;
 
 use settings::Setting;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildView, Container, Element, Fill, Flex, MouseStateHandle, ParentElement,
 };
@@ -28,7 +29,6 @@ use super::settings_page::{
     render_body_item_label,
 };
 use crate::ai::blocklist::agent_view::agent_input_footer::editor::AgentToolbarInlineEditor;
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, InteractionState};
 
 pub fn should_show_mcp_servers() -> bool {

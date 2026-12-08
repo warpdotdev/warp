@@ -1,12 +1,11 @@
 //! Generic next-prompt conversation-selection behavior.
 
+use ai_types::AIConversationId;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
 use super::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId,
-};
+use crate::ai::agent::conversation::{AIConversation, AIConversationAutoexecuteMode};
 use crate::ai::agent_conversations_model::AgentConversationListPolicy;
 #[cfg(any(test, feature = "test-util"))]
 use crate::ai::agent_conversations_model::{

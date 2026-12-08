@@ -11,12 +11,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use tempfile::TempPath;
 use uuid::Uuid;
+use warp_terminal::shell::ShellType;
 use warpui::ModelSpawner;
 use warpui::r#async::FutureExt as _;
 
 use super::git_credentials::restricted::protected_environment_key;
 use super::{AgentDriver, AgentDriverError};
-use crate::terminal::shell::ShellType;
 
 const VARS_FILE_ENV: &str = "WARP_VARS_FILE";
 

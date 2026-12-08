@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
+use cloud_object_models::{Argument, ArgumentType, Workflow};
 use serde::Serialize;
 use string_offset::CharCounter;
 use warp_completer::ParsedTokensSnapshot;
 use warp_completer::signatures::CommandRegistry;
 use warp_completer::util::parse_current_commands_and_tokens;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::{AnsiColorIdentifier, AnsiColors};
 use warp_errors::report_error;
 use warpui::clipboard::ClipboardContent;
@@ -24,12 +27,9 @@ use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, Setu
 use crate::ai::blocklist::code_block::{
     CodeBlockOptions, CodeSnippetButtonHandles, render_code_block_plain,
 };
-use crate::appearance::Appearance;
 use crate::completer::SessionAgnosticContext;
-use crate::send_telemetry_from_ctx;
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use crate::workflows::WorkflowType;
-use crate::workflows::workflow::{Argument, ArgumentType, Workflow};
 
 const DOCS_URL: &str = "https://docs.warp.dev/platform/";
 const ENV_DOCS_URL: &str =

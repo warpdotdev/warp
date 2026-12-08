@@ -20,6 +20,8 @@ use ::ai::api_keys::{
 use ::ai::grok_subscription::oauth::{
     self, ManualCodeExchange, OauthCancellationHandle, TokenResponse,
 };
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use chrono::{DateTime, Local};
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
@@ -28,10 +30,14 @@ use strum::IntoEnumIterator;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::Timer;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -81,9 +87,7 @@ use crate::ai::chatgpt_subscription::{ChatGPTSubscriptionEvent, ChatGPTSubscript
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::geap_credentials::force_refresh_geap_credentials;
-use crate::ai::llms::{LLMId, LLMPreferences, LLMProvider, is_using_api_key_for_provider};
-use crate::appearance::{Appearance, AppearanceEvent};
-use crate::auth::AuthStateProvider;
+use crate::ai::llms::{LLMPreferences, is_using_api_key_for_provider};
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextColors, TextOptions,
@@ -104,8 +108,6 @@ use crate::settings::{
     ShowConversationHistory, ShowHintText, ThinkingDisplayMode, VOICE_INPUT_LANGUAGES,
     VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, DangerSecondaryTheme, SecondaryTheme,
@@ -113,7 +115,7 @@ use crate::view_components::action_button::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, TeamContext, UserWorkspacesEvent};
 use crate::workspaces::workspace::{AdminEnablementSetting, CustomerType};
-use crate::{TelemetryEvent, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, UserWorkspaces};
 
 const AI_SETTINGS_DROPDOWN_WIDTH: f32 = 250.;
 const AI_SETTINGS_DROPDOWN_MAX_HEIGHT: f32 = 250.;
@@ -989,8 +991,8 @@ impl WarpAgentPageView {
         });
         #[cfg(feature = "local_fs")]
         {
-            let is_enabled = warp_core::features::FeatureFlag::CustomModelRouters.is_enabled()
-                && is_any_ai_enabled;
+            let is_enabled =
+                warp_features::FeatureFlag::CustomModelRouters.is_enabled() && is_any_ai_enabled;
             add_router_button.update(ctx, |button, ctx| {
                 button.set_disabled(!is_enabled, ctx);
             });
@@ -2472,7 +2474,7 @@ impl WarpAgentPageView {
     ) -> Vec<ViewHandle<super::custom_router_view::CustomRouterView>> {
         use super::custom_router_view::{CustomRouterView, CustomRouterViewEvent};
         use crate::user_config::WarpConfig;
-        if !warp_core::features::FeatureFlag::CustomModelRouters.is_enabled() {
+        if !warp_features::FeatureFlag::CustomModelRouters.is_enabled() {
             return Vec::new();
         }
         let routers: Vec<crate::ai::custom_model_routers::CustomModelRouter> =
@@ -5489,7 +5491,7 @@ impl ApiKeysWidget {
             CONTENT_FONT_SIZE,
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+            internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
             self.description_learn_more_index.clone(),
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid())
@@ -6110,7 +6112,7 @@ impl SettingsWidget for ApiKeysWidget {
                 appearance.ui_font_size(),
                 appearance.ui_font_family(),
                 appearance.ui_font_family(),
-                blended_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
+                internal_colors::text_sub(appearance.theme(), appearance.theme().surface_1()),
                 self.upgrade_highlight_index.clone(),
             )
             .with_hyperlink_font_color(appearance.theme().accent().into_solid())

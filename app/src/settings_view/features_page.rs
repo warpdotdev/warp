@@ -12,7 +12,10 @@ use warp_core::context_flag::ContextFlag;
 use warp_core::semantic_selection::{
     SemanticSelection, SemanticSelectionChangedEvent, SmartSelectEnabled,
 };
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss,
     DispatchEventResult, Element, Empty, EventHandler, Fill, Flex, Hoverable, MainAxisAlignment,
@@ -48,13 +51,12 @@ use super::{
     DisplayCount, SettingsAction, SettingsSection, ToggleSettingActionPair, features, flags,
     render_beta_chip,
 };
-use crate::appearance::Appearance;
+use crate::GlobalResourceHandles;
 use crate::default_terminal::DefaultTerminal;
 use crate::editor::{
     ACCEPT_AUTOSUGGESTION_KEYBINDING_NAME, EditorView, Event as EditorEvent,
     SingleLineEditorOptions, TextOptions,
 };
-use crate::features::FeatureFlag;
 use crate::gpu_state::{GPUState, GPUStateEvent};
 use crate::root_view::QuakeModePinPosition;
 use crate::search::command_search::settings::{
@@ -111,7 +113,6 @@ use crate::util::bindings::{
 use crate::view_components::{Dropdown, DropdownItem, FilterableDropdown};
 use crate::workspace::WorkspaceAction;
 use crate::workspace::tab_settings::{NewTabPlacement, TabSettings, TabSettingsChangedEvent};
-use crate::{GlobalResourceHandles, send_telemetry_from_ctx, themes};
 
 cfg_if::cfg_if! {
     if #[cfg(target_os = "macos")] {
@@ -2552,7 +2553,7 @@ impl FeaturesPageView {
             editor.set_buffer_text(
                 &format!(
                     "{}",
-                    &KeysSettings::handle(ctx)
+                    KeysSettings::handle(ctx)
                         .as_ref(ctx)
                         .quake_mode_settings
                         .value()
@@ -2597,7 +2598,7 @@ impl FeaturesPageView {
             editor.set_buffer_text(
                 &format!(
                     "{}",
-                    &KeysSettings::handle(ctx)
+                    KeysSettings::handle(ctx)
                         .as_ref(ctx)
                         .quake_mode_settings
                         .value()
@@ -5040,7 +5041,7 @@ impl SettingsWidget for MouseScrollMultiplierWidget {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let border_color = match view.valid_mouse_scroll_multiplier {
-            false => Some(themes::theme::Fill::error().into()),
+            false => Some(warp_core::ui::theme::Fill::error().into()),
             true => None,
         };
         let input_field = appearance
@@ -5070,7 +5071,7 @@ impl SettingsWidget for MouseScrollMultiplierWidget {
                         .ui_builder()
                         .wrappable_text("Allowed Values: 1-20", true)
                         .with_style(UiComponentStyles {
-                            font_color: Some(themes::theme::Fill::error().into_solid()),
+                            font_color: Some(warp_core::ui::theme::Fill::error().into_solid()),
                             ..Default::default()
                         })
                         .build()
@@ -5171,7 +5172,7 @@ impl SettingsWidget for BlockLimitWidget {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let border_color: Option<Fill> = match view.valid_max_block_size {
-            false => Some(themes::theme::Fill::error().into()),
+            false => Some(warp_core::ui::theme::Fill::error().into()),
             true => Default::default(),
         };
         let input_field = appearance

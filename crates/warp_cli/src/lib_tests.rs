@@ -2294,7 +2294,7 @@ fn artifact_upload_accepts_run_id() {
 
 #[test]
 fn artifact_help_hides_upload_but_keeps_download_visible() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let mut command = Args::clap_command();
     command.build();
@@ -2748,7 +2748,7 @@ fn schedule_create_rejects_detached_team_uid() {
 /// always did rather than being read as the team.
 #[test]
 fn secret_delete_bare_team_leaves_the_name_positional_alone() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from(["warp", "secret", "delete", "--team", "my-secret"]).unwrap();
 
@@ -2766,7 +2766,7 @@ fn secret_delete_bare_team_leaves_the_name_positional_alone() {
 
 #[test]
 fn secret_delete_accepts_team_uid_alongside_the_name_positional() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -3949,7 +3949,7 @@ fn report_shutdown_clean_parses() {
 
 #[test]
 fn secret_create_codex_api_key_parses_minimal() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -3980,7 +3980,7 @@ fn secret_create_codex_api_key_parses_minimal() {
 
 #[test]
 fn secret_create_codex_api_key_accepts_base_url_and_value_file() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let args = Args::try_parse_from([
         "warp",
@@ -4033,7 +4033,7 @@ fn secret_create_codex_api_key_accepts_base_url_and_value_file() {
 
 #[test]
 fn secret_create_codex_api_key_requires_name() {
-    warp_core::features::mark_initialized();
+    warp_features::mark_initialized();
 
     let result = Args::try_parse_from(["warp", "secret", "create", "codex", "api-key"]);
     assert!(result.is_err());
@@ -4147,6 +4147,167 @@ fn report_external_reference_required_args_parse() {
     assert_eq!(report_args.reference_type, "LINEAR_ISSUE");
     assert!(report_args.title.is_none());
     assert!(report_args.metadata.is_none());
+}
+
+#[test]
+fn report_artifact_screenshot_args_parse() {
+    use crate::harness_support::ReportArtifactCommand;
+
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "report-artifact",
+        "screenshot",
+        "--path",
+        "/tmp/ui-verification/01-initial.png",
+        "--description",
+        "Login page before submit",
+    ])
+    .unwrap();
+
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    let HarnessSupportCommand::ReportArtifact(report_args) = &hs_args.command else {
+        panic!("Expected report-artifact subcommand");
+    };
+    let ReportArtifactCommand::Screenshot(screenshot) = &report_args.command else {
+        panic!("Expected screenshot artifact");
+    };
+    assert_eq!(
+        screenshot.path,
+        std::path::PathBuf::from("/tmp/ui-verification/01-initial.png")
+    );
+    assert_eq!(
+        screenshot.description.as_deref(),
+        Some("Login page before submit")
+    );
+}
+
+#[test]
+fn report_artifact_video_args_parse() {
+    use crate::harness_support::ReportArtifactCommand;
+
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "report-artifact",
+        "video",
+        "--path",
+        "/tmp/ui-verification/checkout-flow.webm",
+        "--title",
+        "Checkout flow",
+    ])
+    .unwrap();
+
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    let HarnessSupportCommand::ReportArtifact(report_args) = &hs_args.command else {
+        panic!("Expected report-artifact subcommand");
+    };
+    let ReportArtifactCommand::Video(video) = &report_args.command else {
+        panic!("Expected video artifact");
+    };
+    assert_eq!(
+        video.path,
+        std::path::PathBuf::from("/tmp/ui-verification/checkout-flow.webm")
+    );
+    assert_eq!(video.title.as_deref(), Some("Checkout flow"));
+    assert!(video.description.is_none());
+}
+
+#[test]
+fn pr_media_markdown_parses_with_run_id_from_env_or_flag() {
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "pr-media-markdown",
+    ])
+    .unwrap();
+
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    assert_eq!(hs_args.run_id, "run-1");
+    assert!(matches!(
+        hs_args.command,
+        HarnessSupportCommand::PrMediaMarkdown
+    ));
+    assert_eq!(
+        hs_args.command.as_str_for_tracing(),
+        "harness-support pr-media-markdown"
+    );
+}
+
+#[test]
+fn media_artifact_links_defaults_to_view_links_only() {
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "media-artifact-links",
+    ])
+    .unwrap();
+
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    assert_eq!(hs_args.run_id, "run-1");
+    let HarnessSupportCommand::MediaArtifactLinks(links_args) = &hs_args.command else {
+        panic!("Expected media-artifact-links subcommand");
+    };
+    assert!(!links_args.include_embeddable_urls);
+    assert_eq!(
+        hs_args.command.as_str_for_tracing(),
+        "harness-support media-artifact-links"
+    );
+}
+
+#[test]
+fn media_artifact_links_accepts_embeddable_urls_and_an_output_format() {
+    let args = Args::try_parse_from([
+        "warp",
+        "harness-support",
+        "--run-id",
+        "run-1",
+        "media-artifact-links",
+        "--include-embeddable-urls",
+        "--output-format",
+        "json",
+    ])
+    .unwrap();
+
+    assert_eq!(args.output_format(), OutputFormat::Json);
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected harness-support command");
+    };
+    let CliCommand::HarnessSupport(hs_args) = boxed_cmd.as_ref() else {
+        panic!("Expected harness-support command");
+    };
+    let HarnessSupportCommand::MediaArtifactLinks(links_args) = &hs_args.command else {
+        panic!("Expected media-artifact-links subcommand");
+    };
+    assert!(links_args.include_embeddable_urls);
 }
 
 #[test]

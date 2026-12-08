@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
+use ::remote_server::protocol::RequestId;
 use warp_editor::content::buffer::Buffer;
 use warp_util::file::FileId;
 use warpui::{ModelContext, ModelHandle, SingletonEntity};
 
 use super::server_model::{ConnectionId, ServerModel};
 use crate::code::global_buffer_model::GlobalBufferModel;
-use crate::remote_server::protocol::RequestId;
 
 /// Distinguishes the type of pending buffer request so the event
 /// subscription can send the correct response message.

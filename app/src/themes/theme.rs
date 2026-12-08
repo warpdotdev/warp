@@ -4,9 +4,8 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-pub use warp_core::ui::color::blend::Blend;
 use warp_core::ui::color::pick_foreground_color;
-pub use warp_core::ui::theme::*;
+use warp_core::ui::theme::{Details, Image, WarpTheme};
 use warpui::assets::asset_cache::AssetSource;
 use warpui::color::ColorU;
 use warpui::elements::{

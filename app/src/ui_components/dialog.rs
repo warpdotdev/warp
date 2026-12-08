@@ -1,12 +1,11 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Element, Flex,
     MainAxisAlignment, MainAxisSize, ParentElement, Shrinkable, Text,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-
-use super::blended_colors;
-use crate::appearance::Appearance;
 
 const DIALOG_PADDING: f32 = 20.;
 
@@ -35,7 +34,7 @@ pub fn dialog_styles(appearance: &Appearance) -> UiComponentStyles {
     UiComponentStyles {
         font_family_id: Some(appearance.header_font_family()),
         font_size: Some(16.),
-        font_color: Some(blended_colors::text_main(theme, background)),
+        font_color: Some(internal_colors::text_main(theme, background)),
         font_weight: Some(warpui::fonts::Weight::Bold),
         background: Some(background.into()),
         border_color: Some(theme.surface_3().into()),

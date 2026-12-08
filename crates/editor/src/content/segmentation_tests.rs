@@ -1,7 +1,7 @@
 use itertools::Itertools;
 use markdown_parser::parse_markdown;
 use string_offset::CharOffset;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui_core::App;
 use warpui_core::text::TextBuffer;
 use warpui_core::text::point::Point;

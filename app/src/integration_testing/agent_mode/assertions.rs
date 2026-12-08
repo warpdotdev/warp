@@ -3,20 +3,23 @@
 // `assert!` causes the app to crash before debug info can be exported. Use `integration_assert!` instead.
 #![deny(clippy::assertions_on_constants)]
 
+use ai::agent::action::{AIAgentActionType, FileEdit, ReadFilesRequest};
+use ai::agent::action_result::AIAgentActionResultType;
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use warp_multi_agent_api as api;
 use warpui::integration::{AssertionCallback, AssertionOutcome, TestStep};
 use warpui::{EntityId, SingletonEntity as _, integration_assert};
 
 use super::llm_judge::{LLMJudge, LLMJudgeConfig};
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
-    AIAgentActionResultType, AIAgentActionType, AIAgentExchange, AIAgentInput,
-    AIAgentOutputMessageType, AIAgentOutputStatus, AIAgentTextSection, FileEdit,
-    FinishedAIAgentOutput, ReadFilesRequest, TodoOperation,
+    AIAgentExchange, AIAgentInput, AIAgentOutputMessageType, AIAgentOutputStatus,
+    AIAgentTextSection, FinishedAIAgentOutput, TodoOperation,
 };
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::integration_testing::view_getters::terminal_view;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
 

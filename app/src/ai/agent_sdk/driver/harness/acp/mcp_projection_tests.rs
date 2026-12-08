@@ -87,6 +87,22 @@ fn the_longest_server_prefix_wins_for_direct_tools() {
     assert_eq!(resolved.tool, "post_thought");
 }
 
+/// pi-mcp-adapter registers a direct tool as `<server>_<tool>`, keeping the hyphens of the
+/// server's name.
+#[test]
+fn a_hyphenated_server_name_resolves_from_a_direct_tool() {
+    let known = known(&[("warp-computer-use", None)]);
+    let resolved = known
+        .recognize(&call(json!({
+            "toolCallId": "1",
+            "title": "warp-computer-use_report_screenshot",
+            "kind": "other"
+        })))
+        .expect("resolves");
+    assert_eq!(resolved.server.name, "warp-computer-use");
+    assert_eq!(resolved.tool, "report_screenshot");
+}
+
 #[test]
 fn a_dotted_server_name_resolves_from_a_dotted_title() {
     let known = known(&[("acme.docs", None)]);

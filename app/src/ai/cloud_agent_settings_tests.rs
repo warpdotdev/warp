@@ -1,7 +1,7 @@
+use cloud_objects::ids::ServerId;
 use warpui::{App, SingletonEntity as _};
 
 use super::*;
-use crate::server::ids::ServerId;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
 fn team_scope(team_uid: i64) -> TeamContextForOperation {

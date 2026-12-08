@@ -1,14 +1,13 @@
-use base64::Engine as _;
 use chrono::TimeDelta;
 use opentelemetry::trace::{Span as _, Tracer as _, TracerProvider as _};
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::trace::{SpanData, SpanExporter};
+#[cfg(not(feature = "skip_login"))]
+use warp_server_auth::auth_state::AuthStateProvider;
+#[cfg(not(feature = "skip_login"))]
+use warp_server_auth::credentials::Credentials;
 
 use super::*;
-#[cfg(not(feature = "skip_login"))]
-use crate::auth::AuthStateProvider;
-#[cfg(not(feature = "skip_login"))]
-use crate::auth::credentials::Credentials;
 #[cfg(not(feature = "skip_login"))]
 use crate::server::server_api::ServerApiProvider;
 #[cfg(not(feature = "skip_login"))]

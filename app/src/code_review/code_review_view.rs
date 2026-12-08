@@ -17,16 +17,21 @@ use rand::distributions::Alphanumeric;
 use string_offset::CharOffset;
 use vec1::Vec1;
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
-use warp_core::{SessionId, safe_error, safe_info};
+use warp_core::ui::theme::color::internal_colors::{neutral_2, neutral_3};
+use warp_core::{SessionId, safe_error, safe_info, send_telemetry_from_ctx};
 use warp_editor::content::buffer::{AutoScrollBehavior, InitialBufferState, SelectionOffsets};
 use warp_editor::model::CoreEditorModel;
 use warp_editor::render::element::VerticalExpansionBehavior;
 #[cfg(not(target_family = "wasm"))]
 use warp_editor::render::model::AutoScrollMode;
 use warp_editor::render::model::LineCount;
+use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::clipboard::ClipboardContent;
@@ -66,11 +71,9 @@ use crate::ai::agent::{
     AIAgentAttachment, AgentReviewCommentBatch, CurrentHead, DiffBase, DiffSetHunk,
 };
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
-use crate::appearance::Appearance;
 use crate::code::ShowCommentEditorProvider;
 #[cfg(not(target_family = "wasm"))]
 use crate::code::ShowFindReferencesCard;
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::comment_editor::DEFAULT_COMMENT_MAX_WIDTH;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -117,7 +120,6 @@ use crate::pane_group::PaneId;
 use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
 use crate::pane_group::pane::{BackingView, PaneEvent, view};
 use crate::quit_warning::UnsavedStateSummary;
-use crate::send_telemetry_from_ctx;
 #[cfg(feature = "local_fs")]
 use crate::server::telemetry::CodePanelsFileOpenEntrypoint;
 use crate::settings::{AISettings, CodeSettings};
@@ -127,11 +129,8 @@ use crate::terminal::cli_agent::{
 };
 use crate::terminal::input::MenuPositioning;
 use crate::terminal::view::{CliAgentRouting, InitProjectModel, TerminalAction, TerminalView};
-use crate::themes::theme::WarpTheme;
-use crate::ui_components::blended_colors::{neutral_2, neutral_3};
 use crate::ui_components::buttons::icon_button_with_color;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
 use crate::ui_components::render_file_search_row::{FileSearchRowOptions, render_file_search_row};
 use crate::util::bindings::{
     CustomAction, custom_tag_to_keystroke, keybinding_name_to_display_string,
@@ -5693,28 +5692,25 @@ impl CodeReviewView {
                     ctx
                 );
             }
-            CodeEditorEvent::ContentChanged { origin, .. } => {
-                if origin.from_user() {
-                    if let Some((view_handle, content_version)) = self.last_revert.take() {
-                        let same_content_version =
-                            content_version == editor.as_ref(ctx).version(ctx);
+            CodeEditorEvent::ContentChanged { origin, .. } if origin.from_user() => {
+                if let Some((view_handle, content_version)) = self.last_revert.take() {
+                    let same_content_version = content_version == editor.as_ref(ctx).version(ctx);
 
-                        // If the revert was for a different editor or the content version is the same, keep the revert.
-                        if view_handle.id() != editor.id() || same_content_version {
-                            self.last_revert = Some((view_handle, content_version));
-                        } else {
-                            self.last_revert = None;
-                            self.dismiss_revert_toast(ctx);
-                        }
+                    // If the revert was for a different editor or the content version is the same, keep the revert.
+                    if view_handle.id() != editor.id() || same_content_version {
+                        self.last_revert = Some((view_handle, content_version));
+                    } else {
+                        self.last_revert = None;
+                        self.dismiss_revert_toast(ctx);
                     }
+                }
 
-                    if self.find_model.as_ref(ctx).is_find_bar_open()
-                        && FeatureFlag::CodeReviewFind.is_enabled()
-                    {
-                        self.find_model.update(ctx, |model, model_ctx| {
-                            model.run_search(self.editor_handles(), model_ctx);
-                        });
-                    }
+                if self.find_model.as_ref(ctx).is_find_bar_open()
+                    && FeatureFlag::CodeReviewFind.is_enabled()
+                {
+                    self.find_model.update(ctx, |model, model_ctx| {
+                        model.run_search(self.editor_handles(), model_ctx);
+                    });
                 }
             }
             _ => {}

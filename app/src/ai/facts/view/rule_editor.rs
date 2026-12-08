@@ -1,4 +1,8 @@
+use cloud_object_models::AIMemory;
+use cloud_objects::cloud_object::Revision;
+use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
@@ -14,18 +18,14 @@ use warpui::{
 };
 
 use super::{AIFact, CloudAIFact, CloudAIFactModel, is_delete_allowed, style};
-use crate::ai::facts::AIMemory;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObject, Revision};
 use crate::editor::{
     EditorOptions, EditorView, EnterAction, EnterSettings, Event as EditorEvent,
     PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::network::NetworkStatus;
-use crate::server::ids::SyncId;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme, PrimaryTheme};
 
 const RULE_NAME_PLACEHOLDER_TEXT: &str = "e.g. Rust rules";
