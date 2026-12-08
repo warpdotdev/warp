@@ -15,6 +15,7 @@ use lazy_static::lazy_static;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::color::internal_colors::neutral_2;
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex,
@@ -32,7 +33,6 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
     INLINE_ACTION_VERTICAL_PADDING,
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
-use crate::ui_components::blended_colors;
 
 lazy_static! {
     pub static ref ENTER_KEYSTROKE: Keystroke = Keystroke {
@@ -241,10 +241,10 @@ pub fn render_requested_action_body_text(
         appearance.monospace_font_size(),
         font_family,
         font_family,
-        blended_colors::text_main(theme, theme.background()),
+        internal_colors::text_main(theme, theme.background()),
         Default::default(),
     )
-    .with_color(blended_colors::text_main(theme, theme.background()))
+    .with_color(internal_colors::text_main(theme, theme.background()))
     .set_selectable(true)
 }
 

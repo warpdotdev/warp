@@ -1,45 +1,46 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use ai::llm_id::LLMId;
 use anyhow::Context as _;
+use cloud_object_models::AgentModeCommandExecutionPredicate;
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, SyncId};
 // Only the legacy import, which eval builds compile out, materializes an ordered collection.
 #[cfg(not(feature = "agent_mode_evals"))]
 use indexmap::IndexMap;
 use settings::Setting as _;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::{
     AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, ExecutionProfileId,
     ExecutionProfilesConfig, WriteToPtyPermission,
 };
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
-use crate::auth::AuthStateProvider;
 // The auth-completion trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::cloud_object::CloudObject as _;
 use crate::cloud_object::model::persistence::{CloudModelEvent, UpdateSource};
-use crate::cloud_object::{CloudObject as _, GenericStringObjectFormat, JsonObjectType};
-use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, SyncId};
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
 // The syncer's initial-load trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncerEvent;
-use crate::settings::{
-    AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate, ExecutionProfiles,
-};
+use crate::settings::{AISettings, AISettingsChangedEvent, ExecutionProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{CloudModel, LaunchMode, TelemetryEvent, send_telemetry_from_ctx};
+use crate::{CloudModel, LaunchMode, TelemetryEvent};
 
 #[derive(Clone, Debug)]
 pub struct AIExecutionProfileInfo {
@@ -245,6 +246,11 @@ pub struct AIExecutionProfilesModel {
     profile_id_to_sync_id: HashMap<ExecutionProfileId, SyncId>,
     /// Only contains entries for non-default profiles.
     active_profiles_per_session: HashMap<EntityId, ExecutionProfileId>,
+    session_computer_use: HashMap<EntityId, SessionComputerUse>,
+}
+
+pub(crate) struct SessionComputerUse {
+    pub enabled: bool,
 }
 
 impl AIExecutionProfilesModel {
@@ -505,6 +511,7 @@ impl AIExecutionProfilesModel {
             default_profile_state,
             profile_id_to_sync_id,
             active_profiles_per_session,
+            session_computer_use: HashMap::new(),
         };
 
         if !uses_file_backed_profiles {
@@ -962,6 +969,7 @@ impl AIExecutionProfilesModel {
 
     // On logout, we need to clear any existing profile state.
     pub fn reset(&mut self, settings_profiles_are_explicit: bool) {
+        self.session_computer_use.clear();
         if self.source.is_settings_collection() {
             if self.source.imports_legacy_profiles() {
                 self.settings_migration_state =
@@ -1085,6 +1093,40 @@ impl AIExecutionProfilesModel {
         self.active_profiles_per_session
             .insert(terminal_view_id, profile_id);
         ctx.emit(AIExecutionProfilesModelEvent::UpdatedActiveProfile { terminal_view_id });
+    }
+
+    pub(crate) fn session_computer_use(
+        &self,
+        terminal_view_id: EntityId,
+    ) -> Option<&SessionComputerUse> {
+        self.session_computer_use.get(&terminal_view_id)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn set_session_computer_use(
+        &mut self,
+        terminal_view_id: EntityId,
+        enabled: bool,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.session_computer_use
+            .insert(terminal_view_id, SessionComputerUse { enabled });
+        ctx.emit(AIExecutionProfilesModelEvent::UpdatedActiveProfile { terminal_view_id });
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn clear_session_computer_use(
+        &mut self,
+        terminal_view_id: EntityId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self
+            .session_computer_use
+            .remove(&terminal_view_id)
+            .is_some()
+        {
+            ctx.emit(AIExecutionProfilesModelEvent::UpdatedActiveProfile { terminal_view_id });
+        }
     }
 
     /// Returns a profile by its client ID.

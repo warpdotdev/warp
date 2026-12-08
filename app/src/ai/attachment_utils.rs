@@ -11,10 +11,11 @@ use warp_errors::report_error;
 /// Max file attachment size is 10 MB.
 pub(crate) const MAX_ATTACHMENT_SIZE_BYTES: usize = 10 * 1024 * 1024;
 
+use ai_types::AmbientAgentTaskId;
+use warp_terminal::model::BlockId;
+
 use crate::ai::agent::AIAgentAttachment;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::AIClient;
-use crate::terminal::model::BlockId;
 
 /// Returns the per-session directory for downloading file attachments,
 /// based on the agent's working directory.
@@ -32,6 +33,7 @@ pub(crate) fn sanitize_filename(raw: &str) -> &str {
 }
 
 /// A downloaded file attachment with its resolved path on disk.
+#[derive(Clone)]
 pub(crate) struct DownloadedAttachment {
     /// The UUID of the attachment.
     pub file_id: String,

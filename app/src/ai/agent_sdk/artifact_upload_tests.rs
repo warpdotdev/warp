@@ -2,15 +2,15 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 use chrono::Utc;
+use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
+use persistence::model::ConversationUsageMetadata;
 use tempfile::tempdir;
 use warp_cli::artifact::UploadArtifactArgs;
 
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
-use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
-use crate::persistence::model::ConversationUsageMetadata;
-use crate::server::ids::ServerId;
 
 fn create_mock_server_metadata() -> ServerMetadata {
     ServerMetadata {
@@ -39,7 +39,7 @@ fn create_conversation_metadata(
             context_window_usage: 0.0,
             credits_spent: 0.0,
             platform_credits_spent: 0.0,
-            total_provider_cost_in_cents: None,
+            total_billed_cost_in_cents: None,
             credits_spent_for_last_block: None,
             charged_usage_for_last_block: None,
             total_charged_usage: None,
@@ -169,6 +169,7 @@ fn invalid_explicit_run_id_errors_even_if_env_fallback_exists() {
         run_id: Some("not-a-run-id".to_string()),
         conversation_id: None,
         description: None,
+        title: None,
     })
     .unwrap_err();
 
@@ -276,4 +277,18 @@ fn load_env_run_id_reads_variable() {
         loaded.as_deref(),
         Some("550e8400-e29b-41d4-a716-446655440000")
     );
+}
+
+#[test]
+fn upload_title_is_passed_through() {
+    let request = FileArtifactUploadRequest::try_from(UploadArtifactArgs {
+        path: PathBuf::from("outputs/recording.mp4"),
+        run_id: None,
+        conversation_id: None,
+        description: None,
+        title: Some("Sign-up flow".to_string()),
+    })
+    .unwrap();
+
+    assert_eq!(request.title.as_deref(), Some("Sign-up flow"));
 }

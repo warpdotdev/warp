@@ -7,23 +7,25 @@ use std::fmt::Write;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai::agent::action::FileEdit;
 use ai::diff_validation::{
     AIRequestedCodeDiff, DiffDelta, DiffMatchFailure, DiffMatchFailures, DiffType, ParsedDiff,
     SearchAndReplace, V4AHunk, fuzzy_match_diffs, fuzzy_match_v4a_diffs,
 };
+use ai::paths::host_native_absolute_path;
 use itertools::Itertools;
 use vec1::Vec1;
+use warp_core::{safe_debug, safe_warn};
+use warp_server_auth::auth_state::AuthState;
 use warpui::r#async::executor::Background;
 
 use super::telemetry::{
     DiffInvalidFileEvent, DiffMatchFailedEvent, MissingLineNumbersEvent,
-    RequestFileEditsTelemetryEvent,
+    RequestFileEditsTelemetryEvent, V4AMatchFinishedEvent, V4AMatchOutcomes,
 };
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
-use crate::ai::paths::host_native_absolute_path;
-use crate::auth::auth_state::AuthState;
-use crate::{safe_debug, safe_warn, send_telemetry_on_executor};
+use crate::send_telemetry_on_executor;
 
 /// Result of reading a file from disk or a remote server.
 ///
@@ -194,6 +196,16 @@ where
     Fut: Future<Output = FileReadResult>,
 {
     let result = apply_edits_internal(edits, session_context, &read_file).await;
+    if let Some(outcomes) = result.v4a_outcomes {
+        send_telemetry_on_executor!(
+            auth_state,
+            RequestFileEditsTelemetryEvent::V4AMatchFinished(V4AMatchFinishedEvent {
+                identifiers: ai_identifiers.clone(),
+                outcomes,
+            }),
+            background_executor
+        );
+    }
 
     // Send telemetry for all diff application errors.
 
@@ -285,6 +297,7 @@ struct DiffResult {
     errors: Vec<DiffApplicationError>,
     /// All warnings that occurred while applying diffs.
     warnings: Vec<DiffWarning>,
+    v4a_outcomes: Option<V4AMatchOutcomes>,
 }
 
 /// A pending file-creation request. Allow content replacement on existing file when
@@ -816,6 +829,7 @@ async fn apply_v4a_update<F, Fut>(
 
         // First, match the V4A diffs against the source file (without rename)
         let source_diffs = fuzzy_match_v4a_diffs(&file_path, &deltas, None, file_content.clone());
+        record_v4a_match_outcomes(&source_diffs, deltas.len(), result);
         if source_diffs.warrants_failure() {
             if let Some(failures) = source_diffs.failures.as_ref() {
                 safe_warn!(
@@ -882,6 +896,7 @@ async fn apply_v4a_update<F, Fut>(
     } else {
         // Normal case: no rename or rename to non-existent file
         let diffs = fuzzy_match_v4a_diffs(&file_path, &deltas, rename_to, file_content);
+        record_v4a_match_outcomes(&diffs, deltas.len(), result);
         if diffs.warrants_failure()
             && let Some(failures) = diffs.failures.as_ref()
         {
@@ -900,6 +915,18 @@ async fn apply_v4a_update<F, Fut>(
             });
         }
         result.diffs.push(diffs);
+    }
+}
+fn record_v4a_match_outcomes(
+    diffs: &AIRequestedCodeDiff,
+    total_hunks: usize,
+    result: &mut DiffResult,
+) {
+    let outcomes = result.v4a_outcomes.get_or_insert_with(Default::default);
+    outcomes.total_hunks += total_hunks;
+    if let Some(failures) = &diffs.failures {
+        outcomes.noop_hunks += failures.noop_deltas;
+        outcomes.unmatched_hunks += failures.fuzzy_match_failures;
     }
 }
 

@@ -1,3 +1,4 @@
+use cloud_object_models::{ActionPermission, WriteToPtyPermission};
 use onboarding::slides::{AgentAutonomy, AgentDevelopmentSettings};
 use onboarding::{SelectedSettings, SessionDefault, UICustomizationSettings};
 use settings::Setting as _;
@@ -5,7 +6,6 @@ use warp_errors::report_if_error;
 use warpui::{AppContext, SingletonEntity as _};
 
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{ActionPermission, WriteToPtyPermission};
 use crate::drive::settings::WarpDriveSettings;
 use crate::settings::ai::DefaultSessionMode;
 use crate::settings::{AISettings, CodeSettings, UsageDisplayUnit};
@@ -239,11 +239,9 @@ fn apply_agent_settings(
             return;
         }
 
-        profiles.set_base_model(
-            &default_profile_id,
-            Some(agent_settings.selected_model_id.clone()),
-            ctx,
-        );
+        if let Some(model_id) = &agent_settings.selected_model_id {
+            profiles.set_base_model(&default_profile_id, Some(model_id.clone()), ctx);
+        }
 
         // If autonomy is None, the workspace enforces autonomy settings, so skip setting them.
         let Some(autonomy) = agent_settings.autonomy else {

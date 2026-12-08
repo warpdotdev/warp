@@ -3,6 +3,9 @@
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use thousands::Separable;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DropShadow, Empty, Flex,
     Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, Text,
@@ -14,13 +17,11 @@ use super::render_context_window_usage_icon;
 use crate::ai::agent::request_metadata::{
     LegacyCharges, RequestMetadataRecord, TurnPanelData, TurnSummary, summarize_turn,
 };
-use crate::ai::blocklist::view_util::format_credits;
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
+use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
 use crate::settings::UsageDisplayUnit;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
+use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::workspaces::workspace::ChargeUnit;
 
 /// A single label/value pair rendered as a row in the panel's shared label/value columns.
 type LabelValueRow = (Box<dyn Element>, Box<dyn Element>);
@@ -121,12 +122,12 @@ impl RequestMetadataTurnView {
                 weight: warpui::fonts::Weight::Bold,
                 ..Default::default()
             })
-            .with_color(blended_colors::text_main(theme, background))
+            .with_color(internal_colors::text_main(theme, background))
             .finish();
 
         let close_icon_size = font_size;
         let close_button = Hoverable::new(self.close_button_mouse_state.clone(), {
-            let icon_color = blended_colors::text_sub(theme, background);
+            let icon_color = internal_colors::text_sub(theme, background);
             move |state| {
                 let mut container = Container::new(
                     ConstrainedBox::new(Icon::X.to_warpui_icon(icon_color.into()).finish())
@@ -137,7 +138,7 @@ impl RequestMetadataTurnView {
                 .with_uniform_padding(2.);
                 if state.is_hovered() {
                     container = container
-                        .with_background(blended_colors::neutral_4(appearance.theme()))
+                        .with_background(internal_colors::neutral_4(appearance.theme()))
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
                 }
                 container.finish()
@@ -167,7 +168,7 @@ impl RequestMetadataTurnView {
             appearance.overline_font_family(),
             header_font_size,
         )
-        .with_color(blended_colors::text_disabled(theme, theme.surface_2()))
+        .with_color(internal_colors::text_disabled(theme, theme.surface_2()))
         .soft_wrap(false)
         .finish()
     }
@@ -181,7 +182,7 @@ impl RequestMetadataTurnView {
         let charge = &self.summary.model_charges[index];
         let font_size = appearance.ui_font_size() + 1.;
         let theme = appearance.theme();
-        let text_color = blended_colors::text_main(theme, theme.surface_2());
+        let text_color = internal_colors::text_main(theme, theme.surface_2());
         let row_state = &self.model_rows[index];
         let expanded = row_state.expanded;
 
@@ -331,7 +332,7 @@ impl RequestMetadataTurnView {
             weight: warpui::fonts::Weight::Bold,
             ..Default::default()
         })
-        .with_color(blended_colors::text_main(theme, theme.surface_2()))
+        .with_color(internal_colors::text_main(theme, theme.surface_2()))
         .finish();
         (
             Self::render_section_header("INFERENCE USAGE", appearance),
@@ -366,7 +367,7 @@ impl RequestMetadataTurnView {
         let usage = self.summary.context_window_usage?;
         let font_size = appearance.ui_font_size() + 2.;
         let theme = appearance.theme();
-        let text_color = blended_colors::text_main(theme, theme.surface_2());
+        let text_color = internal_colors::text_main(theme, theme.surface_2());
 
         let label = Text::new(
             "Context window usage".to_string(),
@@ -590,14 +591,16 @@ impl View for RequestMetadataTurnView {
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        // The panel is a pricing-transparency surface. If the flag turned off while the panel
-        // was open, render nothing until the owning view removes it.
-        if !FeatureFlag::PricingTransparency.is_enabled() {
-            return Empty::new().finish();
+        // The panel is only offered to tiers charged in cents. If the tier flipped to credits
+        // while the panel was open, render nothing until the owning view removes it.
+        match UserWorkspaces::as_ref(app).charge_unit() {
+            ChargeUnit::Cents => {}
+            ChargeUnit::Credits => return Empty::new().finish(),
         }
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
-        let usage_display_unit = AISettings::as_ref(app).usage_display_unit;
+        let usage_display_unit =
+            effective_usage_unit(turn_cost_in_cents(&self.summary.records), app);
 
         let (labels, values) = self.build_label_value_columns(appearance, usage_display_unit);
 
@@ -652,6 +655,23 @@ impl TypedActionView for RequestMetadataTurnView {
     }
 }
 
+/// The turn's total charge in US cents, when its records carry one.
+fn turn_cost_in_cents(records: &[RequestMetadataRecord]) -> Option<f32> {
+    let total_cost_in_cents: f32 = records
+        .iter()
+        .map(|record| record.total_cost_in_cents())
+        .sum();
+    (total_cost_in_cents > 0.0).then_some(total_cost_in_cents)
+}
+
+/// The unit the turn's charges display in (see [`effective_usage_unit`]).
+pub(crate) fn turn_panel_usage_display_unit(
+    data: &TurnPanelData,
+    app: &AppContext,
+) -> UsageDisplayUnit {
+    effective_usage_unit(turn_cost_in_cents(data.records()), app)
+}
+
 pub(crate) fn turn_panel_tooltip_text_for_data(
     data: &TurnPanelData,
     usage_display_unit: UsageDisplayUnit,
@@ -665,22 +685,17 @@ pub(crate) fn turn_panel_tooltip_text_for_data(
     }
 }
 
-/// The trigger icon's hover tooltip: the turn's charge, honoring the user's credits/dollars
-/// display-unit setting. Stays quiet ("Turn") rather than fabricating a total when neither
-/// figure is known.
+/// The trigger icon's hover tooltip: the turn's charge in `usage_display_unit`. Stays quiet
+/// ("Turn") rather than fabricating a total when neither figure is known.
 pub(crate) fn turn_panel_tooltip_text(
     records: &[RequestMetadataRecord],
     usage_display_unit: UsageDisplayUnit,
 ) -> String {
-    let total_cost_in_cents: f32 = records
-        .iter()
-        .map(|record| record.total_cost_in_cents())
-        .sum();
     let total_credits: f32 = records
         .iter()
         .map(|record| record.total_cost_in_credits())
         .sum();
-    let turn_cost = Some(total_cost_in_cents).filter(|&cost| cost > 0.0);
+    let turn_cost = turn_cost_in_cents(records);
     let credits = Some(total_credits).filter(|&credits| credits > 0.0);
     let value = match (usage_display_unit, turn_cost, credits) {
         (UsageDisplayUnit::Dollars, Some(cost), _) => format_dollars(cost),
@@ -704,7 +719,7 @@ fn render_label_text_sized(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     Text::new(text.to_string(), appearance.ui_font_family(), font_size)
-        .with_color(blended_colors::text_sub(theme, theme.surface_2()))
+        .with_color(internal_colors::text_sub(theme, theme.surface_2()))
         .finish()
 }
 
@@ -721,7 +736,7 @@ fn render_indented_label_text(
 fn render_value_text(text: String, font_size: f32, appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
     Text::new(text, appearance.ui_font_family(), font_size)
-        .with_color(blended_colors::text_main(theme, theme.surface_2()))
+        .with_color(internal_colors::text_main(theme, theme.surface_2()))
         .finish()
 }
 
@@ -782,23 +797,6 @@ fn format_credits_amount(credits: f32) -> String {
 
 pub(crate) fn format_web_searches(count: u32) -> String {
     format!("{count} search{}", if count == 1 { "" } else { "es" })
-}
-
-/// Formats a US-cent amount as dollars. A non-zero amount that would round to `$0.00` is shown
-/// as `<$0.01`, since rounding it to zero would misleadingly suggest no cost was incurred.
-pub(crate) fn format_dollars(cost_in_cents: f32) -> String {
-    // Summing an empty charge list yields `-0.0`, which would print as `$-0.00`.
-    let cost_in_cents = if cost_in_cents == 0.0 {
-        0.0
-    } else {
-        cost_in_cents
-    };
-    let dollars = cost_in_cents / 100.0;
-    if cost_in_cents > 0.0 && dollars < 0.01 {
-        "<$0.01".to_string()
-    } else {
-        format!("${dollars:.2}")
-    }
 }
 
 fn format_seconds(ms: i64) -> String {

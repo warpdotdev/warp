@@ -37,13 +37,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::skills::SkillReference;
+use ai_types::{AIConversationId, AmbientAgentTaskId, EntrypointType};
 use async_channel::Sender;
 use base64::Engine as _;
+use cloud_object_client::ObjectActionType;
+use cloud_object_models::{CloudAmbientAgentEnvironment, EnumVariants};
+use cloud_objects::ids::SyncId;
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
 use futures::FutureExt as _;
 use futures::stream::AbortHandle;
+use input_classifier::InputType;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use ordered_float::Float;
@@ -69,14 +75,24 @@ use warp_completer::parsers::LiteCommand;
 use warp_completer::parsers::simple::command_at_cursor_position;
 use warp_completer::signatures::CommandRegistry;
 use warp_completer::util::parse_current_commands_and_tokens;
+use warp_core::SessionId;
 use warp_core::r#async::debounce;
+use warp_core::channel::{Channel, ChannelState};
 use warp_core::context_flag::ContextFlag;
+#[allow(unused_imports)]
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::completions::ShellCompletion;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warp_util::path::ShellFamily;
-pub use warpui::WindowId;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use warpui::r#async::FutureExt as _;
@@ -89,20 +105,22 @@ use warpui::elements::{
     CrossAxisAlignment, DispatchEventResult, DropTargetData, Element, EventHandler, Flex,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning, OffsetType, ParentAnchor,
     ParentElement, PositionedElementOffsetBounds, PositioningAxis, Radius, ResizableStateHandle,
-    SavePosition, SelectionHandle, Text, Wrap, XAxisAnchor, YAxisAnchor, resizable_state_handle,
+    SavePosition, SelectionHandle, Stack, Text, Wrap, XAxisAnchor, YAxisAnchor,
+    resizable_state_handle,
 };
-pub use warpui::elements::{ParentElement as _, Stack};
-pub use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::geometry::vector::{Vector2F, vec2f};
 use warpui::keymap::{BindingDescription, EditableBinding, FixedBinding, Keystroke};
 use warpui::platform::OperatingSystem;
 use warpui::presenter::ChildView;
+use warpui::text::point::Point as BufferPoint;
 use warpui::text_layout::TextStyle;
 use warpui::ui_components::chip::Chip;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::units::IntoPixels;
 use warpui::{
     AppContext, Entity, EntityId, FocusContext, ModelAsRef, ModelHandle, SingletonEntity,
-    TypedActionView, View, ViewContext, ViewHandle, WeakViewHandle, end_trace, start_trace,
+    TypedActionView, View, ViewContext, ViewHandle, ViewUpdateError, WeakViewHandle, end_trace,
+    start_trace,
 };
 
 use self::decorations::InputBackgroundJobOptions;
@@ -111,11 +129,8 @@ use super::alias::is_expandable_alias;
 use super::block_list_viewport::InputMode;
 use super::event::{BlockCompletedEvent, BlockType, UserBlockCompleted};
 use super::ligature_settings::LigatureSettings;
-use super::model::block::{
-    AgentInteractionMetadata, BlockId, BlockMetadata, BlocklistEnvVarMetadata,
-};
-use super::model::completions::ShellCompletion;
-use super::model::session::{Session, SessionId, SessionType, Sessions};
+use super::model::block::{AgentInteractionMetadata, BlockMetadata, BlocklistEnvVarMetadata};
+use super::model::session::{Session, SessionType, Sessions};
 use super::prompt_render_helper::{
     PromptRenderHelper, SameLinePromptElements, should_render_prompt_on_same_line,
     should_render_prompt_using_editor_decorator_elements,
@@ -128,7 +143,6 @@ use super::settings::{SpacingMode, TerminalSettings, TerminalSettingsChangedEven
 use super::shared_session::SharedSessionStatus;
 use super::shared_session::presence_manager::PresenceManager;
 use super::shared_session::viewer::history_model::SharedSessionHistoryModel;
-use super::shell::ShellType;
 use super::universal_developer_input::{
     UniversalDeveloperInputButtonBar, UniversalDeveloperInputButtonBarEvent,
 };
@@ -151,14 +165,10 @@ use super::{
 #[allow(unused_imports)]
 use crate::ASSETS;
 use crate::ai::AIRequestUsageModel;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentContext, AIAgentExchangeId, CancellationReason, EntrypointType, ImageContext,
-};
+use crate::ai::agent::{AIAgentContext, AIAgentExchangeId, CancellationReason, ImageContext};
 use crate::ai::agent_conversations_model::{
     AgentConversationNavigationSubject, AgentConversationsModel,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::HandoffEntryPoint;
 use crate::ai::attachment_utils::MAX_ATTACHMENT_SIZE_BYTES;
 use crate::ai::block_context::BlockContext;
@@ -175,25 +185,22 @@ use crate::ai::blocklist::handoff::{
     HandoffLaunchAttachments, PendingCloudLaunch, suggest_handoff_environment,
 };
 use crate::ai::blocklist::prompt::prompt_alert::{PromptAlertEvent, PromptAlertView};
-use crate::ai::blocklist::telemetry_banner::should_collect_ai_ugc_telemetry;
 use crate::ai::blocklist::{
     AttachmentType, BLOCK_CONTEXT_ATTACHMENT_REGEX, BlocklistAIActionModel,
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIController,
     BlocklistAIControllerEvent, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
     BlocklistAIInputEvent, BlocklistAIInputModel, DIFF_HUNK_ATTACHMENT_REGEX,
-    DRIVE_OBJECT_ATTACHMENT_REGEX, InputConfig, InputType, InputTypeAutoDetectionSource,
-    PendingAttachment, PendingFile, QueuedQuery, QueuedQueryEvent, QueuedQueryId, QueuedQueryModel,
-    QueuedQueryOrigin, SlashCommandRequest, ai_brand_color, ai_indicator_height,
+    DRIVE_OBJECT_ATTACHMENT_REGEX, InputConfig, InputTypeAutoDetectionSource, PendingAttachment,
+    PendingFile, QueuedQuery, QueuedQueryEvent, QueuedQueryId, QueuedQueryModel, QueuedQueryOrigin,
+    SlashCommandRequest, ai_brand_color, ai_indicator_height, is_prompt_steering_enabled,
     render_ai_agent_mode_icon, render_ai_follow_up_icon,
 };
 use crate::ai::cloud_agent_settings::{AuthSecretPreference, CloudAgentSettings};
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::connected_self_hosted_workers::{
     ConnectedSelfHostedWorkersEvent, ConnectedSelfHostedWorkersModel,
 };
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::conversation_export::export_conversation_markdown;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::harness_availability::{
     CloudAgentStartBlocker, HarnessAvailabilityModel, cloud_agent_start_blocker,
@@ -211,9 +218,6 @@ use crate::ai::predict::prompt_suggestions::{
 };
 use crate::ai::skills::{SkillOpenOrigin, SkillTelemetryEvent};
 use crate::ai_assistant::execution_context::execution_context_for_session;
-use crate::appearance::{Appearance, AppearanceEvent};
-use crate::channel::{Channel, ChannelState};
-use crate::cloud_object::model::actions::ObjectActionType;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
@@ -232,12 +236,11 @@ use crate::editor::{
     DisplayPoint, EditOrigin, EditorAction, EditorDecoratorElements, EditorOptions, EditorSnapshot,
     EditorView, Event as EditorEvent, ImageContextOptions, InteractionState,
     MAX_IMAGES_PER_CONVERSATION, PathTransformerFn, PlainTextEditorViewAction,
-    Point as BufferPoint, PropagateAndNoOpEscapeKey, PropagateAndNoOpNavigationKeys,
-    PropagateHorizontalNavigationKeys, ReplicaId, TextColors, TextRun, default_cursor_colors,
-    position_id_for_cached_point, position_id_for_cursor, position_id_for_first_cursor,
+    PropagateAndNoOpEscapeKey, PropagateAndNoOpNavigationKeys, PropagateHorizontalNavigationKeys,
+    ReplicaId, TextColors, TextRun, default_cursor_colors, position_id_for_cached_point,
+    position_id_for_cursor, position_id_for_first_cursor,
 };
 use crate::env_vars::EnvVarCollectionExt;
-use crate::features::FeatureFlag;
 use crate::input_suggestions::{
     Event as InputSuggestionsEvent, HistoryInputSuggestion, InputSuggestions,
     TabCompletionsPreselectOption,
@@ -252,13 +255,11 @@ use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::resource_center::{
     Tip, TipAction, TipHint, TipsCompleted, mark_feature_used_and_write_to_user_defaults,
 };
-use crate::search::QueryFilter;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::search::is_valid_search_query;
 use crate::search::ai_context_menu::view::AIContextMenuAction;
 use crate::search::slash_command_menu::static_commands::commands::{self, COMMAND_REGISTRY};
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApi;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::server::server_api::ai::AttachmentInput;
@@ -266,16 +267,15 @@ use crate::server::server_api::ai::{AIClient, AttachmentFileInfo};
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::{
-    AICommandSearchEntrypoint, AgentModeAutoDetectionFalsePositivePayload,
-    AgentModeAutoDetectionSettingOrigin, AnonymousUserSignupEntrypoint, CommandXRayTrigger,
-    EnvVarTelemetryMetadata, PaletteSource, QueuedPromptSendNowTrigger,
+    AICommandSearchEntrypoint, AgentModeAutoDetectionSettingOrigin, AnonymousUserSignupEntrypoint,
+    CommandXRayTrigger, EnvVarTelemetryMetadata, PaletteSource, QueuedPromptSendNowTrigger,
     SlashCommandAcceptedDetails, SlashMenuSource, TelemetryEvent, WorkflowTelemetryMetadata,
 };
 use crate::session_management::SessionNavigationPromptElements;
 use crate::settings::{
     AISettings, AISettingsChangedEvent, AliasExpansionSettings, AppEditorSettings,
     AppEditorSettingsChangedEvent, InputModeSettings, InputSettings, InputSettingsChangedEvent,
-    MAX_TIMES_TO_SHOW_AUTOSUGGESTION_HINT, PrivacySettings,
+    MAX_TIMES_TO_SHOW_AUTOSUGGESTION_HINT, PromptSubmissionMode,
 };
 use crate::settings_view::{SettingsSection, flags};
 use crate::suggestions::ignored_suggestions_model::{
@@ -318,7 +318,6 @@ use crate::terminal::input::suggestions_mode_model::{
 use crate::terminal::input::terminal_message_bar::TerminalInputMessageBar;
 use crate::terminal::input::user_query::{UserQueryMenuEvent, UserQueryMenuView};
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::shell_quote_arg;
 use crate::terminal::package_installers::command_at_cursor_has_common_package_installer_prefix;
 use crate::terminal::prompt_render_helper::should_render_ps1_prompt;
 use crate::terminal::universal_developer_input::AtContextMenuDisabledReason;
@@ -333,8 +332,6 @@ use crate::terminal::view::{
     AIQueryRouting, CodeDiffAction, file_attach_allowed_for_shared_session,
     resolve_ai_query_routing, resolve_ambient_agent_task_id,
 };
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::user_config::WarpConfig;
 use crate::util::bindings::{self, CustomAction, keybinding_name_to_normalized_string};
 #[cfg(feature = "local_fs")]
@@ -356,7 +353,6 @@ use crate::workflows::info_box::{
     WORKFLOW_PARAMETER_HIGHLIGHT_COLOR, WorkflowsInfoBoxViewEvent, WorkflowsMoreInfoView,
 };
 use crate::workflows::local_workflows::LocalWorkflows;
-use crate::workflows::workflow_enum::EnumVariants;
 use crate::workflows::{self, WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspace::{
@@ -367,8 +363,8 @@ use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, UserWorkspaces, UserWorkspacesEvent,
 };
 #[allow(unused_imports)]
-use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift, send_telemetry_from_ctx};
-
+use crate::{AgentModeEntrypoint, ServerApiProvider, cmd_or_ctrl_shift};
+#[allow(unused_imports)]
 /// Drop target data for dropping content on the [`Input`].
 #[derive(Debug, Clone)]
 pub struct InputDropTargetData {
@@ -442,6 +438,7 @@ fn effective_default_host(
 
 pub const COMPLETIONS_MENU_WIDTH: f32 = 330.;
 pub const OPEN_COMPLETIONS_KEYBINDING_NAME: &str = "input:open_completion_suggestions";
+pub(crate) const EXTERNAL_ALT_C_BINDING_CONTEXT: &str = "ExternalAltCDirectorySearch";
 pub const INPUT_A11Y_LABEL: &str = "Command Input.";
 pub const INPUT_A11Y_HELPER: &str = "Input your shell command, press enter to execute. Press cmd-up to navigate to output of previously executed commands. Press cmd-l to re-focus command input.";
 pub const AI_COMMAND_SEARCH_HINT_TEXT: &str = "Type '#' for AI command suggestions";
@@ -1080,13 +1077,6 @@ pub enum Event {
     SubmitCloudFollowup {
         prompt: String,
     },
-    /// A retained environment-setup-failure pane, or an already attached live viewer of one,
-    /// is requesting a debug follow-up through the authenticated run follow-up service
-    /// (REMOTE-2661).
-    SubmitSetupFailureDebugFollowup {
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
-        prompt: String,
-    },
     /// A viewer in a shared session is requesting to cancel the active agent conversation.
     CancelSharedSessionConversation {
         server_conversation_token: ServerConversationToken,
@@ -1182,6 +1172,10 @@ pub enum InputAction {
     CtrlR,
     CtrlD,
     Up,
+    /// Deferred so Up does not update InlineHistoryMenuView while it is already checked out.
+    SelectPreviousInlineHistoryItem,
+    /// Deferred so Down does not update InlineHistoryMenuView while it is already checked out.
+    SelectNextInlineHistoryItem,
     PageUp,
     PageDown,
     ClearScreen,
@@ -1699,6 +1693,11 @@ impl CanExecuteCommand {
     }
 }
 
+enum PendingCommand {
+    InputBuffer,
+    Exact(String),
+}
+
 pub struct Input {
     model: Arc<FairMutex<TerminalModel>>,
     menu_positioning_provider: Arc<dyn MenuPositioningProvider>,
@@ -1721,12 +1720,10 @@ pub struct Input {
     voltron_view: ViewHandle<Voltron>,
     is_voltron_open: bool,
     command_x_ray_description: Option<Arc<Description>>,
-    last_parsed_tokens: Option<decorations::ParsedTokensSnapshot>,
+    last_parsed_tokens: Option<warp_completer::ParsedTokensSnapshot>,
     debounce_input_background_tx: Sender<InputBackgroundJobOptions>,
     debounce_ai_query_prediction_tx: Sender<()>,
-    /// If true, will submit the command in the editor to the shell upon receiving the
-    /// precmd message.
-    has_pending_command: bool,
+    pending_command: Option<PendingCommand>,
     last_word_insertion: LastWordInsertion,
 
     ai_controller: ModelHandle<BlocklistAIController>,
@@ -2023,7 +2020,7 @@ enum TaskAttachmentUploadOutcome {
 async fn upload_pending_attachments_to_task(
     ai_client: Arc<dyn AIClient>,
     server_api: Arc<ServerApi>,
-    task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+    task_id: ai_types::AmbientAgentTaskId,
     pending_attachments: Vec<PendingAttachment>,
 ) -> anyhow::Result<Vec<TaskAttachmentUploadOutcome>> {
     let n = pending_attachments.len();
@@ -2248,6 +2245,14 @@ pub fn init(app: &mut AppContext) {
         .with_enabled(|| FeatureFlag::ShellWidgetHandoff.is_enabled())
         .with_context_predicate(id!("Input") & !id!("VoltronActive") & !id!("LongRunningCommand"))
         .with_key_binding("ctrl-t"),
+        EditableBinding::new(
+            "workspace:trigger_external_alt_c_directory_search",
+            "External Directory Search",
+            WorkspaceAction::TriggerExternalAltCDirectorySearch,
+        )
+        .with_enabled(|| FeatureFlag::ShellWidgetHandoff.is_enabled())
+        .with_context_predicate(id!(EXTERNAL_ALT_C_BINDING_CONTEXT))
+        .with_key_binding("alt-c"),
     ]);
 
     if let Some(custom_action) = workflows::CategoriesView::custom_action() {
@@ -2422,8 +2427,9 @@ impl Input {
         });
     }
 
-    pub fn run_command_in_synced_terminal_input(&mut self, ctx: &mut ViewContext<Self>) {
-        self.has_pending_command = true;
+    /// Submits the current editor contents once the terminal is ready.
+    pub fn submit_current_input(&mut self, ctx: &mut ViewContext<Self>) {
+        self.pending_command = Some(PendingCommand::InputBuffer);
         self.execute_pending_command(ctx);
     }
 
@@ -3194,7 +3200,9 @@ impl Input {
                     render_decorator_elements: Some(Box::new(
                         move |app| -> EditorDecoratorElements {
                             let terminal_model = model_clone.lock();
-                            let active_block = terminal_model.block_list().active_block();
+                            let prompt_block = terminal_model
+                                .prompt_block()
+                                .unwrap_or_else(|| terminal_model.block_list().active_block());
 
                             let mut editor_decorator_elements = EditorDecoratorElements::default();
 
@@ -3224,7 +3232,7 @@ impl Input {
                                 editor_decorator_elements.left_notch = lprompt_bottom;
                                 editor_decorator_elements.right_notch = rprompt;
                                 editor_decorator_elements.right_notch_offset_px = Some(
-                                    active_block.rprompt_render_offset(
+                                    prompt_block.rprompt_render_offset(
                                         &input_render_state_model_handle_clone
                                             .as_ref(app)
                                             .size_info,
@@ -4138,7 +4146,7 @@ impl Input {
             last_parsed_tokens: None,
             debounce_input_background_tx,
             debounce_ai_query_prediction_tx,
-            has_pending_command: false,
+            pending_command: None,
             last_word_insertion,
             decorations_future_handle: None,
             autosuggestions_abort_handle: None,
@@ -4559,13 +4567,6 @@ impl Input {
                     "This cloud conversation can't continue on your local machine.",
                     ctx,
                 );
-                true
-            }
-            AIQueryRouting::RetainedSetupFailureDebug { task_id } => {
-                // Every authenticated origin converges on the same follow-up service call,
-                // never the direct viewer prompt path or the local agent (REMOTE-2661).
-                let prompt = self.editor.as_ref(ctx).buffer_text(ctx).trim().to_owned();
-                ctx.emit(Event::SubmitSetupFailureDebugFollowup { task_id, prompt });
                 true
             }
         }
@@ -5693,13 +5694,19 @@ impl Input {
         let has_input = !self.editor.as_ref(ctx).buffer_text(ctx).is_empty();
         let should_clear_prompt_for_search =
             has_input && FeatureFlag::RestorePromptOnInlineModelSelectorSearch.is_enabled();
-        self.inline_model_selector_view.update(ctx, |view, ctx| {
-            if has_input && !should_clear_prompt_for_search {
-                view.set_filter_results_by_input(false);
-            }
-            view.set_prompt_parked_for_search(should_clear_prompt_for_search);
-            view.set_active_tab(initial_tab, ctx);
-        });
+        match self
+            .inline_model_selector_view
+            .try_update(ctx, |view, ctx| {
+                if has_input && !should_clear_prompt_for_search {
+                    view.set_filter_results_by_input(false);
+                }
+                view.set_prompt_parked_for_search(should_clear_prompt_for_search);
+                view.set_active_tab(initial_tab, ctx);
+            }) {
+            Ok(()) => {}
+            Err(ViewUpdateError::WindowClosed) => return,
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+        }
         self.suggestions_mode_model.update(ctx, |model, ctx| {
             model.set_mode(InputSuggestionsMode::ModelSelector, ctx);
         });
@@ -7685,17 +7692,39 @@ impl Input {
     }
 
     pub fn execute_pending_command(&mut self, ctx: &mut ViewContext<Self>) {
-        if !self.has_pending_command {
+        if self.pending_command.is_none() {
             return;
         }
 
-        let command = self.get_command(ctx);
+        // The final bootstrap precmd replaces the active block after the Bootstrapped hook.
+        if !self
+            .model
+            .lock()
+            .block_list()
+            .is_bootstrapping_precmd_done()
+        {
+            return;
+        }
+
         if self.can_execute_command(ctx).is_no() {
             return;
         }
 
-        self.try_execute_command(&command, ctx);
-        self.has_pending_command = false;
+        let command = match self.pending_command.as_ref() {
+            Some(PendingCommand::Exact(command)) => {
+                let command = command.clone();
+                self.editor.update(ctx, |editor, ctx| {
+                    editor.set_buffer_text(&command, ctx);
+                });
+                command
+            }
+            Some(PendingCommand::InputBuffer) => self.get_command(ctx),
+            None => return,
+        };
+        if !self.try_execute_command(&command, ctx) {
+            return;
+        }
+        self.pending_command = None;
 
         self.editor.update(ctx, |editor, ctx| {
             editor.set_interaction_state(InteractionState::Editable, ctx);
@@ -7845,7 +7874,8 @@ impl Input {
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         let shared_session_status = self.model.lock().shared_session_status().clone();
-        if shared_session_status.is_sharer_or_viewer() {
+        if shared_session_status.is_sharer_or_viewer() && !shared_session_status.is_share_pending()
+        {
             // If this is a viewer who isn't also an executor, they should not
             // be allowed to execute commands.
             if shared_session_status.is_reader() {
@@ -8012,8 +8042,7 @@ impl Input {
             .active_block_mut()
             .set_nld_overridden(nld_overridden);
 
-        let did_execute: bool;
-        if self
+        let did_execute: bool = if self
             .model
             .lock()
             .block_list()
@@ -8024,46 +8053,16 @@ impl Input {
             // until the user executes a command.
             if !command.is_empty()
                 && let Some(ZeroStateSuggestionInfo {
-                    request,
-                    response,
+                    predicted_command,
                     is_from_ai,
-                    history_based_autosuggestion_state,
-                    request_duration_ms,
                 }) = zerostate_next_command_suggestion_info
             {
                 self.last_intelligent_autosuggestion_result =
                     Some(IntelligentAutosuggestionResult {
                         was_suggestion_accepted: self.was_intelligent_autosuggestion_accepted,
                         is_from_ai,
-                        predicted_command: response.most_likely_action.clone(),
+                        predicted_command,
                     });
-
-                let should_collect_ugc = should_collect_ai_ugc_telemetry(
-                    ctx,
-                    PrivacySettings::as_ref(ctx).is_telemetry_enabled,
-                );
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::AgentModePrediction {
-                        was_suggestion_accepted: self.was_intelligent_autosuggestion_accepted,
-                        request_duration_ms,
-                        is_from_ai,
-                        does_actual_command_match_prediction: response.most_likely_action
-                            == command,
-                        does_actual_command_match_history_prediction:
-                            history_based_autosuggestion_state.history_command_prediction == command,
-                        history_prediction_likelihood: history_based_autosuggestion_state
-                            .history_command_prediction_likelihood,
-                        total_history_count: history_based_autosuggestion_state.total_history_count,
-                        actual_next_command_run: should_collect_ugc.then_some(command.to_string()),
-                        history_based_autosuggestion_state: should_collect_ugc
-                            .then_some(history_based_autosuggestion_state.clone()),
-                        generate_ai_input_suggestions_request: should_collect_ugc
-                            .then_some(*request),
-                        generate_ai_input_suggestions_response: should_collect_ugc
-                            .then(|| response.clone())
-                    },
-                    ctx
-                );
             }
             // Reset state for whether the user accepted the intelligent autosuggestion.
             self.was_intelligent_autosuggestion_accepted = false;
@@ -8093,14 +8092,14 @@ impl Input {
                 should_add_command_to_history,
                 ctx,
             );
-            did_execute = true;
+            true
         } else {
             // We don't want to submit the command if precmd has not
             // been received. Instead, we want the user to be aware
             // that the prompt might not be up to date.
             send_telemetry_from_ctx!(TelemetryEvent::TriedToExecuteBeforePrecmd, ctx);
-            did_execute = false;
-        }
+            false
+        };
 
         // Close the workflows info box if it was open.
         self.clear_selected_workflow(ctx);
@@ -8697,7 +8696,7 @@ impl Input {
         // Emit the a11y content as the last step so that it overwrites any of the a11y content
         // emitted by the editor (if multiple `AccessibilityContent`s are emitted within the same
         // event loop, the last one wins).
-        let mut accessibility_text = format!("Workflow command {} inserted.", &command_to_insert);
+        let mut accessibility_text = format!("Workflow command {} inserted.", command_to_insert);
         if let Some(a11y_content) = self.selected_workflow_a11y_text(ctx) {
             let _ = write!(accessibility_text, " {a11y_content}");
         }
@@ -8858,7 +8857,7 @@ impl Input {
             .iter()
             .map(|style_run| style_run.byte_range().clone())
             .collect::<Vec<_>>();
-        ranges.sort_by(|a, b| a.start.cmp(&b.start));
+        ranges.sort_by_key(|a| a.start);
 
         let capacity = ranges.len();
 
@@ -9542,6 +9541,44 @@ impl Input {
         ctx.notify();
     }
 
+    fn select_previous_inline_history_item(&mut self, ctx: &mut ViewContext<Self>) {
+        if !self
+            .suggestions_mode_model
+            .as_ref(ctx)
+            .is_inline_history_menu()
+        {
+            return;
+        }
+
+        if self.is_cloud_mode_input_v2_composing(ctx) {
+            if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
+                view.update(ctx, |view, ctx| view.select_up(ctx));
+            }
+        } else {
+            self.inline_history_menu_view
+                .update(ctx, |view, ctx| view.select_up(ctx));
+        }
+    }
+
+    fn select_next_inline_history_item(&mut self, ctx: &mut ViewContext<Self>) {
+        if !self
+            .suggestions_mode_model
+            .as_ref(ctx)
+            .is_inline_history_menu()
+        {
+            return;
+        }
+
+        if self.is_cloud_mode_input_v2_composing(ctx) {
+            if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
+                view.update(ctx, |view, ctx| view.select_down(ctx));
+            }
+        } else {
+            self.inline_history_menu_view
+                .update(ctx, |view, ctx| view.select_down(ctx));
+        }
+    }
+
     fn editor_up(&mut self, ctx: &mut ViewContext<Self>) {
         if self.should_show_auth_secret_ftux(ctx) {
             if let Some(ftux_view) = self.auth_secret_ftux_view().cloned() {
@@ -9647,17 +9684,7 @@ impl Input {
                 true
             }
             InputSuggestionsMode::InlineHistoryMenu { .. } => {
-                if self.is_cloud_mode_input_v2_composing(ctx) {
-                    if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                        view.update(ctx, |view, ctx| {
-                            view.select_up(ctx);
-                        });
-                    }
-                } else {
-                    self.inline_history_menu_view.update(ctx, |view, ctx| {
-                        view.select_up(ctx);
-                    });
-                }
+                ctx.dispatch_typed_action_deferred(InputAction::SelectPreviousInlineHistoryItem);
                 true
             }
             InputSuggestionsMode::IndexedReposMenu => {
@@ -9855,57 +9882,6 @@ impl Input {
         }
     }
 
-    /// Emits an `AgentModeAutodetectionFalsePositive` telemetry event if the current input text has
-    /// been autodetected as AI input and the user manually toggled to shell.
-    /// Also emits `AgentModeChangedInputType` if the user is part of the analytics experiment.
-    ///
-    /// This is intended to be called whenever the user manually toggles the input to new_input_type. Because the user is manually toggling
-    /// back to shell mode after input has been autodetected as natural language, we infer that the
-    /// current input text may not have been correctly classified as natural language.
-    /// For users opted in to the analytics experiment, we collect the input buffer text whenever the input type is toggled
-    /// in either direction.
-    fn maybe_send_autodetection_telemetry_on_manual_toggle(
-        &self,
-        new_input_type: InputType,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let input_buffer_text = self.buffer_text(ctx);
-        let buffer_length = input_buffer_text.len();
-        let input =
-            should_collect_ai_ugc_telemetry(ctx, PrivacySettings::as_ref(ctx).is_telemetry_enabled)
-                .then_some(input_buffer_text);
-        let is_udi_enabled = InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AgentModeChangedInputType {
-                input,
-                buffer_length,
-                is_manually_changed: true,
-                new_input_type,
-                active_block_id: self.model.lock().block_list().active_block_id().clone(),
-                is_udi_enabled,
-            },
-            ctx
-        );
-
-        let ai_input_model = self.ai_input_model.as_ref(ctx);
-        if matches!(new_input_type, InputType::Shell) && !ai_input_model.is_input_type_locked() {
-            let current_input_text = self.buffer_text(ctx);
-            if !current_input_text.is_empty() {
-                let event_payload = if ChannelState::channel().is_dogfood() {
-                    AgentModeAutoDetectionFalsePositivePayload::InternalDogfoodUsers {
-                        input_text: current_input_text,
-                    }
-                } else {
-                    AgentModeAutoDetectionFalsePositivePayload::ExternalUsers
-                };
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::AgentModePotentialAutoDetectionFalsePositive(event_payload),
-                    ctx
-                );
-            }
-        }
-    }
-
     /// Takes the current collpased/expanded state of the info box and saves it to the user's settings so that last value can be
     /// reused the next time the user opens a workflow.
     fn update_workflows_info_box_expanded_setting(
@@ -10041,17 +10017,7 @@ impl Input {
             .as_ref(ctx)
             .is_inline_history_menu()
         {
-            if self.is_cloud_mode_input_v2_composing(ctx) {
-                if let Some(view) = self.cloud_mode_v2_history_menu_view.clone() {
-                    view.update(ctx, |view, ctx| {
-                        view.select_down(ctx);
-                    });
-                }
-            } else {
-                self.inline_history_menu_view.update(ctx, |view, ctx| {
-                    view.select_down(ctx);
-                });
-            }
+            ctx.dispatch_typed_action_deferred(InputAction::SelectNextInlineHistoryItem);
             return;
         }
 
@@ -11533,12 +11499,10 @@ impl Input {
             }
             EditorEvent::DeleteAllLeft => {
                 if self.ai_input_model.as_ref(ctx).is_ai_input_enabled() {
-                    let new_input_type = InputType::Shell;
-                    self.maybe_send_autodetection_telemetry_on_manual_toggle(new_input_type, ctx);
                     self.ai_input_model.update(ctx, |ai_input_model, ctx| {
                         ai_input_model.set_input_config_for_classic_mode(
                             InputConfig {
-                                input_type: new_input_type,
+                                input_type: InputType::Shell,
                                 is_locked: true,
                             }
                             .unlocked_if_autodetection_enabled(false, ctx),
@@ -12211,13 +12175,10 @@ impl Input {
             });
         } else {
             // Otherwise backspace away the AI icon.
-            let new_input_type = self.ai_input_model.update(ctx, |ai_input_model, ctx| {
+            self.ai_input_model.update(ctx, |ai_input_model, ctx| {
                 let new_input_config = ai_input_model.input_config().with_toggled_type().locked();
-                let new_input_type = new_input_config.input_type;
                 ai_input_model.set_input_config_for_classic_mode(new_input_config, ctx);
-                new_input_type
             });
-            self.maybe_send_autodetection_telemetry_on_manual_toggle(new_input_type, ctx);
         }
     }
 
@@ -12748,9 +12709,23 @@ impl Input {
                             &completion_context,
                         )
                         .await;
-                        (spec_suggestions, completions_trigger, editor_snapshot)
+                        (
+                            spec_suggestions,
+                            completions_trigger,
+                            editor_snapshot,
+                            completion_context,
+                            session_env_vars,
+                        )
                     },
-                    move |input, (spec_suggestions, completions_trigger, editor_snapshot), ctx| {
+                    move |input,
+                          (
+                        spec_suggestions,
+                        completions_trigger,
+                        editor_snapshot,
+                        completion_context,
+                        session_env_vars,
+                    ),
+                          ctx| {
                         let bundled_specs_empty = match &spec_suggestions {
                             Some(spec_suggestions) => spec_suggestions.suggestions.is_empty(),
                             None => true,
@@ -12760,6 +12735,9 @@ impl Input {
                             input.dispatch_native_shell_completions(
                                 buffer_text,
                                 cursor_position,
+                                matcher,
+                                completion_context,
+                                session_env_vars,
                                 completions_trigger,
                                 editor_snapshot,
                                 ctx,
@@ -12804,6 +12782,38 @@ impl Input {
         let abort_handle = ctx
             .spawn_abortable(
                 async move {
+                    if comp_sources == CompletionSources::NativeOnly {
+                        let native_suggestions =
+                            native_results_fut
+                                .await
+                                .map(|(results, shell_replacement_span)| {
+                                    native_shell_suggestion_results(
+                                        results,
+                                        shell_replacement_span,
+                                        &buffer_text,
+                                        cursor_position,
+                                    )
+                                });
+                        let suggestions = match native_suggestions {
+                            Some(suggestions) if suggestions.suggestions.is_empty() => {
+                                completer::suggestions(
+                                    before_cursor_text.as_str(),
+                                    cursor_position,
+                                    session_env_vars.as_ref(),
+                                    CompleterOptions {
+                                        match_strategy: matcher,
+                                        fallback_strategy: CompletionsFallbackStrategy::FilePaths,
+                                        suggest_file_path_completions_only: true,
+                                        parse_quotes_as_literals: false,
+                                    },
+                                    &completion_context,
+                                )
+                                .await
+                            }
+                            suggestions => suggestions,
+                        };
+                        return (suggestions, completions_trigger, editor_snapshot);
+                    }
                     let suggestions = completer::suggestions(
                         before_cursor_text.as_str(),
                         cursor_position,
@@ -12819,12 +12829,7 @@ impl Input {
                     .await;
 
                     let suggestions = match suggestions {
-                        Some(s)
-                            if !s.suggestions.is_empty()
-                                && comp_sources != CompletionSources::NativeOnly =>
-                        {
-                            Some(s)
-                        }
+                        Some(s) if !s.suggestions.is_empty() => Some(s),
                         _ => native_results_fut
                             .await
                             .map(|(results, shell_replacement_span)| {
@@ -12856,10 +12861,14 @@ impl Input {
         self.completions_abort_handle = Some(abort_handle);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn dispatch_native_shell_completions(
         &mut self,
         buffer_text: String,
         cursor_position: usize,
+        matcher: MatchStrategy,
+        completion_context: SessionContext,
+        session_env_vars: Option<HashMap<String, String>>,
         completions_trigger: CompletionsTrigger,
         editor_snapshot: EditorSnapshot,
         ctx: &mut ViewContext<Self>,
@@ -12880,11 +12889,12 @@ impl Input {
             buffer_text: buffer_text[0..cursor_position].to_owned(),
             results_tx,
         });
+        let completion_session = completion_context.session.clone();
 
         let abort_handle = ctx
-            .spawn(
+            .spawn_abortable(
                 async move {
-                    let suggestions = results_rx.recv().await.ok().map(|(results, span)| {
+                    let native_suggestions = results_rx.recv().await.ok().map(|(results, span)| {
                         native_shell_suggestion_results(
                             results,
                             span,
@@ -12892,6 +12902,24 @@ impl Input {
                             cursor_position,
                         )
                     });
+                    let suggestions = match native_suggestions {
+                        Some(suggestions) if suggestions.suggestions.is_empty() => {
+                            completer::suggestions(
+                                &buffer_text[..cursor_position],
+                                cursor_position,
+                                session_env_vars.as_ref(),
+                                CompleterOptions {
+                                    match_strategy: matcher,
+                                    fallback_strategy: CompletionsFallbackStrategy::FilePaths,
+                                    suggest_file_path_completions_only: true,
+                                    parse_quotes_as_literals: false,
+                                },
+                                &completion_context,
+                            )
+                            .await
+                        }
+                        suggestions => suggestions,
+                    };
                     (suggestions, completions_trigger, editor_snapshot)
                 },
                 |input, (suggestions, completions_trigger, editor_model), ctx| {
@@ -12901,6 +12929,9 @@ impl Input {
                         editor_model,
                         ctx,
                     );
+                },
+                move |_, _| {
+                    completion_session.cancel_active_commands();
                 },
             )
             .abort_handle();
@@ -13678,12 +13709,15 @@ impl Input {
     }
 
     pub fn has_pending_command(&self) -> bool {
-        self.has_pending_command
+        self.pending_command.is_some()
     }
 
-    pub fn set_pending_command(&mut self, exec: &str, ctx: &mut ViewContext<Self>) {
-        self.has_pending_command = true;
-        self.system_insert(exec, ctx);
+    /// Queues the supplied command verbatim, independently of subsequent editor changes.
+    pub fn set_pending_command(&mut self, command: &str, ctx: &mut ViewContext<Self>) {
+        self.pending_command = Some(PendingCommand::Exact(command.to_owned()));
+        self.editor.update(ctx, |editor, ctx| {
+            editor.set_buffer_text(command, ctx);
+        });
     }
 
     fn should_enter_accept_completion_suggestion(&self, app: &AppContext) -> bool {
@@ -14020,6 +14054,7 @@ impl Input {
             || self.maybe_queue_input_for_in_progress_conversation(ctx)
             || self.maybe_queue_input_during_cloud_setup(ctx)
             || self.maybe_handle_enter_for_slash_command(ctx)
+            || self.maybe_steer_input_for_in_progress_conversation(ctx)
         {
             return;
         } else if matches!(
@@ -14810,6 +14845,72 @@ impl Input {
         true
     }
 
+    /// Files the current input as a steering row when the selected local conversation is
+    /// mid-turn and `Steer` is in effect for it. Runs after the queue capture, so `Queue`
+    /// (including the auto-queue chip and LRC auto-queue) always takes precedence. Returns
+    /// true when the input was captured.
+    fn maybe_steer_input_for_in_progress_conversation(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        if !is_prompt_steering_enabled()
+            || !self.ai_input_model.as_ref(ctx).is_ai_input_enabled()
+            || CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
+            || self.ambient_agent_task_id(ctx).is_some()
+            || !resolve_ai_query_routing(
+                self.terminal_view_id,
+                self.ambient_agent_view_model(),
+                &self.model.lock(),
+                ctx,
+            )
+            .is_local()
+        {
+            return false;
+        }
+        let Some(conversation_id) = self
+            .ai_context_model
+            .as_ref(ctx)
+            .selected_conversation_id(ctx)
+        else {
+            return false;
+        };
+        let queue = QueuedQueryModel::as_ref(ctx);
+        if queue.effective_prompt_submission_mode(conversation_id) != PromptSubmissionMode::Steer
+            || queue.is_dispatch_blocked(conversation_id)
+            || queue.has_command_in_flight(conversation_id)
+            || !BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .is_some_and(|c| {
+                    c.driver().owns_turn_lifecycle()
+                        && !c.is_empty()
+                        && !c.is_summarizing()
+                        && (c.status().is_in_progress() || c.status().is_blocked())
+                })
+        {
+            return false;
+        }
+        let prompt = self.editor.as_ref(ctx).buffer_text(ctx);
+        if prompt.trim().is_empty() || prompt.trim_start().starts_with('/') {
+            return false;
+        }
+        let attachments = self
+            .ai_context_model
+            .update(ctx, |context, ctx| context.take_pending_attachments(ctx));
+        self.ai_input_model
+            .update(ctx, |model, ctx| model.handle_input_buffer_submitted(ctx));
+        self.emit_input_buffer_submitted_telemetry(ctx);
+        self.editor
+            .update(ctx, |editor, ctx| editor.clear_buffer(ctx));
+        let query = QueuedQuery::new_with_attachments(
+            prompt,
+            QueuedQueryOrigin::LocalSteering,
+            attachments,
+        );
+        QueuedQueryModel::handle(ctx)
+            .update(ctx, |queue, ctx| queue.append(conversation_id, query, ctx));
+        true
+    }
+
     /// Queues the current input on cloud-mode panes that are provisioned but not
     /// currently running (e.g. between cloud executions). Returns true and clears the
     /// editor when the input is captured so the caller skips the normal submission
@@ -15126,7 +15227,7 @@ impl Input {
     /// during startup.
     fn upload_files_then_submit_cloud_followup(
         &mut self,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         prompt: String,
         pending_attachments: Vec<PendingAttachment>,
         ctx: &mut ViewContext<Self>,
@@ -15239,7 +15340,7 @@ impl Input {
     /// with the resulting `FileReference` attachments appended.
     #[allow(clippy::too_many_arguments)]
     fn upload_files_then_send_prompt(
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         server_conversation_token: Option<
             session_sharing_protocol::common::ServerConversationToken,
         >,
@@ -16326,7 +16427,7 @@ impl Input {
                 }),
                 font_family_id: Some(appearance.ui_font_family()),
                 font_size: Some(appearance.monospace_font_size()),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -16337,7 +16438,7 @@ impl Input {
             },
         )
         .with_icon(icon.to_warpui_icon(
-            blended_colors::text_main(appearance.theme(), appearance.theme().background()).into(),
+            internal_colors::text_main(appearance.theme(), appearance.theme().background()).into(),
         ))
         .with_close_button(close_button)
         .build();
@@ -16568,6 +16669,10 @@ impl Input {
         InputSettings::as_ref(app).is_universal_developer_input_enabled(app)
     }
 
+    pub(crate) fn is_voltron_open(&self) -> bool {
+        self.is_voltron_open
+    }
+
     fn handle_prompt_suggestions_event(
         &mut self,
         event: &PromptSuggestionsEvent,
@@ -16627,6 +16732,10 @@ impl TypedActionView for Input {
         match action {
             InputAction::FocusInputBox => self.focus_input_box(ctx),
             InputAction::Up => self.editor_up(ctx),
+            InputAction::SelectPreviousInlineHistoryItem => {
+                self.select_previous_inline_history_item(ctx)
+            }
+            InputAction::SelectNextInlineHistoryItem => self.select_next_inline_history_item(ctx),
             InputAction::PageUp => self.editor_page_up(ctx),
             InputAction::PageDown => self.editor_page_down(ctx),
             InputAction::CtrlD => self.ctrl_d(ctx),

@@ -65,6 +65,7 @@ async fn cut_to_segments(
     }
 }
 
+#[cfg(any(linux, windows))]
 fn subtitles_filter_context(ass_path: &Path) -> Result<(&Path, String), RecordingError> {
     let directory = ass_path
         .parent()
@@ -79,15 +80,14 @@ fn subtitles_filter_context(ass_path: &Path) -> Result<(&Path, String), Recordin
     Ok((directory, format!("subtitles=filename='{filename}'")))
 }
 
-/// Burns the remapped ASS overlay pills into an already-cut `input` video,
-/// returning the path to the annotated file (a sibling with extension
-/// `overlay.mp4`). The cut input is left untouched; the caller owns cleanup of
-/// both. This step is deliberately free of segment-cut logic; cutting is done
-/// separately in `cut_to_segments`.
+/// Burns the remapped ASS overlays and optional end card into `input`, returning a sibling with
+/// extension `overlay.mp4`. Leaves the cut input untouched; the caller owns cleanup of both.
+#[cfg(any(linux, windows))]
 async fn burn_overlays_into_cut(
     input: &Path,
     ass_path: &Path,
     frame_rate: u32,
+    end_card_path: Option<&Path>,
 ) -> Result<PathBuf, RecordingError> {
     let input = if input.is_absolute() {
         input.to_path_buf()
@@ -100,11 +100,20 @@ async fn burn_overlays_into_cut(
     };
     let output_path = input.with_extension("overlay.mp4");
     let (subtitle_directory, subtitles_filter) = subtitles_filter_context(ass_path)?;
+    let filter = if let Some(end_card_path) = end_card_path {
+        let (_, end_card_filter) = subtitles_filter_context(end_card_path)?;
+        format!(
+            "{subtitles_filter},tpad=stop_mode=clone:stop_duration={},{end_card_filter}",
+            crate::overlay::end_card::DURATION.as_secs_f64(),
+        )
+    } else {
+        subtitles_filter
+    };
     let status = Command::new("ffmpeg")
         .arg("-y")
         .arg("-i")
         .arg(input)
-        .args(["-vf", &subtitles_filter])
+        .args(["-vf", &filter])
         .args(["-r", &frame_rate.to_string()])
         .args(["-c:v", "libx264"])
         .args(["-preset", "ultrafast"])
@@ -134,25 +143,17 @@ async fn burn_overlays_into_cut(
     }
 }
 
-/// Post-stop pipeline: cut the 1x source to retained action segments, then
-/// burn remapped overlay pills into the result. Returns the path to the final
-/// annotated file (a sibling of `input`). The original 1x master and the
-/// intermediate cut file are left untouched; the caller owns cleanup of all
-/// produced paths. ffmpeg demuxes each mp4 from disk frame-by-frame, so the
-/// whole recording is never buffered in memory.
-///
-/// The two steps are independent: `cut_to_segments` knows nothing about
-/// overlays, and `burn_overlays_into_cut` knows nothing about segment
-/// boundaries. A recording whose committed actions yield no qualifying segment
-/// returns an error rather than producing a video; the caller falls back to
-/// uploading the untouched source for an unexpected processing failure after at
-/// least one committed action.
+/// Cuts the 1x source to retained action segments, with overlays and optional end-card burn-in on
+/// Linux and Windows.
+/// Returns a sibling of `input` and leaves the source untouched; the caller owns cleanup of both.
+/// Returns an error when there are no qualifying segments or processing fails.
 pub(crate) async fn post_process_recording(
     input: &Path,
     entries: &[crate::ActionLogEntry],
     dimensions: (u32, u32),
     source_duration: Duration,
     frame_rate: u32,
+    end_card_enabled: bool,
 ) -> Result<PathBuf, RecordingError> {
     let segments = crate::overlay::build_keep_segments(entries, source_duration, frame_rate);
     if segments.is_empty() {
@@ -164,29 +165,53 @@ pub(crate) async fn post_process_recording(
     // Step 1: cut the source to retained segments only.
     let cut_path = cut_to_segments(input, &segments, frame_rate).await?;
 
-    // Step 2: write the remapped ASS and burn overlays into the cut video.
-    let ass_path = std::env::temp_dir().join(format!(
-        "warp-recording-overlay-{}.ass",
-        uuid::Uuid::new_v4()
-    ));
-    let write_result = std::fs::write(
-        &ass_path,
-        crate::overlay::build_overlay_ass(entries, dimensions, source_duration, frame_rate),
-    );
-    let overlay_result = match write_result {
-        Ok(()) => burn_overlays_into_cut(&cut_path, &ass_path, frame_rate).await,
-        Err(e) => Err(RecordingError::Finalize {
-            reason: format!("failed to write overlay subtitle file: {e}"),
-        }),
-    };
-    // The subtitle file is an implementation detail; drop it regardless of outcome.
-    let _ = std::fs::remove_file(&ass_path);
-    // The intermediate cut file is no longer needed once overlays are applied
-    // (or failed); the caller uploads the overlay output or falls back to the
-    // original source on any error.
-    let _ = std::fs::remove_file(&cut_path);
+    #[cfg(macos)]
+    {
+        let _ = (dimensions, end_card_enabled);
+        Ok(cut_path)
+    }
+    #[cfg(any(linux, windows))]
+    {
+        // Step 2: write the remapped ASS and burn overlays into the cut video.
+        let ass_path = std::env::temp_dir().join(format!(
+            "warp-recording-overlay-{}.ass",
+            uuid::Uuid::new_v4()
+        ));
+        let end_card_path = ass_path.with_extension("end-card.ass");
+        let overlay_result = async {
+            let ass =
+                crate::overlay::build_overlay_ass(entries, dimensions, source_duration, frame_rate);
+            std::fs::write(&ass_path, ass).map_err(|error| RecordingError::Finalize {
+                reason: format!("failed to write overlay subtitle file: {error}"),
+            })?;
+            if end_card_enabled {
+                let duration = crate::finalized_video_duration(&cut_path).await?;
+                let mut ass =
+                    crate::overlay::build_overlay_ass(&[], dimensions, duration, frame_rate);
+                crate::overlay::end_card::append(&mut ass, dimensions, duration);
+                std::fs::write(&end_card_path, ass).map_err(|error| RecordingError::Finalize {
+                    reason: format!("failed to write end-card subtitle file: {error}"),
+                })?;
+            }
+            burn_overlays_into_cut(
+                &cut_path,
+                &ass_path,
+                frame_rate,
+                end_card_enabled.then_some(end_card_path.as_path()),
+            )
+            .await
+        }
+        .await;
+        // The subtitle file is an implementation detail; drop it regardless of outcome.
+        let _ = std::fs::remove_file(&ass_path);
+        let _ = std::fs::remove_file(&end_card_path);
+        // The intermediate cut file is no longer needed once overlays are applied
+        // (or failed); the caller uploads the overlay output or falls back to the
+        // original source on any error.
+        let _ = std::fs::remove_file(&cut_path);
 
-    overlay_result
+        overlay_result
+    }
 }
 
 /// Builds the ffmpeg `filter_complex` for the segment-cut step only (no

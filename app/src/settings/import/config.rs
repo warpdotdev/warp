@@ -6,6 +6,7 @@ use pathfinder_color::ColorU;
 use serde::Serialize;
 use strum_macros::EnumIter;
 use thiserror::Error;
+use warp_core::interval_timer::IntervalTimer;
 use warp_core::ui::color::hex_color::HexColorError as UiHexColorError;
 use warp_core::ui::theme::{AnsiColors, WarpTheme};
 use warpui::DisplayIdx;
@@ -16,7 +17,6 @@ use super::alacritty_parser::AlacrittyConfig;
 #[cfg(target_os = "macos")]
 use super::iterm_parser::ITermProfile;
 use super::model::TerminalType;
-use crate::interval_timer::IntervalTimer;
 use crate::root_view::QuakeModePinPosition;
 use crate::settings::ExtraMetaKeys;
 use crate::terminal::session_settings::{StartupShell, WorkingDirectoryConfig};

@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use chrono::{Local, TimeZone};
 use warp_multi_agent_api as api;
 use warp_terminal::model::BlockIndex;
 
 use super::find_block_indices_for_exchange_timestamps;
-use crate::AIConversationId;
 use crate::ai::agent::conversation::AIConversation;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 
@@ -248,6 +248,7 @@ fn user_query_with_pwd(id: &str, request_id: &str, query: &str, pwd: &str) -> ap
             referenced_attachments: HashMap::new(),
             mode: None,
             intended_agent: Default::default(),
+            ..Default::default()
         })),
         request_id: request_id.to_string(),
         timestamp: None,

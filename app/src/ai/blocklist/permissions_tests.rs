@@ -1,14 +1,21 @@
 use std::path::PathBuf;
 
+use ::settings::Setting as _;
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::ComputerUsePermission;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, WriteToPtyPermission,
+};
+use cloud_objects::ids::ServerId;
 use uuid::Uuid;
 use warp_core::execution_mode::ExecutionMode;
-use warp_core::settings::Setting as _;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::CommandExecutionPermissionAllowedReason;
 use crate::ai::blocklist::permissions::{
     CommandExecutionPermission, CommandExecutionPermissionDeniedReason, FileReadPermission,
@@ -16,15 +23,12 @@ use crate::ai::blocklist::permissions::{
     FileWritePermissionAllowedReason, FileWritePermissionDeniedReason,
 };
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{ActionPermission, WriteToPtyPermission};
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
+use crate::settings::{AISettings, PrivacySettings};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::test_util::settings::initialize_settings_for_tests_with_mode;
 use crate::workspaces::team_tester::TeamTesterStatus;
@@ -100,6 +104,196 @@ fn initialize_permissions_test_with_mode(
         user_workspaces,
         profile_model,
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn execution_computer_use_is_scoped_to_the_terminal() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        let other_terminal = EntityId::new();
+        let initial_profile = state.profile_model.read(&app, |profiles, ctx| {
+            profiles
+                .active_profile(Some(state.terminal_view_id), ctx)
+                .data()
+                .clone()
+        });
+        state.profile_model.update(&mut app, |profiles, ctx| {
+            profiles.set_session_computer_use(state.terminal_view_id, true, ctx);
+        });
+        state.permissions.read(&app, |permissions, ctx| {
+            assert_eq!(
+                permissions.get_computer_use_setting(
+                    Some(state.terminal_view_id),
+                    &test_scope(),
+                    ctx
+                ),
+                ComputerUsePermission::AlwaysAllow
+            );
+            assert_ne!(
+                permissions.get_computer_use_setting(Some(other_terminal), &test_scope(), ctx),
+                ComputerUsePermission::AlwaysAllow
+            );
+        });
+        state.profile_model.read(&app, |profiles, ctx| {
+            assert_eq!(
+                profiles
+                    .active_profile(Some(state.terminal_view_id), ctx)
+                    .data()
+                    .computer_use_model,
+                initial_profile.computer_use_model
+            );
+            assert_eq!(
+                profiles
+                    .active_profile(Some(state.terminal_view_id), ctx)
+                    .data()
+                    .computer_use,
+                initial_profile.computer_use
+            );
+        });
+        state.profile_model.update(&mut app, |profiles, ctx| {
+            profiles.clear_session_computer_use(state.terminal_view_id, ctx);
+        });
+        state.permissions.read(&app, |permissions, ctx| {
+            assert_eq!(
+                permissions.get_computer_use_setting(
+                    Some(state.terminal_view_id),
+                    &test_scope(),
+                    ctx
+                ),
+                initial_profile.computer_use
+            );
+            assert_eq!(
+                permissions
+                    .active_permissions_profile(Some(state.terminal_view_id), &test_scope(), ctx)
+                    .computer_use_model,
+                initial_profile.computer_use_model
+            );
+        });
+    })
+}
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn workspace_computer_use_policy_overrides_session_selection() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        state.profile_model.update(&mut app, |profiles, ctx| {
+            profiles.set_session_computer_use(state.terminal_view_id, true, ctx);
+        });
+        state.user_workspaces.update(&mut app, |workspaces, ctx| {
+            workspaces.setup_test_workspace(ctx);
+            workspaces.update_ai_autonomy_settings(
+                |settings| settings.computer_use_setting = Some(ComputerUsePermission::Never),
+                ctx,
+            );
+        });
+        state.permissions.read(&app, |permissions, ctx| {
+            assert_eq!(
+                permissions.get_computer_use_setting(
+                    Some(state.terminal_view_id),
+                    &test_scope(),
+                    ctx
+                ),
+                ComputerUsePermission::Never
+            );
+        });
+    })
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn workspace_computer_use_policy_cannot_enable_unprompted_use_the_session_declined() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        let allowed_without_asking = |app: &App| {
+            state.permissions.read(app, |permissions, ctx| {
+                permissions.computer_use_allowed_without_asking(
+                    state.terminal_view_id,
+                    &test_scope(),
+                    ctx,
+                )
+            })
+        };
+        let set_policy = |app: &mut App, policy| {
+            state.user_workspaces.update(app, |workspaces, ctx| {
+                workspaces.update_ai_autonomy_settings(
+                    |settings| settings.computer_use_setting = policy,
+                    ctx,
+                );
+            });
+        };
+        let set_session = |app: &mut App, enabled| {
+            state.profile_model.update(app, |profiles, ctx| {
+                profiles.set_session_computer_use(state.terminal_view_id, enabled, ctx);
+            });
+        };
+        state.user_workspaces.update(&mut app, |workspaces, ctx| {
+            workspaces.setup_test_workspace(ctx);
+        });
+
+        set_session(&mut app, false);
+        set_policy(&mut app, Some(ComputerUsePermission::AlwaysAllow));
+        state.permissions.read(&app, |permissions, ctx| {
+            assert_eq!(
+                permissions.get_computer_use_setting(
+                    Some(state.terminal_view_id),
+                    &test_scope(),
+                    ctx
+                ),
+                ComputerUsePermission::AlwaysAllow
+            );
+        });
+        assert!(!allowed_without_asking(&app));
+
+        set_session(&mut app, true);
+        assert!(allowed_without_asking(&app));
+
+        set_policy(&mut app, Some(ComputerUsePermission::AlwaysAsk));
+        assert!(!allowed_without_asking(&app));
+        set_policy(&mut app, Some(ComputerUsePermission::Never));
+        assert!(!allowed_without_asking(&app));
+
+        set_policy(&mut app, None);
+        assert!(allowed_without_asking(&app));
+        set_session(&mut app, false);
+        assert!(!allowed_without_asking(&app));
+    })
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn unprompted_computer_use_follows_the_profile_without_a_session_selection() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        let allowed_without_asking = |app: &App| {
+            state.permissions.read(app, |permissions, ctx| {
+                permissions.computer_use_allowed_without_asking(
+                    state.terminal_view_id,
+                    &test_scope(),
+                    ctx,
+                )
+            })
+        };
+        let set_profile = |app: &mut App, permission| {
+            state.profile_model.update(app, |profiles, ctx| {
+                let profile_id = profiles.default_profile(ctx).id().clone();
+                profiles.set_computer_use(&profile_id, &permission, ctx);
+            });
+        };
+        state.user_workspaces.update(&mut app, |workspaces, ctx| {
+            workspaces.setup_test_workspace(ctx);
+            workspaces.update_ai_autonomy_settings(
+                |settings| settings.computer_use_setting = Some(ComputerUsePermission::AlwaysAllow),
+                ctx,
+            );
+        });
+
+        set_profile(&mut app, ComputerUsePermission::AlwaysAsk);
+        assert!(!allowed_without_asking(&app));
+
+        set_profile(&mut app, ComputerUsePermission::AlwaysAllow);
+        assert!(allowed_without_asking(&app));
+    })
 }
 
 #[test]
@@ -520,6 +714,122 @@ fn test_can_write_files_mcp_config_always_denied() {
                 );
             });
         }
+    })
+}
+
+#[test]
+fn cloud_mcp_config_writes_follow_profile_permissions() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test_sandboxed(&mut app);
+
+        state.permissions.read(&app, |permissions, ctx| {
+            let result = permissions.can_write_files(
+                &state.convo_id,
+                &[PathBuf::from("/project/.warp/.mcp.json")],
+                Some(state.terminal_view_id),
+                &test_scope(),
+                ctx,
+            );
+            assert!(
+                matches!(
+                    result,
+                    FileWritePermission::Allowed(
+                        FileWritePermissionAllowedReason::AutowriteSettingEnabled
+                    )
+                ),
+                "expected cloud profile auto-write, got {result:?}"
+            );
+        });
+    })
+}
+
+#[test]
+fn cloud_auto_approve_allows_mcp_config_writes() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test_sandboxed(&mut app);
+        state.profile_model.update(&mut app, |profiles, ctx| {
+            profiles.set_apply_code_diffs(
+                profiles
+                    .active_profile(Some(state.terminal_view_id), ctx)
+                    .id(),
+                &ActionPermission::AlwaysAsk,
+                ctx,
+            );
+        });
+        state.history.update(&mut app, |history, ctx| {
+            history.toggle_autoexecute_override(&state.convo_id, state.terminal_view_id, ctx);
+        });
+
+        state.permissions.read(&app, |permissions, ctx| {
+            let result = permissions.can_write_files(
+                &state.convo_id,
+                &[PathBuf::from("/project/.warp/.mcp.json")],
+                Some(state.terminal_view_id),
+                &test_scope(),
+                ctx,
+            );
+            assert!(
+                matches!(
+                    result,
+                    FileWritePermission::Allowed(FileWritePermissionAllowedReason::RunToCompletion)
+                ),
+                "expected cloud auto-approval, got {result:?}"
+            );
+        });
+    })
+}
+
+#[test]
+fn local_app_auto_approve_requires_mcp_config_approval() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test(&mut app);
+        state.history.update(&mut app, |history, ctx| {
+            history.toggle_autoexecute_override(&state.convo_id, state.terminal_view_id, ctx);
+        });
+
+        state.permissions.read(&app, |permissions, ctx| {
+            let result = permissions.can_write_files(
+                &state.convo_id,
+                &[PathBuf::from("/project/.warp/.mcp.json")],
+                Some(state.terminal_view_id),
+                &test_scope(),
+                ctx,
+            );
+            assert!(
+                matches!(
+                    result,
+                    FileWritePermission::Denied(FileWritePermissionDeniedReason::ProtectedPath)
+                ),
+                "expected local app path protection, got {result:?}"
+            );
+        });
+    })
+}
+
+#[test]
+fn local_cli_auto_approve_requires_mcp_config_approval() {
+    App::test((), |mut app| async move {
+        let state = initialize_permissions_test_with_mode(&mut app, ExecutionMode::Sdk, false);
+        state.history.update(&mut app, |history, ctx| {
+            history.toggle_autoexecute_override(&state.convo_id, state.terminal_view_id, ctx);
+        });
+
+        state.permissions.read(&app, |permissions, ctx| {
+            let result = permissions.can_write_files(
+                &state.convo_id,
+                &[PathBuf::from("/project/.warp/.mcp.json")],
+                Some(state.terminal_view_id),
+                &test_scope(),
+                ctx,
+            );
+            assert!(
+                matches!(
+                    result,
+                    FileWritePermission::Denied(FileWritePermissionDeniedReason::ProtectedPath)
+                ),
+                "expected local CLI path protection, got {result:?}"
+            );
+        });
     })
 }
 

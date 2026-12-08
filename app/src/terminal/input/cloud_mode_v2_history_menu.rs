@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_search_core::data_source::{Query, QueryFilter};
+use warp_search_core::mixer::SearchMixer;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, DropShadow, Radius,
 };
@@ -12,8 +14,6 @@ use warpui::{
 };
 
 use crate::ai::blocklist::agent_view::AgentViewController;
-use crate::search::data_source::{Query, QueryFilter};
-use crate::search::mixer::SearchMixer;
 use crate::terminal::input::InputSuggestionsMode;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::inline_history::{

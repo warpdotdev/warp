@@ -1,9 +1,9 @@
 use float_cmp::assert_approx_eq;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{self, Handler as _, PreexecValue};
 use warpui::App;
 
 use super::*;
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::ansi::{self, Handler as _, PreexecValue};
 use crate::terminal::model::blocks::insert_block;
 use crate::terminal::model::blocks::tests::{
     command_finished_and_precmd, input_string, new_bootstrapped_block_list,
@@ -1239,7 +1239,7 @@ pub fn test_selection_to_string_hidden_blocks() {
             block_list.linefeed();
 
             // Simulate creating an SSH session
-            block_list.reinit_shell();
+            block_list.reinit_shell(None);
             // Write some data to the bootstrap block, which should be hidden.
             input_string(&mut block_list, "this should be hidden and not copied");
             block_list.carriage_return();

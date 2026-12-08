@@ -4,9 +4,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ::settings::Setting;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{ChildView, Container, Flex, MouseStateHandle, ParentElement};
 use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
@@ -19,11 +20,11 @@ use super::settings_page::{
     LocalOnlyIconState, MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_dropdown_item,
 };
-use crate::auth::{AuthManager, AuthStateProvider};
+use crate::auth::AuthManager;
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::workspaces::workspace::Workspace;
+use crate::workspaces::workspace::{ChargeUnit, Workspace};
 
 pub struct BillingAndUsageDispatchView {
     page: PageType<Self>,
@@ -122,6 +123,7 @@ impl BillingAndUsageDispatchView {
         workspace.is_none_or(|workspace| {
             let bm = &workspace.billing_metadata;
             bm.is_on_build_plan()
+                || bm.is_on_scale_plan()
                 || bm.is_on_build_max_plan()
                 || bm.is_on_build_business_plan()
                 || bm.is_enterprise_plan()
@@ -224,11 +226,7 @@ impl SettingsWidget for BillingAndUsageWidget {
     type View = BillingAndUsageDispatchView;
 
     fn search_terms(&self) -> &str {
-        if FeatureFlag::PricingTransparency.is_enabled() {
-            "plan billing a.i. ai usage limit credits dollars cost spend display unit pricing transparency balance overview"
-        } else {
-            "plan billing a.i. ai usage limit credits balance overview"
-        }
+        "plan billing a.i. ai usage limit credits dollars cost spend display unit balance overview"
     }
 
     fn render(
@@ -244,7 +242,13 @@ impl SettingsWidget for BillingAndUsageWidget {
         };
         let mut page = Flex::column();
 
-        if FeatureFlag::PricingTransparency.is_enabled() {
+        // The unit choice only means something for a tier charged in cents; credits tiers
+        // always display credits.
+        let offers_unit_choice = match UserWorkspaces::as_ref(app).charge_unit() {
+            ChargeUnit::Cents => true,
+            ChargeUnit::Credits => false,
+        };
+        if offers_unit_choice {
             page.add_child(
                 Container::new(render_dropdown_item(
                     appearance,

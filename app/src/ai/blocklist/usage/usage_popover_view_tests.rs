@@ -1,6 +1,12 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use cloud_objects::cloud_object::{
+    Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::ServerId;
+use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
+use warp_server_auth::user::TEST_USER_UID;
 use warpui::elements::ChildView;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, ViewHandle};
@@ -8,15 +14,11 @@ use warpui::{App, SingletonEntity, ViewHandle};
 use super::*;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
-use crate::auth::user::TEST_USER_UID;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerObjectGuest, ServerPermissions};
-use crate::persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata,
-};
-use crate::server::ids::ServerId;
 use crate::settings::UsageDisplayUnit;
 use crate::test_util::add_window_with_terminal;
+use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
+use crate::workspaces::workspace::ChargeUnit;
 
 fn identity_labels(config_key: &str) -> String {
     config_key.to_string()
@@ -374,8 +376,8 @@ fn request_metadata_message(charges: api::RequestCharges) -> api::Message {
 }
 
 fn inference_usage(
-    input_tokens: u32,
-    output_tokens: u32,
+    input_tokens: u64,
+    output_tokens: u64,
     input_cost_in_cents: f32,
     output_cost_in_cents: f32,
 ) -> api::InferenceUsage {
@@ -385,11 +387,11 @@ fn inference_usage(
             output: output_tokens,
             ..Default::default()
         }),
-        token_cost: Some(api::TokenCost {
+        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
             input_cost_in_cents,
             output_cost_in_cents,
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     }
 }
@@ -409,13 +411,43 @@ fn charged_usage(
 
 fn single_model_usage(
     model_id: &str,
-    input_tokens: u32,
+    input_tokens: u64,
     input_cost_in_cents: f32,
 ) -> HashMap<String, api::InferenceUsage> {
     HashMap::from([(
         model_id.to_string(),
         inference_usage(input_tokens, 0, input_cost_in_cents, 0.0),
     )])
+}
+
+#[test]
+fn sum_charged_usage_by_key_excludes_estimated_token_cost() {
+    let mut inference = inference_usage(100, 20, 0.0, 0.0);
+    inference.cost = Some(api::inference_usage::Cost::EstimatedTokenCost(
+        api::TokenCost {
+            input_cost_in_cents: 10.0,
+            input_cost_in_credits: 5.0,
+            ..Default::default()
+        },
+    ));
+    inference.web_search_cost_in_cents = 0.5;
+    inference.web_search_cost_in_credits = 0.25;
+    let messages = [request_metadata_message(api::RequestCharges {
+        usage_by_category: HashMap::from([(
+            PRIMARY_AGENT_CATEGORY.to_string(),
+            charged_usage(
+                HashMap::new(),
+                HashMap::from([("model".to_string(), inference)]),
+                HashMap::new(),
+            ),
+        )]),
+    })];
+
+    let sums = sum_charged_usage_by_key(messages.iter());
+    let usage = &sums[&ModelChargeKey::Standard("model".into())];
+
+    assert_eq!(usage.tokens(), 120);
+    assert_eq!(usage.cost(), CostValue::new(0.25, 0.5));
 }
 
 #[test]
@@ -656,14 +688,6 @@ fn format_tokens_and_cost_shows_em_dash_when_both_are_unknown() {
 }
 
 #[test]
-fn format_dollars_renders_sub_cent_amounts_as_less_than_a_cent() {
-    assert_eq!(format_dollars(0.0), "$0.00");
-    assert_eq!(format_dollars(0.5), "<$0.01");
-    assert_eq!(format_dollars(1.0), "$0.01");
-    assert_eq!(format_dollars(36.0), "$0.36");
-}
-
-#[test]
 fn format_searches_and_cost_appends_credits_suffix() {
     assert_eq!(
         format_searches_and_cost(3, CostValue::new(2.0, 2.0), UsageDisplayUnit::Credits,),
@@ -719,8 +743,8 @@ fn format_tool_call_count_uses_plural_for_zero_calls() {
 }
 
 /// A conversation whose usage metadata carries no cost figures at all renders
-/// an em dash rather than a fabricated zero in credits mode; a fresh
-/// conversation's provider cost starts at a known zero in dollars mode.
+/// an em dash rather than a fabricated zero in either unit: a fresh
+/// conversation has no billed total until the server reports one.
 #[test]
 fn conversation_total_text_shows_em_dash_without_usage_data() {
     let conversation = AIConversation::new(false, false);
@@ -730,8 +754,74 @@ fn conversation_total_text_shows_em_dash_without_usage_data() {
     );
     assert_eq!(
         conversation_total_text(&conversation, UsageDisplayUnit::Dollars),
-        "$0.00"
+        EM_DASH
     );
+}
+
+/// A restored conversation with only the server's billed snapshot (no per-request charges)
+/// still shows that snapshot as its dollar total; the provider cost is never shown.
+#[test]
+fn conversation_total_text_falls_back_to_the_billed_snapshot() {
+    let mut conversation = AIConversation::new(false, false);
+    conversation.set_billed_cost_in_cents_for_test(Some(250.0));
+
+    assert_eq!(
+        conversation_total_text(&conversation, UsageDisplayUnit::Dollars),
+        "$2.50"
+    );
+}
+
+/// A cents-charged viewer who prefers dollars sees the popover's figures in dollars whenever the
+/// conversation has a billed total; without one it falls back to credits.
+#[test]
+fn popover_unit_follows_the_display_unit() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        set_charge_unit(&mut app, ChargeUnit::Cents);
+        set_usage_display_unit(&mut app, UsageDisplayUnit::Dollars);
+
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_credits_spent_for_test(2.5);
+        app.read(|ctx| {
+            let unit = conversation_usage_display_unit(&conversation, ctx);
+            assert_eq!(unit, UsageDisplayUnit::Credits);
+            assert_eq!(conversation_total_text(&conversation, unit), "2.5 credits");
+        });
+
+        conversation.set_charged_usage_for_test(Some(ChargedUsageTotals {
+            input_cost_in_cents: 25.0,
+            input_cost_in_credits: 2.5,
+            ..Default::default()
+        }));
+        app.read(|ctx| {
+            let unit = conversation_usage_display_unit(&conversation, ctx);
+            assert_eq!(unit, UsageDisplayUnit::Dollars);
+            assert_eq!(conversation_total_text(&conversation, unit), "$0.25");
+        });
+    });
+}
+
+/// A viewer whose tier charges in credits always sees credits, even when the server streamed
+/// cents for the conversation and the dollars preference is set.
+#[test]
+fn popover_unit_stays_credits_for_credit_charged_viewers() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        set_charge_unit(&mut app, ChargeUnit::Credits);
+        set_usage_display_unit(&mut app, UsageDisplayUnit::Dollars);
+
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_charged_usage_for_test(Some(ChargedUsageTotals {
+            input_cost_in_cents: 25.0,
+            input_cost_in_credits: 2.5,
+            ..Default::default()
+        }));
+        app.read(|ctx| {
+            let unit = conversation_usage_display_unit(&conversation, ctx);
+            assert_eq!(unit, UsageDisplayUnit::Credits);
+            assert_eq!(conversation_total_text(&conversation, unit), "2.5 credits");
+        });
+    });
 }
 
 /// Restored conversations can carry token counts without any cost figures.
@@ -823,10 +913,10 @@ fn primary_agent_charges(charged: api::ChargedUsage) -> api::RequestCharges {
 
 fn inference_usage_with_credits(input_cost_in_credits: f32) -> api::InferenceUsage {
     api::InferenceUsage {
-        token_cost: Some(api::TokenCost {
+        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
             input_cost_in_credits,
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     }
 }
@@ -1001,7 +1091,7 @@ fn usage_popover_reacts_to_its_conversations_usage_events() {
         app.update(|ctx| {
             BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
                 let mut metadata = server_conversation_metadata();
-                metadata.usage.total_provider_cost_in_cents = Some(250.0);
+                metadata.usage.total_billed_cost_in_cents = Some(250.0);
                 model.set_server_metadata_for_conversation(conversation_id, metadata, ctx);
             });
         });
@@ -1015,7 +1105,7 @@ fn usage_popover_reacts_to_its_conversations_usage_events() {
         app.update(|ctx| {
             BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
                 let mut metadata = server_conversation_metadata();
-                metadata.usage.total_provider_cost_in_cents = Some(999.0);
+                metadata.usage.total_billed_cost_in_cents = Some(999.0);
                 model.set_server_metadata_for_conversation(other_conversation_id, metadata, ctx);
             });
         });

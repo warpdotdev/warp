@@ -25,9 +25,9 @@ use warp_core::channel::ChannelState;
 use warp_core::cli_agent_protocol::{
     CLI_AGENT_PROTOCOL_VERSION, WARP_CLI_AGENT_PROTOCOL_VERSION_ENV, WARP_CLIENT_VERSION_ENV,
 };
-use warp_core::features::FeatureFlag;
 use warp_core::safe_error;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui_core::{AppContext, SingletonEntity};
 
 use super::event_loop::{PTY_TOKEN, SIGNALS_TOKEN};
@@ -698,9 +698,9 @@ impl EventedPty for Pty {
                 return None;
             }
 
-            match self.pty_handle.has_process_terminated() {
-                Ok(true) => Some(ChildEvent::Exited),
-                Ok(false) => None,
+            match self.pty_handle.process_termination_status() {
+                Ok(Some(status)) => Some(ChildEvent::Exited(status)),
+                Ok(None) => None,
                 Err(e) => {
                     log::warn!("Error checking child process termination: {e:#}");
                     None

@@ -3,17 +3,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ::persistence::model::{self, Block};
+use ::persistence::schema;
+use ::persistence::schema::ai_queries;
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use diesel::prelude::*;
 use diesel::result::Error;
 use diesel::sqlite::SqliteConnection;
 use itertools::Itertools;
 
-use super::model::Block;
-use super::{model, schema};
 use crate::ai::blocklist::{PersistedAIInput, PersistedAIInputType, SerializedBlockListItem};
 use crate::app_state::PaneUuid;
-use crate::persistence::schema::ai_queries;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
 
 const MAX_TERMINAL_BLOCKS_TO_PERSIST_PER_SESSION: i64 = 100;
@@ -232,7 +232,7 @@ pub(super) fn get_all_restored_blocks(
         })
         .collect::<HashMap<_, Vec<SerializedBlockListItem>>>();
 
-    for (_, blocks) in all_block_items_by_pane.iter_mut() {
+    for blocks in all_block_items_by_pane.values_mut() {
         blocks.sort_by_key(|item| item.start_ts());
         // Only keep most recent command blocks
         blocks.drain(

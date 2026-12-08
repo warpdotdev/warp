@@ -3,10 +3,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIAgentActionId, AIConversationId, AgentInteractionMetadata, BlockId,
-    LongRunningCommandControlState, TaskId, TerminalModel, TranscriptScope, UserTakeOverReason,
+    AgentInteractionMetadata, BlockId, LongRunningCommandControlState, TerminalModel,
+    TranscriptScope, UserTakeOverReason,
 };
 use warpui::EntityIdMap;
 use warpui_core::App;
@@ -73,7 +74,7 @@ fn shell_startup_routes_input_by_bootstrap_stage() {
     let mut model = TerminalModel::mock(None, None);
     assert_eq!(tui_input_target(&model), TuiInputTarget::AgentEditor);
 
-    model.block_list_mut().reinit_shell();
+    model.block_list_mut().reinit_shell(None);
     assert_eq!(tui_input_target(&model), TuiInputTarget::Disabled);
     assert_eq!(
         tui_input_target_for_state(false, true, false, false, false, false),

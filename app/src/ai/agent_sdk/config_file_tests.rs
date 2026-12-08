@@ -2,11 +2,10 @@
 
 use std::io::Write as _;
 
+use cloud_object_models::AgentConfigSnapshot;
 use serde_json::json;
 use warp_cli::mcp::MCPSpec;
-use warp_core::features::FeatureFlag;
-
-use crate::ai::ambient_agents::AgentConfigSnapshot;
+use warp_features::FeatureFlag;
 
 fn write_temp(suffix: &str, contents: &str) -> tempfile::NamedTempFile {
     let mut file = tempfile::Builder::new().suffix(suffix).tempfile().unwrap();
@@ -95,6 +94,7 @@ fn merge_precedence_cli_over_file_and_merges_mcp() {
     let loaded = super::load_config_file(file.path()).unwrap();
 
     let cli = AgentConfigSnapshot {
+        experimental: None,
         name: Some("cli-name".to_string()),
         environment_id: None,
         runner_id: None,

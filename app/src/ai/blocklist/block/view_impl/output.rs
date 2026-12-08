@@ -9,12 +9,21 @@ use std::path::{Component, Path};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::AIAgentCitation;
 use ai::agent::action::{
-    RequestComputerUseRequest, SuggestPromptRequest, UploadArtifactRequest, UseComputerRequest,
+    AIAgentActionType, ReadFilesRequest, RequestComputerUseRequest, SuggestPromptRequest,
+    UploadArtifactRequest, UseComputerRequest,
+};
+use ai::agent::action_result::{
+    AIAgentActionResultType, ReadFilesFailedFile, ReadFilesResult, RequestCommandOutputResult,
+    SearchCodebaseFailureReason, SearchCodebaseResult, StartRecordingResult, StopRecordingResult,
+    SuggestNewConversationResult, UploadArtifactResult, UseComputerResult,
 };
 use ai::agent::document_action_presentation::DocumentActionPresentation;
 use ai::agent::file_locations::group_file_contexts_for_display;
+use ai::paths::shell_native_absolute_path;
 use ai::skills::{ParsedSkill, SkillReference};
+use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use indexmap::IndexMap;
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
@@ -22,8 +31,11 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use ui_components::{Component as _, Options as _, button};
 use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::new_scrollable::SingleAxisConfig;
 use warpui::elements::{
@@ -41,10 +53,10 @@ use warpui::{
 };
 
 use super::common::{
-    DebugFooterProps, FailedOutputProps, FindContext, STATUS_FOOTER_VERTICAL_PADDING,
-    STATUS_ICON_SIZE_DELTA, TextSectionsProps, render_debug_footer, render_failed_output,
-    render_informational_footer, render_output_status_text, render_scrollable_collapsible_content,
-    render_text_sections,
+    ChatGPTSubscriptionActionProps, DebugFooterProps, FailedOutputProps, FindContext,
+    STATUS_FOOTER_VERTICAL_PADDING, STATUS_ICON_SIZE_DELTA, TextSectionsProps, render_debug_footer,
+    render_failed_output, render_informational_footer, render_output_status_text,
+    render_scrollable_collapsible_content, render_text_sections,
 };
 use super::imported_comments::render_imported_comments;
 use super::todos::{render_completed_todo_items, render_todos};
@@ -55,21 +67,16 @@ use super::{
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::comment::ReviewComment;
-use crate::ai::agent::conversation::{RecordingSpanInfo, RecordingSpanStatus};
+use crate::ai::agent::conversation::{AIConversation, RecordingSpanInfo, RecordingSpanStatus};
 use crate::ai::agent::icons::{self, gray_stop_icon, yellow_stop_icon};
 use crate::ai::agent::request_metadata::TurnPanelData;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, AIAgentCitation, AIAgentInput, AIAgentOutputMessage,
-    AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome, MessageId,
-    ReadFilesFailedFile, ReadFilesRequest, ReadFilesResult, RequestCommandOutputResult,
-    SearchCodebaseFailureReason, SearchCodebaseResult, StartRecordingResult, StopRecordingResult,
-    SubagentCall, SubagentType, SuggestNewConversationResult, SummarizationType, TodoOperation,
-    UploadArtifactResult,
+    AIAgentAction, AIAgentActionResult, AIAgentInput, AIAgentOutputMessage,
+    AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome,
+    ChatGPTSubscriptionErrorActionKind, MessageId, SubagentCall, SubagentType, SummarizationType,
+    TodoOperation,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::AIActionStatus;
 use crate::ai::blocklist::block::model::{AIBlockModel, AIBlockModelHelper, AIBlockOutputStatus};
 use crate::ai::blocklist::block::view_impl::common::{
@@ -103,30 +110,27 @@ use crate::ai::blocklist::inline_action::web_fetch::WebFetchView;
 use crate::ai::blocklist::inline_action::web_search::WebSearchView;
 use crate::ai::blocklist::keyboard_navigable_buttons::KeyboardNavigableButtons;
 use crate::ai::blocklist::secret_redaction::SecretRedactionState;
-use crate::ai::blocklist::usage::request_metadata_turn_view::turn_panel_tooltip_text_for_data;
+use crate::ai::blocklist::usage::request_metadata_turn_view::{
+    RequestMetadataTurnView, turn_panel_tooltip_text_for_data, turn_panel_usage_display_unit,
+};
 use crate::ai::blocklist::usage::rollup::compute_orchestration_rollup;
 use crate::ai::blocklist::view_util::{
-    FAILED_OUTPUT_USAGE_NOTICE_TEXT, format_usage, should_show_failed_output_usage_notice,
+    FAILED_OUTPUT_USAGE_NOTICE_TEXT, effective_usage_unit, format_usage,
+    should_show_failed_output_usage_notice,
 };
 use crate::ai::blocklist::{AIBlockResponseRating, BlocklistAIActionModel, SuggestionChipView};
-use crate::ai::paths::shell_native_absolute_path;
 use crate::ai::skills::{
     SkillManager, SkillOpenOrigin, icon_override_for_skill_name, render_skill_button,
     skill_path_from_location,
 };
-use crate::appearance::Appearance;
 use crate::code::diff_viewer::DisplayMode;
 use crate::code::editor_management::CodeSource;
-use crate::settings::AISettings;
 use crate::settings_view::SettingsSection;
-use crate::terminal::ShellLaunchData;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::input::slash_commands::fork_button_action;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::shared_session::SharedSessionStatus;
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::util::link_detection::{DetectedLinksState, add_link_detection_mouse_interactions};
 use crate::util::time_format::format_elapsed_seconds;
 use crate::util::truncation::truncate_from_end;
@@ -135,6 +139,8 @@ use crate::view_components::compactible_action_button::{
     CompactibleActionButton, RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
 use crate::workspace::WorkspaceAction;
+use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::workspaces::workspace::ChargeUnit;
 use crate::{AIAgentTodoList, FeatureFlag};
 
 const BLOCKED_ACTION_MESSAGE_FOR_UPLOADING_ARTIFACT: &str = "Grant access to upload this artifact?";
@@ -187,6 +193,7 @@ pub(crate) struct Props<'a> {
     pub(super) finish_reason: Option<&'a FinishReason>,
     pub(super) is_usage_footer_expanded: bool,
     pub(super) is_turn_panel_expanded: bool,
+    pub(super) turn_panel_view: Option<&'a ViewHandle<RequestMetadataTurnView>>,
     pub(super) shared_session_status: &'a SharedSessionStatus,
     pub(super) terminal_view_id: EntityId,
     pub(super) is_conversation_transcript_viewer: bool,
@@ -301,10 +308,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                         && !is_conversation_in_progress
                         && request_type.is_active()
                         && !props.is_cloud_agent_pre_first_exchange
-                        && !status
-                            .error()
-                            .map(|e| e.is_invalid_api_key())
-                            .unwrap_or_default();
+                        && !status.error().is_some_and(|e| {
+                            e.is_invalid_api_key() || e.is_chatgpt_subscription_error()
+                        });
 
                 let mut has_rendered_first_text_section = false;
 
@@ -335,7 +341,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             if !are_all_text_sections_empty(sections) =>
                         {
                             let theme = appearance.theme();
-                            let text_color = blended_colors::text_main(theme, theme.surface_1());
+                            let text_color = internal_colors::text_main(theme, theme.surface_1());
 
                             let text_sections = render_text_sections(
                                 TextSectionsProps {
@@ -858,6 +864,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                     addresses,
                                     subject,
                                     message,
+                                    ..
                                 },
                             id,
                             ..
@@ -1077,7 +1084,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 None => {}
                             };
 
-                            let body_color = blended_colors::text_main(
+                            let body_color = internal_colors::text_main(
                                 appearance.theme(),
                                 appearance.theme().background(),
                             );
@@ -1171,6 +1178,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                     .then(|| render_response_footer(props, app))
                     .flatten()
                 {
+                    if let Some(turn_panel_view) = props.turn_panel_view {
+                        output_items.add_child(ChildView::new(turn_panel_view).finish());
+                    }
                     output_items.add_child(footer);
                 }
 
@@ -1214,6 +1224,10 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
         // actually failed. Dogfood builds (Local/Dev) opt out so developers still see
         // every transport failure aggressively.
         if !error.should_suppress_during_recovery() {
+            let conversation_uses_warp_credits_instead_of_chatgpt = props
+                .model
+                .conversation(app)
+                .is_some_and(AIConversation::use_warp_credits_instead_of_chatgpt);
             output_items.add_child(
                 render_failed_output(
                     FailedOutputProps {
@@ -1227,6 +1241,11 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             .aws_bedrock_credentials_error_view,
                         gemini_enterprise_credentials_error_view: props
                             .gemini_enterprise_credentials_error_view,
+                        chatgpt_subscription_actions: Some(ChatGPTSubscriptionActionProps {
+                            handles: &props.state_handles.chatgpt_subscription_action_handles,
+                            on_click: dispatch_chatgpt_subscription_action,
+                        }),
+                        conversation_uses_warp_credits_instead_of_chatgpt,
                         icon_right_margin: 16.,
                     },
                     app,
@@ -1280,6 +1299,25 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
     }
 
     output_items.finish()
+}
+
+fn dispatch_chatgpt_subscription_action(
+    kind: &ChatGPTSubscriptionErrorActionKind,
+    ctx: &mut warpui::EventContext,
+    app: &AppContext,
+) {
+    match kind {
+        ChatGPTSubscriptionErrorActionKind::Retry => {
+            ctx.dispatch_typed_action(AIBlockAction::ResumeConversation)
+        }
+        ChatGPTSubscriptionErrorActionKind::ContinueWithWarpCredits => {
+            ctx.dispatch_typed_action(AIBlockAction::ContinueWithWarpCredits)
+        }
+        ChatGPTSubscriptionErrorActionKind::OpenUrl { url } => app.open_url(url),
+        ChatGPTSubscriptionErrorActionKind::CopyText { text } => {
+            ctx.dispatch_typed_action(AIBlockAction::CopyText(text.clone()))
+        }
+    }
 }
 
 fn should_render_stopped_output(props: Props, app: &AppContext) -> bool {
@@ -1358,7 +1396,7 @@ fn renderable_action(
             && !props.model.is_first_action_in_output(id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            requested_action = requested_action.with_font_color(blended_colors::text_disabled(
+            requested_action = requested_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -1416,7 +1454,7 @@ fn render_search_codebase(
                                 RadioButtonLayout::Row,
                             )
                             .with_style(UiComponentStyles {
-                                font_color: Some(blended_colors::text_sub(
+                                font_color: Some(internal_colors::text_sub(
                                     theme,
                                     theme.surface_1(),
                                 )),
@@ -2035,7 +2073,7 @@ fn render_read_files(
             && !props.model.is_first_action_in_output(id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -2376,7 +2414,7 @@ fn render_requested_edits_output_message(
                 let mut container = Container::new(ChildView::new(&requested_edit.view).finish())
                     .with_border(Border::all(1.).with_border_fill(theme.surface_2()))
                     .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
-                    .with_background_color(blended_colors::fg_overlay_2(theme).into());
+                    .with_background_color(internal_colors::fg_overlay_2(theme).into());
                 if *is_expanded {
                     container =
                         container.with_padding_bottom(INLINE_ACTION_HEADER_VERTICAL_PADDING);
@@ -2397,7 +2435,7 @@ fn render_unit_test_suggestion(
     Container::new(ChildView::new(suggested_prompt).finish())
         .with_border(Border::all(1.).with_border_fill(theme.surface_2()))
         .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
-        .with_background_color(blended_colors::fg_overlay_2(theme).into())
+        .with_background_color(internal_colors::fg_overlay_2(theme).into())
         .with_vertical_padding(CONTENT_ITEM_VERTICAL_MARGIN)
         .finish()
 }
@@ -2472,7 +2510,7 @@ fn render_suggest_new_conversation(
                 app,
             )
             .with_agent_output_item_spacing(app)
-            .with_background_color(blended_colors::neutral_2(theme))
+            .with_background_color(internal_colors::neutral_2(theme))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
             .finish(),
         );
@@ -2487,7 +2525,7 @@ fn render_suggest_new_conversation(
             header_element
                 .with_agent_output_item_spacing(app)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-                .with_background_color(blended_colors::neutral_2(theme))
+                .with_background_color(internal_colors::neutral_2(theme))
                 .finish(),
         );
     }
@@ -2509,7 +2547,7 @@ fn render_suggest_new_conversation(
         content.add_child(keyboard_navigable_buttons_container.finish());
     }
 
-    let border_color = blended_colors::neutral_4(theme);
+    let border_color = internal_colors::neutral_4(theme);
 
     Some(
         content
@@ -2617,7 +2655,7 @@ fn create_formatted_text_for_grep(
                 || (props.model.status(app).is_streaming()
                     && !props.model.is_first_action_in_output(id, app))
             {
-                blended_colors::text_disabled(theme, theme.surface_2())
+                internal_colors::text_disabled(theme, theme.surface_2())
             } else {
                 theme.terminal_colors().normal.green.into()
             },
@@ -2721,7 +2759,7 @@ fn create_formatted_text_for_file_glob(
                 || (props.model.status(app).is_streaming()
                     && !props.model.is_first_action_in_output(id, app))
             {
-                blended_colors::text_disabled(theme, theme.surface_2())
+                internal_colors::text_disabled(theme, theme.surface_2())
             } else {
                 theme.terminal_colors().normal.green.into()
             },
@@ -2765,7 +2803,7 @@ fn render_file_retrieval_tool(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            config = config.with_font_color(blended_colors::text_disabled(
+            config = config.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -2812,7 +2850,7 @@ fn render_comment_addressed_header(comment: &ReviewComment, app: &AppContext) ->
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 2.,
     )
-    .with_color(blended_colors::text_sub(
+    .with_color(internal_colors::text_sub(
         appearance.theme(),
         appearance.theme().background(),
     ))
@@ -2826,7 +2864,7 @@ fn render_comment_addressed_header(comment: &ReviewComment, app: &AppContext) ->
                 appearance.ui_font_family(),
                 appearance.monospace_font_size(),
             )
-            .with_color(blended_colors::text_main(
+            .with_color(internal_colors::text_main(
                 appearance.theme(),
                 appearance.theme().background(),
             ))
@@ -2882,7 +2920,7 @@ fn render_read_mcp_resource(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -2968,7 +3006,7 @@ fn render_upload_artifact(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -3084,7 +3122,7 @@ fn recording_card(
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(theme, theme.background()))
+    .with_color(internal_colors::text_main(theme, theme.background()))
     .finish();
     let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Start);
     body.add_child(primary);
@@ -3095,7 +3133,7 @@ fn recording_card(
                 appearance.ui_font_family(),
                 appearance.ui_font_size(),
             )
-            .with_color(blended_colors::text_disabled(theme, theme.surface_2()))
+            .with_color(internal_colors::text_disabled(theme, theme.surface_2()))
             .finish(),
         );
     }
@@ -3212,12 +3250,10 @@ fn render_use_computer(
         .is_some_and(|result| {
             matches!(
                 &result.result,
-                AIAgentActionResultType::UseComputer(
-                    crate::ai::agent::UseComputerResult::Success {
-                        screenshot: Some(_),
-                        ..
-                    }
-                )
+                AIAgentActionResultType::UseComputer(UseComputerResult::Success {
+                    screenshot: Some(_),
+                    ..
+                })
             )
         });
 
@@ -3278,7 +3314,7 @@ fn render_request_computer_use(
             && !props.model.is_first_action_in_output(action_id, app))
             || status.as_ref().is_some_and(|s| s.is_queued())
         {
-            renderable_action = renderable_action.with_font_color(blended_colors::text_disabled(
+            renderable_action = renderable_action.with_font_color(internal_colors::text_disabled(
                 appearance.theme(),
                 appearance.theme().surface_2(),
             ));
@@ -3473,7 +3509,7 @@ fn footer_icon_button_styles(app: &AppContext) -> (UiComponentStyles, UiComponen
         ..Default::default()
     };
     let style_override_with_background = UiComponentStyles {
-        background: Some(blended_colors::neutral_4(appearance.theme()).into()),
+        background: Some(internal_colors::neutral_4(appearance.theme()).into()),
         ..style_override
     };
     (style_override, style_override_with_background)
@@ -3655,10 +3691,10 @@ fn render_response_footer(props: Props, app: &AppContext) -> Option<Box<dyn Elem
         flex.add_child(fork_button);
     }
 
-    let turn_panel_data = FeatureFlag::PricingTransparency
-        .is_enabled()
-        .then(|| turn_panel_data_for_block(props, app))
-        .flatten();
+    let turn_panel_data = match UserWorkspaces::as_ref(app).charge_unit() {
+        ChargeUnit::Cents => turn_panel_data_for_block(props, app),
+        ChargeUnit::Credits => None,
+    };
     if let Some(data) = turn_panel_data {
         flex.add_child(
             Container::new(render_turn_panel_button(
@@ -3717,7 +3753,7 @@ fn render_turn_panel_button(
     let appearance = Appearance::as_ref(app);
     let ui_builder = appearance.ui_builder().clone();
     let tooltip_text =
-        turn_panel_tooltip_text_for_data(data, AISettings::as_ref(app).usage_display_unit);
+        turn_panel_tooltip_text_for_data(data, turn_panel_usage_display_unit(data, app));
 
     icon_button(
         appearance,
@@ -3769,14 +3805,6 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
         .as_ref()
         .map(|r| r.total_cost_in_cents)
         .unwrap_or_else(|| conversation.usage_totals().total_cost_in_cents());
-    // Same rollup-vs-own-totals split as `headline_cost_in_cents`, for the
-    // token count shown alongside it.
-    let headline_tokens = rollup.as_ref().map(|r| r.total_tokens).unwrap_or_else(|| {
-        conversation
-            .usage_totals()
-            .charged_usage
-            .map(|usage| usage.total_tokens())
-    });
     let has_any_usage = headline_credits > 0.0
         || conversation.credits_spent_for_last_block().is_some()
         || !conversation.token_usage().is_empty()
@@ -3794,14 +3822,8 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
         Icon::ChevronRight
     };
 
-    let usage_display_unit = AISettings::as_ref(app).usage_display_unit;
     let total_credits_spent = headline_credits;
-    let mut usage_text = format_usage(
-        total_credits_spent,
-        headline_tokens,
-        headline_cost_in_cents,
-        usage_display_unit,
-    );
+    let mut usage_text = usage_pill_text(total_credits_spent, headline_cost_in_cents, app);
     if let Some(credits_spent_for_last_block) = conversation.credits_spent_for_last_block() {
         // Only show the credits spent for the last block if it is different from the total credits spent
         // and we spent a non-zero amount of credits for the last block.
@@ -3814,12 +3836,12 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
             // The last-block figure has no rollup equivalent: it stays
             // bound to the orchestrator's own last block, same as
             // `credits_spent_for_last_block` above.
-            let last_block_charged_usage = conversation.charged_usage_for_last_block();
-            let last_block_text = format_usage(
+            let last_block_text = usage_pill_text(
                 credits_spent_for_last_block,
-                last_block_charged_usage.map(|usage| usage.total_tokens()),
-                last_block_charged_usage.map(|usage| usage.total_cost_in_cents()),
-                usage_display_unit,
+                conversation
+                    .charged_usage_for_last_block()
+                    .map(|usage| usage.total_cost_in_cents()),
+                app,
             );
             usage_text = format!("{usage_text} (+{last_block_text})");
         }
@@ -3878,7 +3900,7 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
                 let background = if mouse_state.is_clicked() {
                     appearance.theme().background()
                 } else {
-                    blended_colors::neutral_4(appearance.theme()).into()
+                    internal_colors::neutral_4(appearance.theme()).into()
                 };
 
                 content = content
@@ -3912,6 +3934,15 @@ fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
     })
     .with_cursor(Cursor::PointingHand)
     .finish()
+}
+
+/// One figure of the block footer's usage pill, in the unit resolved for it.
+fn usage_pill_text(credits: f32, cost_in_cents: Option<f32>, app: &AppContext) -> String {
+    format_usage(
+        credits,
+        cost_in_cents,
+        effective_usage_unit(cost_in_cents, app),
+    )
 }
 
 pub fn action_icon<V: View>(
@@ -4092,7 +4123,7 @@ fn render_collapsible_text_block_section(
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let text_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let text_color = internal_colors::text_disabled(theme, theme.surface_2());
     let is_streaming = props.model.status(app).is_streaming();
 
     let mut container = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -4189,7 +4220,7 @@ fn render_collapsible_debug_output(
     let state = props.collapsible_block_states.get(&output_message.id)?;
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let text_color = blended_colors::text_disabled(theme, theme.surface_2());
+    let text_color = internal_colors::text_disabled(theme, theme.surface_2());
     let icon_size = icon_size(app);
 
     let is_expanded = matches!(
@@ -4322,8 +4353,9 @@ enum ConversationSearchPhase {
 }
 
 fn conversation_search_phase(task: &crate::ai::agent::task::Task) -> ConversationSearchPhase {
-    use crate::ai::agent::{AIAgentActionType, AIAgentOutputMessageType};
+    use ai::agent::action::AIAgentActionType;
 
+    use crate::ai::agent::AIAgentOutputMessageType;
     let mut current_phase = ConversationSearchPhase::ListingMessages;
 
     for exchange in task.exchanges() {

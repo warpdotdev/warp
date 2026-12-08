@@ -3,6 +3,9 @@
 //!
 //! The `BlocklistAIController` orchestrates state updates and service calls to power the
 //! Agent Mode UI.
+// Driven by the ACP harness runner in `agent_sdk`, which is not built for wasm.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+pub(crate) mod external_harness;
 pub mod input_context;
 mod pending_response_streams;
 pub mod response_stream;
@@ -15,7 +18,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action_result::{AIAgentActionResultType, FileContext, RequestCommandOutputResult};
+use ai::document::AIDocumentId;
+use ai::hooks::PromptProvenance;
+use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
+use ai_types::{
+    AIConversationId, AmbientAgentTaskId, EntrypointType, PassiveSuggestionTriggerType, TaskId,
+};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use input_context::{input_context_for_request, parse_context_attachments};
@@ -25,8 +35,13 @@ use pending_response_streams::PendingResponseStreams;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 pub use slash_command::*;
 use warp_core::assertions::safe_assert;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
-use warp_multi_agent_api::{Task, ToolType, message};
+use warp_features::FeatureFlag;
+use warp_multi_agent_api::{AgentType, Task, ToolType, message};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellLaunchData;
+use warp_util::host_id::HostId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakViewHandle,
@@ -36,50 +51,47 @@ use self::response_stream::{PendingResume, RecoveryBudget, ResponseStream, Respo
 use super::action_model::{BlocklistAIActionEvent, BlocklistAIActionModel};
 use super::context_model::{BlocklistAIContextModel, PendingAttachment, PendingFile};
 use super::conversation_selection::{ConversationSelectionEvent, ConversationSelectionHandle};
-use super::history_model::BlocklistAIHistoryModel;
+use super::history_model::{
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
+};
 use super::orchestration_event_streamer::{
     OrchestrationEventStreamer, OrchestrationEventStreamerEvent,
 };
 use super::orchestration_events::{OrchestrationEventService, OrchestrationEventServiceEvent};
-use super::queued_query::{QueuedQueryEvent, QueuedQueryId, QueuedQueryModel};
-use super::{BlocklistAIInputModel, ResponseStreamId};
+use super::queued_query::{
+    QueuedQueryEvent, QueuedQueryId, QueuedQueryModel, QueuedQueryOrigin, RequestRow,
+};
+use super::{BlocklistAIInputModel, ResponseStreamId, hooks};
 use crate::ai::AIRequestUsageModel;
 use crate::ai::agent::api::{self, ServerConversationToken};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
-use crate::ai::agent::task::TaskId;
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext,
-    AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIIdentifiers, CancellationOutcome,
-    CancellationReason, DocumentContentAttachmentSource, EntrypointType, FileContext,
-    FinishedAIAgentOutput, PassiveSuggestionResultType, PassiveSuggestionTrigger,
-    PassiveSuggestionTriggerType, RenderableAIError, RequestCost, RequestMetadata, RunningCommand,
-    StaticQueryType, TransientNetworkErrorKind, UserQueryMode, extract_user_query_mode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentExchange, AIAgentExchangeId,
+    AIAgentInput, AIAgentOutputStatus, AIIdentifiers, BaseUserQuery, CancellationOutcome,
+    CancellationReason, DocumentContentAttachmentSource, FinishedAIAgentOutput,
+    PassiveSuggestionResultType, PassiveSuggestionTrigger, RenderableAIError, RequestCost,
+    RequestMetadata, RunningCommand, StaticQueryType, TransientNetworkErrorKind, UserQueryMode,
+    extract_user_query_mode,
 };
 use crate::ai::agent_events::AgentMessageEventMetadata;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::ClaudeHarness;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::document::ai_document_model::{
-    AIDocumentId, AIDocumentModel, AIDocumentUserEditStatus,
+    AIDocumentModel, AIDocumentUserEditStatus, DirtyOrchestrationEvent,
 };
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::skills::{ActiveSkillLookupError, SkillManager};
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::features::FeatureFlag;
 use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::model::FileLinkResolutionContext;
 use crate::persistence::ModelEvent;
-use crate::send_telemetry_from_ctx;
 use crate::server::server_api::AIApiError;
 #[cfg(not(target_family = "wasm"))]
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::ShellLaunchData;
-use crate::terminal::model::block::{
-    BlockId, CURSOR_MARKER, formatted_terminal_contents_for_input,
-};
+use crate::terminal::model::block::{CURSOR_MARKER, formatted_terminal_contents_for_input};
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::TerminalModel;
@@ -89,6 +101,7 @@ use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextResolver, TeamScope, UserWorkspaces,
 };
+const AGENT_SHELL_INTERRUPT_GRACE_PERIOD: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone)]
 pub struct SessionContext {
@@ -120,7 +133,7 @@ impl SessionContext {
 
     /// Returns the remote host ID if this is a `WarpifiedRemote` session with
     /// a connected `RemoteServerClient`.
-    pub fn host_id(&self) -> Option<&warp_core::HostId> {
+    pub fn host_id(&self) -> Option<&HostId> {
         match &self.session_type {
             Some(SessionType::WarpifiedRemote { host_id }) => host_id.as_ref(),
             Some(SessionType::Local) | None => None,
@@ -196,12 +209,21 @@ pub enum BlocklistAIControllerEvent {
     ExecuteLocalHarnessCommand {
         command: String,
     },
+
+    /// An agent hook stopped the prompt an ambient agent run starts with, so the run has nothing
+    /// to do. `reason` is what the hook said, or Warp's default when it said nothing.
+    RunPromptHalted {
+        conversation_id: AIConversationId,
+        reason: String,
+    },
 }
 
 #[derive(Debug)]
 pub struct RequestInput {
     pub conversation_id: AIConversationId,
-    pub input_messages: HashMap<TaskId, Vec<AIAgentInput>>,
+    /// Ordered input batches; a task may appear more than once. Empty batches preserve history
+    /// exchanges for shared-session viewers without adding a wire input.
+    pub input_messages: Vec<(TaskId, Vec<AIAgentInput>)>,
     pub working_directory: Option<String>,
     pub model_id: LLMId,
     pub coding_model_id: LLMId,
@@ -232,7 +254,7 @@ impl RequestInput {
             scope,
             app,
         );
-        me.input_messages.insert(task_id, inputs);
+        me.input_messages.push((task_id, inputs));
         me
     }
 
@@ -256,19 +278,19 @@ impl RequestInput {
             app,
         );
         for result in action_results.into_iter() {
-            me.input_messages
-                .entry(result.task_id.clone())
-                .or_default()
-                .push(AIAgentInput::ActionResult {
+            me.input_messages.push((
+                result.task_id.clone(),
+                vec![AIAgentInput::ActionResult {
                     result,
                     context: context.clone(),
-                });
+                }],
+            ));
         }
         me
     }
 
     pub fn all_inputs(&self) -> impl Iterator<Item = &AIAgentInput> {
-        self.input_messages.values().flatten()
+        self.input_messages.iter().flat_map(|(_, inputs)| inputs)
     }
 
     pub fn with_supported_tools(mut self, tools: Vec<ToolType>) -> Self {
@@ -285,10 +307,7 @@ impl RequestInput {
         app: &AppContext,
     ) -> Self {
         let llm_prefs = LLMPreferences::as_ref(app);
-        let model_id = llm_prefs
-            .get_active_base_model(scope, app, Some(terminal_surface_id))
-            .id
-            .clone();
+        let model_id = active_base_model_id(scope, terminal_surface_id, app);
         let coding_model_id = llm_prefs
             .get_active_coding_model(scope, app, Some(terminal_surface_id))
             .id
@@ -341,6 +360,14 @@ pub struct BlocklistAIController {
 
     shared_session_state: shared_session::SharedSessionState,
     native_prompt_conversation_id: Option<AIConversationId>,
+    /// When set, prompts injected into the bound native conversation are handed to an external
+    /// harness driving it instead of being sent to Warp's agent.
+    external_harness_prompt_sink:
+        Option<async_channel::Sender<external_harness::ExternalHarnessPrompt>>,
+    /// When set, cancellations of the bound native conversation are handed to the external
+    /// harness driving it instead of interrupting the terminal.
+    external_harness_cancel_sink:
+        Option<async_channel::Sender<external_harness::ExternalHarnessCancel>>,
 
     /// Ambient agent task ID attached to this controller. This is a property of the controller, and not an individual
     /// conversation, because the ambient agent task driver owns the entire Warp window working on a task, and any
@@ -359,6 +386,9 @@ pub struct BlocklistAIController {
     pending_local_claude_wakes: HashMap<AIConversationId, SpawnedFutureHandle>,
     /// Passive conversations explicitly requested to follow up after actions complete.
     pending_passive_follow_ups: HashSet<AIConversationId>,
+    /// Prevents repeated interrupts and distinguishes an injection-triggered exit 130 from user
+    /// cancellation, so the interrupted command's result can continue with the injected follow-up.
+    commands_interrupted_for_injection: HashMap<AIConversationId, BlockId>,
     /// Passive suggestion results that should be included with the next request
     /// for a given conversation (e.g. accepted/iterated code diffs that weren't
     /// auto-resumed).
@@ -371,6 +401,17 @@ pub struct BlocklistAIController {
     >,
 }
 
+/// Who cancels a conversation's turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CancellationRoute {
+    /// This client: its in-flight request stream, pending actions, and (for the caller) any
+    /// agent-requested command running in the terminal.
+    Local,
+    /// The external harness driving the conversation, which interrupts its agent over its own
+    /// protocol and settles the conversation status afterwards.
+    ExternalHarness,
+}
+
 enum InputQueryType {
     /// The user submitted query from the input. This may map to [`AIAgentInput::UserQuery`] but may
     /// map to other `AIAgentInput` types depending on various factors.
@@ -378,6 +419,10 @@ enum InputQueryType {
         query: String,
         static_query_type: Option<StaticQueryType>,
         running_command: Option<RunningCommand>,
+        /// The `Request.Input.UserQuery` warp-server injected with a shared-session prompt, when
+        /// this query came from one. `input_for_query` seeds the input's text, mode, and
+        /// intended agent from it and keeps it as the base the outgoing request is written over.
+        base: Option<BaseUserQuery>,
     },
     /// A custom [`AIInputType`].
     AIInputType { ai_input: AIAgentInput },
@@ -431,6 +476,19 @@ impl InputQuery {
     }
 }
 
+/// A query [`BlocklistAIController::send_query`] has built and may send once the prompt's hooks
+/// have run.
+struct PreparedQuery {
+    inputs: Vec<AIAgentInput>,
+    task_id: TaskId,
+    conversation_id: AIConversationId,
+    entrypoint_type: EntrypointType,
+    is_queued_prompt: bool,
+    /// Orchestration config updates taken from the document model to ride along; put back if
+    /// the query is not sent.
+    taken_dirty_events: Vec<DirtyOrchestrationEvent>,
+}
+
 impl BlocklistAIController {
     /// Returns the bundled-skill catalog origin for this controller's active session.
     pub fn skill_path_origin(&self, ctx: &AppContext) -> SkillPathOrigin {
@@ -480,22 +538,24 @@ impl BlocklistAIController {
             }
 
             let history_model = BlocklistAIHistoryModel::handle(ctx);
-            let Some((is_viewing_shared_session, is_entirely_passive_code_diff)) = history_model
+            let Some((driver, is_entirely_passive_code_diff, has_failed)) = history_model
                 .as_ref(ctx)
                 .conversation(conversation_id)
                 .map(|conversation| {
                     (
-                        conversation.is_viewing_shared_session(),
+                        conversation.driver(),
                         conversation.is_entirely_passive_code_diff(),
+                        matches!(conversation.status(), ConversationStatus::Error),
                     )
                 })
             else {
                 return;
             };
 
-            // Viewer sessions should not send follow-ups.
-            // They only act as passive viewers of the action stream.
-            if is_viewing_shared_session {
+            // An action that finishes after its conversation was failed (by an agent hook that
+            // ended the run while the action was being decided) must not send its result or
+            // move the conversation out of `Error`.
+            if !driver.owns_turn_lifecycle() || has_failed {
                 return;
             }
 
@@ -515,11 +575,17 @@ impl BlocklistAIController {
             // triggers a follow-up nor counts as a cancellation.
             let treat_as_success =
                 matches!(cancellation_outcome, Some(CancellationOutcome::Succeeded));
-            let should_trigger_follow_up_request = (!is_passive_code_diff
-                && !treat_as_success
-                && finished_action_results
-                    .iter()
-                    .any(|result| result.result.should_trigger_request_upon_completion()))
+            let injection_interrupt_completed = cancellation_reason.is_none()
+                && me.has_ready_primary_injected_followup(*conversation_id, ctx)
+                && finished_action_results.iter().any(|result| {
+                    me.is_injection_interrupt_completion(*conversation_id, &result.result)
+                });
+            let should_trigger_follow_up_request = injection_interrupt_completed
+                || (!is_passive_code_diff
+                    && !treat_as_success
+                    && finished_action_results
+                        .iter()
+                        .any(|result| result.result.should_trigger_request_upon_completion()))
                 || has_manual_follow_up;
             if !should_trigger_follow_up_request {
                 if matches!(
@@ -552,12 +618,13 @@ impl BlocklistAIController {
                     //
                     // If the user does end up following up on the passive diff-originated conversation,
                     // the status will once again be updated to `InProgress`.
-                    let updated_conversation_status = if finished_action_results
+                    if finished_action_results
                         .iter()
                         .all(|result| result.result.is_successful())
                         || treat_as_success
                     {
-                        ConversationStatus::Success
+                        me.hold_or_finalize_turn(*conversation_id, ctx);
+                        me.start_held_turn_stop_hooks(*conversation_id, ctx);
                     } else {
                         // This is an imperfect heuristic that practically speaking should have no effect.
                         //
@@ -566,16 +633,15 @@ impl BlocklistAIController {
                         // cancelled, error, and success) _and_ we don't automatically send back action
                         // results to the agent, then it'd be worth considering adding a new status
                         // variant.
-                        ConversationStatus::Cancelled
-                    };
-                    history_model.update(ctx, |history_model, ctx| {
-                        history_model.update_conversation_status(
-                            me.terminal_surface_id,
-                            *conversation_id,
-                            updated_conversation_status,
-                            ctx,
-                        );
-                    });
+                        history_model.update(ctx, |history_model, ctx| {
+                            history_model.update_conversation_status(
+                                me.terminal_surface_id,
+                                *conversation_id,
+                                ConversationStatus::Cancelled,
+                                ctx,
+                            );
+                        });
+                    }
                 }
                 // Unlock any pending-LRC row so it isn't left locked if the action
                 // completes without triggering a follow-up request.
@@ -628,6 +694,48 @@ impl BlocklistAIController {
         });
         let queue = QueuedQueryModel::handle(ctx);
         ctx.subscribe_to_model(&queue, |me, _, event, ctx| {
+            match event {
+                QueuedQueryEvent::Appended {
+                    conversation_id, ..
+                }
+                | QueuedQueryEvent::PromptReady {
+                    conversation_id, ..
+                }
+                | QueuedQueryEvent::DispatchStateChanged { conversation_id }
+                | QueuedQueryEvent::RowUnlocked { conversation_id }
+                | QueuedQueryEvent::Removed {
+                    conversation_id, ..
+                }
+                | QueuedQueryEvent::Reordered { conversation_id }
+                | QueuedQueryEvent::EditCommitted {
+                    conversation_id, ..
+                }
+                | QueuedQueryEvent::EditCancelled {
+                    conversation_id, ..
+                } => {
+                    // The queue changed; see whether its next request row needs a nudge.
+                    let next_row =
+                        QueuedQueryModel::as_ref(ctx).next_row_for_request(*conversation_id);
+                    match next_row {
+                        Some(RequestRow::InjectedFollowup(_)) => {
+                            me.maybe_interrupt_command_for_injection(*conversation_id, ctx);
+                        }
+                        Some(RequestRow::LocalSteering(row)) => {
+                            let query_id = row.id();
+                            me.maybe_dispatch_idle_local_steering_row(
+                                *conversation_id,
+                                query_id,
+                                ctx,
+                            );
+                        }
+                        Some(RequestRow::SteeredHead(_)) | None => {}
+                    }
+                }
+                QueuedQueryEvent::EditEntered { .. }
+                | QueuedQueryEvent::Cleared { .. }
+                | QueuedQueryEvent::QueueNextPromptToggled { .. }
+                | QueuedQueryEvent::DefaultModeChanged => {}
+            }
             if let QueuedQueryEvent::PromptReady {
                 conversation_id,
                 query_id,
@@ -636,9 +744,15 @@ impl BlocklistAIController {
                 && QueuedQueryModel::as_ref(ctx)
                     .ready_query(*conversation_id, *query_id)
                     .is_some()
-                && me.can_dispatch_queued_warp_agent_prompt(*conversation_id, ctx)
             {
                 me.dispatch_queued_warp_agent_prompt(*conversation_id, None, ctx);
+            }
+            // Re-check held events as soon as the setup barrier lifts: a promptless run sends no
+            // initial turn whose end would otherwise trigger the check.
+            if let QueuedQueryEvent::DispatchStateChanged { conversation_id } = event
+                && !QueuedQueryModel::as_ref(ctx).is_dispatch_blocked(*conversation_id)
+            {
+                me.handle_pending_events_ready(*conversation_id, ctx);
             }
         });
         let streamer = OrchestrationEventStreamer::handle(ctx);
@@ -649,10 +763,29 @@ impl BlocklistAIController {
             } => {
                 me.handle_dormant_claude_wake_ready(*conversation_id, wake_message.clone(), ctx);
             }
+            OrchestrationEventStreamerEvent::LocalChildHistoryPrepared { .. } => {}
             // Viewer-mode events are handled by `OrchestrationViewerModel`.
             OrchestrationEventStreamerEvent::ChildSpawned { .. }
             | OrchestrationEventStreamerEvent::ChildStatusChanged { .. }
             | OrchestrationEventStreamerEvent::WatchedRunStatusChanged { .. } => {}
+        });
+        // A turn ends as cancelled or failed from many places (a cancelled or errored stream,
+        // actions cancelled with nothing to send back, a shell exit, a hook that ended the run),
+        // all of which set the status; the status change is the one place that sees them all.
+        let history_model = BlocklistAIHistoryModel::handle(ctx);
+        ctx.subscribe_to_model(&history_model, |me, _, event, ctx| {
+            let BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                conversation_id,
+                terminal_surface_id,
+                update: ConversationStatusUpdate::Changed { prev_status },
+                new_status,
+            } = event
+            else {
+                return;
+            };
+            if *terminal_surface_id == me.terminal_surface_id {
+                me.stop_ended_turn(*conversation_id, prev_status, new_status, ctx);
+            }
         });
         Self {
             input_model,
@@ -666,11 +799,14 @@ impl BlocklistAIController {
             should_refresh_available_llms_on_stream_finish: false,
             shared_session_state: shared_session::SharedSessionState::default(),
             native_prompt_conversation_id: None,
+            external_harness_prompt_sink: None,
+            external_harness_cancel_sink: None,
             ambient_agent_task_id: None,
             attachments_download_dir: None,
             pending_auto_resume_handles: HashMap::new(),
             pending_local_claude_wakes: HashMap::new(),
             pending_passive_follow_ups: HashSet::new(),
+            commands_interrupted_for_injection: HashMap::new(),
             pending_passive_suggestion_results: HashMap::new(),
         }
     }
@@ -729,7 +865,19 @@ impl BlocklistAIController {
             self.cancel_conversation_progress(active_conversation_id, cancellation_reason, ctx);
         }
 
-        if let Some(slash_command_request) = SlashCommandRequest::from_query(query.as_str()) {
+        // A prompt an agent hook asked for is a message to the model, sent as written: it is not
+        // read for a slash command or a mode prefix, which would let a hook skip the prompt
+        // boundary.
+        let provenance = input_query
+            .queued_query_id
+            .map_or(PromptProvenance::User, |id| {
+                QueuedQueryModel::as_ref(ctx).provenance_for(conversation_id, id)
+            });
+        let is_hook_follow_up = provenance != PromptProvenance::User;
+
+        if !is_hook_follow_up
+            && let Some(slash_command_request) = SlashCommandRequest::from_query(query.as_str())
+        {
             // Only fired queued rows carry `queued_query_id`. For those rows, keep slash commands
             // (e.g. queued `/compact`) on the conversation they were queued on; direct slash
             // submissions still re-derive their target from the current UI selection.
@@ -746,7 +894,33 @@ impl BlocklistAIController {
             return;
         }
 
-        let (query, user_query_mode) = extract_user_query_mode(query);
+        let is_user_submitted_prompt = matches!(
+            input_query.input_query,
+            InputQueryType::UserSubmittedQueryFromInput { .. }
+        );
+        // Hooks see a typed prompt as it was typed, including any mode prefix, and a run's
+        // first prompt as the server resolved it, when the driver fetched it for them. The copy
+        // is only made when a hook could fire, so the inactive path adds nothing beyond the
+        // check.
+        let prompt_text = hooks::HookRuntime::active_snapshot(ctx)
+            .is_some()
+            .then(|| match &input_query.input_query {
+                InputQueryType::UserSubmittedQueryFromInput { .. } => Some(query.clone()),
+                InputQueryType::AIInputType {
+                    ai_input:
+                        AIAgentInput::StartFromAmbientRunPrompt {
+                            resolved_prompt: Some(prompt),
+                            ..
+                        },
+                } => Some(prompt.text.clone()),
+                InputQueryType::AIInputType { .. } => None,
+            })
+            .flatten();
+        let (query, user_query_mode) = if is_hook_follow_up {
+            (query, UserQueryMode::Normal)
+        } else {
+            extract_user_query_mode(query)
+        };
 
         // Attribute /orchestrate queries to the slash-command entry surface.
         if matches!(user_query_mode, UserQueryMode::Orchestrate) {
@@ -763,10 +937,7 @@ impl BlocklistAIController {
             );
         }
 
-        let should_prepend_finished_action_results = matches!(
-            input_query.input_query,
-            InputQueryType::UserSubmittedQueryFromInput { .. }
-        );
+        let should_prepend_finished_action_results = is_user_submitted_prompt;
 
         let completed_action_results = self.action_model.update(ctx, |action_model, ctx| {
             action_model.cancel_all_pending_actions(
@@ -826,6 +997,7 @@ impl BlocklistAIController {
             InputQueryType::UserSubmittedQueryFromInput {
                 static_query_type,
                 running_command,
+                base,
                 ..
             } => {
                 // Resolve the attachment set for this submission. The direct-send branch
@@ -849,6 +1021,7 @@ impl BlocklistAIController {
                     static_query_type,
                     user_query_mode,
                     running_command,
+                    base,
                     additional_attachments,
                     prompt_attachments,
                     self.context_model.as_ref(ctx),
@@ -858,6 +1031,11 @@ impl BlocklistAIController {
             }
             InputQueryType::AIInputType { ai_input } => ai_input,
         };
+        let submitted_prompt = prompt_text.map(|text| hooks::prompt::SubmittedPrompt {
+            text,
+            attachments: hooks::prompt::attachments_in(&ai_input),
+            provenance,
+        });
         inputs.push(ai_input);
 
         // Piggyback any pending orchestration config updates for this conversation.
@@ -872,6 +1050,86 @@ impl BlocklistAIController {
             });
         }
 
+        let prepared = PreparedQuery {
+            inputs,
+            task_id,
+            conversation_id,
+            entrypoint_type,
+            is_queued_prompt,
+            taken_dirty_events,
+        };
+        // After the previous turn's actions are cancelled, so their `tool.failure` precedes this
+        // turn's `prompt.submit`. With no hook to wait for, the request goes out right here.
+        let scope = ResolvedTeamScope::from_scope(&self.team_context(ctx));
+        let model_id = active_base_model_id(&scope, self.terminal_surface_id, ctx);
+        match hooks::prompt::prepare_turn(
+            submitted_prompt,
+            model_id,
+            conversation_id,
+            &self.active_session,
+            ctx,
+        ) {
+            hooks::prompt::TurnPreparation::Ready => {
+                self.send_prepared_query(prepared, ctx);
+            }
+            hooks::prompt::TurnPreparation::Pending(decision) => {
+                ctx.spawn(decision, move |me, decision, ctx| {
+                    me.conclude_prepared_query(prepared, decision, ctx);
+                });
+            }
+        }
+    }
+
+    /// Sends a query whose wait ended in its favor, or puts back what a query that is not sent
+    /// took. A turn whose finalization was left to this query is finished if the query does not
+    /// go out. A halted prompt that would have started an ambient agent run is announced, since
+    /// the run's owner has to end the run.
+    fn conclude_prepared_query(
+        &mut self,
+        prepared: PreparedQuery,
+        decision: hooks::prompt::PromptDecision,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let conversation_id = prepared.conversation_id;
+        let outcome = hooks::prompt::finish_turn_preparation(conversation_id, &decision, ctx);
+        let sent = if outcome.send {
+            self.send_prepared_query(prepared, ctx)
+        } else {
+            let starts_run = prepared
+                .inputs
+                .iter()
+                .any(|input| matches!(input, AIAgentInput::StartFromAmbientRunPrompt { .. }));
+            Self::restore_dirty_events(conversation_id, prepared.taken_dirty_events, ctx);
+            if let (true, hooks::prompt::PromptDecision::Halted { reason, .. }) =
+                (starts_run, &decision)
+            {
+                ctx.emit(BlocklistAIControllerEvent::RunPromptHalted {
+                    conversation_id,
+                    reason: reason.clone(),
+                });
+            }
+            false
+        };
+        if !sent && outcome.owes_earlier_turn {
+            self.settle_turn_after_stop_hooks(conversation_id, ctx);
+        }
+    }
+
+    /// The second half of [`Self::send_query`]: sends the inputs it prepared. Returns whether
+    /// the request went out.
+    fn send_prepared_query(
+        &mut self,
+        prepared: PreparedQuery,
+        ctx: &mut ModelContext<Self>,
+    ) -> bool {
+        let PreparedQuery {
+            inputs,
+            task_id,
+            conversation_id,
+            entrypoint_type,
+            is_queued_prompt,
+            taken_dirty_events,
+        } = prepared;
         let scope = ResolvedTeamScope::from_scope(&self.team_context(ctx));
         let send_result = self.send_request_input(
             RequestInput::for_task(
@@ -898,12 +1156,167 @@ impl BlocklistAIController {
         // silently lost.
         if let Err(e) = &send_result {
             report_error!(e);
-            if !taken_dirty_events.is_empty() {
-                AIDocumentModel::handle(ctx).update(ctx, |model, _| {
-                    model.set_dirty_orchestration_events(conversation_id, taken_dirty_events);
-                });
-            }
+            Self::restore_dirty_events(conversation_id, taken_dirty_events, ctx);
         }
+        send_result.is_ok()
+    }
+
+    fn restore_dirty_events(
+        conversation_id: AIConversationId,
+        taken_dirty_events: Vec<DirtyOrchestrationEvent>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if !taken_dirty_events.is_empty() {
+            AIDocumentModel::handle(ctx).update(ctx, |model, _| {
+                model.set_dirty_orchestration_events(conversation_id, taken_dirty_events);
+            });
+        }
+    }
+
+    /// Ends a turn that completed: marks the conversation successful, unless a stop hook applies,
+    /// in which case the status is held until [`Self::start_held_turn_stop`] has run the hooks
+    /// and they have answered.
+    fn hold_or_finalize_turn(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if !hooks::turn::hold_turn(conversation_id, &self.active_session, ctx) {
+            self.finalize_turn(conversation_id, ctx);
+        }
+    }
+
+    /// Runs the stop hooks of a turn [`Self::hold_or_finalize_turn`] held, once the turn's own
+    /// stream is out of the way so a follow-up can be sent.
+    fn start_held_turn_stop_hooks(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if let Some(stop) = hooks::turn::start_turn_stop(conversation_id, ctx) {
+            ctx.spawn(
+                stop,
+                move |me, outcome, ctx| match hooks::turn::resolve_turn_stop(
+                    conversation_id,
+                    outcome,
+                    ctx,
+                ) {
+                    hooks::turn::TurnStopResolution::Dropped => {}
+                    hooks::turn::TurnStopResolution::Finalize => {
+                        me.finalize_held_turn(conversation_id, ctx)
+                    }
+                    hooks::turn::TurnStopResolution::FollowUpQueued => {
+                        me.settle_turn_after_stop_hooks(conversation_id, ctx)
+                    }
+                },
+            );
+        }
+    }
+
+    /// Runs the stop hooks of a turn that a status change ended as cancelled or failed, once the
+    /// stream that ended it is out of the way. Nothing here waits for their answer; an Oz run
+    /// about to exit on that status does, and calls this itself first, since it may see the
+    /// status change before this controller does. A turn fires at most one stop, so the second
+    /// call for the same change does nothing.
+    pub(crate) fn stop_ended_turn(
+        &mut self,
+        conversation_id: AIConversationId,
+        prev_status: &ConversationStatus,
+        new_status: &ConversationStatus,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if hooks::turn::hold_ended_turn(
+            conversation_id,
+            prev_status,
+            new_status,
+            &self.active_session,
+            ctx,
+        ) {
+            self.start_ended_turn_stop_hooks(conversation_id, ctx);
+        }
+    }
+
+    /// Starts the stop hooks of `conversation_id`'s ended turns that are waiting to start, unless
+    /// the stream that ended one of them is still being cleaned up, in which case the stream's end
+    /// starts them.
+    fn start_ended_turn_stop_hooks(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self.has_active_stream_for_conversation(conversation_id, ctx) {
+            return;
+        }
+        for stop in hooks::turn::start_ended_turn_stops(conversation_id, ctx) {
+            ctx.spawn(stop, move |_, outcome, ctx| {
+                hooks::turn::finish_ended_turn_stop(conversation_id, outcome, ctx);
+            });
+        }
+    }
+
+    /// Sends whatever is queued for a conversation whose stop hooks have finished, and marks the
+    /// turn successful if nothing took the conversation over. A conversation that is not the one
+    /// this surface is working in keeps its queue for the next drain: sending from here would go
+    /// through the surface's own prompt path and cancel the conversation the person is in.
+    fn settle_turn_after_stop_hooks(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let is_this_surfaces_conversation = self.native_prompt_conversation_id
+            == Some(conversation_id)
+            || BlocklistAIHistoryModel::as_ref(ctx)
+                .active_conversation_id(self.terminal_surface_id)
+                == Some(conversation_id);
+        if is_this_surfaces_conversation && !self.turn_in_flight(conversation_id, ctx) {
+            self.dispatch_queued_warp_agent_prompt(conversation_id, None, ctx);
+        }
+        hooks::turn::end_follow_up_wait(conversation_id, ctx);
+        if self.turn_in_flight(conversation_id, ctx) {
+            return;
+        }
+        hooks::turn::warn_if_follow_up_still_queued(conversation_id, ctx);
+        self.finalize_held_turn(conversation_id, ctx);
+    }
+
+    /// Whether a turn is under way in `conversation_id`: a prompt waiting to be sent, a stream
+    /// in flight, or actions still pending or running between a stream's end and the request
+    /// that carries their results.
+    fn turn_in_flight(&self, conversation_id: AIConversationId, ctx: &AppContext) -> bool {
+        hooks::prompt::is_pending(conversation_id, ctx)
+            || self.has_active_stream_for_conversation(conversation_id, ctx)
+            || self
+                .action_model
+                .as_ref(ctx)
+                .has_unfinished_actions_for_conversation(conversation_id)
+    }
+
+    /// Finalizes a turn whose success was held, unless something else settled the conversation's
+    /// status or a turn is under way in the meantime, and lets in orchestration events that
+    /// waited for the status.
+    fn finalize_held_turn(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let is_in_progress = BlocklistAIHistoryModel::as_ref(ctx)
+            .conversation(&conversation_id)
+            .is_some_and(|conversation| conversation.status().is_in_progress());
+        if is_in_progress && !self.turn_in_flight(conversation_id, ctx) {
+            self.finalize_turn(conversation_id, ctx);
+            self.handle_pending_events_ready(conversation_id, ctx);
+        }
+    }
+
+    fn finalize_turn(&mut self, conversation_id: AIConversationId, ctx: &mut ModelContext<Self>) {
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
+            history_model.update_conversation_status(
+                self.terminal_surface_id,
+                conversation_id,
+                ConversationStatus::Success,
+                ctx,
+            );
+        });
     }
 
     /// Populates plan documents from user query to AIDocumentModel if not already present.
@@ -996,6 +1409,8 @@ impl BlocklistAIController {
             participant_id,
             /*is_queued_prompt*/ false,
             /*queued_query_id*/ None,
+            None,
+            HashMap::new(),
             ctx,
         );
     }
@@ -1020,6 +1435,8 @@ impl BlocklistAIController {
             participant_id,
             /*is_queued_prompt*/ true,
             Some(queued_query_id),
+            None,
+            HashMap::new(),
             ctx,
         );
     }
@@ -1033,6 +1450,8 @@ impl BlocklistAIController {
         participant_id: Option<ParticipantId>,
         is_queued_prompt: bool,
         queued_query_id: Option<QueuedQueryId>,
+        base: Option<BaseUserQuery>,
+        additional_attachments: HashMap<String, AIAgentAttachment>,
         ctx: &mut ModelContext<Self>,
     ) {
         let participant_id = participant_id.or_else(|| self.get_sharer_participant_id());
@@ -1070,8 +1489,9 @@ impl BlocklistAIController {
                         query,
                         static_query_type,
                         running_command: Some(running_command),
+                        base,
                     },
-                    additional_attachments: HashMap::new(),
+                    additional_attachments,
                     queued_query_id,
                 },
                 entrypoint_type,
@@ -1087,8 +1507,9 @@ impl BlocklistAIController {
                         query,
                         static_query_type,
                         running_command: None,
+                        base,
                     },
-                    additional_attachments: HashMap::new(),
+                    additional_attachments,
                     queued_query_id,
                 },
                 entrypoint_type,
@@ -1116,6 +1537,7 @@ impl BlocklistAIController {
             EntrypointType::AgentInitiated,
             /*is_queued_prompt*/ false,
             /*queued_query_id*/ None,
+            None,
             ctx,
         );
     }
@@ -1138,6 +1560,7 @@ impl BlocklistAIController {
             EntrypointType::UserInitiated,
             /*is_queued_prompt*/ false,
             /*queued_query_id*/ None,
+            None,
             ctx,
         )
     }
@@ -1163,6 +1586,7 @@ impl BlocklistAIController {
             EntrypointType::UserInitiated,
             /*is_queued_prompt*/ true,
             Some(queued_query_id),
+            None,
             ctx,
         );
     }
@@ -1174,6 +1598,7 @@ impl BlocklistAIController {
         conversation_id: AIConversationId,
         participant_id: Option<ParticipantId>,
         additional_attachments: HashMap<String, AIAgentAttachment>,
+        base: Option<BaseUserQuery>,
         ctx: &mut ModelContext<Self>,
     ) {
         self.send_user_query_in_conversation_internal(
@@ -1185,6 +1610,7 @@ impl BlocklistAIController {
             EntrypointType::UserInitiated,
             /*is_queued_prompt*/ false,
             /*queued_query_id*/ None,
+            base,
             ctx,
         );
     }
@@ -1209,6 +1635,7 @@ impl BlocklistAIController {
             EntrypointType::UserInitiated,
             /*is_queued_prompt*/ false,
             /*queued_query_id*/ None,
+            None,
             ctx,
         );
     }
@@ -1224,6 +1651,7 @@ impl BlocklistAIController {
         entrypoint_type: EntrypointType,
         is_queued_prompt: bool,
         queued_query_id: Option<QueuedQueryId>,
+        base: Option<BaseUserQuery>,
         ctx: &mut ModelContext<Self>,
     ) -> bool {
         let is_viewer = self
@@ -1233,6 +1661,15 @@ impl BlocklistAIController {
             .is_viewer();
         if is_viewer {
             report_error!("Viewers should never attempt to send queries directly");
+        }
+
+        // A wake's text is only a fallback for clients that cannot read its origin, so it must
+        // not be sent as a typed follow-up.
+        if base
+            .as_ref()
+            .is_some_and(BaseUserQuery::is_agent_message_wake)
+        {
+            return self.send_agent_wake(conversation_id, participant_id, ctx);
         }
 
         // Ensure we capture all pending context blocks before promoting and attaching them to the conversation.
@@ -1335,6 +1772,7 @@ impl BlocklistAIController {
                     query,
                     static_query_type: None,
                     running_command,
+                    base,
                 },
                 additional_attachments,
                 queued_query_id,
@@ -1342,6 +1780,43 @@ impl BlocklistAIController {
             entrypoint_type,
             participant_id,
             is_queued_prompt,
+            ctx,
+        );
+        true
+    }
+
+    /// Sends an agent wake on the conversation's root task.
+    fn send_agent_wake(
+        &mut self,
+        conversation_id: AIConversationId,
+        participant_id: Option<ParticipantId>,
+        ctx: &mut ModelContext<Self>,
+    ) -> bool {
+        let Some(conversation) =
+            BlocklistAIHistoryModel::as_ref(ctx).conversation(&conversation_id)
+        else {
+            report_error!(
+                "Tried to send an agent wake for a non-existent conversation",
+                extra: { "conversation_id" => ?conversation_id }
+            );
+            return false;
+        };
+        let task_id = conversation.get_root_task_id().clone();
+        self.send_query(
+            InputQuery {
+                which_task: WhichTask::Task {
+                    conversation_id,
+                    task_id,
+                },
+                input_query: InputQueryType::AIInputType {
+                    ai_input: AIAgentInput::AgentWake,
+                },
+                additional_attachments: HashMap::new(),
+                queued_query_id: None,
+            },
+            EntrypointType::UserInitiated,
+            participant_id,
+            /*is_queued_prompt*/ false,
             ctx,
         );
         true
@@ -1361,6 +1836,7 @@ impl BlocklistAIController {
                     query: query_type.query().to_string(),
                     static_query_type: query_type.static_query_type(),
                     running_command: None,
+                    base: None,
                 },
                 additional_attachments: HashMap::new(),
                 queued_query_id: None,
@@ -1616,23 +2092,183 @@ impl BlocklistAIController {
             .push((suggestion, trigger));
     }
 
-    /// Takes one ready steering prompt and updates its response attribution.
+    fn has_ready_primary_injected_followup(
+        &self,
+        conversation_id: AIConversationId,
+        ctx: &AppContext,
+    ) -> bool {
+        matches!(
+            QueuedQueryModel::as_ref(ctx).next_row_for_request(conversation_id),
+            Some(RequestRow::InjectedFollowup(_))
+        )
+    }
+
+    /// A local steering row normally rides along with the turn's next request. When the
+    /// conversation is already idle (e.g. waiting for events) no such request is coming, so
+    /// start one for the row now.
+    fn maybe_dispatch_idle_local_steering_row(
+        &mut self,
+        conversation_id: AIConversationId,
+        query_id: QueuedQueryId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let owns_conversation = BlocklistAIHistoryModel::as_ref(ctx)
+            .all_live_conversations_for_terminal_surface(self.terminal_surface_id)
+            .any(|conversation| conversation.id() == conversation_id);
+        if owns_conversation && self.can_dispatch_queued_warp_agent_prompt(conversation_id, ctx) {
+            self.dispatch_queued_warp_agent_prompt(conversation_id, Some(query_id), ctx);
+        }
+    }
+
+    fn maybe_interrupt_command_for_injection(
+        &mut self,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if !self.has_ready_primary_injected_followup(conversation_id, ctx)
+            || OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id)
+            || !BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .is_some_and(|conversation| {
+                    conversation.status().is_in_progress()
+                        && !conversation.is_viewing_shared_session()
+                })
+        {
+            return;
+        }
+        let block_id = {
+            let model = self.terminal_model.lock();
+            let block = model.block_list().active_block();
+            if block.ai_conversation_id() != Some(conversation_id)
+                || block.requested_command_action_id().is_none()
+                || !block.is_executing()
+                || block
+                    .long_running_control_state()
+                    .is_some_and(|state| state.is_user_in_control())
+            {
+                return;
+            }
+            block.id().clone()
+        };
+        self.exit_running_agent_shell_command(conversation_id, block_id, ctx);
+    }
+
+    fn exit_running_agent_shell_command(
+        &mut self,
+        conversation_id: AIConversationId,
+        block_id: BlockId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self
+            .commands_interrupted_for_injection
+            .get(&conversation_id)
+            == Some(&block_id)
+        {
+            return;
+        }
+        self.commands_interrupted_for_injection
+            .insert(conversation_id, block_id.clone());
+        self.action_model
+            .as_ref(ctx)
+            .shell_command_executor(ctx)
+            .update(ctx, |executor, ctx| {
+                executor.interrupt_for_injected_followup(conversation_id, block_id.clone(), ctx);
+            });
+        // PTY writes are asynchronous; allow SIGINT to finish the command before asking the CLI.
+        ctx.spawn(
+            Timer::after(AGENT_SHELL_INTERRUPT_GRACE_PERIOD),
+            move |me, _, ctx| {
+                me.send_exit_prompt_to_long_running_command(conversation_id, &block_id, ctx);
+            },
+        );
+    }
+
+    fn is_injection_interrupt_completion(
+        &self,
+        conversation_id: AIConversationId,
+        result: &AIAgentActionResultType,
+    ) -> bool {
+        matches!(result,
+            AIAgentActionResultType::RequestCommandOutput(
+                RequestCommandOutputResult::Completed { block_id, exit_code, .. }
+            ) if exit_code.is_sigint()
+                && self.commands_interrupted_for_injection.get(&conversation_id) == Some(block_id)
+        )
+    }
+
+    /// Whether `conversation_id` is in a state where a local steering prompt can be appended to
+    /// its current turn. The prompt must land on a turn this client authors, in a conversation
+    /// that is still healthy and whose next request will go to the primary agent: a subagent
+    /// or a summarization request cannot carry a user prompt, and a conversation that is
+    /// exiting, errored, or cancelled has no turn left to steer.
+    fn conversation_accepts_local_steering(
+        &self,
+        conversation_id: AIConversationId,
+        ctx: &AppContext,
+    ) -> bool {
+        if OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id) {
+            return false;
+        }
+        let Some(conversation) =
+            BlocklistAIHistoryModel::as_ref(ctx).conversation(&conversation_id)
+        else {
+            return false;
+        };
+        let is_healthy = !matches!(
+            conversation.status(),
+            ConversationStatus::Error
+                | ConversationStatus::TransientError
+                | ConversationStatus::Cancelled
+        );
+        conversation.driver().owns_turn_lifecycle()
+            && !conversation.has_active_subagent()
+            && !conversation.is_summarizing()
+            && is_healthy
+    }
+
+    /// Takes the queued row that should ride along with the request being built (see
+    /// [`QueuedQueryModel::next_row_for_request`]) and updates its response attribution.
+    ///
+    /// `is_turn_continuation` says whether the request continues the current turn for the
+    /// primary agent (a tool-result follow-up or an event injection), which is the only kind
+    /// of request a local steering row may join.
     fn steer_head_prompt_for_request(
         &mut self,
         conversation_id: AIConversationId,
         task_id: &TaskId,
+        is_turn_continuation: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Option<AIAgentInput> {
-        if !QueuedQueryModel::as_ref(ctx).is_steering(conversation_id)
-            || QueuedQueryModel::as_ref(ctx).is_dispatch_blocked(conversation_id)
-        {
+        self.maybe_interrupt_command_for_injection(conversation_id, ctx);
+        let request_row = QueuedQueryModel::as_ref(ctx).next_row_for_request(conversation_id)?;
+        // A prompt an agent hook asked for starts a turn of its own, through `send_query`, so
+        // it runs the prompt hooks and gets a turn id; it is never folded into a running turn.
+        if request_row.row().origin() == QueuedQueryOrigin::HookFollowUp {
             return None;
         }
-        let row = QueuedQueryModel::as_ref(ctx).ready_head(conversation_id)?;
-        if row.is_command() {
-            return None;
-        }
-        let row = row.clone();
+        let is_primary_injected_followup = match request_row {
+            RequestRow::InjectedFollowup(_) => {
+                // The injection waits for the interrupted command to actually stop.
+                let model = self.terminal_model.lock();
+                let block = model.block_list().active_block();
+                if block.ai_conversation_id() == Some(conversation_id)
+                    && (block.is_executing() || block.is_active_and_long_running())
+                {
+                    return None;
+                }
+                true
+            }
+            RequestRow::SteeredHead(_) => false,
+            RequestRow::LocalSteering(_) => {
+                if !is_turn_continuation
+                    || !self.conversation_accepts_local_steering(conversation_id, ctx)
+                {
+                    return None;
+                }
+                false
+            }
+        };
+        let row = request_row.row().clone();
         let query_id = row.id();
         let (participant_id, prompt_attachments) =
             if let Some((participant_id, attachments)) = row.shared_session_prompt() {
@@ -1675,28 +2311,171 @@ impl BlocklistAIController {
             self.set_current_response_initiator(participant_id);
         }
 
-        let input = input_for_query(
-            row.text().to_owned(),
-            task_id,
-            conversation_id,
-            None,
-            UserQueryMode::Normal,
-            None,
-            row.prepared_files().cloned().unwrap_or_default(),
-            prompt_attachments,
-            self.context_model.as_ref(ctx),
-            self.active_session.as_ref(ctx),
-            ctx,
-        );
+        let input = if row
+            .base_user_query()
+            .is_some_and(BaseUserQuery::is_agent_message_wake)
+        {
+            AIAgentInput::AgentWake
+        } else {
+            input_for_query(
+                row.text().to_owned(),
+                task_id,
+                conversation_id,
+                None,
+                UserQueryMode::Normal,
+                None,
+                row.base_user_query().cloned(),
+                row.prepared_files().cloned().unwrap_or_default(),
+                prompt_attachments,
+                self.context_model.as_ref(ctx),
+                self.active_session.as_ref(ctx),
+                ctx,
+            )
+        };
 
         QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
             queue.remove_fired_row(conversation_id, query_id, ctx);
         });
+        if is_primary_injected_followup {
+            self.commands_interrupted_for_injection
+                .remove(&conversation_id);
+        }
         log::info!(
             "event=steered_prompt_included conversation_id={conversation_id} query_id={query_id:?}"
         );
 
         Some(input)
+    }
+
+    fn send_exit_prompt_to_long_running_command(
+        &mut self,
+        conversation_id: AIConversationId,
+        block_id: &BlockId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if self
+            .commands_interrupted_for_injection
+            .get(&conversation_id)
+            != Some(block_id)
+            || !self.has_ready_primary_injected_followup(conversation_id, ctx)
+            || OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id)
+            || !BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .is_some_and(|conversation| {
+                    conversation.status().is_in_progress()
+                        && !conversation.is_viewing_shared_session()
+                })
+        {
+            return;
+        }
+        let (task_id, running_command) = {
+            let model = self.terminal_model.lock();
+            let block = model.block_list().active_block();
+            if block.id() != block_id
+                || block.ai_conversation_id() != Some(conversation_id)
+                || block.requested_command_action_id().is_none()
+                || !block.is_executing()
+                || block
+                    .long_running_control_state()
+                    .is_some_and(|state| state.is_user_in_control())
+            {
+                return;
+            }
+            (
+                block.cli_subagent_task_id().cloned(),
+                running_command_snapshot(&model),
+            )
+        };
+        let ai_input = AIAgentInput::UserQuery {
+            query: "Exit the running shell command".into(),
+            context: input_context_for_request(
+                false,
+                self.context_model.as_ref(ctx),
+                self.active_session.as_ref(ctx),
+                Some(conversation_id),
+                vec![],
+                ctx,
+            ),
+            static_query_type: None,
+            referenced_attachments: HashMap::new(),
+            user_query_mode: UserQueryMode::Normal,
+            // The explicit CLI envelope cannot be routed to the primary if the server has
+            // already completed its CLI task while this request was in flight.
+            running_command: Some(running_command),
+            intended_agent: Some(AgentType::Cli),
+            base: Some(BaseUserQuery::unattributed(
+                "injected_followup_command_exit",
+            )),
+        };
+        {
+            let model = self.terminal_model.lock();
+            let block = model.block_list().active_block();
+            if block.id() != block_id
+                || block.ai_conversation_id() != Some(conversation_id)
+                || !block.is_executing()
+                || block
+                    .long_running_control_state()
+                    .is_some_and(|state| state.is_user_in_control())
+            {
+                return;
+            }
+        }
+        let task_id = match task_id {
+            Some(task_id) => {
+                if !BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(&conversation_id)
+                    .is_some_and(|conversation| {
+                        !matches!(conversation.is_subagent_task_finished(&task_id), Ok(true))
+                            && conversation.get_task(&task_id).is_some_and(|task| {
+                                task.is_cli_subagent()
+                                    && task.cli_subagent_block_id().as_ref() == Some(block_id)
+                            })
+                    })
+                {
+                    return;
+                }
+                task_id
+            }
+            None => {
+                let result = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                    history.create_cli_subagent_task_for_conversation(
+                        block_id.clone(),
+                        conversation_id,
+                        self.terminal_surface_id,
+                        ctx,
+                    )
+                });
+                match result {
+                    Ok(task_id) => task_id,
+                    Err(error) => {
+                        report_error!(
+                            anyhow::Error::new(error)
+                                .context("Could not create CLI task to exit interrupted command")
+                        );
+                        return;
+                    }
+                }
+            }
+        };
+        self.send_query(
+            InputQuery {
+                which_task: WhichTask::Task {
+                    conversation_id,
+                    task_id,
+                },
+                input_query: InputQueryType::AIInputType { ai_input },
+                additional_attachments: HashMap::new(),
+                queued_query_id: None,
+            },
+            EntrypointType::AgentInitiated,
+            None,
+            /*is_queued_prompt*/ true,
+            ctx,
+        );
+        // Normal follow-up cancellation clears this marker, but the original injected prompt is
+        // still queued and must not interrupt the same command again.
+        self.commands_interrupted_for_injection
+            .insert(conversation_id, block_id.clone());
     }
 
     fn send_follow_up_for_conversation(
@@ -1721,23 +2500,24 @@ impl BlocklistAIController {
         let root_task_id = BlocklistAIHistoryModel::as_ref(ctx)
             .conversation(&conversation_id)
             .map(|conversation| conversation.get_root_task_id().clone());
-        let steered_input = root_task_id
-            .as_ref()
-            .and_then(|task_id| self.steer_head_prompt_for_request(conversation_id, task_id, ctx));
-        if finished_results.is_empty() && steered_input.is_none() {
-            return;
-        }
-
         // Check whether any result will trigger a server-side subagent (e.g. CLI
         // subagent for LRC), or if one is already active. If so, we must not
-        // piggyback orchestration events because the subagent cannot interpret
-        // them and inserting events breaks tool_use/tool_result ordering.
+        // piggyback orchestration events or steering inputs because the subagent
+        // cannot interpret them and inserting them breaks tool_use/tool_result ordering.
         let will_trigger_server_subagent = finished_results
             .iter()
             .any(|r| r.result.triggers_server_subagent());
-        let has_active_subagent = BlocklistAIHistoryModel::as_ref(ctx)
+        let (has_active_subagent, owns_turn_lifecycle) = BlocklistAIHistoryModel::as_ref(ctx)
             .conversation(&conversation_id)
-            .is_some_and(|c| c.has_active_subagent());
+            .map(|c| (c.has_active_subagent(), c.driver().owns_turn_lifecycle()))
+            .unwrap_or((false, true));
+        let is_turn_continuation = !finished_results.is_empty() && !will_trigger_server_subagent;
+        let steered_input = root_task_id.as_ref().and_then(|task_id| {
+            self.steer_head_prompt_for_request(conversation_id, task_id, is_turn_continuation, ctx)
+        });
+        if finished_results.is_empty() && steered_input.is_none() {
+            return;
+        }
 
         let context = input_context_for_request(
             false,
@@ -1767,24 +2547,26 @@ impl BlocklistAIController {
         if let (Some(steered_input), Some(root_task_id)) = (steered_input, root_task_id) {
             request_input
                 .input_messages
-                .entry(root_task_id)
-                .or_default()
-                .push(steered_input);
+                .push((root_task_id, vec![steered_input]));
         }
 
         // Include any pending orchestration events in this follow-up rather
         // than waiting for a separate idle injection turn. Skip when a server
         // subagent is or will be active — events will be delivered via the idle
-        // path once the subagent session ends.
+        // path once the subagent session ends — and when this client does not
+        // author the conversation's turns at all, since the MAA server has no
+        // task of its own to attach the events to.
         let mut has_piggybacked_events = false;
-        if will_trigger_server_subagent || has_active_subagent {
+        if will_trigger_server_subagent || has_active_subagent || !owns_turn_lifecycle {
             log::debug!(
                 "Skipping event piggyback for conversation {conversation_id:?}: \
                  {}",
                 if will_trigger_server_subagent {
                     "results will trigger a server-side subagent"
-                } else {
+                } else if has_active_subagent {
                     "a subagent is currently active"
+                } else {
+                    "the conversation driver does not own the turn lifecycle"
                 }
             );
         } else if let Some((event_inputs, task_id)) = OrchestrationEventService::handle(ctx)
@@ -1793,11 +2575,7 @@ impl BlocklistAIController {
             })
         {
             has_piggybacked_events = true;
-            request_input
-                .input_messages
-                .entry(task_id)
-                .or_default()
-                .extend(event_inputs);
+            request_input.input_messages.push((task_id, event_inputs));
         }
 
         let result = self.send_request_input(
@@ -1833,11 +2611,14 @@ impl BlocklistAIController {
         // teardown and get cancelled, leaving the run stuck `InProgress` (QUALITY-1801).
         let is_exiting =
             OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id);
+        // Hold all pending orchestration events behind native setup so the initial turn goes first.
+        let is_dispatch_blocked =
+            QueuedQueryModel::as_ref(ctx).is_dispatch_blocked(conversation_id);
         let Some(conversation) =
             BlocklistAIHistoryModel::as_ref(ctx).conversation(&conversation_id)
         else {
             log::info!(
-                "Pending events are not ready: conversation_id={conversation_id:?} reason=conversation_missing owns_conversation={owns} has_active_stream={has_active_stream} is_exiting={is_exiting}"
+                "Pending events are not ready: conversation_id={conversation_id:?} reason=conversation_missing owns_conversation={owns} has_active_stream={has_active_stream} is_exiting={is_exiting} is_dispatch_blocked={is_dispatch_blocked}"
             );
             return false;
         };
@@ -1847,10 +2628,21 @@ impl BlocklistAIController {
         let is_ready_status = matches!(
             conversation.status(),
             ConversationStatus::Success | ConversationStatus::WaitingForEvents,
-        );
-        if !owns || has_active_stream || !is_ready_status || is_exiting {
+        ) && conversation.is_local_child_execution_ready();
+        // Injection is a native MAA request against the conversation's root task. When another
+        // driver authors the turns (e.g. an ACP harness whose client-side mapper owns the task
+        // tree), the server has no task to attach the events to and fails the run instead;
+        // such runs are woken by the server when new messages arrive.
+        let owns_turn_lifecycle = conversation.driver().owns_turn_lifecycle();
+        if !owns
+            || has_active_stream
+            || !is_ready_status
+            || is_exiting
+            || is_dispatch_blocked
+            || !owns_turn_lifecycle
+        {
             log::info!(
-                "Pending events are not ready: conversation_id={conversation_id:?} owns_conversation={owns} has_active_stream={has_active_stream} status={:?} is_exiting={is_exiting}",
+                "Pending events are not ready: conversation_id={conversation_id:?} owns_conversation={owns} has_active_stream={has_active_stream} status={:?} is_exiting={is_exiting} is_dispatch_blocked={is_dispatch_blocked} owns_turn_lifecycle={owns_turn_lifecycle}",
                 conversation.status()
             );
             return false;
@@ -2070,7 +2862,7 @@ impl BlocklistAIController {
             .conversation(&conversation_id)
             .map(|conversation| conversation.get_root_task_id().clone());
         let steered_input = root_task_id.as_ref().and_then(|root_task_id| {
-            self.steer_head_prompt_for_request(conversation_id, root_task_id, ctx)
+            self.steer_head_prompt_for_request(conversation_id, root_task_id, true, ctx)
         });
         // See the identical comment in `send_follow_up_for_conversation`: a steered input is
         // the only possible source of a `UserQuery` here, so its presence is exactly the signal
@@ -2091,9 +2883,7 @@ impl BlocklistAIController {
         if let (Some(steered_input), Some(root_task_id)) = (steered_input, root_task_id) {
             request_input
                 .input_messages
-                .entry(root_task_id)
-                .or_default()
-                .push(steered_input);
+                .push((root_task_id, vec![steered_input]));
         }
         if self
             .send_request_input(
@@ -2397,6 +3187,8 @@ impl BlocklistAIController {
                 // separate, read-only requests.
                 ambient_agent_task_id: None,
                 existing_suggestions: None,
+                use_warp_credits_instead_of_chatgpt: conversation
+                    .use_warp_credits_instead_of_chatgpt(),
             };
             (conversation_id, task_id, conversation_data)
         } else if !matches!(
@@ -2415,6 +3207,7 @@ impl BlocklistAIController {
                 // separate, read-only requests.
                 ambient_agent_task_id: None,
                 existing_suggestions: None,
+                use_warp_credits_instead_of_chatgpt: false,
             };
             (conversation_id, task_id, conversation_data)
         } else {
@@ -2593,6 +3386,7 @@ impl BlocklistAIController {
             active_tasks,
             parent_agent_id,
             agent_name,
+            use_warp_credits_instead_of_chatgpt,
         ) = {
             let Some(conversation) = history_model
                 .as_ref(ctx)
@@ -2606,6 +3400,11 @@ impl BlocklistAIController {
 
             let active_tasks = conversation.compute_active_tasks();
 
+            anyhow::ensure!(
+                conversation.is_local_child_execution_ready(),
+                "Restored child startup or transcript is not ready"
+            );
+
             (
                 conversation.id(),
                 conversation.server_conversation_token().cloned(),
@@ -2615,6 +3414,7 @@ impl BlocklistAIController {
                 active_tasks,
                 conversation.parent_agent_id().map(str::to_string),
                 conversation.agent_name().map(str::to_string),
+                conversation.use_warp_credits_instead_of_chatgpt(),
             )
         };
 
@@ -2673,6 +3473,7 @@ impl BlocklistAIController {
                 .as_ref(ctx)
                 .existing_suggestions_for_conversation(conversation_id)
                 .cloned(),
+            use_warp_credits_instead_of_chatgpt,
         };
 
         // Log an error if tool call results do not have corresponding tool calls in task context
@@ -2877,8 +3678,20 @@ impl BlocklistAIController {
                         && (conversation.exchange_count() == 0
                             || matches!(
                                 conversation.status(),
-                                ConversationStatus::Success | ConversationStatus::WaitingForEvents
-                            ))
+                                ConversationStatus::Success
+                                    | ConversationStatus::Blocked { .. }
+                                    | ConversationStatus::WaitingForEvents
+                            )
+                            || (conversation
+                                .task_sync_mode()
+                                .suppresses_task_lifecycle_updates()
+                                && matches!(
+                                    conversation.status(),
+                                    ConversationStatus::Error | ConversationStatus::Cancelled
+                                ))
+                            // The status is held in progress so the conversation never looks
+                            // finished between a stop hook and the follow-up it asked for.
+                            || hooks::turn::is_awaiting_follow_up(conversation_id, ctx))
                 })
     }
 
@@ -2912,6 +3725,21 @@ impl BlocklistAIController {
         reason: CancellationReason,
         ctx: &mut ModelContext<Self>,
     ) {
+        self.cancel_conversation_progress_routed(conversation_id, reason, ctx);
+    }
+
+    /// [`Self::cancel_conversation_progress`], reporting who ended up cancelling the turn. A
+    /// conversation driven by an external harness has its turn interrupted by that harness,
+    /// which settles the conversation status itself. The bookkeeping that is independent of who
+    /// runs the turn happens either way.
+    pub(crate) fn cancel_conversation_progress_routed(
+        &mut self,
+        conversation_id: AIConversationId,
+        reason: CancellationReason,
+        ctx: &mut ModelContext<Self>,
+    ) -> CancellationRoute {
+        self.commands_interrupted_for_injection
+            .remove(&conversation_id);
         // Restore the user's keyboard focus if a background computer-use session is still active
         // for this conversation. ctrl-c / stop / pane-close all funnel through here, and on
         // cancellation the computer-use subagent never produces a normal SubagentResult, so the
@@ -2934,6 +3762,18 @@ impl BlocklistAIController {
             model.remove_pending_lrc_rows(conversation_id, ctx);
         });
 
+        // A prompt still waiting on its hooks is given up on. A turn whose success is waiting on
+        // its stop hooks keeps waiting when the status stays in progress; otherwise this
+        // cancellation settles the status below and the hooks' answer no longer matters.
+        hooks::prompt::cancel_pending(conversation_id, ctx);
+        let outcome = reason.conversation_outcome();
+        let dropped_held_turn = !matches!(outcome, CancellationOutcome::KeepInProgress)
+            && hooks::turn::cancel_held_turn(conversation_id, ctx);
+
+        if self.cancel_via_external_harness(conversation_id, ctx) {
+            return CancellationRoute::ExternalHarness;
+        }
+
         if !self
             .in_flight_response_streams
             .try_cancel_streams_for_conversation(conversation_id, reason, ctx)
@@ -2941,28 +3781,35 @@ impl BlocklistAIController {
             // No active stream whose cancellation would mark the conversation `Cancelled`.
             // A parked auto-resume was aborted above; nothing else will move the
             // conversation out of TransientError, so surface the cancellation directly.
+            // Likewise for a turn whose success was being held for its stop hooks.
             //
             // TODO(REMOTE-1950): Track the parked auto-resume as a first-class cancelable so its
             // cancellation flows through the same `AfterStreamFinished` path, dropping this special case.
-            if matches!(
-                reason.conversation_outcome(),
-                CancellationOutcome::Cancelled
-            ) {
-                let history_model = BlocklistAIHistoryModel::handle(ctx);
-                let is_recovering = history_model
-                    .as_ref(ctx)
-                    .conversation(&conversation_id)
-                    .is_some_and(|conversation| conversation.status().is_transient_error());
-                if is_recovering {
-                    history_model.update(ctx, |history_model, ctx| {
-                        history_model.update_conversation_status(
-                            self.terminal_surface_id,
-                            conversation_id,
-                            ConversationStatus::Cancelled,
-                            ctx,
-                        );
-                    });
+            let history_model = BlocklistAIHistoryModel::handle(ctx);
+            let settled_status = match outcome {
+                CancellationOutcome::Cancelled => {
+                    let is_recovering = history_model
+                        .as_ref(ctx)
+                        .conversation(&conversation_id)
+                        .is_some_and(|conversation| conversation.status().is_transient_error());
+                    (is_recovering || dropped_held_turn).then_some(ConversationStatus::Cancelled)
                 }
+                CancellationOutcome::Succeeded => {
+                    dropped_held_turn.then_some(ConversationStatus::Success)
+                }
+                CancellationOutcome::KeepInProgress | CancellationOutcome::FinalizedExternally => {
+                    None
+                }
+            };
+            if let Some(status) = settled_status {
+                history_model.update(ctx, |history_model, ctx| {
+                    history_model.update_conversation_status(
+                        self.terminal_surface_id,
+                        conversation_id,
+                        status,
+                        ctx,
+                    );
+                });
             }
 
             // Otherwise, cancel pending actions and update the input state.
@@ -2971,6 +3818,7 @@ impl BlocklistAIController {
             });
             self.set_input_mode_for_cancellation(ctx);
         }
+        CancellationRoute::Local
     }
 
     /// Finalizes a conversation as a terminal failure because an agent-issued
@@ -2990,9 +3838,46 @@ impl BlocklistAIController {
         command: String,
         ctx: &mut ModelContext<Self>,
     ) {
+        self.fail_conversation(
+            conversation_id,
+            RenderableAIError::AgentExitedShell { command },
+            CancellationReason::AgentExitedShell,
+            ctx,
+        );
+    }
+
+    /// Finalizes `conversation_id` as a terminal `Error` with `message` because an agent hook
+    /// ended the run.
+    pub fn fail_conversation_due_to_hook(
+        &mut self,
+        conversation_id: AIConversationId,
+        message: String,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.fail_conversation(
+            conversation_id,
+            RenderableAIError::other(message, true),
+            CancellationReason::HookEndedRun,
+            ctx,
+        );
+    }
+
+    /// Moves a running conversation to a terminal `Error`. `reason` must be one whose
+    /// cancellation outcome is `FinalizedExternally`, so cancelling the in-flight work does not
+    /// overwrite the failure.
+    fn fail_conversation(
+        &mut self,
+        conversation_id: AIConversationId,
+        failure: RenderableAIError,
+        reason: CancellationReason,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        debug_assert!(matches!(
+            reason.conversation_outcome(),
+            CancellationOutcome::FinalizedExternally
+        ));
         let terminal_surface_id = self.terminal_surface_id;
         let history_model = BlocklistAIHistoryModel::handle(ctx);
-        let shell_exit_error = RenderableAIError::AgentExitedShell { command };
 
         // Only act on conversations that are still running. A finished
         // conversation (e.g. the agent already completed) must not be
@@ -3005,18 +3890,17 @@ impl BlocklistAIController {
             return;
         }
 
-        // Finish any in-flight response stream(s) with the shell-exit error. This
-        // marks the streaming exchange(s) as errored, sets the conversation to
-        // `Error` (with a message), and renders the failure inline. We then cancel
-        // the underlying request so it stops streaming; the cancellation does not
-        // overwrite the status because `mark_request_cancelled` ignores the
-        // `AgentExitedShell` reason.
+        // Finish any in-flight response stream(s) with the failure. This marks the streaming
+        // exchange(s) as errored, sets the conversation to `Error` (with a message), and renders
+        // the failure inline. We then cancel the underlying request so it stops streaming; the
+        // cancellation does not overwrite the status because `mark_request_cancelled` ignores a
+        // reason that is finalized externally.
         let stream_ids = self
             .in_flight_response_streams
             .stream_ids_for_conversation(conversation_id, ctx);
         let had_in_flight_stream = !stream_ids.is_empty();
         for stream_id in &stream_ids {
-            let error = shell_exit_error.clone();
+            let error = failure.clone();
             history_model.update(ctx, |history_model, ctx| {
                 history_model.mark_response_stream_completed_with_error(
                     error,
@@ -3027,21 +3911,13 @@ impl BlocklistAIController {
                     ctx,
                 );
             });
-            self.try_cancel_pending_response_stream(
-                stream_id,
-                CancellationReason::AgentExitedShell,
-                ctx,
-            );
+            self.try_cancel_pending_response_stream(stream_id, reason, ctx);
         }
 
         // Stop any pending or mid-execution actions so a queued action result
         // can't subsequently move the conversation back to Success/Cancelled.
         self.action_model.update(ctx, |action_model, ctx| {
-            action_model.cancel_all_pending_actions(
-                conversation_id,
-                Some(CancellationReason::AgentExitedShell),
-                ctx,
-            );
+            action_model.cancel_all_pending_actions(conversation_id, Some(reason), ctx);
         });
 
         // If there was no in-flight stream to attach the error to (e.g. the agent
@@ -3055,7 +3931,7 @@ impl BlocklistAIController {
                     terminal_surface_id,
                     conversation_id,
                     ConversationStatus::Error,
-                    Some(shell_exit_error),
+                    Some(failure),
                     ctx,
                 );
             });
@@ -3086,6 +3962,178 @@ impl BlocklistAIController {
             .try_cancel_stream(response_stream_id, reason, ctx)
     }
 
+    /// Forwards a response event to shared-session viewers when this controller is the sharer.
+    fn tee_response_event_to_viewers(
+        &self,
+        event: &warp_multi_agent_api::ResponseEvent,
+        conversation_id: AIConversationId,
+        ctx: &AppContext,
+    ) {
+        if !FeatureFlag::AgentSharedSessions.is_enabled() {
+            return;
+        }
+        let mut model = self.terminal_model.lock();
+        if !model.shared_session_status().is_sharer() {
+            return;
+        }
+        // Get the participant who initiated this response, falling back to the sharer if needed.
+        let participant_id = self
+            .get_current_response_initiator()
+            .or_else(|| self.get_sharer_participant_id());
+
+        // For forked conversations (e.g. when loading from cloud), include the original
+        // conversation token so viewers can link the new server-assigned token to their existing
+        // conversation. The token is cleared after the first Init event, so it's only sent once
+        // per forked conversation.
+        let forked_from_token = BlocklistAIHistoryModel::as_ref(ctx)
+            .conversation(&conversation_id)
+            .and_then(|conv| {
+                conv.forked_from_server_conversation_token()
+                    .map(|t| t.as_str().to_string())
+            });
+
+        model.send_agent_response_for_shared_session(event, participant_id, forked_from_token);
+    }
+
+    /// Applies one MAA response event to `conversation_id`: forwards it to shared-session
+    /// viewers, then dispatches on its type. `did_input_contain_user_query` is what the sender
+    /// knew when the request went out; `None` derives it from the exchanges this stream added,
+    /// for drivers whose inputs only exist once their messages have streamed in.
+    pub(super) fn apply_response_event(
+        &mut self,
+        stream_id: &ResponseStreamId,
+        conversation_id: AIConversationId,
+        event: warp_multi_agent_api::ResponseEvent,
+        did_input_contain_user_query: Option<bool>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.tee_response_event_to_viewers(&event, conversation_id, ctx);
+        let Some(event) = event.r#type else {
+            return;
+        };
+        let history_model = BlocklistAIHistoryModel::handle(ctx);
+        match event {
+            warp_multi_agent_api::response_event::Type::Init(init_event) => {
+                history_model.update(ctx, |history_model, ctx| {
+                    history_model.initialize_output_for_response_stream(
+                        stream_id,
+                        conversation_id,
+                        self.terminal_surface_id,
+                        init_event,
+                        ctx,
+                    );
+
+                    // Clear the forked_from token after the first Init event.
+                    // For forked conversations, we only need to send this once so
+                    // viewers can update their conversation's server token. After
+                    // that, the viewer's conversation uses the new token directly.
+                    if let Some(conversation) = history_model.conversation_mut(&conversation_id) {
+                        conversation.clear_forked_from_server_conversation_token();
+                    }
+                });
+            }
+            warp_multi_agent_api::response_event::Type::Finished(finished_event) => {
+                let did_input_contain_user_query =
+                    did_input_contain_user_query.unwrap_or_else(|| {
+                        history_model
+                            .as_ref(ctx)
+                            .conversation(&conversation_id)
+                            .is_some_and(|conversation| {
+                                conversation
+                                    .new_exchange_ids_for_response(stream_id)
+                                    .filter_map(|id| conversation.exchange_with_id(id))
+                                    .any(AIAgentExchange::has_user_query)
+                            })
+                    });
+                self.handle_response_stream_finished(
+                    stream_id,
+                    finished_event,
+                    conversation_id,
+                    did_input_contain_user_query,
+                    ctx,
+                );
+            }
+            warp_multi_agent_api::response_event::Type::ClientActions(actions) => {
+                let client_actions = actions.actions;
+                let hook_observations =
+                    hooks::stream::collect_observations(&client_actions, conversation_id, ctx);
+                let skill_path_origin =
+                    SessionContext::from_session(self.active_session.as_ref(ctx), ctx)
+                        .skill_path_origin();
+                let apply_result = history_model.update(ctx, |history_model, ctx| {
+                    history_model.apply_client_actions(
+                        stream_id,
+                        client_actions,
+                        conversation_id,
+                        self.terminal_surface_id,
+                        &skill_path_origin,
+                        ctx,
+                    )
+                });
+                if let Err(e) = apply_result {
+                    report_error!(
+                        anyhow::Error::new(e)
+                            .context("Failed to apply client actions to conversation")
+                    );
+                }
+                if !hook_observations.is_empty() {
+                    let conversation_after = history_model
+                        .as_ref(ctx)
+                        .conversation_for_response_stream(stream_id);
+                    hooks::stream::observe(
+                        stream_id,
+                        conversation_id,
+                        conversation_after,
+                        hook_observations,
+                        &self.active_session,
+                        ctx,
+                    );
+                }
+                self.record_streamed_tool_call_results_as_finished(stream_id, conversation_id, ctx);
+            }
+        }
+    }
+
+    /// For drivers that run their own tools, tool call results arrive as streamed messages
+    /// rather than from the action model, which would otherwise still treat the matching tool
+    /// calls as pending and try to execute them locally.
+    fn record_streamed_tool_call_results_as_finished(
+        &mut self,
+        stream_id: &ResponseStreamId,
+        conversation_id: AIConversationId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        let history_model = BlocklistAIHistoryModel::as_ref(ctx);
+        let Some(conversation) = history_model.conversation(&conversation_id) else {
+            return;
+        };
+        if conversation.driver().executes_tool_calls_locally() {
+            return;
+        }
+        let streamed_results = conversation
+            .new_exchange_ids_for_response(stream_id)
+            .filter_map(|exchange_id| conversation.exchange_with_id(exchange_id))
+            .flat_map(|exchange| {
+                exchange
+                    .input
+                    .iter()
+                    .filter_map(|input| input.action_result().cloned())
+            })
+            .collect_vec();
+        for result in streamed_results {
+            if self
+                .action_model
+                .as_ref(ctx)
+                .get_action_result(&result.id)
+                .is_none()
+            {
+                self.action_model.update(ctx, |action_model, ctx| {
+                    action_model.apply_finished_action_result(conversation_id, result, ctx);
+                });
+            }
+        }
+    }
+
     fn handle_response_stream_event(
         &mut self,
         did_input_contain_user_query: bool,
@@ -3114,99 +4162,13 @@ impl BlocklistAIController {
                 let history_model = BlocklistAIHistoryModel::handle(ctx);
                 match event {
                     Ok(event) => {
-                        // If this controller is part of a shared session, forward the entire response event to viewers first.
-                        if FeatureFlag::AgentSharedSessions.is_enabled() {
-                            let mut model = self.terminal_model.lock();
-                            if model.shared_session_status().is_sharer() {
-                                // Get the participant who initiated this response, falling back to the sharer if needed.
-                                let participant_id = self
-                                    .get_current_response_initiator()
-                                    .or_else(|| self.get_sharer_participant_id());
-
-                                // For forked conversations (e.g. when loading from cloud), include
-                                // the original conversation token so viewers can link the new
-                                // server-assigned token to their existing conversation.
-                                //
-                                // This token is cleared after the first Init event (see below),
-                                // so it's only sent once per forked conversation.
-                                let forked_from_token = history_model
-                                    .as_ref(ctx)
-                                    .conversation(&conversation_id)
-                                    .and_then(|conv| {
-                                        conv.forked_from_server_conversation_token()
-                                            .map(|t| t.as_str().to_string())
-                                    });
-
-                                model.send_agent_response_for_shared_session(
-                                    &event,
-                                    participant_id,
-                                    forked_from_token,
-                                );
-                            }
-                        }
-                        let Some(event) = event.r#type else {
-                            return;
-                        };
-                        match event {
-                            warp_multi_agent_api::response_event::Type::Init(init_event) => {
-                                history_model.update(ctx, |history_model, ctx| {
-                                    history_model.initialize_output_for_response_stream(
-                                        &stream_id,
-                                        conversation_id,
-                                        self.terminal_surface_id,
-                                        init_event,
-                                        ctx,
-                                    );
-
-                                    // Clear the forked_from token after the first Init event.
-                                    // For forked conversations, we only need to send this once so
-                                    // viewers can update their conversation's server token. After
-                                    // that, the viewer's conversation uses the new token directly.
-                                    if let Some(conversation) =
-                                        history_model.conversation_mut(&conversation_id)
-                                    {
-                                        conversation.clear_forked_from_server_conversation_token();
-                                    }
-                                });
-                            }
-                            warp_multi_agent_api::response_event::Type::Finished(
-                                finished_event,
-                            ) => {
-                                self.handle_response_stream_finished(
-                                    &stream_id,
-                                    finished_event,
-                                    conversation_id,
-                                    did_input_contain_user_query,
-                                    ctx,
-                                );
-                            }
-                            warp_multi_agent_api::response_event::Type::ClientActions(actions) => {
-                                let client_actions = actions.actions;
-                                let skill_path_origin = SessionContext::from_session(
-                                    self.active_session.as_ref(ctx),
-                                    ctx,
-                                )
-                                .skill_path_origin();
-                                let apply_result =
-                                    history_model.update(ctx, |history_model, ctx| {
-                                        history_model.apply_client_actions(
-                                            &stream_id,
-                                            client_actions,
-                                            conversation_id,
-                                            self.terminal_surface_id,
-                                            &skill_path_origin,
-                                            ctx,
-                                        )
-                                    });
-                                if let Err(e) = apply_result {
-                                    report_error!(
-                                        anyhow::Error::new(e).context(
-                                            "Failed to apply client actions to conversation"
-                                        )
-                                    );
-                                }
-                            }
-                        }
+                        self.apply_response_event(
+                            &stream_id,
+                            conversation_id,
+                            event,
+                            Some(did_input_contain_user_query),
+                            ctx,
+                        );
                     }
                     Err(e) => {
                         if matches!(e.as_ref(), AIApiError::QuotaLimit { .. }) {
@@ -3291,6 +4253,15 @@ impl BlocklistAIController {
                 });
             }
             ResponseStreamEvent::AfterStreamFinished { cancellation } => {
+                // Before any early return, so a stream whose conversation is gone still drops
+                // its observer state.
+                hooks::stream::flush_on_stream_end(
+                    &stream_id,
+                    cancellation.is_some(),
+                    &self.active_session,
+                    ctx,
+                );
+
                 // Cancellations provide conversation_id (survives truncation); otherwise use dynamic lookup.
                 let conversation_id = match &cancellation {
                     Some(stream_cancellation) => stream_cancellation.conversation_id,
@@ -3402,7 +4373,13 @@ impl BlocklistAIController {
                     // Now that the stream is cleaned up, re-check for pending
                     // orchestration events that couldn't be drained earlier.
                     self.handle_pending_events_ready(conversation_id, ctx);
+                    // And run the stop hooks of a turn this stream ended, which may send a
+                    // follow-up now that nothing is in flight for the conversation.
+                    self.start_held_turn_stop_hooks(conversation_id, ctx);
                 }
+                // A turn this stream ended as failed set its status before the stream was
+                // cleaned up, so its stop hooks waited for this point.
+                self.start_ended_turn_stop_hooks(conversation_id, ctx);
 
                 // Before cleaning up the response stream, check if we should attempt to resume.
                 // The resume inherits the failed request's remaining recovery budget, so
@@ -3521,14 +4498,17 @@ impl BlocklistAIController {
         let history_model = BlocklistAIHistoryModel::handle(ctx);
         match finished_event.reason {
             Some(warp_multi_agent_api::response_event::stream_finished::Reason::Done(_)) | None => {
-                history_model.update(ctx, |history_model, ctx| {
+                let turn_ended = history_model.update(ctx, |history_model, ctx| {
                     history_model.mark_response_stream_completed_successfully(
                         stream_id,
                         conversation_id,
                         self.terminal_surface_id,
                         ctx,
-                    );
+                    )
                 });
+                if turn_ended {
+                    self.hold_or_finalize_turn(conversation_id, ctx);
+                }
             }
             Some(warp_multi_agent_api::response_event::stream_finished::Reason::Other(_)) => {
                 let error_message = "Response stream finished unexpectedly (with finish reason `Other`).";
@@ -3634,6 +4614,18 @@ impl BlocklistAIController {
                     );
                 });
             }
+            Some(warp_multi_agent_api::response_event::stream_finished::Reason::ChatgptSubscriptionError(error)) => {
+                history_model.update(ctx, |history_model, ctx| {
+                    history_model.mark_response_stream_completed_with_error(
+                        RenderableAIError::from_chatgpt_subscription_error(error),
+                        /*recovery_pending*/ false,
+                        stream_id,
+                        conversation_id,
+                        self.terminal_surface_id,
+                        ctx,
+                    );
+                });
+            }
             Some(warp_multi_agent_api::response_event::stream_finished::Reason::InternalError(
                 warp_multi_agent_api::response_event::stream_finished::InternalError{ message})) => {
                 let error_message = format!(
@@ -3685,14 +4677,27 @@ pub struct ClientIdentifiers {
     pub response_stream_id: Option<ResponseStreamId>,
 }
 
+/// The base model the next Agent Mode request from `terminal_surface_id` uses.
+fn active_base_model_id(
+    scope: &impl TeamScope,
+    terminal_surface_id: EntityId,
+    app: &AppContext,
+) -> LLMId {
+    LLMPreferences::as_ref(app)
+        .get_active_base_model(scope, app, Some(terminal_surface_id))
+        .id
+        .clone()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn input_for_query(
-    query: String,
+    client_query: String,
     task_id: &TaskId,
     conversation_id: AIConversationId,
     static_query_type: Option<StaticQueryType>,
-    user_query_mode: UserQueryMode,
+    client_mode: UserQueryMode,
     running_command: Option<RunningCommand>,
+    base: Option<BaseUserQuery>,
     additional_attachments: HashMap<String, AIAgentAttachment>,
     prompt_attachments: Vec<PendingAttachment>,
     context_model: &BlocklistAIContextModel,
@@ -3717,7 +4722,7 @@ fn input_for_query(
         image_context,
         app,
     );
-    let intended_agent = BlocklistAIHistoryModel::as_ref(app)
+    let task_intended_agent = BlocklistAIHistoryModel::as_ref(app)
         .conversation(&conversation_id)
         .and_then(|c| c.get_task(task_id))
         .and_then(|task| {
@@ -3729,6 +4734,12 @@ fn input_for_query(
                 None
             }
         });
+    // A base (the query warp-server injected with a shared-session prompt) is authoritative for
+    // the fields it set; the client's text, mode, and task-derived agent fill in the rest.
+    let (query, user_query_mode, intended_agent) = match base.as_ref() {
+        Some(base) => base.seed_input_fields(client_query, client_mode, task_intended_agent),
+        None => (client_query, client_mode, task_intended_agent),
+    };
     let mut referenced_attachments = parse_context_attachments(&query, context_model, app);
     referenced_attachments.extend(additional_attachments);
     add_pending_file_attachments(&mut referenced_attachments, file_attachments);
@@ -3741,6 +4752,7 @@ fn input_for_query(
         user_query_mode,
         running_command,
         intended_agent,
+        base,
     }
 }
 
@@ -3811,8 +4823,13 @@ fn get_running_command(terminal_model: &TerminalModel) -> Option<RunningCommand>
     if !active_block.is_active_and_long_running() || active_block.is_agent_monitoring() {
         return None;
     }
+    Some(running_command_snapshot(terminal_model))
+}
+
+fn running_command_snapshot(terminal_model: &TerminalModel) -> RunningCommand {
+    let active_block = terminal_model.block_list().active_block();
     let is_alt_screen_active = terminal_model.is_alt_screen_active();
-    Some(RunningCommand {
+    RunningCommand {
         block_id: active_block.id().clone(),
         command: active_block.command_to_string(),
         grid_contents: if is_alt_screen_active {
@@ -3832,7 +4849,7 @@ fn get_running_command(terminal_model: &TerminalModel) -> Option<RunningCommand>
         cursor: CURSOR_MARKER.to_owned(),
         requested_command_id: active_block.requested_command_action_id().cloned(),
         is_alt_screen_active,
-    })
+    }
 }
 
 #[cfg(test)]

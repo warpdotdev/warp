@@ -5,10 +5,10 @@ use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference, parse_bundled_ski
 use futures::TryStreamExt;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
 use warp_core::safe_warn;
 use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
@@ -32,6 +32,16 @@ pub enum BundledSkillActivation {
     RequiresMcp(McpIntegration),
     /// Active only when a specific file exists on disk.
     RequiresFile(PathBuf),
+}
+
+pub(crate) const FACTORY_DEFERRED_REPOSITORIES_SKILL: &str = "factory-deferred-repositories";
+
+pub(crate) fn factory_deferred_repositories_skill_path() -> Option<PathBuf> {
+    warp_core::paths::bundled_resources_dir().map(|root| {
+        root.join("bundled")
+            .join("skills")
+            .join(FACTORY_DEFERRED_REPOSITORIES_SKILL)
+    })
 }
 
 impl BundledSkillActivation {
@@ -350,6 +360,7 @@ async fn load_bundled_skill_definitions(
     read_bundled_skills(&skills_dir, resources_dir)
         .await
         .into_iter()
+        .filter(|(id, _)| id != FACTORY_DEFERRED_REPOSITORIES_SKILL)
         .map(|(id, skill)| {
             let icon = icon_for_bundled_skill(&id);
             let activation = activation_for_bundled_skill(&id, resources_dir);

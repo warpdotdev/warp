@@ -4,10 +4,10 @@ use std::future::Future;
 use std::pin::Pin;
 
 use anyhow::Error;
+use cloud_object_models::ProvidersConfig;
 use warpui::ModelSpawner;
 
 use super::terminal::TerminalDriver;
-use crate::ai::cloud_environments::ProvidersConfig;
 
 mod aws;
 mod gcp;
@@ -33,6 +33,15 @@ impl CloudProviderSetupError {
 
 /// A cloud provider that we configure automatic Oz access to.
 pub(crate) trait CloudProvider: Send {
+    #[cfg(not(target_family = "wasm"))]
+    fn standby_renewal(
+        &self,
+        _spawner: ModelSpawner<TerminalDriver>,
+        _registration: super::standby_renewal::Registration,
+    ) -> Option<futures::future::BoxFuture<'static, anyhow::Result<()>>> {
+        None
+    }
+
     /// Return environment variables that should be injected into the terminal
     /// session.
     fn env_vars(&self) -> Result<HashMap<OsString, OsString>>;
@@ -56,7 +65,7 @@ pub(crate) trait CloudProvider: Send {
 /// Build the set of cloud providers from an environment's provider configuration.
 pub(crate) fn load_providers(
     providers: &ProvidersConfig,
-    run_id: &str,
+    run_id: Option<&str>,
 ) -> Result<Vec<Box<dyn CloudProvider>>> {
     let mut result: Vec<Box<dyn CloudProvider>> = Vec::new();
 

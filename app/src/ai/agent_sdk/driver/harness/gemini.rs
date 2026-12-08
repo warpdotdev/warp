@@ -1,37 +1,37 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tempfile::NamedTempFile;
 use warp_cli::agent::Harness;
 use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
 use warpui::{ModelHandle, ModelSpawner};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
+use super::harness_persistence::{HarnessPersistence, PersistenceOutcome};
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::save_coordinator::SaveCoordinator;
+use super::skill_dirs_publish::HarnessSupportSkills;
 use super::{
-    HarnessCleanupDisposition, HarnessRunner, JSONMCPServer, ResumePayload, SavePoint,
-    ThirdPartyHarness, write_temp_file,
+    HarnessCleanupDisposition, HarnessRunner, ResolvedMCPServers, ResumePayload, SavePoint,
+    ThirdPartyHarness, install_docs_url, write_temp_file,
 };
+use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent_sdk::setup_observability::{
-    OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
-};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
+use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
-use crate::terminal::model::block::BlockId;
 
 pub(crate) struct GeminiHarness;
 
@@ -52,7 +52,7 @@ impl ThirdPartyHarness for GeminiHarness {
     }
 
     fn install_docs_url(&self) -> Option<&'static str> {
-        Some("https://geminicli.com/")
+        install_docs_url(self.harness())
     }
 
     fn build_runner(
@@ -61,23 +61,40 @@ impl ThirdPartyHarness for GeminiHarness {
         system_prompt: Option<&str>,
         _resumption_prompt: Option<&str>,
         context: Option<&str>,
-        _workspace_root: &Path,
+        _prompt_attribution: Option<&BaseUserQuery>,
+        workspace_root: &Path,
         harness_working_dir: &Path,
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
         _resume: Option<ResumePayload>,
         _resolved_env_vars: &HashMap<OsString, OsString>,
+        skill_dirs: &[PathBuf],
+        factory_repository_contract: bool,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
-        _resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+        resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
-        prepare_gemini_environment_config(harness_working_dir, system_prompt).map_err(|error| {
-            AgentDriverError::HarnessConfigSetupFailed {
-                harness: self.cli_agent().command_prefix().to_owned(),
-                error,
-            }
+        prepare_gemini_environment_config(
+            harness_working_dir,
+            system_prompt,
+            &resolved_mcp_servers.configs,
+        )
+        .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
+            harness: self.cli_agent().command_prefix().to_owned(),
+            error,
+        })?;
+        publish_skills_for_gemini(
+            workspace_root,
+            harness_working_dir,
+            skill_dirs,
+            factory_repository_contract,
+            HarnessSupportSkills::Plugin,
+        )
+        .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
+            harness: self.cli_agent().command_prefix().to_owned(),
+            error,
         })?;
 
         // Gemini does not support conversation resume yet. When it does, it will add its
@@ -97,6 +114,32 @@ impl ThirdPartyHarness for GeminiHarness {
             terminal_driver,
         )?))
     }
+}
+
+pub(super) fn publish_skills_for_gemini(
+    workspace_root: &Path,
+    harness_working_dir: &Path,
+    skill_dirs: &[PathBuf],
+    factory_repository_contract: bool,
+    harness_support_skills: HarnessSupportSkills,
+) -> Result<()> {
+    if !factory_repository_contract && harness_support_skills == HarnessSupportSkills::Plugin {
+        return Ok(());
+    }
+    let skill_root = harness_working_dir.join(".gemini").join("skills");
+    let published = super::skill_dirs_publish::publish_skills_for_harness(
+        &skill_root,
+        workspace_root,
+        warp_isolation_platform::detect().is_some(),
+        skill_dirs,
+        factory_repository_contract,
+        harness_support_skills,
+    )?;
+    super::skill_dirs_publish::exclude_published_skill_paths_from_git(
+        harness_working_dir,
+        &published,
+    );
+    Ok(())
 }
 
 /// Build the shell command that launches the Gemini TUI.
@@ -124,7 +167,7 @@ struct GeminiHarnessRunner {
     client: Arc<dyn HarnessSupportClient>,
     terminal_driver: ModelHandle<TerminalDriver>,
     state: Mutex<GeminiRunnerState>,
-    saves: SaveCoordinator,
+    persistence: HarnessPersistence,
 }
 
 impl GeminiHarnessRunner {
@@ -145,7 +188,7 @@ impl GeminiHarnessRunner {
             client,
             terminal_driver,
             state: Mutex::new(GeminiRunnerState::Preexec),
-            saves: SaveCoordinator::default(),
+            persistence: HarnessPersistence::default(),
         })
     }
 }
@@ -156,8 +199,8 @@ impl HarnessRunner for GeminiHarnessRunner {
     fn harness_name(&self) -> &str {
         &self.cli_name
     }
-    fn save_coordinator(&self) -> &SaveCoordinator {
-        &self.saves
+    fn persistence(&self) -> &HarnessPersistence {
+        &self.persistence
     }
 
     async fn start(
@@ -169,7 +212,7 @@ impl HarnessRunner for GeminiHarnessRunner {
         let conversation_id = setup_events
             .record_result(SetupStep::ThirdPartyHarnessExternalConversation, async {
                 self.client
-                    .create_external_conversation(GEMINI_CLI_FORMAT)
+                    .create_external_conversation(GEMINI_CLI_FORMAT, Harness::Gemini)
                     .await
                     .map_err(|e| {
                         report_error!(&e);
@@ -194,10 +237,6 @@ impl HarnessRunner for GeminiHarnessRunner {
             block_id: command_handle.block_id().clone(),
         };
 
-        setup_events
-            .post_timeline_event(OzRunTimelineEvent::AgentStarted)
-            .await;
-
         Ok(command_handle)
     }
 
@@ -218,18 +257,18 @@ impl HarnessRunner for GeminiHarnessRunner {
         &self,
         save_point: SavePoint,
         foreground: &ModelSpawner<AgentDriver>,
-    ) -> Result<()> {
+    ) -> PersistenceOutcome {
         if matches!(save_point, SavePoint::Periodic)
             && !super::has_running_cli_agent(&self.terminal_driver, foreground).await
         {
             log::debug!("Will not save conversation, Gemini not in progress");
-            return Ok(());
+            return PersistenceOutcome::without_transcript(Ok(()));
         }
 
         let (conversation_id, block_id) = match &*self.state.lock() {
             GeminiRunnerState::Preexec => {
                 log::warn!("save_conversation called before start");
-                return Ok(());
+                return PersistenceOutcome::without_transcript(Ok(()));
             }
             GeminiRunnerState::Running {
                 conversation_id,
@@ -238,14 +277,16 @@ impl HarnessRunner for GeminiHarnessRunner {
         };
 
         // TODO(REMOTE-1408) Also save the conversation transcript.
-        super::upload_current_block_snapshot(
-            foreground,
-            &self.terminal_driver,
-            self.client.as_ref(),
-            &conversation_id,
-            block_id,
+        PersistenceOutcome::without_transcript(
+            super::upload_current_block_snapshot(
+                foreground,
+                &self.terminal_driver,
+                self.client.as_ref(),
+                &conversation_id,
+                block_id,
+            )
+            .await,
         )
-        .await
     }
 
     async fn cleanup(
@@ -257,9 +298,10 @@ impl HarnessRunner for GeminiHarnessRunner {
     }
 }
 
-fn prepare_gemini_environment_config(
+pub(super) fn prepare_gemini_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
+    resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
 ) -> Result<()> {
     let home_dir =
         dirs::home_dir().ok_or_else(|| anyhow::anyhow!("could not determine home directory"))?;
@@ -267,6 +309,7 @@ fn prepare_gemini_environment_config(
     prepare_gemini_settings(
         &gemini_dir.join(GEMINI_SETTINGS_FILE_NAME),
         system_prompt.is_some(),
+        resolved_mcp_servers,
     )?;
     prepare_gemini_trusted_folders(
         &gemini_dir.join(GEMINI_TRUSTED_FOLDERS_FILE_NAME),
@@ -284,7 +327,11 @@ fn prepare_gemini_environment_config(
     Ok(())
 }
 
-fn prepare_gemini_settings(settings_path: &Path, has_system_prompt: bool) -> Result<()> {
+fn prepare_gemini_settings(
+    settings_path: &Path,
+    has_system_prompt: bool,
+    resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
+) -> Result<()> {
     let mut settings: GeminiSettings = read_json_file_or_default(settings_path)?;
     settings
         .security
@@ -299,6 +346,27 @@ fn prepare_gemini_settings(settings_path: &Path, has_system_prompt: bool) -> Res
         if !context.file_name.contains(&file_name) {
             context.file_name.push(file_name);
         }
+    }
+
+    for (name, server) in resolved_mcp_servers {
+        let config = match &server.transport_type {
+            JSONTransportType::SSEServer { url, headers } => {
+                json!({"httpUrl": url, "headers": headers})
+            }
+            JSONTransportType::CLIServer {
+                command,
+                args,
+                env,
+                working_directory,
+            } => {
+                let mut config = json!({"command": command, "args": args, "env": env});
+                if let Some(cwd) = working_directory {
+                    config["cwd"] = json!(cwd);
+                }
+                config
+            }
+        };
+        settings.mcp_servers.insert(name.clone(), config);
     }
 
     write_json_file(
@@ -339,6 +407,8 @@ struct GeminiSettings {
     security: Option<GeminiSecurity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     context: Option<GeminiContext>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    mcp_servers: Map<String, Value>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }

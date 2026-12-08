@@ -1,5 +1,4 @@
 use asset_macro::bundled_or_fetched_asset;
-use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
@@ -7,6 +6,7 @@ use settings::Setting as _;
 use thousands::Separable;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::billing::{AddonCreditsOption, StripeSubscriptionPlan};
 use warpui::elements::{
     Align, Border, CacheOption, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
@@ -22,9 +22,11 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
+use crate::ai::blocklist::view_util::usage_display_unit;
+use crate::pricing::addon_pack::pack_menu_label;
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
+use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::general_settings::GeneralSettings;
-use crate::ui_components::blended_colors;
 use crate::view_components::{Dropdown, DropdownEvent, DropdownItem, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::CustomerType;
@@ -79,6 +81,11 @@ impl BuildPlanMigrationModal {
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _handle, event, ctx| {
             me.handle_workspaces_event(event, ctx);
         });
+        ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(event, AISettingsChangedEvent::UsageDisplayUnit { .. }) {
+                me.populate_reload_denomination_dropdown(ctx);
+            }
+        });
 
         let reload_denominations_dropdown = ctx.add_typed_action_view(|ctx| {
             let mut dropdown = Dropdown::new(ctx);
@@ -122,13 +129,8 @@ impl BuildPlanMigrationModal {
         let addon_credits_settings = &workspace.settings.addon_credits_settings;
         self.auto_reload_enabled = addon_credits_settings.auto_reload_enabled;
         self.selected_addon_credits_option = addon_credits_settings
-            .selected_auto_reload_credit_denomination
-            .and_then(|amount| {
-                self.addon_credits_options
-                    .iter()
-                    .find_position(|option| option.credits == amount)
-            })
-            .map_or(0, |pair| pair.0);
+            .selected_auto_reload_option_index(&self.addon_credits_options)
+            .unwrap_or(0);
         // Update dropdown to reflect the refreshed selection
         self.reload_denominations_dropdown
             .update(ctx, |dropdown, ctx| {
@@ -156,18 +158,10 @@ impl BuildPlanMigrationModal {
         // Sync the auto-reload enabled flag
         self.auto_reload_enabled = addon_credits_settings.auto_reload_enabled;
 
-        if let Some(selected_amount) =
-            addon_credits_settings.selected_auto_reload_credit_denomination
+        if let Some(index) =
+            addon_credits_settings.selected_auto_reload_option_index(&self.addon_credits_options)
         {
-            // Find the index of the option that matches the selected amount
-            if let Some((index, _)) = self
-                .addon_credits_options
-                .iter()
-                .enumerate()
-                .find(|(_, option)| option.credits == selected_amount)
-            {
-                self.selected_addon_credits_option = index;
-            }
+            self.selected_addon_credits_option = index;
         }
     }
 
@@ -215,6 +209,10 @@ impl BuildPlanMigrationModal {
     }
 
     fn populate_reload_denomination_dropdown(&mut self, ctx: &mut ViewContext<Self>) {
+        let premium_bps = UserWorkspaces::as_ref(ctx)
+            .purchase_policy()
+            .map_or(0, |policy| policy.effective_premium_bps());
+        let unit = usage_display_unit(ctx);
         self.reload_denominations_dropdown
             .update(ctx, |dropdown, ctx| {
                 dropdown.set_items(
@@ -223,11 +221,7 @@ impl BuildPlanMigrationModal {
                         .enumerate()
                         .map(|(i, option)| {
                             DropdownItem::new(
-                                format!(
-                                    "${} / {} credits",
-                                    option.price_usd_cents / 100,
-                                    option.credits.separate_with_commas(),
-                                ),
+                                pack_menu_label(option, premium_bps, unit),
                                 BuildPlanMigrationModalViewAction::SelectReloadDenomination(i),
                             )
                         })
@@ -267,9 +261,9 @@ impl BuildPlanMigrationModal {
             .finish();
 
         let label = FormattedTextElement::from_str("Auto-reload", appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 theme,
-                blended_colors::neutral_4(theme),
+                internal_colors::neutral_4(theme),
             ))
             .finish();
 
@@ -357,7 +351,7 @@ impl BuildPlanMigrationModal {
             "Use auto-reload to never miss a beat.".to_string(),
             appearance.ui_font_family(),
             16.,
-            blended_colors::text_main(theme, blended_colors::neutral_2(theme)),
+            internal_colors::text_main(theme, internal_colors::neutral_2(theme)),
             Some(Weight::Bold),
         );
 
@@ -365,7 +359,7 @@ impl BuildPlanMigrationModal {
             "Auto-reload will automatically purchase credits at your selected rate when your account balance reaches 100 credits. Your monthly spend limit is set at your legacy plan's monthly cost and can be updated in Settings > Billing & usage.".to_string(),
             appearance.ui_font_family(),
             14.,
-            blended_colors::text_sub(theme, blended_colors::neutral_4(theme)),
+            internal_colors::text_sub(theme, internal_colors::neutral_4(theme)),
             None,
         );
 
@@ -419,8 +413,8 @@ impl BuildPlanMigrationModal {
             1.,
             Container::new(self.render_right_panel_content(appearance))
                 .with_uniform_padding(PANEL_PADDING)
-                .with_background(blended_colors::neutral_2(theme))
-                .with_border(Border::left(1.).with_border_color(blended_colors::neutral_4(theme)))
+                .with_background(internal_colors::neutral_2(theme))
+                .with_border(Border::left(1.).with_border_color(internal_colors::neutral_4(theme)))
                 .with_corner_radius(CornerRadius::with_bottom_right(Radius::Pixels(
                     CORNER_RADIUS,
                 )))
@@ -489,7 +483,7 @@ impl BuildPlanMigrationModal {
     fn render_left_panel(&self, appearance: &Appearance, app: &AppContext) -> Box<dyn Element> {
         let theme = appearance.theme();
         let font_family = appearance.ui_font_family();
-        let text_color = blended_colors::text_sub(theme, blended_colors::neutral_2(theme));
+        let text_color = internal_colors::text_sub(theme, internal_colors::neutral_2(theme));
 
         // Check if any service agreement has type Business
         let is_business = UserWorkspaces::as_ref(app)
@@ -523,7 +517,7 @@ impl BuildPlanMigrationModal {
             title_text.to_string(),
             font_family,
             24.,
-            blended_colors::text_main(theme, blended_colors::neutral_2(theme)),
+            internal_colors::text_main(theme, internal_colors::neutral_2(theme)),
             Some(Weight::Bold),
         );
 
@@ -684,7 +678,7 @@ impl BuildPlanMigrationModal {
                 .with_child(Container::new(learn_more).finish())
                 .finish(),
         )
-        .with_background_color(blended_colors::neutral_1(theme))
+        .with_background_color(internal_colors::neutral_1(theme))
         .with_corner_radius(CornerRadius::with_left(Radius::Pixels(CORNER_RADIUS)))
         .with_uniform_padding(PANEL_PADDING)
         .finish()

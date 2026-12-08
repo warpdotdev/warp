@@ -19,6 +19,8 @@ integration_tests! {
     // Test properties of bootstrap.
     test_bootstrap_with_no_script_execution_block,
     test_rc_files_only_sourced_once_during_bootstrapping,
+    // Tests Linux cloud-agent command precedence after Bash, Zsh, and Fish profiles reset PATH.
+    test_cloud_agent_fallback_commands_survive_profile_path_reset,
     // Test ctrl-c terminates long-running commands.
     test_ctrl_c,
     // Test copying a block's command gives us the expected command string.
@@ -63,6 +65,7 @@ integration_tests! {
     test_keyword_completions,
     // Native shell completions, driven against the user's real shell.
     test_native_shell_completions_menu,
+    test_zsh_native_completions_without_compinit_use_filepaths,
     test_command_runs_cleanly_after_native_shell_completion,
     test_native_shell_completions_used_when_no_bundled_spec,
     test_native_shell_completions_skipped_when_a_bundled_spec_answers,

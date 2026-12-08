@@ -6,6 +6,7 @@
 //! option lists cannot drift between the GUI and the TUI.
 
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_cli::agent::Harness;
 use warpui::{AppContext, SingletonEntity};
 
@@ -16,7 +17,7 @@ use super::providers::{
 };
 use crate::LLMPreferences;
 use crate::ai::auth_secret_types::auth_secret_types_for_harness;
-use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, environment_matches_scope};
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
 use crate::ai::harness_availability::{AuthSecretFetchState, HarnessAvailabilityModel};
 use crate::ai::harness_display;
@@ -190,6 +191,7 @@ fn build_harness_snapshot(
             Harness::Claude,
             Harness::OpenCode,
             Harness::Gemini,
+            Harness::Pi,
             Harness::Codex,
         ]
         .into_iter()
@@ -201,13 +203,14 @@ fn build_harness_snapshot(
 
     // Sort selectable harnesses before disabled ones, preserving
     // relative order within each group.
-    // Filter out Gemini — it is not yet supported as a multi-agent
-    // harness and causes an infinite "Spawning agents" hang.
+    // Gemini causes an infinite "Spawning agents" hang.
     let mut sorted: Vec<_> = entries
         .iter()
         .filter(|entry| {
             let harness = resolve_entry_harness(entry.harness, &entry.display_name);
-            harness != Harness::Gemini && (!is_local || local_harness_is_product_enabled(harness))
+            harness != Harness::Gemini
+                && (harness != Harness::Pi || (!is_local && entry.enabled))
+                && (!is_local || local_harness_is_product_enabled(harness))
         })
         .collect();
     sorted.sort_by_key(|entry| {

@@ -1,4 +1,9 @@
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::{
+    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
+};
+use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions, Owner};
+use cloud_objects::ids::{ServerId, SyncId};
 use warp_cli::agent::Harness;
 use warpui::App;
 
@@ -9,14 +14,9 @@ use super::{
     build_non_oz_model_snapshot, build_oz_model_snapshot, build_runner_snapshot,
     environment_snapshot,
 };
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
 use crate::ai::local_harness_setup::LocalHarnessSetupState;
 use crate::ai::orchestration::config_state::{AuthSecretSelection, OrchestrationConfigState};
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectMetadata, CloudObjectPermissions, Owner};
-use crate::server::ids::{ServerId, SyncId};
 use crate::workspaces::user_workspaces::TeamContextForOperation;
 
 fn entry(harness: Harness, display_name: &str, enabled: bool) -> HarnessEntryInput {
@@ -24,6 +24,25 @@ fn entry(harness: Harness, display_name: &str, enabled: bool) -> HarnessEntryInp
         harness,
         display_name: display_name.to_string(),
         enabled,
+    }
+}
+
+#[test]
+fn pi_harness_snapshot_requires_enabled_cloud_entry() {
+    for (is_local, enabled, visible) in [
+        (false, true, true),
+        (true, true, false),
+        (false, false, false),
+    ] {
+        let snapshot = build_harness_snapshot(
+            vec![entry(Harness::Pi, "Pi", enabled)],
+            "pi",
+            None,
+            is_local,
+            &all_ready,
+        );
+        assert_eq!(snapshot.rows.iter().any(|row| row.id == "pi"), visible);
+        assert_eq!(snapshot.selected_id.as_deref(), visible.then_some("pi"));
     }
 }
 
@@ -110,9 +129,12 @@ fn harness_snapshot_marks_missing_local_cli_disabled_and_sorts_last() {
         Harness::Claude => LocalHarnessSetupState::MissingHarness {
             tooltip: "Install Claude Code to use this local harness.",
         },
-        Harness::Oz | Harness::OpenCode | Harness::Gemini | Harness::Codex | Harness::Unknown => {
-            LocalHarnessSetupState::Ready
-        }
+        Harness::Oz
+        | Harness::OpenCode
+        | Harness::Gemini
+        | Harness::Pi
+        | Harness::Codex
+        | Harness::Unknown => LocalHarnessSetupState::Ready,
     };
 
     let snapshot = build_harness_snapshot(entries, "oz", None, true, &setup);

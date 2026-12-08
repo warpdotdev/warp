@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
+use warp_terminal::shell::ShellType;
+
 use super::*;
-use crate::terminal::shell::ShellType;
 
 #[test]
 fn build_find_command_single_quotes_patterns_and_path() {

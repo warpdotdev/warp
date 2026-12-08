@@ -1,37 +1,40 @@
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use cloud_object_models::{
+    AgentConfigSnapshot, CloudAmbientAgentEnvironment, HarnessAuthSecretsConfig, HarnessConfig,
+};
+use cloud_objects::ids::{ServerId, SyncId};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use futures::channel::oneshot;
 use instant::Instant;
 use session_sharing_protocol::common::SessionId;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_terminal::model::BlockId;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, WeakViewHandle};
 
 use super::AmbientAgentProgressUIState;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::extract_user_query_mode;
+use crate::ai::ambient_agents::AgentSource;
 use crate::ai::ambient_agents::github_auth_notifier::{GitHubAuthEvent, GitHubAuthNotifier};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::ai::ambient_agents::spawn::monitor_spawned_task;
 use crate::ai::ambient_agents::spawn::{AmbientAgentEvent, spawn_task, submit_run_followup};
-use crate::ai::ambient_agents::task::{HarnessAuthSecretsConfig, HarnessConfig};
 use crate::ai::ambient_agents::telemetry::CloudAgentTelemetryEvent;
-use crate::ai::ambient_agents::{AgentSource, AmbientAgentTaskId};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::ai::blocklist::handoff::{HandoffCommitFailure, HandoffCreated, handoff_dispatch_error};
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::execution_profiles::{
     CloudAgentComputerUseState, resolve_cloud_agent_computer_use_state,
 };
 use crate::ai::harness_availability::HarnessAvailabilityModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
     classify_cloud_agent_startup_error, should_disable_snapshot,
@@ -39,12 +42,8 @@ use crate::ai::orchestration::{
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::{
-    AgentConfigSnapshot, AmbientAgentTaskState, AttachmentInput, RunFollowupRequest,
-    SpawnAgentRequest,
-};
+use crate::server::server_api::ai::{AmbientAgentTaskState, AttachmentInput, SpawnAgentRequest};
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::view::ambient_agent::{SetupCommandGroupId, SetupCommandState};
 use crate::terminal::{CLIAgent, TerminalView};
@@ -943,51 +942,6 @@ impl AmbientAgentViewModel {
         self.submit_run_followup_unchecked(prompt, ctx);
     }
 
-    /// Submits a follow-up into a retained environment-setup-failure debug session
-    /// (REMOTE-2661), via the same authenticated `submit_run_followup` service call as
-    /// [`Self::submit_cloud_followup`] but not gated on `HandoffCloudCloud`, and not routed
-    /// through [`Self::submit_run_followup_unchecked`]'s task-state polling: a retained run's
-    /// task is supposed to stay failure-like for the whole debug conversation, so that polling
-    /// would eventually misreport it. Treat this as sent once the server accepts the request.
-    pub fn submit_setup_failure_debug_followup(
-        &mut self,
-        prompt: String,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(task_id) = self.task_id else {
-            log::warn!(
-                "Attempted to submit a setup-failure debug follow-up without an ambient task ID"
-            );
-            return;
-        };
-
-        let ai_client = ServerApiProvider::as_ref(ctx).get_ai_client();
-        let request = RunFollowupRequest {
-            message: prompt.clone(),
-        };
-        if self.pending_followup_prompt.is_some() {
-            log::warn!(
-                "event=viewer_followup_slot_replaced task_id={task_id} route=setup_failure_debug",
-            );
-        }
-        self.pending_followup_prompt = Some(prompt);
-        ctx.emit(AmbientAgentViewModelEvent::FollowupDispatched);
-
-        ctx.spawn(
-            async move { ai_client.submit_run_followup(&task_id, request).await },
-            |me, result, ctx| {
-                me.pending_followup_prompt = None;
-                if let Err(err) = result {
-                    log::warn!("Failed to submit setup-failure debug follow-up: {err}");
-                    ctx.emit(AmbientAgentViewModelEvent::FollowupSubmissionFailed {
-                        error_message: err.to_string(),
-                    });
-                }
-                ctx.notify();
-            },
-        );
-    }
-
     fn submit_run_followup_unchecked(&mut self, prompt: String, ctx: &mut ModelContext<Self>) {
         let Some(task_id) = self.task_id else {
             log::warn!("Attempted to submit cloud follow-up without an ambient task ID");
@@ -1114,12 +1068,18 @@ impl AmbientAgentViewModel {
                     Harness::Claude => Some(HarnessAuthSecretsConfig {
                         claude_auth_secret_name: Some(name.clone()),
                         codex_auth_secret_name: None,
+                        pi_auth_secret_name: None,
                     }),
                     Harness::Codex => Some(HarnessAuthSecretsConfig {
                         claude_auth_secret_name: None,
                         codex_auth_secret_name: Some(name.clone()),
+                        pi_auth_secret_name: None,
                     }),
-                    _ => None,
+                    Harness::Oz
+                    | Harness::OpenCode
+                    | Harness::Gemini
+                    | Harness::Pi
+                    | Harness::Unknown => None,
                 });
 
         AgentConfigSnapshot {
@@ -1145,6 +1105,8 @@ impl AmbientAgentViewModel {
 
         let (prompt, mode) = extract_user_query_mode(prompt);
         let request = SpawnAgentRequest {
+            delegated_github_coauthor_user_uid: None,
+            metadata: Default::default(),
             prompt: Some(prompt),
             mode,
             config,

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use ai::skills::{ParsedSkill, SkillProvider, SkillScope};
 use itertools::Itertools;
 use ui_components::lightbox::{LightboxImage, LightboxImageSource};
+use warp_features::FeatureFlag;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warpui::assets::asset_cache::AssetSource;
@@ -26,7 +27,6 @@ use crate::ai::agent::{
     AIAgentInput, AIAgentTextSection, AgentOutputImage, AgentOutputImageLayout,
     AgentOutputMermaidDiagram, MessageId, UserQueryMode,
 };
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::commands;
 
 #[test]
@@ -61,6 +61,7 @@ fn query_prefix_highlight_len_does_not_guess_from_plain_user_query_text() {
         user_query_mode: UserQueryMode::Normal,
         running_command: None,
         intended_agent: None,
+        base: None,
     };
 
     assert_eq!(
@@ -79,6 +80,7 @@ fn query_prefix_highlight_len_keeps_existing_plan_highlighting() {
         user_query_mode: UserQueryMode::Plan,
         running_command: None,
         intended_agent: None,
+        base: None,
     };
 
     assert_eq!(

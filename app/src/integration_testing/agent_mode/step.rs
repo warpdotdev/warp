@@ -4,6 +4,9 @@ use std::io::{Cursor, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::llm_id::LLMId;
+use cloud_object_models::ActionPermission;
 use command::blocking::Command;
 use prost::Message;
 use warpui::integration::{AssertionOutcome, TestStep};
@@ -11,10 +14,9 @@ use warpui::{SingletonEntity, async_assert};
 
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{AIAgentActionType, AIAgentOutputStatus, FinishedAIAgentOutput};
-use crate::ai::execution_profiles::ActionPermission;
+use crate::ai::agent::{AIAgentOutputStatus, FinishedAIAgentOutput};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::integration_testing::agent_mode::{
     ConversationTarget, assert_latest_task_succeeds_or_blocked, assert_task_is_blocked,
 };

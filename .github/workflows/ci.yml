@@ -51,17 +51,23 @@ jobs:
       github.event.pull_request.draft == false &&
       (!startsWith(github.event.pull_request.head.ref, 'repo-sync/') || contains(github.event.pull_request.labels.*.name, 'repo-sync:conflict')) &&
       github.repository_owner == 'warpdotdev'
+    permissions:
+      contents: read # actions/checkout clones the repo
+      pull-requests: read # dorny/paths-filter asks the GitHub API for the PR's changed-files list to decide which CI jobs run; reading PR metadata needs this scope
     outputs:
       affects-database-schema: ${{ github.ref == 'master' || steps.filter.outputs.affects-database-schema }}
       affects-rust-sources: ${{ github.ref == 'master' || steps.filter.outputs.affects-rust-sources }}
-      macos-runner: ${{ steps.mac_runner_type.outputs.value }}
+      macos-runner-lints: ${{ steps.mac_runner_type.outputs.lints }}
+      macos-runner-release-check: ${{ steps.mac_runner_type.outputs.release-check }}
+      macos-runner-tests: ${{ steps.mac_runner_type.outputs.tests }}
+      needs-build: ${{ github.event_name != 'pull_request' || steps.build_filter.outputs.needs-build }}
       wasm-runner: ${{ steps.wasm_runner_type.outputs.value }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Check changed files
-        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -71,11 +77,42 @@ jobs:
             affects-rust-sources:
               - '**.rs'
 
-      - name: Determine macOS runner type
+      - name: Check for build inputs
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: build_filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            needs-build:
+              - '**'
+              # Only human-readable files in known documentation locations may skip builds.
+              # Markdown elsewhere, including bundled skills, can affect shipped behavior.
+              - '!AGENTS.md'
+              - '!CODE_OF_CONDUCT.md'
+              - '!CONTRIBUTING.md'
+              - '!FAQ.md'
+              - '!README.md'
+              - '!SECURITY.md'
+              - '!.github/**/*.md'
+              - '!specs/**'
+
+      - name: Determine macOS runner types
         id: mac_runner_type
         run: |
-          RUNNER_TYPE='["namespace-profile-mac-ci"]'
-          echo "value=$RUNNER_TYPE" >> $GITHUB_OUTPUT
+          # Give each macOS job its own Namespace cache volume. When the tests, lints and
+          # release-check jobs share one volume, each job overwrites the others' build
+          # artifacts (last writer wins) and the volume keeps growing until Namespace resets
+          # it, which forces the next job to rebuild everything from scratch.
+          #
+          # Custom cache tags are scoped to the Namespace workspace rather than the
+          # repository, so the tag embeds the repository name to keep repositories isolated.
+          # Tags may only contain [a-z0-9.-].
+          # https://namespace.so/docs/solutions/github-actions/caching#custom-cache-identity
+          PROFILE='namespace-profile-mac-ci'
+          TAG_PREFIX="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9.\n' '-')-mac"
+          for JOB in tests lints release-check; do
+            echo "$JOB=[\"$PROFILE;overrides.cache-tag=$TAG_PREFIX-$JOB\"]" >> $GITHUB_OUTPUT
+          done
 
       - name: Determine wasm runner type
         id: wasm_runner_type
@@ -87,7 +124,7 @@ jobs:
 
   tests:
     name: Run ${{ matrix.name }} tests
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       # When CI runs on a PR from a fork, the GCP OIDC auth used by
       # `google-github-actions/auth` fails because our Workload Identity
@@ -107,8 +144,8 @@ jobs:
         include:
           - os: "macos"
             name: "MacOS"
-            runner: ${{ fromJSON(needs.params.outputs.macos-runner) }}
-            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner), 'self-hosted') }}
+            runner: ${{ fromJSON(needs.params.outputs.macos-runner-tests) }}
+            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner-tests), 'self-hosted') }}
 
           - os: "linux"
             name: "Linux"
@@ -125,6 +162,7 @@ jobs:
             is_self_hosted: false
     runs-on: ${{ matrix.runner }}
     needs: params
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     # Make sure an ID token is created with the necessary permissions to use
     # GCP's Workload Identity Federation (for service account authentication).
     permissions:
@@ -204,7 +242,7 @@ jobs:
 
       - name: Install cargo nextest
         if: ${{ matrix.is_self_hosted == false }}
-        uses: taiki-e/install-action@fcf5432d9f50d67e37ee6e29bdb7a224ff67b4a7 # v2.86.8
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
         with:
           tool: nextest
 
@@ -243,20 +281,56 @@ jobs:
           brew: vim
           apt: vim
 
+      # The cache-stats and timings steps below are temporary diagnostics for slow
+      # macOS test compiles. Remove them once the cause has been pinned down.
+      - name: Report macOS cache volume and machine stats before compiling
+        if: ${{ matrix.os == 'macos' }}
+        continue-on-error: true
+        run: ./script/macos/report_ci_cache_stats
+
       - name: Compile tests
-        run: cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} --no-run
+        # `--timings` makes cargo write a per-crate build timeline to
+        # target/cargo-timings/cargo-timing.html without changing the build.
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXTRA_ARGS="--exclude integration"
+          fi
+          cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} $EXTRA_ARGS --no-run --timings
         env:
           # Attach the GitHub auth token so that requests to the GitHub API
           # don't get rate limited during compilation (e.g.: retrieving
           # Sentry SDK binary releases).
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Report macOS cache volume and machine stats after compiling
+        if: ${{ matrix.os == 'macos' && !cancelled() }}
+        continue-on-error: true
+        run: ./script/macos/report_ci_cache_stats
+
+      - name: Upload macOS compile timings
+        if: ${{ matrix.os == 'macos' && !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cargo-timings-macos
+          path: target/cargo-timings/cargo-timing.html
+          if-no-files-found: ignore
+          overwrite: true
+
       - name: Run unit tests
         # Unlike later test steps, only run this if previous steps succeed (so
         # that we don't bother running these first tests if test compilation
         # fails).
         if: success()
-        run: cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} -E "not package(integration)"
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXTRA_ARGS="--exclude integration"
+          fi
+          cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} $EXTRA_ARGS -E "not package(integration)"
         env:
           # Unit tests may end up spawning a shell, but shouldn't care which
           # shell it is.  We'll use zsh, as it has the shortest bootstrap times
@@ -267,7 +341,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -292,7 +366,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -315,7 +389,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -341,7 +415,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -364,7 +438,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -387,7 +461,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -410,7 +484,7 @@ jobs:
         # Run this step even when the tests fail. Skip if the workflow is cancelled.
         if: ${{ matrix.os != 'windows' && !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -471,7 +545,7 @@ jobs:
           echo "::notice title=Remote Server Tests - Default Bash Version::$DEFAULT_BASH_VERSION"
 
       - name: Install cargo nextest
-        uses: taiki-e/install-action@fcf5432d9f50d67e37ee6e29bdb7a224ff67b4a7 # v2.86.8
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
         with:
           tool: nextest
 
@@ -510,7 +584,7 @@ jobs:
       - name: Upload results of remote-server integration tests to trunk.io
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: trunk-io/analytics-uploader@385f1ccdf345b4532dc4b6c665dd432b702b8e28 # v2.1.2
+        uses: trunk-io/analytics-uploader@a86313c7029d22e6ea2d5c346060a224d90053dc # v2.1.6
         with:
           junit-paths: target/nextest/ci/junit.xml
           cli-version: 0.12.5
@@ -556,8 +630,8 @@ jobs:
         include:
           - os: "macos"
             name: "MacOS"
-            runner: ${{ fromJSON(needs.params.outputs.macos-runner) }}
-            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner), 'self-hosted') }}
+            runner: ${{ fromJSON(needs.params.outputs.macos-runner-lints) }}
+            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner-lints), 'self-hosted') }}
             null_device: "/dev/null"
 
           - os: "linux"
@@ -577,7 +651,7 @@ jobs:
             null_device: "NUL"
     runs-on: ${{ matrix.runner }}
     needs: params
-    #    if: ${{ needs.params.outputs.affects-rust-sources == 'true' }}
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
@@ -629,11 +703,12 @@ jobs:
       fail-fast: false
     runs-on: ubuntu-latest
     needs: params
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
         with:
           # Only cache runs on the master branch (caches on feature branches
           # are not reusable).
@@ -658,6 +733,14 @@ jobs:
           # if changing here, probably a good idea to change there too to keep dev tools on local ~= CI
           cargo install --git https://github.com/wgsl-analyzer/wgsl-analyzer --tag "2025-06-28" wgslfmt && \
           find . -name "*.wgsl" -exec wgslfmt --check {} +
+
+      - name: Install ShellCheck
+        uses: ConorMacBride/install-package@3e7ad059e07782ee54fa35f827df52aae0626f30 # v1
+        with:
+          apt: shellcheck
+
+      - name: Run ShellCheck
+        run: ./script/lint_shellcheck --ci
 
       - name: Run PSScriptAnalyzer (PowerShell Lint)
         run: ./script/lint_powershell -ci
@@ -687,6 +770,7 @@ jobs:
       fail-fast: false
     runs-on: ${{ fromJSON(needs.params.outputs.wasm-runner) }}
     needs: params
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     steps:
       - name: Compute IS_SELF_HOSTED
         id: is_self_hosted
@@ -728,8 +812,8 @@ jobs:
         include:
           - os: "macos"
             name: "MacOS"
-            runner: ${{ fromJSON(needs.params.outputs.macos-runner) }}
-            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner), 'self-hosted') }}
+            runner: ${{ fromJSON(needs.params.outputs.macos-runner-release-check) }}
+            is_self_hosted: ${{ contains(fromJSON(needs.params.outputs.macos-runner-release-check), 'self-hosted') }}
             null_device: "/dev/null"
 
           - os: "linux"
@@ -755,6 +839,7 @@ jobs:
             null_device: "/dev/null"
     runs-on: ${{ matrix.runner }}
     needs: params
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
@@ -788,6 +873,7 @@ jobs:
     # Match the platform used by agent-mode-evals CI.
     runs-on: ubuntu-latest-large
     needs: params
+    if: ${{ needs.params.outputs.needs-build == 'true' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
@@ -831,14 +917,15 @@ jobs:
     steps:
       - name: Check CI results
         run: |
-          # Convert needs context to JSON and check required jobs
-          echo '${{ toJSON(needs) }}' | jq -r '
-            # Get all jobs except database-migration
-            to_entries | 
+          needs_build="${{ needs.params.outputs.needs-build }}"
+
+          echo '${{ toJSON(needs) }}' | jq -r --arg needs_build "$needs_build" '
+            to_entries |
             map(select(.key != "database-migration")) |
             .[] |
-            if .value.result != "success" then
-              "::error::Required job \(.key) failed or was skipped (status: \(.value.result))"
+            (if .key == "params" or $needs_build == "true" then "success" else "skipped" end) as $expected |
+            if .value.result != $expected then
+              "::error::Job \(.key) had unexpected status \(.value.result) (expected: \($expected))"
             else
               empty
             end

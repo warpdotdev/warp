@@ -1,21 +1,21 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use cloud_objects::ids::ServerId;
 use instant::Instant;
 use serde::{Deserialize, Serialize};
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_managed_secrets::client::SecretOwner;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{Entity, ModelContext, RequestState, SingletonEntity};
 
 use crate::ai::harness_display;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
-use crate::server::ids::ServerId;
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, is_transient_graphql_or_http_error,
 };
@@ -527,6 +527,7 @@ fn harness_to_graphql_harness(harness: Harness) -> Option<warp_graphql::ai::Agen
         Harness::Oz => Some(warp_graphql::ai::AgentHarness::Oz),
         Harness::Claude => Some(warp_graphql::ai::AgentHarness::ClaudeCode),
         Harness::Gemini => Some(warp_graphql::ai::AgentHarness::Gemini),
+        Harness::Pi => Some(warp_graphql::ai::AgentHarness::Pi),
         Harness::Codex => Some(warp_graphql::ai::AgentHarness::Codex),
         Harness::OpenCode | Harness::Unknown => None,
     }

@@ -9,7 +9,7 @@
 //! defence-in-depth measure for data leaving the device.
 //!
 //! The regex used for redaction always includes the default patterns defined in
-//! `crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES`. Any custom
+//! `secret_redaction::regexes::DEFAULT_REGEXES_WITH_NAMES`. Any custom
 //! patterns the user has configured (or that their organization has configured via
 //! enterprise secret redaction) are layered on top of those defaults.
 //!
@@ -22,10 +22,9 @@ use std::ops::Range;
 use lazy_static::lazy_static;
 use parking_lot::RwLock;
 use regex_automata::meta::Regex;
+use secret_redaction::regexes::DEFAULT_REGEXES_WITH_NAMES;
 use serde_json::Value;
 use warp_errors::report_error;
-
-use crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES;
 const REDACTION_REPLACEMENT_CHARACTER: &str = "*";
 lazy_static! {
     /// Regex used to redact secrets from telemetry payloads. Initialized with the

@@ -2,6 +2,9 @@ use chrono::{DateTime, Datelike, Local, Utc};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_graphql::billing::AiCreditsUsageAndCostType;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DropShadow, Empty, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -15,7 +18,7 @@ use warpui::{
 };
 
 use crate::ai::AIRequestUsageModel;
-use crate::auth::{AuthManager, AuthStateProvider};
+use crate::auth::AuthManager;
 use crate::menu::{self, Menu, MenuItem, MenuItemFields};
 use crate::settings_view::admin_actions::AdminActions;
 use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
@@ -32,13 +35,12 @@ use crate::settings_view::billing_and_usage_page_v2::{
     BONUS_CREDITS_DOT_COLOR, PAYG_CREDITS_DOT_COLOR,
 };
 use crate::settings_view::settings_page::render_cta_banner;
-use crate::ui_components::icons::Icon;
 use crate::workspaces::team::Team;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostType, BillingCycleUsageEntry, BillingCycleUsageSummary, MaxPriorCycles,
-    UsageVisibility, UsageVisibilityGranularity, Workspace, WorkspaceMember,
+    BillingCycleUsageEntry, BillingCycleUsageSummary, MaxPriorCycles, UsageVisibility,
+    UsageVisibilityGranularity, Workspace, WorkspaceMember,
 };
 
 const HEADER_FONT_SIZE: f32 = 16.;
@@ -299,6 +301,7 @@ impl BillingCycleUsageSectionView {
     ) -> Box<dyn Element> {
         let is_admin = self.viewer_is_team_admin(app);
         let visibility = workspace.resolve_usage_visibility(is_admin);
+        let charge_unit = UserWorkspaces::as_ref(app).charge_unit();
 
         let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
         column.add_child(self.render_header(Some(workspace), &visibility, appearance, app));
@@ -318,6 +321,7 @@ impl BillingCycleUsageSectionView {
             Container::new(render_team_totals_block(
                 &entries,
                 &visibility,
+                charge_unit,
                 &self.row_mouse_states,
                 appearance,
             ))
@@ -335,6 +339,7 @@ impl BillingCycleUsageSectionView {
                 &entries,
                 &visibility,
                 source_filter,
+                charge_unit,
                 &self.row_mouse_states,
                 appearance,
                 app,
@@ -363,6 +368,7 @@ impl BillingCycleUsageSectionView {
         column.add_child(
             Container::new(render_own_usage_with_workspace_row(
                 &entries,
+                UserWorkspaces::as_ref(app).charge_unit(),
                 &self.row_mouse_states,
                 appearance,
                 app,

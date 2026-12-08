@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use cynic::{MutationBuilder, QueryBuilder};
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretType};
 use warp_graphql::mutations::create_managed_secret::{
     CreateManagedSecret, CreateManagedSecretInput, CreateManagedSecretResult,
@@ -33,16 +34,20 @@ use warp_graphql::queries::managed_secret_config::{
 use warp_graphql::queries::task_secrets::{
     ManagedSecretValue, TaskSecrets, TaskSecretsInput, TaskSecretsResult, TaskSecretsVariables,
 };
-pub use warp_managed_secrets::client::{ManagedSecretConfigs, ManagedSecretsClient};
-use warp_managed_secrets::client::{SecretOwner, TaskIdentityToken};
+use warp_managed_secrets::client::{
+    ManagedSecretConfigs, ManagedSecretsClient, SecretOwner, TaskIdentityToken,
+};
 
 use super::ServerApi;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::team_scope::RequestTeamScope;
 
 pub(crate) type AppManagedSecretManager =
     warp_managed_secrets::ManagedSecretManager<RequestTeamScope>;
 pub(crate) type AppManagedSecretsClient = dyn ManagedSecretsClient<RequestScope = RequestTeamScope>;
+/// A server-sanitized error suitable for displaying when identity-token issuance fails.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct IdentityTokenUserFacingError(pub String);
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
@@ -302,23 +307,12 @@ impl ManagedSecretsClient for ServerApi {
         let operation = TaskSecrets::build(variables);
         let response = self.send_graphql_request(operation, None).await?;
 
-        match response.task_secrets {
-            TaskSecretsResult::TaskSecretsOutput(output) => {
-                let mut secrets = HashMap::new();
-                for entry in output.secrets {
-                    secrets.insert(entry.name, entry.value);
-                }
-                Ok(secrets)
-            }
-            TaskSecretsResult::UserFacingError(error) => {
-                Err(anyhow!(get_user_facing_error_message(error)))
-            }
-            TaskSecretsResult::Unknown => Err(anyhow!("Unknown error while getting task secrets")),
-        }
+        task_secrets_from_result(response.task_secrets)
     }
 
     async fn issue_task_identity_token(
         &self,
+        request_scope: Option<&Self::RequestScope>,
         options: warp_managed_secrets::client::IdentityTokenOptions,
     ) -> Result<TaskIdentityToken> {
         let requested_duration_seconds = options
@@ -335,7 +329,13 @@ impl ManagedSecretsClient for ServerApi {
             request_context: get_request_context(),
         };
         let operation = IssueTaskIdentityToken::build(variables);
-        let response = self.send_graphql_request(operation, None).await?;
+        let response = match request_scope {
+            Some(request_scope) => {
+                self.send_graphql_request_for_team(operation, *request_scope)
+                    .await?
+            }
+            None => self.send_graphql_request(operation, None).await?,
+        };
 
         match response.issue_task_identity_token {
             IssueTaskIdentityTokenResult::IssueTaskIdentityTokenOutput(output) => {
@@ -346,12 +346,28 @@ impl ManagedSecretsClient for ServerApi {
                 })
             }
             IssueTaskIdentityTokenResult::UserFacingError(error) => {
-                Err(anyhow!(get_user_facing_error_message(error)))
+                Err(IdentityTokenUserFacingError(get_user_facing_error_message(error)).into())
             }
             IssueTaskIdentityTokenResult::Unknown => {
                 Err(anyhow!("Unknown error while issuing task identity token"))
             }
         }
+    }
+}
+
+pub(super) fn task_secrets_from_result(
+    result: TaskSecretsResult,
+) -> Result<HashMap<String, ManagedSecretValue>> {
+    match result {
+        TaskSecretsResult::TaskSecretsOutput(output) => Ok(output
+            .secrets
+            .into_iter()
+            .map(|entry| (entry.name, entry.value))
+            .collect()),
+        TaskSecretsResult::UserFacingError(error) => {
+            Err(anyhow!(get_user_facing_error_message(error)))
+        }
+        TaskSecretsResult::Unknown => Err(anyhow!("Unknown error while getting task secrets")),
     }
 }
 

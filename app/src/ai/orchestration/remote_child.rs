@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_family = "wasm"))]
 use std::str::FromStr;
 
+use ai::skills::SkillReference;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
 use prost::Message as _;
 use warp_cli::agent::Harness;
 #[cfg(not(target_family = "wasm"))]
@@ -19,24 +21,22 @@ use warpui::{AppContext, SingletonEntity as _};
 
 use crate::ChannelState;
 use crate::ai::agent::UserQueryMode;
-use crate::ai::ambient_agents::task::{
-    HarnessAuthSecretsConfig, HarnessConfig, normalize_orchestrator_agent_name,
-};
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::ambient_agents::{
     OUT_OF_CREDITS_TASK_FAILURE_MESSAGE, SERVER_OVERLOADED_TASK_FAILURE_MESSAGE, github_auth_url,
 };
 use crate::ai::blocklist::StartAgentRequest;
+use crate::ai::skills::SkillManager;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::skills::resolve_skill_spec;
-use crate::ai::skills::{SkillManager, SkillReference};
-use crate::server::server_api::ai::{AgentConfigSnapshot, SpawnAgentRequest};
+use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::server_api::{AIApiError, ClientError, CloudAgentCapacityError};
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::PrivacySettings;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::AdminEnablementSetting;
 
-/// Remote execution fields carried by [`crate::ai::agent::StartAgentExecutionMode`].
+/// Remote execution fields carried by [`ai::agent::action::StartAgentExecutionMode`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteChildLaunchConfig {
     pub environment_id: String,
@@ -252,11 +252,18 @@ pub fn prepare_remote_child_launch(
     let agent_name = normalize_orchestrator_agent_name(&request.name);
     let display_name = agent_name.clone().unwrap_or_default();
     let environment_id = Some(environment_id).filter(|id| !id.trim().is_empty());
+    let mut model_id = (!model_id.is_empty()).then_some(model_id);
     let harness_override = if harness_type.is_empty() {
         None
     } else {
         match <Harness as clap::ValueEnum>::from_str(&harness_type, true) {
-            Ok(harness) => Some(HarnessConfig::from_harness_type(harness)),
+            Ok(harness) => {
+                let mut harness_config = HarnessConfig::from_harness_type(harness);
+                if harness == Harness::Pi {
+                    harness_config.model_id = model_id.take();
+                }
+                Some(harness_config)
+            }
             Err(_) => {
                 log::warn!(
                     "Unknown child-agent harness type: {harness_type:?}; omitting harness override so the server picks its default"
@@ -273,21 +280,30 @@ pub fn prepare_remote_child_launch(
             Harness::Claude => Some(HarnessAuthSecretsConfig {
                 claude_auth_secret_name: Some(name),
                 codex_auth_secret_name: None,
+                pi_auth_secret_name: None,
             }),
             Harness::Codex => Some(HarnessAuthSecretsConfig {
                 claude_auth_secret_name: None,
                 codex_auth_secret_name: Some(name),
+                pi_auth_secret_name: None,
+            }),
+            Harness::Pi => Some(HarnessAuthSecretsConfig {
+                claude_auth_secret_name: None,
+                codex_auth_secret_name: None,
+                pi_auth_secret_name: Some(name),
             }),
             Harness::Oz | Harness::OpenCode | Harness::Gemini | Harness::Unknown => None,
         });
     let spawn_request = SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: request.delegated_github_coauthor_user_uid.clone(),
+        metadata: request.metadata.clone(),
         prompt: Some(request.prompt.clone()),
         mode: UserQueryMode::Normal,
         config: Some(AgentConfigSnapshot {
             name: agent_name,
             environment_id,
             runner_id: (!runner_id.is_empty()).then_some(runner_id),
-            model_id: (!model_id.is_empty()).then_some(model_id),
+            model_id,
             worker_host: (!worker_host.is_empty()).then_some(worker_host),
             computer_use_enabled,
             harness: harness_override,

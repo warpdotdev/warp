@@ -3,60 +3,55 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use cloud_object_client::MockObjectClient;
-use cloud_object_models::JsonSerializer;
+use cloud_object_client::{
+    MockObjectClient, ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
+    ObjectDeleteResult, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
+    ObjectUpdateMessage,
+};
+use cloud_object_models::{
+    AmbientAgentEnvironment, Argument, ArgumentType, CloudAmbientAgentEnvironment,
+    CloudAmbientAgentEnvironmentModel, CloudFolder, CloudFolderModel, CloudNotebook,
+    CloudNotebookModel, CloudPreferenceModel, CloudWorkflow, CloudWorkflowEnum,
+    CloudWorkflowEnumModel, CloudWorkflowModel, EnumVariants, JsonSerializer, NotebookId,
+    Preference, ServerCloudObject, ServerFolder, ServerNotebook, ServerPreference, ServerWorkflow,
+    ServerWorkflowEnum, UserProfileWithUID, Workflow, WorkflowEnum, WorkflowId,
+};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, CloudObjectEventEntrypoint, CloudObjectGuest, CloudObjectMetadata,
+    CloudObjectPermissions, ConflictStatus, CreateCloudObjectResult, CreatedCloudObject,
+    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectIdType, ObjectType, Owner,
+    Revision, RevisionAndLastEditor, ServerGuestSubject, ServerMetadata, ServerObject,
+    ServerObjectGuest, ServerPermissions, UpdateCloudObjectResult,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, UserKind};
+use cloud_objects::ids::{
+    ClientId, FolderId, GenericStringObjectId, HashableId, ObjectUid, ServerId, ServerIdAndType,
+    SyncId, ToServerId,
+};
 use futures_lite::future;
 use settings::{RespectUserSyncSetting, SyncToCloud};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::{GetCloudObjectResponse, InitialLoadResponse, UpdateManager};
 use crate::ASSETS;
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel,
-};
-use crate::auth::UserUid;
-use crate::auth::user::TEST_USER_UID;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType, ObjectActions,
-};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
+use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
-use crate::cloud_object::{
-    BulkCreateCloudObjectResult, CloudModelType, CloudObjectEventEntrypoint, CloudObjectGuest,
-    CloudObjectLocation, ConflictStatus, CreateCloudObjectResult, CreatedCloudObject,
-    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, ObjectDeleteResult,
-    ObjectIdType, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData, ObjectType, Owner,
-    Revision, RevisionAndLastEditor, ServerCloudObject, ServerFolder, ServerGuestSubject,
-    ServerNotebook, ServerObject, ServerObjectGuest, ServerPreference, ServerWorkflow,
-    ServerWorkflowEnum, Space, UpdateCloudObjectResult,
-};
-use crate::drive::CloudObjectTypeAndId;
-use crate::drive::folders::{CloudFolder, CloudFolderModel, FolderId};
-use crate::drive::sharing::{SharingAccessLevel, Subject, UserKind};
-use crate::notebooks::{CloudNotebook, CloudNotebookModel, NotebookId};
+use crate::cloud_object::{CloudModelType, CloudObjectLocation, Space};
 use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::listener::ObjectUpdateMessage;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app, mock_server_api,
 };
 use crate::server::cloud_objects::update_manager::{
-    FetchSingleObjectOption, GenericStringObjectInput, InitiatedBy, ServerMetadata,
-    ServerPermissions, get_duplicate_object_name,
-};
-use crate::server::ids::{
-    ClientId, HashableId, ObjectUid, ServerId, ServerIdAndType, SyncId, ToServerId,
+    FetchSingleObjectOption, GenericStringObjectInput, InitiatedBy, get_duplicate_object_name,
 };
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::{CloudPreferenceModel, Preference};
-use crate::workflows::workflow::{Argument, ArgumentType, Workflow};
-use crate::workflows::workflow_enum::{
-    CloudWorkflowEnum, CloudWorkflowEnumModel, EnumVariants, WorkflowEnum,
-};
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel, WorkflowId};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 
 fn create_object<K, M>(
     app: &mut App,
@@ -5675,7 +5670,7 @@ fn test_move_object_personal_to_team_success() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertNotebook { notebook } if notebook.id == sync_id),
             "Expected upsert of notebook, got {:?}",
-            &events[0]
+            events[0]
         );
     });
 }
@@ -5810,14 +5805,14 @@ fn test_move_cloud_environment_personal_to_team_success() {
             vec![],
         );
 
-        let mut metadata = crate::cloud_object::CloudObjectMetadata::mock();
+        let mut metadata = CloudObjectMetadata::mock();
         metadata.folder_id = Some(folder_id.into());
 
         let object = CloudAmbientAgentEnvironment::new(
             sync_id,
             CloudAmbientAgentEnvironmentModel::new(environment),
             metadata,
-            crate::cloud_object::CloudObjectPermissions::mock_personal(),
+            CloudObjectPermissions::mock_personal(),
         );
 
         CloudModel::handle(&app).update(&mut app, |cloud_model, _| {
@@ -5878,7 +5873,7 @@ fn test_move_cloud_environment_personal_to_team_success() {
         let events = db_events(&update_manager_struct);
         assert_eq!(events.len(), 1);
         let ModelEvent::UpsertGenericStringObject { object } = &events[0] else {
-            panic!("Expected upsert of cloud environment, got {:?}", &events[0])
+            panic!("Expected upsert of cloud environment, got {:?}", events[0])
         };
         assert_eq!(object.id(), sync_id);
     });
@@ -5989,18 +5984,18 @@ fn test_move_workflow_with_enums_personal_to_team_success() {
         let events = db_events(&update_manager_struct);
         assert_eq!(events.len(), 3);
         let ModelEvent::UpsertGenericStringObject { object } = &events[0] else {
-            panic!("Expected upsert of workflow enum, got {:?}", &events[0])
+            panic!("Expected upsert of workflow enum, got {:?}", events[0])
         };
         let new_enum_id = object.id();
         assert!(
             matches!(&events[1], ModelEvent::UpsertWorkflow { workflow } if workflow.id == workflow_sync_id),
             "Expected upsert of workflow, got {:?}",
-            &events[0]
+            events[0]
         );
         assert!(
             matches!(&events[2], ModelEvent::UpsertWorkflow { workflow } if workflow.id == workflow_sync_id),
             "Expected upsert of workflow, got {:?}",
-            &events[2]
+            events[2]
         );
 
         // Assert that the new enum ID is in the team space, but the old one remains in the personal space
@@ -6141,18 +6136,18 @@ fn test_move_workflow_with_enums_personal_to_team_failure() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertGenericStringObject { .. }),
             "Expected upsert of GSO, got {:?}",
-            &events[0]
+            events[0]
         );
         assert!(
             matches!(&events[1], ModelEvent::UpsertWorkflow { workflow } if workflow.id == workflow_sync_id),
             "Expected upsert of workflow, got {:?}",
-            &events[0]
+            events[0]
         );
 
         assert!(
             matches!(&events[2], ModelEvent::UpsertWorkflow { workflow } if workflow.id == workflow_sync_id),
             "Expected upsert of workflow, got {:?}",
-            &events[2]
+            events[2]
         );
 
         // Assert that the workflow update references the old enum ID
@@ -6261,7 +6256,7 @@ fn test_move_object_root_to_folder_success() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertNotebook { notebook } if notebook.id == sync_id),
             "Expected upsert of notebook, got {:?}",
-            &events[0]
+            events[0]
         );
     });
 }
@@ -6453,7 +6448,7 @@ fn test_move_object_folder_to_root_success() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertNotebook { notebook } if notebook.id == sync_id),
             "Expected upsert of notebook, got {:?}",
-            &events[0]
+            events[0]
         );
     });
 }
@@ -6647,7 +6642,7 @@ fn test_move_object_folder_to_folder_success() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertNotebook { notebook } if notebook.id == sync_id),
             "Expected upsert of notebook, got {:?}",
-            &events[0]
+            events[0]
         );
     });
 }
@@ -7428,7 +7423,7 @@ fn test_add_guest_success() {
         assert!(
             matches!(&events[0], ModelEvent::UpsertNotebook { notebook } if notebook.id == sync_id),
             "Expected upsert of notebook, got {:?}",
-            &events[0]
+            events[0]
         );
         assert!(matches!(&events[1], ModelEvent::UpsertUserProfiles { .. }));
     });

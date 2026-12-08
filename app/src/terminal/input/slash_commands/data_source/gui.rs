@@ -2,8 +2,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[cfg(not(target_family = "wasm"))]
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::core::subscribe_to_shared_dependencies;
@@ -11,16 +15,11 @@ use super::{
     InlineItem, SlashCommandDataSource, SlashCommandDataSourceState, UpdatedActiveCommands,
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::ai::agent::conversation::AIConversationId;
-#[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
 use crate::ai::blocklist::block::cli_controller::CLISubagentController;
-use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::search::slash_command_menu::StaticCommand;
 use crate::search::slash_command_menu::static_commands::Availability;
 use crate::search::slash_command_menu::static_commands::commands::{self, COMMAND_REGISTRY};
@@ -210,9 +209,8 @@ impl GuiSlashCommandDataSource {
             availability |= Availability::CLOUD_MODE_V2_COMPOSER;
         }
 
-        // REMOTE-2661: a retained setup-failure session has no conversation to continue, so it
-        // gates like the ordinary "no active conversation" case; `execute_slash_command` routes
-        // `/agent`/`/new` through the authenticated follow-up service for this pane.
+        // Setup debugging can start before a conversation exists, so its first prompt must not
+        // require an active conversation.
         let is_retained_setup_failure_debug_pane = self
             .ambient_agent_view_model
             .as_ref()

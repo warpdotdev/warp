@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use itertools::Itertools as _;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 
 use crate::agent::FileLocations;
@@ -15,7 +15,7 @@ use crate::agent::action::{
 };
 use crate::agent::action_result::{AnyFileContent, FileContext};
 use crate::agent::convert::ToolToAIAgentActionError;
-use crate::diff_validation::{ParsedDiff, V4AHunk};
+use crate::diff_validation::{ParsedDiff, V4AHunk, V4ALineData};
 use crate::document::{AIDocumentId, DEFAULT_PLANNING_DOCUMENT_TITLE};
 
 impl From<api::message::tool_call::RunShellCommand> for AIAgentActionType {
@@ -98,6 +98,12 @@ impl From<api::message::tool_call::ApplyFileDiffs> for AIAgentActionType {
                         old: hunk.old,
                         new: hunk.new,
                         post_context: hunk.post_context,
+                        line_data: hunk.line_data.map(|data| V4ALineData {
+                            pre_context: data.pre_context,
+                            old: data.old,
+                            new: data.new,
+                            post_context: data.post_context,
+                        }),
                     })
                     .collect(),
             })
@@ -435,7 +441,10 @@ impl TryFrom<api::message::tool_call::UseComputer> for AIAgentActionType {
                     use_computer::action::Type::MouseDown(mouse_down) => {
                         Ok(computer_use::Action::MouseDown {
                             button: to_computer_use_button(mouse_down.button()),
-                            at: coordinates_to_vec(mouse_down.at.as_ref())?,
+                            at: mouse_down
+                                .at
+                                .as_ref()
+                                .map(|at| computer_use::Vector2I::new(at.x, at.y)),
                         })
                     }
                     use_computer::action::Type::MouseUp(mouse_up) => {
@@ -505,9 +514,6 @@ impl TryFrom<api::message::tool_call::StartRecording> for AIAgentActionType {
 
     fn try_from(value: api::message::tool_call::StartRecording) -> Result<Self, Self::Error> {
         let limits = value.limits;
-        // Only carry values > 1 (0 means unset; 1 means real-time).
-        let playback_speed_multiplier =
-            (value.playback_speed_multiplier > 1).then_some(value.playback_speed_multiplier);
         let window = match convert_recording_target(value.target)? {
             Some(target @ computer_use::Target::Window { .. }) => Some(target),
             Some(computer_use::Target::Screen) | None => None,
@@ -525,7 +531,6 @@ impl TryFrom<api::message::tool_call::StartRecording> for AIAgentActionType {
                 .map(|bytes| bytes as u64),
             summary: (!value.summary.trim().is_empty()).then_some(value.summary),
             description: (!value.description.trim().is_empty()).then_some(value.description),
-            playback_speed_multiplier,
             window,
         })
     }
@@ -624,7 +629,9 @@ fn log_window_target_coord(action: &computer_use::Action, target: computer_use::
     };
     let coord = match action {
         computer_use::Action::MouseMove { to } => Some(("mouse_move", to.x(), to.y())),
-        computer_use::Action::MouseDown { at, .. } => Some(("mouse_down", at.x(), at.y())),
+        computer_use::Action::MouseDown { at: Some(at), .. } => {
+            Some(("mouse_down", at.x(), at.y()))
+        }
         computer_use::Action::MouseWheel { at, .. } => Some(("mouse_wheel", at.x(), at.y())),
         _ => None,
     };

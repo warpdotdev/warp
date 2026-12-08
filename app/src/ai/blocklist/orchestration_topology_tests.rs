@@ -1,8 +1,9 @@
+use ai_types::AIConversationId;
 use uuid::Uuid;
 use warpui::{App, EntityId, ModelHandle};
 
 use super::*;
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 
@@ -433,7 +434,10 @@ fn has_local_orchestrated_children_ignores_remote_children() {
                 ConversationStatus::InProgress,
                 ctx,
             );
-            history_model.mark_conversation_as_remote_child(remote_child, ctx);
+            history_model
+                .conversation_mut(&remote_child)
+                .expect("remote child conversation should exist")
+                .mark_as_remote_child();
         });
 
         // A remote child runs on its own worker and is not orphaned by a

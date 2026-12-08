@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
+use persistence::model::ChargedUsageTotals;
 use warp_multi_agent_api as api;
 
 use super::api::convert_conversation::proto_timestamp_to_local_datetime;
-use crate::persistence::model::ChargedUsageTotals;
 
 /// How a model's inference was paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +162,7 @@ impl RequestMetadataRecord {
         let mut platform_charges = Vec::new();
         if let Some(charges) = metadata.charges.as_ref() {
             let mut categories: Vec<_> = charges.usage_by_category.iter().collect();
-            categories.sort_by(|(a, _), (b, _)| a.cmp(b));
+            categories.sort_by_key(|(a, _)| *a);
             for (category, charged) in categories {
                 let sections = [
                     (
@@ -177,18 +177,28 @@ impl RequestMetadataRecord {
                 ];
                 for (usage_type, by_model) in sections {
                     let mut models: Vec<_> = by_model.iter().collect();
-                    models.sort_by(|(a, _), (b, _)| a.cmp(b));
+                    models.sort_by_key(|(a, _)| *a);
                     for (model_id, inference) in models {
                         let tokens = inference.token_count.unwrap_or_default();
-                        let cost = inference.token_cost.unwrap_or_default();
+                        let cost = match inference.cost {
+                            Some(api::inference_usage::Cost::TokenCost(cost)) => cost,
+                            Some(api::inference_usage::Cost::EstimatedTokenCost(_)) | None => {
+                                api::TokenCost::default()
+                            }
+                        };
                         model_charges.push(RequestModelCharge {
                             category: category.clone(),
                             usage_type,
                             model_id: model_id.clone(),
-                            input_tokens: tokens.input,
-                            output_tokens: tokens.output,
-                            cache_read_tokens: tokens.input_cache_read,
-                            cache_write_tokens: tokens.input_cache_write,
+                            // Wire counts are u64 (proto TokenCount); the record keeps u32 and saturates.
+                            // TODO(Xavientois): widen these fields to u64 to match the proto
+                            // TokenCount and drop the saturating narrowing.
+                            input_tokens: u32::try_from(tokens.input).unwrap_or(u32::MAX),
+                            output_tokens: u32::try_from(tokens.output).unwrap_or(u32::MAX),
+                            cache_read_tokens: u32::try_from(tokens.input_cache_read)
+                                .unwrap_or(u32::MAX),
+                            cache_write_tokens: u32::try_from(tokens.input_cache_write)
+                                .unwrap_or(u32::MAX),
                             input_cost_in_cents: cost.input_cost_in_cents,
                             output_cost_in_cents: cost.output_cost_in_cents,
                             cache_read_cost_in_cents: cost.input_cache_read_cost_in_cents,

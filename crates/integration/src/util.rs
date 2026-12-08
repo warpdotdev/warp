@@ -10,8 +10,8 @@ use warp::integration_testing::terminal::util::{
     ExpectedOutput, current_shell_starter_and_version, default_histfile_directory,
 };
 use warp::integration_testing::view_getters;
-use warp::terminal::shell;
-use warp::terminal::shell::ShellType;
+use warp_terminal::shell;
+use warp_terminal::shell::ShellType;
 use warpui_core::{App, WindowId};
 
 use crate::builder::cargo_target_tmpdir;
@@ -196,7 +196,7 @@ pub fn write_histfiles_for_test<P>(
                 contents
             }
         };
-        println!("histfile path:{:?}", &path);
+        println!("histfile path:{:?}", path);
         if let Err(e) = write(&path, histfile_contents.as_bytes()) {
             panic!("Could not write histfile {:?}: {}", path.to_str(), e);
         }

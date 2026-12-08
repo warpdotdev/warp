@@ -1,30 +1,29 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use ::settings::Setting;
+use ai_types::AIConversationId;
 use anyhow::Result;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AgentModeCommandExecutionPredicate,
+    AskUserQuestionPermission, ComputerUsePermission, WriteToPtyPermission,
+};
 use serde::{Deserialize, Serialize};
 use warp_completer::parsers::simple::{command_without_leading_env_vars, decompose_command};
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
-use warp_core::settings::Setting;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_util::path::EscapeChar;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
+use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::execution_profiles::{
-    AIExecutionProfile, ActionPermission, AskUserQuestionPermission, ExecutionProfileId,
-    WriteToPtyPermission,
-};
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::mcp_provider_from_file_path;
-use crate::settings::{
-    AISettings, AgentModeCodingPermissionsType, AgentModeCommandExecutionPredicate,
-};
+use crate::settings::{AISettings, AgentModeCodingPermissionsType};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 use crate::workspaces::workspace::AiAutonomySettings;
 
@@ -125,8 +124,8 @@ pub enum FileWritePermissionDeniedReason {
     AlwaysAskEnabled,
     Inconclusive,
     AgentDecided,
-    /// The path is a system-protected file (e.g. an MCP config) that must never
-    /// be auto-written regardless of user autonomy settings.
+    /// The path is a system-protected file (e.g. an MCP config) that requires explicit approval
+    /// in local sessions regardless of autonomy settings.
     ProtectedPath,
 }
 
@@ -611,7 +610,7 @@ impl BlocklistAIPermissions {
         profile_id: &ExecutionProfileId,
         scope: &impl TeamScope,
         ctx: &AppContext,
-    ) -> crate::ai::execution_profiles::ComputerUsePermission {
+    ) -> cloud_object_models::ComputerUsePermission {
         let autonomy_settings = Self::team_autonomy_settings(scope, ctx);
         let computer_use_workspace_setting = autonomy_settings.computer_use_setting;
 
@@ -630,10 +629,49 @@ impl BlocklistAIPermissions {
         terminal_view_id: Option<EntityId>,
         scope: &impl TeamScope,
         ctx: &AppContext,
-    ) -> crate::ai::execution_profiles::ComputerUsePermission {
+    ) -> cloud_object_models::ComputerUsePermission {
+        if let Some(policy) = Self::team_autonomy_settings(scope, ctx).computer_use_setting {
+            return policy;
+        }
+        if let Some(selection) = terminal_view_id
+            .and_then(|id| AIExecutionProfilesModel::as_ref(ctx).session_computer_use(id))
+        {
+            return if selection.enabled {
+                ComputerUsePermission::AlwaysAllow
+            } else {
+                ComputerUsePermission::Never
+            };
+        }
         let active_profile =
             AIExecutionProfilesModel::as_ref(ctx).active_profile(terminal_view_id, ctx);
         self.get_computer_use_setting_for_profile(active_profile.id(), scope, ctx)
+    }
+
+    /// Whether the session in `terminal_view_id` may use the computer without an approval prompt:
+    /// it selected computer use itself (or, having made no selection, its profile always allows
+    /// it) and the team's policy doesn't restrict that. Unlike [`Self::get_computer_use_setting`],
+    /// a team policy that always allows computer use doesn't turn it on for a session that didn't
+    /// select it.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn computer_use_allowed_without_asking(
+        &self,
+        terminal_view_id: EntityId,
+        scope: &impl TeamScope,
+        ctx: &AppContext,
+    ) -> bool {
+        let profiles = AIExecutionProfilesModel::as_ref(ctx);
+        let selected = match profiles.session_computer_use(terminal_view_id) {
+            Some(selection) => selection.enabled,
+            None => profiles
+                .active_profile(Some(terminal_view_id), ctx)
+                .data()
+                .computer_use
+                .is_always_allow(),
+        };
+        selected
+            && self
+                .get_computer_use_setting(Some(terminal_view_id), scope, ctx)
+                .is_always_allow()
     }
 
     pub fn get_ask_user_question_setting_for_profile(
@@ -663,7 +701,7 @@ impl BlocklistAIPermissions {
         &self,
         ctx: &AppContext,
         profile_id: &ExecutionProfileId,
-    ) -> crate::ai::execution_profiles::RunAgentsPermission {
+    ) -> cloud_object_models::RunAgentsPermission {
         let profiles_model = AIExecutionProfilesModel::as_ref(ctx);
         profiles_model
             .get_profile_by_id(profile_id, ctx)
@@ -676,7 +714,7 @@ impl BlocklistAIPermissions {
         &self,
         ctx: &AppContext,
         terminal_view_id: Option<EntityId>,
-    ) -> crate::ai::execution_profiles::RunAgentsPermission {
+    ) -> cloud_object_models::RunAgentsPermission {
         let active_profile =
             AIExecutionProfilesModel::as_ref(ctx).active_profile(terminal_view_id, ctx);
         self.get_run_agents_setting_for_profile(ctx, active_profile.id())
@@ -764,8 +802,9 @@ impl BlocklistAIPermissions {
         scope: &impl TeamScope,
         ctx: &AppContext,
     ) -> FileWritePermission {
-        // Protected paths are always denied, regardless of autonomy settings.
-        if let Some(denied) = check_protected_write_paths(paths) {
+        if !AppExecutionMode::as_ref(ctx).is_sandboxed()
+            && let Some(denied) = check_protected_write_paths(paths)
+        {
             return denied;
         }
 
@@ -1227,12 +1266,10 @@ fn command_for_execution_predicates(command: &str, escape_char: EscapeChar) -> S
         .unwrap_or_else(|| command.to_string())
 }
 
-/// Returns `Some(Denied(ProtectedPath))` if any of the given paths are system-protected
-/// and must never be auto-written regardless of user autonomy settings.
+/// Returns `Some(Denied(ProtectedPath))` if any of the given paths are system-protected.
 /// Returns `None` if no paths are protected.
 fn check_protected_write_paths(paths: &[PathBuf]) -> Option<FileWritePermission> {
-    // MCP config files are always protected from auto-write to prevent security risks
-    // from injecting arbitrary context into the agent.
+    // MCP configs can inject arbitrary context into the agent, so local edits require approval.
     if paths
         .iter()
         .any(|p| mcp_provider_from_file_path(p).is_some())

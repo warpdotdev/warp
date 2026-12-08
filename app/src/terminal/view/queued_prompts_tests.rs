@@ -8,7 +8,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::str::FromStr;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, TypedActionView, ViewContext, ViewHandle};
 
@@ -16,9 +19,8 @@ use super::TerminalView;
 use super::queued_prompts_panel::{
     QueuedPromptsPanelAction, QueuedPromptsPanelEvent, QueuedPromptsPanelView,
 };
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{ImageContext, UserQueryMode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::block::FinishReason;
 use crate::ai::blocklist::{
@@ -26,7 +28,6 @@ use crate::ai::blocklist::{
     ConversationStatusUpdate, PendingAttachment, QueuedQuery, QueuedQueryId, QueuedQueryModel,
     QueuedQueryOrigin, ResponseStreamId,
 };
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::team_scope::RequestTeamScope;
@@ -99,6 +100,8 @@ fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView
 
 fn cloud_spawn_request(prompt: &str) -> SpawnAgentRequest {
     SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
+        metadata: Default::default(),
         prompt: Some(prompt.to_owned()),
         mode: UserQueryMode::Normal,
         config: None,
@@ -122,6 +125,8 @@ fn cloud_spawn_request(prompt: &str) -> SpawnAgentRequest {
 /// local-to-cloud handoff where the agent skips its initial turn.
 fn promptless_cloud_spawn_request() -> SpawnAgentRequest {
     SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
+        metadata: Default::default(),
         prompt: None,
         mode: UserQueryMode::Normal,
         config: None,
@@ -186,6 +191,79 @@ where
         let _ = app.add_singleton_model(|_| BlocklistAIHistoryModel::new_for_test());
         let model = app.add_singleton_model(QueuedQueryModel::new);
         test(app, model, AIConversationId::new());
+    });
+}
+
+#[test]
+fn mixed_queue_with_long_preview_and_inline_editor_lays_out() {
+    use warpui::elements::ChildView;
+    use warpui::{AppContext, Element, Entity, Presenter, View, WindowInvalidation};
+
+    struct PanelWindow(ViewHandle<QueuedPromptsPanelView>);
+    impl Entity for PanelWindow {
+        type Event = ();
+    }
+    impl TypedActionView for PanelWindow {
+        type Action = ();
+    }
+    impl View for PanelWindow {
+        fn ui_name() -> &'static str {
+            "PanelWindow"
+        }
+        fn render(&self, _app: &AppContext) -> Box<dyn Element> {
+            ChildView::new(&self.0).finish()
+        }
+    }
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let _flag = FeatureFlag::QueueSlashCommand.override_enabled(true);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let id = BlocklistAIHistoryModel::handle(&app).update(&mut app, |history, ctx| {
+            let id = history.start_new_conversation(terminal.id(), false, false, false, ctx);
+            history.set_active_conversation_id(id, terminal.id(), ctx);
+            id
+        });
+        let edited = QueuedQueryModel::handle(&app).update(&mut app, |queue, ctx| {
+            queue.append(
+                id,
+                QueuedQuery::new("long preview ".repeat(100), QueuedQueryOrigin::LrcAutoQueue),
+                ctx,
+            );
+            queue.append(
+                id,
+                QueuedQuery::new("correction".into(), QueuedQueryOrigin::LocalSteering),
+                ctx,
+            )
+        });
+        let panel = terminal.read(&app, |view, ctx| {
+            view.input()
+                .as_ref(ctx)
+                .queued_prompts_panel()
+                .unwrap()
+                .clone()
+        });
+        QueuedQueryModel::handle(&app).update(&mut app, |queue, ctx| {
+            queue.enter_edit_mode(id, edited, ctx);
+        });
+        panel.update(&mut app, |panel, ctx| {
+            panel.set_edit_buffer_text_for_test(
+                "long inline editor content ".repeat(40).as_str(),
+                ctx,
+            );
+        });
+        let (window_id, root) = app.add_window(WindowStyle::NotStealFocus, |_| PanelWindow(panel));
+        let mut presenter = Presenter::new(window_id);
+        app.update(|ctx| {
+            presenter.invalidate(
+                WindowInvalidation {
+                    updated: [root.id()].into_iter().collect(),
+                    ..Default::default()
+                },
+                ctx,
+            );
+            let _scene = presenter.build_scene(vec2f(500., 400.), 1., None, ctx);
+        });
     });
 }
 

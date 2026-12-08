@@ -23,11 +23,26 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{AskUserQuestionItem, InsertReviewComment, RunAgentsRequest};
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ::secret_redaction::redact_secrets;
+use ai::agent::AIAgentCitation;
+use ai::agent::action::{
+    AIAgentActionType, AskUserQuestionItem, CreateDocumentsRequest, DocumentToCreate, FileEdit,
+    InsertReviewComment, RunAgentsRequest, SuggestPromptRequest,
+};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+    RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource, SearchCodebaseResult,
+    SuggestPromptResult, UseComputerResult,
+};
+use ai::document::{AIDocumentId, AIDocumentVersion, DEFAULT_PLANNING_DOCUMENT_TITLE};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 use base64::Engine as _;
 use chrono::{DateTime, Duration, Local};
 use cli_controller::{CLISubagentController, CLISubagentEvent};
+use cloud_object_models::{
+    AIFact, AIMemory, CloudAIFactModel, SuggestedLoggingId, UserProfileWithUID,
+};
+use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use find::FindState;
 use indexmap::IndexMap;
 use itertools::Itertools;
@@ -43,7 +58,8 @@ use serde::Serialize;
 use settings::Setting as _;
 use string_offset::StringRange;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
@@ -51,6 +67,11 @@ use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::content::edit::resolve_asset_source_relative_to_directory;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::ShellFamily;
 use warpui::assets::asset_cache::{AssetCache, AssetSource};
@@ -85,25 +106,20 @@ use super::permissions::is_agent_mode_autonomy_allowed;
 use super::suggested_agent_mode_workflow_modal::SuggestedAgentModeWorkflowAndId;
 use super::suggested_rule_modal::SuggestedRuleAndId;
 use super::telemetry_banner::should_collect_ai_ugc_telemetry;
+use super::usage::request_metadata_turn_view::RequestMetadataTurnView;
 use super::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryModel, BlocklistAIPermissions,
     ResponseStreamId,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::telemetry::ForTelemetry as _;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentAttachment,
-    AIAgentCitation, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection, AIIdentifiers,
-    CancellationReason, CreateDocumentsRequest, CreateDocumentsResult, DocumentToCreate,
-    EditDocumentsResult, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage,
-    RenderableAIError, RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource,
-    SearchCodebaseResult, ServerOutputId, SubagentCall, SubagentType, SuggestPromptRequest,
-    SuggestPromptResult, SuggestedLoggingId, SummarizationType, TodoOperation,
+    AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection,
+    AIIdentifiers, CancellationReason, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage,
+    RenderableAIError, ServerOutputId, SubagentCall, SubagentType, SummarizationType,
+    TodoOperation,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::NewConversationDecision;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewEntryOrigin};
 use crate::ai::blocklist::block::keyboard_navigable_buttons::{
@@ -145,9 +161,8 @@ use crate::ai::blocklist::suggestion_chip_view::{SuggestedChipViewEvent, Suggest
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, SuggestionDismissButtonTheme,
 };
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent,
 };
@@ -156,8 +171,6 @@ use crate::ai::skills::SkillOpenOrigin;
 use crate::ai::skills::{SkillManager, SkillTelemetryEvent};
 use crate::ai::stored_screenshots::stored_screenshot_asset_source;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-use crate::auth::{AuthStateProvider, UserUid};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code::editor::comment_editor::create_readonly_comment_markdown_editor;
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -172,7 +185,6 @@ use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::editor::InteractionState;
 use crate::notebooks::editor::model::FileLinkResolutionContext;
 use crate::notebooks::editor::view::{EditorViewEvent, RichTextEditorView};
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::{
     AgentModeRewindEntrypoint, AutonomySettingToggleSource, InteractionSource, TelemetryEvent,
@@ -184,7 +196,6 @@ use crate::settings::{
 };
 use crate::settings_view::SettingsSection;
 use crate::terminal::find::TerminalFindModel;
-use crate::terminal::model::BlockId;
 use crate::terminal::model::secrets::RichContentSecretTooltipInfo;
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
@@ -195,8 +206,7 @@ use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentVi
 use crate::terminal::view::{
     CodeDiffAction, RichContentLink, RichContentLinkTooltipInfo, TerminalAction,
 };
-use crate::terminal::{ShellLaunchData, TerminalModel, TerminalView};
-use crate::ui_components::icons::Icon;
+use crate::terminal::{TerminalModel, TerminalView};
 use crate::util::link_detection::*;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file};
@@ -209,12 +219,9 @@ use crate::view_components::action_button::{
 use crate::view_components::compactible_action_button::CompactibleActionButton;
 use crate::view_components::find::FindEvent;
 use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, WorkspaceAction};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{
-    AIAgentTodoList, Appearance, FileEdit, LLMPreferences, PrivacySettings, ToastStack,
-    send_telemetry_from_ctx,
-};
+use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
 
 /// The default display name used for the user if they have no associated display name.
 const DEFAULT_USER_DISPLAY_NAME: &str = "User";
@@ -496,6 +503,10 @@ pub(super) struct AIBlockStateHandles {
 
     /// Mouse state handle for the Subscribe button shown on the out-of-credits error
     subscribe_button_handle: MouseStateHandle,
+
+    /// Per-action mouse state handles for the recovery buttons on a ChatGPT subscription
+    /// error, indexed in the server's action order.
+    chatgpt_subscription_action_handles: Vec<MouseStateHandle>,
 
     /// Mouse state handle for AI document created block
     ai_document_handle: MouseStateHandle,
@@ -1085,6 +1096,7 @@ pub struct AIBlock {
     /// Whether the per-turn request-metadata "Turn" panel is expanded. Independent of
     /// `is_usage_footer_expanded`: the two panels are separate surfaces.
     is_turn_panel_expanded: bool,
+    turn_panel_view: Option<ViewHandle<RequestMetadataTurnView>>,
 
     /// Controller for reading/modifying `AgentView` state for this terminal pane (e.g. if there is
     /// an active agent view or not, which affects whether or not this block should be hidden).
@@ -1553,6 +1565,7 @@ impl AIBlock {
             last_right_clicked_command: None,
             is_usage_footer_expanded: false,
             is_turn_panel_expanded: false,
+            turn_panel_view: None,
             agent_view_controller,
             ambient_agent_view_model,
             aws_bedrock_credentials_error_view: None,
@@ -1587,6 +1600,7 @@ impl AIBlock {
             AIBlockOutputStatus::Failed { error, .. } => {
                 me.maybe_create_aws_bedrock_credentials_error_view(&error, ctx);
                 me.maybe_create_gemini_enterprise_credentials_error_view(&error, ctx);
+                me.maybe_create_chatgpt_subscription_action_handles(&error);
                 me.finish(FinishReason::Error, ctx);
             }
             AIBlockOutputStatus::Cancelled { .. } => {
@@ -1983,6 +1997,7 @@ impl AIBlock {
                 );
                 self.maybe_create_aws_bedrock_credentials_error_view(&error, ctx);
                 self.maybe_create_gemini_enterprise_credentials_error_view(&error, ctx);
+                self.maybe_create_chatgpt_subscription_action_handles(&error);
                 self.notify_run_agents_card_views(ctx);
                 // There are no actions to be taken in this block, it is finished.
                 self.finish(FinishReason::Error, ctx);
@@ -2702,16 +2717,14 @@ impl AIBlock {
                             base_branch,
                         },
                     ..
-                } => {
-                    if self.model.is_restored() && FeatureFlag::PRCommentsV2.is_enabled() {
-                        self.handle_insert_code_review_comments(
-                            id.clone(),
-                            repo_path,
-                            comments,
-                            base_branch.as_deref(),
-                            ctx,
-                        );
-                    }
+                } if self.model.is_restored() && FeatureFlag::PRCommentsV2.is_enabled() => {
+                    self.handle_insert_code_review_comments(
+                        id.clone(),
+                        repo_path,
+                        comments,
+                        base_branch.as_deref(),
+                        ctx,
+                    );
                 }
                 _ => (),
             }
@@ -3445,7 +3458,7 @@ impl AIBlock {
     pub fn set_restored_file_edits(
         &mut self,
         action_id: &AIAgentActionId,
-        file_edits: Vec<crate::ai::agent::FileEdit>,
+        file_edits: Vec<FileEdit>,
         ctx: &mut ViewContext<Self>,
     ) {
         let current_working_directory = self
@@ -4224,6 +4237,19 @@ impl AIBlock {
         self.gemini_enterprise_credentials_error_view = Some(view);
         ctx.notify();
     }
+
+    fn maybe_create_chatgpt_subscription_action_handles(&mut self, error: &RenderableAIError) {
+        let RenderableAIError::ChatGPTSubscriptionError { actions, .. } = error else {
+            return;
+        };
+        if self.state_handles.chatgpt_subscription_action_handles.len() != actions.len() {
+            self.state_handles.chatgpt_subscription_action_handles = actions
+                .iter()
+                .map(|_| MouseStateHandle::default())
+                .collect();
+        }
+    }
+
     pub fn accept_pending_unit_test_suggestion(
         &mut self,
         interaction_source: InteractionSource,
@@ -6091,6 +6117,15 @@ fn set_imported_comment_button_disabled(
 }
 
 impl AIBlock {
+    pub(crate) fn set_turn_panel_view(
+        &mut self,
+        view: Option<ViewHandle<RequestMetadataTurnView>>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.turn_panel_view = view;
+        ctx.notify();
+    }
+
     /// Notifies the terminal view of the turn panel's current expansion state, using this
     /// block's own conversation/exchange ids.
     fn emit_turn_panel_toggled(&self, ctx: &mut ViewContext<Self>) {
@@ -6265,6 +6300,10 @@ pub enum AIBlockEvent {
     ResumeConversation {
         conversation_id: AIConversationId,
     },
+    /// Emitted when the user chooses Warp-funded inference after a ChatGPT subscription error.
+    ContinueWithWarpCredits {
+        conversation_id: AIConversationId,
+    },
     InsertForkSlashCommand,
     ToggleCodeReviewPane {
         entrypoint: CodeReviewPaneEntrypoint,
@@ -6319,6 +6358,10 @@ pub enum AIBlockAction {
 
     /// Resume the stopped conversation
     ResumeConversation,
+
+    /// Switch the conversation to Warp-funded inference after a ChatGPT subscription error, then
+    /// resume it.
+    ContinueWithWarpCredits,
 
     /// Fork the conversation
     ForkConversation,
@@ -6416,6 +6459,7 @@ pub enum AIBlockAction {
     DisableRuleSuggestions,
     /// Copy the debug ID to clipboard
     CopyDebugId(String),
+    CopyText(String),
     /// Open Warp feedback documentation
     OpenFeedbackDocs,
     /// Toggle the usage summary footer expansion state
@@ -6537,6 +6581,11 @@ impl TypedActionView for AIBlock {
                     conversation_id: self.client_ids.conversation_id,
                 });
             }
+            AIBlockAction::ContinueWithWarpCredits => {
+                ctx.emit(AIBlockEvent::ContinueWithWarpCredits {
+                    conversation_id: self.client_ids.conversation_id,
+                });
+            }
             AIBlockAction::ForkConversation => {
                 // Fully reset the fork button's interaction state before navigation.
                 // This avoids an immediate re-hover (and stuck tooltip) from synthetic mouse events
@@ -6584,7 +6633,7 @@ impl TypedActionView for AIBlock {
                 // not tied to the point-based model selection used for regular blocks).
                 ctx.emit(AIBlockEvent::SelectionChanged);
             }
-            AIBlockAction::CopyAIBlockCodeSnippet(text) => {
+            AIBlockAction::CopyAIBlockCodeSnippet(text) | AIBlockAction::CopyText(text) => {
                 ctx.clipboard()
                     .write(ClipboardContent::plain_text(text.clone()));
                 let window_id = ctx.window_id();
@@ -7164,9 +7213,10 @@ impl TypedActionView for AIBlock {
                     else {
                         continue;
                     };
-                    let AIAgentActionResultType::UseComputer(
-                        crate::ai::agent::UseComputerResult::Success { screenshot, .. },
-                    ) = &result.result
+                    let AIAgentActionResultType::UseComputer(UseComputerResult::Success {
+                        screenshot,
+                        ..
+                    }) = &result.result
                     else {
                         continue;
                     };

@@ -14,14 +14,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use chrono::Duration;
 use parking_lot::FairMutex;
-use settings::Setting as _;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::r#async::executor::Background;
 use warpui::{App, AppContext, EntityId, ModelHandle, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIContextModel;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::conversation_selection::{
@@ -32,7 +32,6 @@ use crate::ai::blocklist::input_mode_policy::{InputModePolicy, PolicyConfigUpdat
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::TerminalModel;
 use crate::terminal::model::test_utils::block_size;
 use crate::test_util::settings::initialize_history_persistence_for_tests;

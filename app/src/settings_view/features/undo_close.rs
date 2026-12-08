@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use settings::{Setting, ToggleableSetting};
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle, ParentElement, Text,
@@ -13,7 +14,6 @@ use warpui::{
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{self, EditorView, SingleLineEditorOptions, TextOptions};
 use crate::settings_view::features_page::render_group;
 use crate::settings_view::settings_page::{LocalOnlyIconState, ToggleState, render_body_item};
@@ -117,7 +117,7 @@ impl UndoCloseView {
         let border_color = if self.is_grace_period_valid {
             None
         } else {
-            Some(crate::themes::theme::Fill::error().into())
+            Some(warp_core::ui::theme::Fill::error().into())
         };
 
         let editor_style = UiComponentStyles {

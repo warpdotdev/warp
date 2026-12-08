@@ -52,6 +52,7 @@ Run the full presubmit only when the user, task, or approved spec explicitly req
 ### Platform Setup
 - `./script/bootstrap` - Platform-specific setup plus common agent skill installation from `skills-lock.json`; prompts for project/global when an install or update is needed unless a target flag or environment override is provided.
 - `./script/bootstrap --skip-common-skills` - Platform setup without installing or updating common agent skills.
+- `WARP_SKIP_COMMON_SKILLS_INSTALL=1 ./script/run` (or `./script/bootstrap`) - Skip the common-skills install/update check, including its interactive upstream-lock-update prompt, without passing a flag on every invocation.
 - `./script/bootstrap --install-common-skills` - Explicitly install common agent skills from `skills-lock.json`; this is the default behavior.
 - `./script/bootstrap --install-common-skills-in-repo` - Platform setup plus common agent skill installation in this checkout's `.agents/skills`.
 - `./script/bootstrap --install-common-skills-globally` - Platform setup plus common agent skill installation in `~/.agents/skills`.
@@ -183,11 +184,11 @@ for itself.
 - Use `cargo nextest` for parallel test execution
 - Integration tests use the custom framework in `crates/integration/` — this is **GUI-only**. TUI elements/screens are covered by render-to-lines unit tests instead (see the `tui-testing` skill).
 - Follow the Implementation Validation Order above; do not add a full presubmit run after targeted tests unless it was explicitly required.
-- Unit tests should be placed in separate files using the naming convention `${filename}_tests.rs` or `mod_test.rs`
+- Unit tests should be placed in separate files using the naming convention `${filename}_tests.rs` or `mod_tests.rs`
 - Test files should be included at the end of their corresponding module with:
   ```rust
   #[cfg(test)]
-  #[path = "filename_tests.rs"]  // or "mod_test.rs"
+  #[path = "filename_tests.rs"]  // or "mod_tests.rs"
   mod tests;
   ```
 

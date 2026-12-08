@@ -1,5 +1,6 @@
+use warp_features::FeatureFlag;
+
 use super::slash_command_is_submitted_as_prompt;
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::{
     Availability, SlashCommandKind, commands,
 };
@@ -179,15 +180,17 @@ fn natural_language_detection_command_is_supported_in_tui() {
 mod windows {
     use std::sync::Arc;
 
+    use warp_terminal::shell::{ShellLaunchData, ShellType};
+
     use super::super::*;
-    use crate::terminal::ShellLaunchData;
     use crate::terminal::model::session::SessionInfo;
     use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-    use crate::terminal::shell::ShellType;
 
     fn wsl_session() -> Session {
         Session::new(
-            SessionInfo::new_for_test().with_shell_type(ShellType::Bash),
+            SessionInfo::new_for_test()
+                .with_shell_type(ShellType::Bash)
+                .with_home_dir("/home/ubuntu".to_owned()),
             Arc::new(TestCommandExecutor::default()),
         )
         .with_shell_launch_data(ShellLaunchData::WSL {
@@ -221,6 +224,15 @@ mod windows {
                 "/home/ubuntu",
                 "subdir/test.txt:4:2",
                 r"\\WSL$\Ubuntu\home\ubuntu\subdir\test.txt",
+                Some(LineAndColumnArg {
+                    line_num: 4,
+                    column_num: Some(2),
+                }),
+            ),
+            (
+                "/tmp",
+                "~/subdir/file\\ name.txt:4:2",
+                r"\\WSL$\Ubuntu\home\ubuntu\subdir\file name.txt",
                 Some(LineAndColumnArg {
                     line_num: 4,
                     column_num: Some(2),

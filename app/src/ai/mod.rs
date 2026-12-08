@@ -20,6 +20,7 @@ pub mod aws_credentials;
 pub(crate) mod bedrock_credentials;
 pub(crate) mod block_context;
 pub(crate) mod blocklist;
+pub mod chatgpt_subscription;
 #[cfg(any(feature = "local_fs", not(target_family = "wasm")))]
 pub(crate) mod codebase_auto_indexing;
 pub mod control_code_parser;
@@ -76,8 +77,6 @@ pub(crate) mod generate_code_review_content;
 pub(crate) mod loading;
 pub mod mcp;
 pub mod outline;
-
-pub(crate) use ai::paths;
 
 pub fn init(app: &mut AppContext) {
     blocklist::keyboard_navigable_buttons::init(app);

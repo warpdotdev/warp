@@ -43,6 +43,7 @@ pub fn main() -> Result<()> {
                 // Use an IP in the IANA testing range, with the TCP discard port, to
                 // black-hole server traffic.
                 server_root_url: "http://192.0.2.0:9".into(),
+                prewarmed_sandbox_control_url: None,
                 rtc_server_url: "ws://192.0.2.0:9/graphql/v2".into(),
                 session_sharing_server_url: None,
             },
@@ -140,6 +141,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_bootstrap_with_no_script_execution_block);
     register_test!(test_instant_prompt_bootstrap);
     register_test!(test_rc_files_only_sourced_once_during_bootstrapping);
+    register_test!(test_cloud_agent_fallback_commands_survive_profile_path_reset);
     register_test!(test_unescaped_prompt_bootstraps);
     register_test!(test_detect_powerlevel10k);
     register_test!(test_open_and_close_resource_center);
@@ -152,6 +154,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_block_based_snackbar_appears_for_running_command_waterfall_mode);
     register_test!(test_block_based_snackbar_not_visible_pager_command_waterfall_mode);
     register_test!(test_shell_reinitializing);
+    register_test!(test_cloud_agent_shell_respawn);
     register_test!(test_exit_multiple_tabs);
     register_test!(test_open_context_menu_and_execute_command);
     register_test!(test_open_and_close_context_menu_with_keybinding);
@@ -217,6 +220,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_builtin_completions);
     register_test!(test_keyword_completions);
     register_test!(test_native_shell_completions_menu);
+    register_test!(test_zsh_native_completions_without_compinit_use_filepaths);
     register_test!(test_command_runs_cleanly_after_native_shell_completion);
     register_test!(test_native_shell_completions_used_when_no_bundled_spec);
     register_test!(test_native_shell_completions_skipped_when_a_bundled_spec_answers);

@@ -1,11 +1,16 @@
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Duration;
 
 use anyhow::{Context, Result};
+use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
+use cloud_objects::ids::ServerId;
 use futures::channel::oneshot::{self, Receiver};
 use futures::stream::AbortHandle;
 use warp_errors::{report_error, report_if_error};
-use warpui::r#async::Timer;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warpui::r#async::{Spawnable, Timer};
 use warpui::{
     Entity, ModelContext, ModelHandle, RequestState, SingletonEntity, duration_with_jitter,
 };
@@ -16,15 +21,12 @@ use super::user_workspaces::{
 };
 use super::workspace::WorkspaceUid;
 use crate::ai::request_usage_model::AIRequestUsageModel;
-use crate::auth::AuthStateProvider;
-use crate::cloud_object::CloudObjectEventEntrypoint;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::persistence::ModelEvent;
 use crate::pricing::PricingInfoModel;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::retry_strategies::{
-    OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY,
+    OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY, with_retry,
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::TeamClient;
@@ -34,6 +36,13 @@ pub enum TeamUpdateManagerEvent {
     LeaveError,
     RenameTeamSuccess,
     RenameTeamError,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum WorkspaceMetadataRetryPolicy {
+    OutOfBand,
+    #[cfg(not(target_family = "wasm"))]
+    TimeBudget(Duration),
 }
 
 /// TeamUpdateManager is a singleton model responsible for communicating with the server and local
@@ -125,7 +134,7 @@ impl TeamUpdateManager {
                     joinable_teams: vec![],
                     experiments: None,
                     ai_credit_availability: None,
-                    user_purchase_policy: None,
+                    user_tier: Default::default(),
                 },
                 pricing_info: None,
             })
@@ -162,26 +171,87 @@ impl TeamUpdateManager {
             return rx;
         }
 
-        let team_client = self.team_client.clone();
         let (tx, rx) = oneshot::channel::<Result<()>>();
-        let mut tx = Some(tx);
-        ctx.spawn_with_retry_on_error(
-            move || {
-                let team_client = team_client.clone();
-                async move { team_client.workspaces_metadata().await }
-            },
-            OUT_OF_BAND_REQUEST_RETRY_STRATEGY,
-            move |update_manager, request_state, ctx| {
-                let result =
-                    update_manager.handle_workspace_metadata_with_request_state(request_state, ctx);
-                if let Some(result) = result
-                    && let Some(sender) = tx.take()
-                {
-                    let _ = sender.send(result);
-                }
-            },
-        );
+        let refresh = self
+            .refresh_workspace_metadata_with_retry(WorkspaceMetadataRetryPolicy::OutOfBand, ctx);
+        ctx.spawn(refresh, move |_, result, _| {
+            let _ = tx.send(result);
+        });
         rx
+    }
+
+    pub(crate) fn refresh_workspace_metadata_with_retry(
+        &mut self,
+        retry_policy: WorkspaceMetadataRetryPolicy,
+        ctx: &mut ModelContext<Self>,
+    ) -> impl Spawnable<Output = Result<()>> + use<> {
+        let team_client = AuthStateProvider::as_ref(ctx)
+            .get()
+            .is_logged_in()
+            .then(|| self.team_client.clone());
+        let foreground = ctx.spawner();
+
+        async move {
+            let Some(team_client) = team_client else {
+                return Ok(());
+            };
+            let mut retry_option = OUT_OF_BAND_REQUEST_RETRY_STRATEGY;
+            let refresh = with_retry(
+                "Workspace metadata",
+                || team_client.workspaces_metadata(),
+                // The workload token may be rejected until the execution claim is committed.
+                |_| true,
+                |delay| async move {
+                    match retry_policy {
+                        WorkspaceMetadataRetryPolicy::OutOfBand => {
+                            Timer::after(delay).await;
+                        }
+                        #[cfg(not(target_family = "wasm"))]
+                        WorkspaceMetadataRetryPolicy::TimeBudget(_) => {
+                            tokio::time::sleep(delay).await
+                        }
+                    }
+                },
+                |_| match retry_policy {
+                    WorkspaceMetadataRetryPolicy::OutOfBand => {
+                        if retry_option.remaining_retries() == 0 {
+                            return None;
+                        }
+                        let delay = retry_option.duration();
+                        retry_option.advance();
+                        Some(delay)
+                    }
+                    #[cfg(not(target_family = "wasm"))]
+                    WorkspaceMetadataRetryPolicy::TimeBudget(_) => {
+                        Some(duration_with_jitter(Duration::from_secs(1), 0.5))
+                    }
+                },
+            );
+            let response = match retry_policy {
+                WorkspaceMetadataRetryPolicy::OutOfBand => refresh.await,
+                #[cfg(not(target_family = "wasm"))]
+                WorkspaceMetadataRetryPolicy::TimeBudget(timeout) => {
+                    tokio::time::timeout(timeout, refresh)
+                        .await
+                        .map_err(|_| anyhow::anyhow!("Timed out refreshing team metadata"))?
+                }
+            };
+
+            foreground
+                .spawn(move |manager, ctx| {
+                    manager
+                        .handle_workspace_metadata_with_request_state(
+                            match response {
+                                Ok(response) => RequestState::RequestSucceeded(response),
+                                Err(error) => RequestState::RequestFailed(error),
+                            },
+                            ctx,
+                        )
+                        .expect("Metadata refresh has a terminal result")
+                })
+                .await
+                .context("Team metadata refresh was canceled")?
+        }
     }
 
     fn abort_existing_poll(&mut self) {
@@ -360,10 +430,10 @@ impl TeamUpdateManager {
 
                 let workspaces = response.metadata.workspaces;
                 let joinable_teams = response.metadata.joinable_teams;
-                let user_purchase_policy = response.metadata.user_purchase_policy;
+                let user_tier = response.metadata.user_tier;
 
                 UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-                    user_workspaces.set_user_purchase_policy(user_purchase_policy);
+                    user_workspaces.set_user_tier(user_tier);
                     user_workspaces.update_workspaces(workspaces.clone(), ctx);
                     user_workspaces.update_joinable_teams(joinable_teams, ctx);
                 });
@@ -484,7 +554,7 @@ impl TeamUpdateManager {
                 let workspaces = user_workspaces_access.workspaces;
                 let joinable_teams = user_workspaces_access.joinable_teams;
                 let experiments = user_workspaces_access.experiments;
-                let user_purchase_policy = user_workspaces_access.user_purchase_policy;
+                let user_tier = user_workspaces_access.user_tier;
 
                 if let Some(availability) = user_workspaces_access.ai_credit_availability {
                     AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
@@ -493,7 +563,7 @@ impl TeamUpdateManager {
                 }
 
                 UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-                    user_workspaces.set_user_purchase_policy(user_purchase_policy);
+                    user_workspaces.set_user_tier(user_tier);
                     user_workspaces.update_workspaces(workspaces.clone(), ctx);
                     user_workspaces.update_joinable_teams(joinable_teams.clone(), ctx);
                 });

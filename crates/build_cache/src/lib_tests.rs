@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::future::Future;
@@ -14,10 +14,10 @@ use instant::Instant;
 use warp_errors::ErrorExt as _;
 
 use super::{
-    CacheConfiguration, CacheScope, CacheSetupError, CacheSetupPlan, CandidateKey,
-    DetectedCacheModes, RepoCacheKey, RepoIdentity, RepositoryCacheSource, aggregate_mode_stats,
-    construct_plan, create_retained_scratch_directory, is_valid_env_name, produce_candidates,
-    run_command_with_timeout, setup_cache,
+    CacheConfiguration, CacheScope, CacheSetupError, CacheSetupPlan, CacheSetupReport,
+    CandidateKey, DetectedCacheModes, RepoCacheKey, RepoIdentity, RepositoryCacheSource,
+    aggregate_mode_stats, construct_plan, create_retained_scratch_directory, is_valid_env_name,
+    produce_candidates, repository_mount_paths, run_command_with_timeout, setup_cache,
 };
 #[cfg(unix)]
 use super::{create_cache_dir_all, current_owner};
@@ -47,7 +47,56 @@ fn detection(source: RepositoryCacheSource, modes: &[&str]) -> DetectedCacheMode
         relative_cache_dir: Path::new("repos").join(key.as_str()),
         source,
         modes: modes.iter().map(ToString::to_string).collect(),
+        repository_mount_paths: None,
     }
+}
+
+fn child_detection(
+    root: &RepositoryCacheSource,
+    relative_path: &str,
+    modes: &[&str],
+    repository_mount_paths: &[&str],
+) -> DetectedCacheModes {
+    let mut source = root.clone();
+    source.cwd = root.cwd.join(relative_path);
+    fs::create_dir_all(&source.cwd).unwrap();
+    let mut detection =
+        with_repository_mount_paths(detection(source, modes), repository_mount_paths);
+    detection.order.normalized_relative_path = Some(PathBuf::from(relative_path));
+    detection.relative_cache_dir = detection
+        .relative_cache_dir
+        .join("nested")
+        .join(relative_path.replace('/', "-"));
+    detection
+}
+
+fn with_repository_mount_paths(
+    mut detection: DetectedCacheModes,
+    paths: &[&str],
+) -> DetectedCacheModes {
+    detection.repository_mount_paths = Some(paths.iter().map(PathBuf::from).collect());
+    detection
+}
+
+fn mount_at(mount_path: impl Into<PathBuf>) -> Mount {
+    Mount {
+        mode: "rust".to_owned(),
+        cache_path: PathBuf::new(),
+        mount_path: mount_path.into(),
+        cache_hit: false,
+    }
+}
+
+fn response_with_mounts(modes: &[&str], mount_paths: &[&Path]) -> Vec<u8> {
+    let mounts = mount_paths
+        .iter()
+        .map(|path| serde_json::json!({"mode": modes[0], "mount_path": path, "cache_hit": false}))
+        .collect::<Vec<_>>();
+    serde_json::to_vec(&serde_json::json!({
+        "input": {"modes": modes},
+        "output": {"mounts": mounts},
+    }))
+    .unwrap()
 }
 
 fn response(modes: &[&str], envs: &[(&str, &str)], mounts: &[(&str, bool)]) -> Vec<u8> {
@@ -87,8 +136,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 #[test]
 fn permission_denied_cache_directory_uses_noninteractive_sudo_mkdir_and_chown() {
     use std::os::unix::fs::PermissionsExt as _;
-
-    if !super::has_command("sudo") {
+    if nix::unistd::geteuid().is_root() {
         return;
     }
 
@@ -97,25 +145,35 @@ fn permission_denied_cache_directory_uses_noninteractive_sudo_mkdir_and_chown() 
     fs::create_dir(&locked).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
     let target = locked.join("child").join("grandchild");
-    let commands = Arc::new(Mutex::new(Vec::new()));
-    let result = block_on(create_cache_dir_all(&target, &{
-        let commands = Arc::clone(&commands);
-        move |command| {
-            commands.lock().unwrap().push(command_args(&command));
-            futures::future::ready(Ok(Vec::new()))
+    let commands = Mutex::new(Vec::new());
+    let result = block_on(create_cache_dir_all(&target, &|command| {
+        let args = command_args(&command);
+        let directory = Path::new(args.last().unwrap());
+        if args[1] == "mkdir" {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::create_dir_all(directory).unwrap();
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+            for created in directory.ancestors().take_while(|path| *path != locked) {
+                fs::set_permissions(created, fs::Permissions::from_mode(0o500)).unwrap();
+            }
+        } else {
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).unwrap();
         }
+        commands.lock().unwrap().push(args);
+        futures::future::ready(Ok(Vec::new()))
     }));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(result, Ok(()));
     let commands = commands.lock().unwrap();
-    assert_eq!(commands.len(), 2);
+    assert_eq!(commands.len(), 3);
     assert_eq!(
         commands[0],
         [
             OsString::from("-n"),
             OsString::from("mkdir"),
             OsString::from("-p"),
+            OsString::from("--"),
             target.clone().into_os_string()
         ]
     );
@@ -124,10 +182,99 @@ fn permission_denied_cache_directory_uses_noninteractive_sudo_mkdir_and_chown() 
         [
             OsString::from("-n"),
             OsString::from("chown"),
+            OsString::from("-h"),
+            OsString::from("--"),
             OsString::from(current_owner()),
-            target.into_os_string()
+            locked.join("child").into_os_string()
         ]
     );
+    assert_eq!(commands[2].last(), Some(&target.clone().into_os_string()));
+    fs::create_dir(target.join("home")).unwrap();
+    fs::create_dir(locked.join("child/sibling")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn existing_cache_directory_repairs_ownership_and_rechecks_access() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::tempdir().unwrap();
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let commands = Mutex::new(Vec::new());
+    let result = block_on(create_cache_dir_all(temp.path(), &|command| {
+        assert_eq!(command.get_program(), "sudo");
+        let args = command_args(&command);
+        assert_eq!(
+            args,
+            [
+                OsString::from("-n"),
+                OsString::from("chown"),
+                OsString::from("-h"),
+                OsString::from("--"),
+                OsString::from(current_owner()),
+                temp.path().as_os_str().to_owned(),
+            ]
+        );
+        commands.lock().unwrap().push(args);
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        futures::future::ready(Ok(Vec::new()))
+    }));
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        commands.lock().unwrap().len(),
+        usize::from(!nix::unistd::geteuid().is_root())
+    );
+    fs::create_dir(temp.path().join("home")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unsuccessful_ownership_repair_degrades_without_claiming_writability() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    for result in [
+        Err(CacheSetupError::SpawnFailed),
+        Err(CacheSetupError::NonzeroExit {
+            exit_code: Some(1),
+            stdout: String::new(),
+            stderr: "sudo denied".to_owned(),
+        }),
+        Ok(Vec::new()),
+    ] {
+        assert_eq!(
+            block_on(create_cache_dir_all(temp.path(), &|_| {
+                futures::future::ready(result.clone())
+            })),
+            Err(CacheSetupError::RootCreationFailed)
+        );
+    }
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_sudo_creation_degrades_without_attempting_chown() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let target = temp.path().join("child");
+    let result = block_on(create_cache_dir_all(&target, &|command| {
+        assert_eq!(command_args(&command)[1], "mkdir");
+        futures::future::ready(Err(CacheSetupError::SpawnFailed))
+    }));
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(result, Err(CacheSetupError::RootCreationFailed));
+    assert!(!target.exists());
 }
 
 fn is_detect(command: &Command) -> bool {
@@ -140,6 +287,21 @@ fn is_global(command: &Command) -> bool {
     command_args(command)
         .iter()
         .any(|arg| Path::new(arg).ends_with("shared"))
+}
+
+fn is_mode_query(command: &Command) -> bool {
+    command_args(command)
+        .get(1)
+        .is_some_and(|arg| arg == "modes")
+}
+
+fn modes_response(modes: &[&str]) -> Vec<u8> {
+    let mut detections = modes
+        .iter()
+        .map(|mode| (mode.to_string(), serde_json::json!({"detected": true})))
+        .collect::<serde_json::Map<_, _>>();
+    detections.insert("maven".to_owned(), serde_json::json!({"detected": false}));
+    serde_json::to_vec(&serde_json::json!({ "modes": detections })).unwrap()
 }
 
 #[test]
@@ -395,6 +557,7 @@ fn repo_failure_continues_and_global_still_executes() {
                 if *calls == 1 {
                     futures::future::ready(Err(CacheSetupError::NonzeroExit {
                         exit_code: Some(1),
+                        stdout: String::new(),
                         stderr: "repository mount failed".to_owned(),
                     }))
                 } else {
@@ -493,6 +656,10 @@ fn nested_roots_share_one_bounded_detection_pool_and_mount_serially() {
                     .copied()
                     .unwrap_or_default();
                 async move {
+                    // `cargo` is not a mode spacectl knows, so sub-projects still get dry runs.
+                    if is_mode_query(&command) {
+                        return Ok(modes_response(&["cargo"]));
+                    }
                     if is_detect(&command) {
                         detect_count.fetch_add(1, Ordering::SeqCst);
                         let active = active_detects.fetch_add(1, Ordering::SeqCst) + 1;
@@ -587,6 +754,604 @@ fn plan_accepts_repeated_repo_keys_with_distinct_roots_and_cache_paths() {
 }
 
 #[test]
+fn plan_keeps_roots_and_children_with_unclaimed_destinations() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = source(temp.path(), "github.com", "warp", "workspace");
+    let global_only = source(temp.path(), "github.com", "warp", "global-only");
+    let unknown = source(temp.path(), "github.com", "warp", "unknown");
+    let plan = construct_plan(
+        temp.path().join("cache"),
+        vec![
+            child_detection(&workspace, "crates/member", &["npm", "rust"], &["target"]),
+            with_repository_mount_paths(detection(workspace.clone(), &["rust"]), &["target"]),
+            child_detection(
+                &workspace,
+                "ruby",
+                &["ruby"],
+                &["ruby/vendor/bundle", "target"],
+            ),
+            with_repository_mount_paths(detection(global_only.clone(), &["go"]), &[]),
+            detection(unknown.clone(), &["go"]),
+        ],
+        Vec::new(),
+    )
+    .unwrap()
+    .unwrap();
+
+    let (global, repositories) = plan.configurations.split_last().unwrap();
+    assert_eq!(global.modes, ["go", "npm", "ruby", "rust"]);
+    let workspace_cwds = repositories
+        .iter()
+        .map(|configuration| configuration.cwd.clone())
+        .filter(|cwd| cwd.starts_with(&workspace.cwd))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        workspace_cwds,
+        [workspace.cwd.clone(), workspace.cwd.join("ruby")]
+    );
+    assert_eq!(
+        repositories
+            .iter()
+            .map(|configuration| configuration.cwd.clone())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            workspace.cwd.clone(),
+            workspace.cwd.join("ruby"),
+            global_only.cwd,
+            unknown.cwd
+        ])
+    );
+}
+
+#[derive(Default)]
+struct ToolCalls {
+    dry_runs: AtomicUsize,
+    mode_queries: AtomicUsize,
+    metadata_queries: AtomicUsize,
+    mount_cwds: Mutex<Vec<PathBuf>>,
+}
+
+struct WorkspaceLayout {
+    _temp: tempfile::TempDir,
+    cache_root: PathBuf,
+    repositories: Vec<RepositoryCacheSource>,
+    workspace_root: PathBuf,
+    tools_root: PathBuf,
+}
+
+/// A Cargo workspace with two members, a crate excluded from the workspace, and an npm project,
+/// plus a Go repository with a nested Go module.
+fn workspace_layout() -> WorkspaceLayout {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = source(temp.path(), "github.com", "warp", "workspace");
+    let tools = source(temp.path(), "github.com", "warp", "tools");
+    for (repository, directory, marker) in [
+        (&workspace, "", "Cargo.toml"),
+        (&workspace, "crates/a", "Cargo.toml"),
+        (&workspace, "crates/b", "Cargo.toml"),
+        (&workspace, "fuzz", "Cargo.toml"),
+        (&workspace, "web", "package-lock.json"),
+        (&tools, "", "go.mod"),
+        (&tools, "sub", "go.mod"),
+    ] {
+        let directory = repository.cwd.join(directory);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(marker), "").unwrap();
+    }
+    WorkspaceLayout {
+        cache_root: temp.path().join("cache"),
+        workspace_root: workspace.cwd.clone(),
+        tools_root: tools.cwd.clone(),
+        repositories: vec![workspace, tools],
+        _temp: temp,
+    }
+}
+
+/// Imitates spacectl and cargo for [`workspace_layout`]. Workspace members report the
+/// workspace's shared target directory, like `cargo metadata` does.
+fn run_layout_tools(
+    layout: &WorkspaceLayout,
+    modes_supported: bool,
+    calls: &ToolCalls,
+    command: Command,
+) -> Result<Vec<u8>, CacheSetupError> {
+    let cwd = command.get_current_dir().unwrap().to_path_buf();
+    let members = ["crates/a", "crates/b"].map(|member| layout.workspace_root.join(member));
+    if command.get_program() == "cargo" {
+        calls.metadata_queries.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(cwd, layout.workspace_root);
+        let packages = std::iter::once(&layout.workspace_root)
+            .chain(&members)
+            .map(|directory| serde_json::json!({"manifest_path": directory.join("Cargo.toml")}))
+            .collect::<Vec<_>>();
+        return Ok(serde_json::to_vec(&serde_json::json!({ "packages": packages })).unwrap());
+    }
+
+    let mut modes = vec!["apt"];
+    let mut mounts = vec![PathBuf::from("/var/cache/apt/archives")];
+    if cwd.join("Cargo.toml").exists() {
+        modes.push("rust");
+        mounts.push(PathBuf::from("/home/agent/.cargo/registry"));
+        mounts.push(if members.contains(&cwd) {
+            layout.workspace_root.join("target")
+        } else {
+            PathBuf::from("./target")
+        });
+    }
+    if cwd.join("go.mod").exists() {
+        modes.push("go");
+        mounts.push(PathBuf::from("/home/agent/go/pkg/mod"));
+    }
+    if cwd.join("package-lock.json").exists() {
+        modes.push("npm");
+        mounts.push(PathBuf::from("/home/agent/.npm"));
+    }
+
+    if is_mode_query(&command) {
+        calls.mode_queries.fetch_add(1, Ordering::SeqCst);
+        return if modes_supported {
+            Ok(modes_response(&modes))
+        } else {
+            Err(CacheSetupError::NonzeroExit {
+                exit_code: Some(1),
+                stdout: String::new(),
+                stderr: "unknown command \"modes\"".to_owned(),
+            })
+        };
+    }
+    if is_detect(&command) {
+        calls.dry_runs.fetch_add(1, Ordering::SeqCst);
+        let mounts = mounts.iter().map(PathBuf::as_path).collect::<Vec<_>>();
+        return Ok(response_with_mounts(&modes, &mounts));
+    }
+    calls.mount_cwds.lock().unwrap().push(cwd);
+    Ok(response(&modes, &[], &[]))
+}
+
+fn plan_layout(layout: &WorkspaceLayout, modes_supported: bool) -> (CacheSetupReport, ToolCalls) {
+    let calls = ToolCalls::default();
+    let report = block_on(setup_cache(
+        layout.cache_root.clone(),
+        layout.repositories.clone(),
+        Vec::new(),
+        |command| {
+            futures::future::ready(run_layout_tools(layout, modes_supported, &calls, command))
+        },
+    ));
+    (report, calls)
+}
+
+/// Working directory, cache directory, and modes of a repository configuration.
+type RepositorySummary = (PathBuf, PathBuf, Vec<String>);
+
+/// Repository configurations followed by the global modes. The global working directory is a
+/// fresh scratch directory on every run.
+fn plan_summary(report: &CacheSetupReport) -> (Vec<RepositorySummary>, Vec<String>) {
+    let (global, repositories) = report
+        .plan
+        .as_ref()
+        .unwrap()
+        .configurations
+        .split_last()
+        .unwrap();
+    (
+        repositories
+            .iter()
+            .map(|configuration| {
+                (
+                    configuration.cwd.clone(),
+                    configuration.relative_cache_dir.clone(),
+                    configuration.modes.clone(),
+                )
+            })
+            .collect(),
+        global.modes.clone(),
+    )
+}
+
+#[test]
+fn workspace_members_skip_real_mounts_while_distinct_destinations_are_kept() {
+    let layout = workspace_layout();
+    let (report, calls) = plan_layout(&layout, false);
+
+    assert_eq!(calls.dry_runs.load(Ordering::SeqCst), 7);
+    let (repositories, global_modes) = plan_summary(&report);
+    assert_eq!(global_modes, ["apt", "go", "npm", "rust"]);
+    assert_eq!(
+        repositories
+            .iter()
+            .map(|(cwd, _, _)| cwd.clone())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
+            layout.workspace_root.clone(),
+            layout.workspace_root.join("fuzz"),
+            layout.workspace_root.join("web"),
+        ])
+    );
+    let global_cwd = report
+        .plan
+        .unwrap()
+        .configurations
+        .last()
+        .unwrap()
+        .cwd
+        .clone();
+    let mount_cwds = calls.mount_cwds.lock().unwrap();
+    let (last, repositories) = mount_cwds.split_last().unwrap();
+    assert_eq!(last, &global_cwd);
+    assert_eq!(
+        repositories.iter().cloned().collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
+            layout.workspace_root.clone(),
+            layout.workspace_root.join("fuzz"),
+            layout.workspace_root.join("web"),
+        ])
+    );
+}
+
+#[test]
+fn mode_queries_reach_the_same_plan_with_fewer_dry_runs() {
+    let layout = workspace_layout();
+    let (dry_run_report, _) = plan_layout(&layout, false);
+    let (report, calls) = plan_layout(&layout, true);
+
+    assert_eq!(plan_summary(&report), plan_summary(&dry_run_report));
+    assert_eq!(calls.dry_runs.load(Ordering::SeqCst), 4);
+    assert_eq!(calls.mode_queries.load(Ordering::SeqCst), 5);
+    assert_eq!(calls.metadata_queries.load(Ordering::SeqCst), 1);
+    let mount_cwds = calls.mount_cwds.lock().unwrap();
+    assert_eq!(
+        mount_cwds[..mount_cwds.len() - 1]
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            layout.tools_root.clone(),
+            layout.workspace_root.clone(),
+            layout.workspace_root.join("fuzz"),
+            layout.workspace_root.join("web"),
+        ])
+    );
+    assert!(
+        report.degradations().next().is_none(),
+        "mode queries are not degradations"
+    );
+}
+
+#[test]
+fn child_cache_survives_when_concurrent_root_planning_fails() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = source(temp.path(), "github.com", "warp", "tools");
+    let root = repo.cwd.clone();
+    let child = root.join("sub");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join("go.mod"), "").unwrap();
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    let sender = Mutex::new(Some(sender));
+    let receiver = Mutex::new(Some(receiver));
+    let mount_cwds = Mutex::new(Vec::new());
+
+    let report = block_on(setup_cache(
+        temp.path().join("cache"),
+        vec![repo],
+        Vec::new(),
+        |command| {
+            let cwd = command.get_current_dir().unwrap().to_path_buf();
+            let mode_query = is_mode_query(&command);
+            let detect = is_detect(&command);
+            let root_wait =
+                (detect && cwd == root).then(|| receiver.lock().unwrap().take().unwrap());
+            let sender = &sender;
+            let mount_cwds = &mount_cwds;
+            async move {
+                if mode_query {
+                    sender.lock().unwrap().take().unwrap().send(()).unwrap();
+                    Ok(modes_response(&["go"]))
+                } else if let Some(wait) = root_wait {
+                    wait.await.unwrap();
+                    Err(CacheSetupError::Timeout)
+                } else if detect {
+                    Ok(response_with_mounts(
+                        &["go"],
+                        &[Path::new("/home/agent/go/pkg/mod")],
+                    ))
+                } else {
+                    mount_cwds.lock().unwrap().push(cwd);
+                    Ok(response(&["go"], &[], &[]))
+                }
+            }
+        },
+    ));
+
+    let plan = report.plan.as_ref().unwrap();
+    assert_eq!(
+        *mount_cwds.lock().unwrap(),
+        [child, plan.configurations.last().unwrap().cwd.clone()]
+    );
+    assert_eq!(report.degradations().count(), 1);
+}
+
+fn requested_modes(command: &Command) -> Vec<String> {
+    command_args(command)
+        .iter()
+        .find_map(|arg| arg.to_str()?.strip_prefix("--mode="))
+        .map(|modes| modes.split(',').map(ToOwned::to_owned).collect())
+        .unwrap_or_default()
+}
+
+fn spacectl_error(message: &str) -> CacheSetupError {
+    CacheSetupError::NonzeroExit {
+        exit_code: Some(1),
+        stdout: serde_json::json!({"error": true, "message": message}).to_string(),
+        stderr: String::new(),
+    }
+}
+
+/// Runs setup with only global modes. `mount` receives the modes of each real mount and returns
+/// an error message, or `None` to succeed. Successful mounts report one mount and `<MODE>_HOME` per
+/// mode, plus a `SHARED` variable naming the mode.
+fn mount_global_modes(
+    modes: &[&str],
+    mount: impl Fn(&[String]) -> Option<String>,
+) -> (CacheSetupReport, Vec<Vec<String>>) {
+    let temp = tempfile::tempdir().unwrap();
+    let cache_root = temp.path().join("cache");
+    let calls = Mutex::new(Vec::new());
+    let report = block_on(setup_cache(
+        cache_root.clone(),
+        Vec::new(),
+        modes.iter().map(ToString::to_string).collect(),
+        |command| {
+            let modes = requested_modes(&command);
+            calls.lock().unwrap().push(modes.clone());
+            let result = match mount(&modes) {
+                Some(message) => Err(spacectl_error(&message)),
+                None => Ok(serde_json::to_vec(&serde_json::json!({
+                    "input": {"modes": modes},
+                    "output": {
+                        "add_envs": modes
+                            .iter()
+                            .map(|mode| (format!("{}_HOME", mode.to_uppercase()), serde_json::json!("set")))
+                            .chain([("SHARED".to_owned(), serde_json::json!(modes.last().unwrap()))])
+                            .collect::<serde_json::Map<_, _>>(),
+                        "mounts": modes
+                            .iter()
+                            .map(|mode| serde_json::json!({
+                                "mode": mode,
+                                "cache_path": cache_root.join("shared").join(mode),
+                                "mount_path": format!("/home/agent/{mode}"),
+                                "cache_hit": false,
+                            }))
+                            .collect::<Vec<_>>(),
+                    },
+                }))
+                .unwrap()),
+            };
+            futures::future::ready(result)
+        },
+    ));
+    (report, calls.into_inner().unwrap())
+}
+
+fn mounted_modes(report: &CacheSetupReport) -> Vec<String> {
+    report
+        .mounted_paths
+        .iter()
+        .map(|mount| mount.mode.clone())
+        .collect()
+}
+
+fn degraded_modes(report: &CacheSetupReport) -> Vec<Vec<String>> {
+    report
+        .degradations()
+        .map(|invocation| {
+            assert!(matches!(invocation.scope, CacheScope::Global));
+            invocation.modes.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn global_mount_retries_without_mode_that_failed_planning() {
+    let (report, calls) = mount_global_modes(&["apt", "go", "golangci-lint", "npm"], |modes| {
+        if modes.iter().any(|mode| mode == "golangci-lint") {
+            Some("planning golangci-lint: golangci-lint cache status: exit status 3".to_owned())
+        } else if modes.iter().any(|mode| mode == "go") {
+            Some("planning go: go env: exit status 1".to_owned())
+        } else {
+            None
+        }
+    });
+
+    assert_eq!(
+        calls,
+        [
+            vec!["apt", "go", "golangci-lint", "npm"],
+            vec!["apt", "go", "npm"],
+            vec!["apt", "npm"],
+        ]
+    );
+    assert_eq!(degraded_modes(&report), [["golangci-lint"], ["go"]]);
+    assert_eq!(mounted_modes(&report), ["apt", "npm"]);
+    assert_eq!(
+        report.add_envs.keys().collect::<Vec<_>>(),
+        ["APT_HOME", "NPM_HOME", "SHARED"]
+    );
+}
+
+#[test]
+fn unattributed_global_failure_mounts_each_mode_separately() {
+    let (report, calls) = mount_global_modes(&["apt", "go", "npm"], |modes| match modes {
+        [mode] if mode == "go" => Some("mounting mode path \"/root/go\": busy".to_owned()),
+        [_] => None,
+        _ => Some("mounting mode path \"/root/go\": busy".to_owned()),
+    });
+
+    assert_eq!(
+        calls,
+        [
+            vec!["apt", "go", "npm"],
+            vec!["apt"],
+            vec!["go"],
+            vec!["npm"]
+        ]
+    );
+    assert_eq!(degraded_modes(&report), [["go"]]);
+    assert_eq!(mounted_modes(&report), ["apt", "npm"]);
+    let usage = report
+        .cache_usage(&report.plan.as_ref().unwrap().cache_root)
+        .unwrap();
+    assert_eq!(
+        usage
+            .iter()
+            .map(|usage| usage.path.clone())
+            .collect::<Vec<_>>(),
+        [PathBuf::from("shared/apt"), PathBuf::from("shared/npm")]
+    );
+}
+
+#[test]
+fn per_mode_global_environment_merges_in_canonical_mode_order() {
+    let (report, _) = mount_global_modes(&["npm", "apt", "go"], |modes| {
+        (modes.len() > 1).then(|| "unexpected failure".to_owned())
+    });
+
+    assert!(report.degradations().next().is_none());
+    assert_eq!(
+        report.add_envs,
+        BTreeMap::from(
+            [
+                ("APT_HOME", "set"),
+                ("GO_HOME", "set"),
+                ("NPM_HOME", "set"),
+                ("SHARED", "npm")
+            ]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        )
+    );
+}
+
+#[test]
+fn global_mount_reports_every_mode_when_all_fail() {
+    let (report, calls) = mount_global_modes(&["apt", "go"], |modes| {
+        Some(format!("planning {}: failed", modes[0]))
+    });
+    assert_eq!(calls, [vec!["apt", "go"], vec!["go"]]);
+    assert_eq!(degraded_modes(&report), [["apt"], ["go"]]);
+    assert!(report.mounted_paths.is_empty());
+    assert!(report.add_envs.is_empty());
+
+    let (report, calls) = mount_global_modes(&["apt", "go"], |_| Some("device busy".to_owned()));
+    assert_eq!(calls, [vec!["apt", "go"], vec!["apt"], vec!["go"]]);
+    assert_eq!(degraded_modes(&report), [["apt"], ["go"]]);
+    assert!(report.add_envs.is_empty());
+}
+
+#[test]
+fn external_target_directories_keep_roots_and_distinct_child_mounts() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = source(temp.path(), "github.com", "warp", "project");
+    let root = repo.cwd.clone();
+    let first_child = root.join("crates/a");
+    let second_child = root.join("crates/b");
+    fs::create_dir_all(&first_child).unwrap();
+    fs::create_dir_all(&second_child).unwrap();
+    fs::write(root.join("Cargo.toml"), "").unwrap();
+    fs::write(first_child.join("Cargo.toml"), "").unwrap();
+    fs::write(second_child.join("Cargo.toml"), "").unwrap();
+    let child_target = temp.path().join("child-target");
+    let mount_cwds = Mutex::new(Vec::new());
+
+    let report = block_on(setup_cache(
+        temp.path().join("cache"),
+        vec![repo],
+        Vec::new(),
+        |command| {
+            if is_mode_query(&command) {
+                return futures::future::ready(Err(CacheSetupError::SpawnFailed));
+            }
+            let cwd = command.get_current_dir().unwrap().to_path_buf();
+            let bytes = if !is_detect(&command) {
+                mount_cwds.lock().unwrap().push(cwd);
+                response(&["rust"], &[], &[])
+            } else if cwd == root {
+                response_with_mounts(&["rust"], &[Path::new("../root-target")])
+            } else {
+                response_with_mounts(&["rust"], &[&child_target])
+            };
+            futures::future::ready(Ok(bytes))
+        },
+    ));
+
+    let plan = report.plan.unwrap();
+    let global = plan.configurations.last().unwrap();
+    assert_eq!(
+        *mount_cwds.lock().unwrap(),
+        [root, first_child, global.cwd.clone()]
+    );
+}
+
+#[test]
+fn repository_mount_paths_include_external_destinations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("repo");
+    let child = root.join("sub");
+    let external_cache = temp.path().join("home/agent/.npm");
+    fs::create_dir_all(&child).unwrap();
+
+    let paths = repository_mount_paths(
+        &root,
+        &child,
+        &[
+            mount_at("./target"),
+            mount_at("../shared/out"),
+            mount_at(root.join("other")),
+            mount_at(&external_cache),
+            mount_at(temp.path().join("repo-sibling")),
+        ],
+    );
+
+    assert_eq!(
+        paths,
+        Some(BTreeSet::from([
+            PathBuf::from("sub/target"),
+            PathBuf::from("shared/out"),
+            PathBuf::from("other"),
+            external_cache,
+            temp.path().join("repo-sibling"),
+        ]))
+    );
+}
+
+#[test]
+fn repository_mount_paths_are_unknown_without_complete_destinations() {
+    let root = Path::new("/work/repo");
+    assert_eq!(repository_mount_paths(root, root, &[]), None);
+    assert_eq!(
+        repository_mount_paths(root, root, &[mount_at("./target"), mount_at("")]),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn repository_mount_paths_accept_symlink_resolved_destinations() {
+    let temp = tempfile::tempdir().unwrap();
+    let real = temp.path().join("real");
+    fs::create_dir_all(real.join("repo")).unwrap();
+    std::os::unix::fs::symlink(&real, temp.path().join("link")).unwrap();
+    let root = temp.path().join("link/repo");
+    let canonical_target = fs::canonicalize(&root).unwrap().join("target");
+
+    assert_eq!(
+        repository_mount_paths(&root, &root, &[mount_at(canonical_target)]),
+        Some(BTreeSet::from([PathBuf::from("target")]))
+    );
+}
+
+#[test]
 fn plan_rejects_duplicate_repository_working_or_cache_directories() {
     let temp = tempfile::tempdir().unwrap();
     let repo = source(temp.path(), "github.com", "warp", "client");
@@ -663,6 +1428,143 @@ fn shared_failure_keeps_canonical_repo_env_overlay() {
 }
 
 #[test]
+fn only_successful_real_mounts_contribute_usage_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache_root = temp.path().join("cache");
+    let mounted_path = cache_root.join("repos/real/target");
+    let mounted_path_json = serde_json::to_value(&mounted_path).unwrap();
+    let report = block_on(setup_cache(
+        cache_root.clone(),
+        vec![source(temp.path(), "github.com", "warp", "client")],
+        Vec::new(),
+        move |command| {
+            futures::future::ready(if is_detect(&command) {
+                Ok(br#"{"input":{"modes":["rust"]},"output":{"mounts":[{"cache_hit":true,"cache_path":"/dry-run","mount_path":"./target","mode":"rust"}]}}"#.to_vec())
+            } else if is_global(&command) {
+                Err(CacheSetupError::Timeout)
+            } else {
+                Ok(serde_json::to_vec(&serde_json::json!({
+                    "output": {"mounts": [{
+                        "cache_hit": false,
+                        "cache_path": mounted_path_json,
+                        "mount_path": "/work/target",
+                        "mode": "rust"
+                    }]}
+                }))
+                .unwrap())
+            })
+        },
+    ));
+
+    assert_eq!(report.degradations().count(), 1);
+    assert_eq!(
+        report.mounted_paths,
+        [Mount {
+            mode: "rust".to_owned(),
+            cache_path: mounted_path,
+            mount_path: PathBuf::from("/work/target"),
+            cache_hit: false,
+        }]
+    );
+    let usage = report.cache_usage(&cache_root.join("child/..")).unwrap();
+    assert_eq!(
+        usage,
+        [crate::metadata::CacheUsage {
+            path: PathBuf::from("repos/real/target"),
+            cache_framework: Some("rust".to_owned()),
+            mount_target: vec!["/work/target".to_owned()],
+        }]
+    );
+    crate::metadata::write_cache_metadata(&cache_root, usage).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_slice(&fs::read(cache_root.join(".ns/cache-metadata.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        document["user_request"],
+        serde_json::json!({"repos/real/target": {"source": "warp", "cache_framework": "rust", "mount_target": ["/work/target"]}})
+    );
+}
+
+#[test]
+fn no_detected_modes_still_allows_additional_usage_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache_root = temp.path().join("cache");
+    let report = block_on(setup_cache(
+        cache_root.clone(),
+        vec![source(temp.path(), "github.com", "warp", "client")],
+        Vec::new(),
+        |_command| futures::future::ready(Ok(response(&[], &[], &[]))),
+    ));
+    assert!(report.plan.is_none());
+    assert!(report.mounted_paths.is_empty());
+
+    crate::metadata::write_cache_metadata(
+        &cache_root,
+        report
+            .cache_usage(&cache_root)
+            .unwrap()
+            .into_iter()
+            .chain([crate::metadata::CacheUsage {
+                path: PathBuf::from("git-mirrors"),
+                cache_framework: Some("git".to_owned()),
+                mount_target: Vec::new(),
+            }]),
+    )
+    .unwrap();
+
+    let document: serde_json::Value =
+        serde_json::from_slice(&fs::read(cache_root.join(".ns/cache-metadata.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        document["user_request"],
+        serde_json::json!({"git-mirrors": {"source": "warp", "cache_framework": "git", "mount_target": []}})
+    );
+}
+
+#[test]
+fn usage_ignores_mounts_without_complete_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let report = CacheSetupReport {
+        mounted_paths: vec![
+            Mount {
+                mode: "rust".to_owned(),
+                cache_path: PathBuf::new(),
+                mount_path: PathBuf::from("/work/target"),
+                cache_hit: false,
+            },
+            Mount {
+                mode: "go".to_owned(),
+                cache_path: root.path().join("cache"),
+                mount_path: PathBuf::new(),
+                cache_hit: false,
+            },
+        ],
+        ..CacheSetupReport::default()
+    };
+
+    assert!(report.cache_usage(root.path()).unwrap().is_empty());
+}
+
+#[test]
+fn usage_rejects_mounts_outside_cache_volume() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let report = CacheSetupReport {
+        mounted_paths: vec![Mount {
+            mode: "rust".to_owned(),
+            cache_path: outside.path().join("target"),
+            mount_path: PathBuf::from("/work/target"),
+            cache_hit: false,
+        }],
+        ..CacheSetupReport::default()
+    };
+
+    assert!(matches!(
+        report.cache_usage(root.path()),
+        Err(crate::metadata::CacheMetadataError::InvalidPath)
+    ));
+}
+#[test]
 fn repo_env_conflict_resolves_by_key_order() {
     let temp = tempfile::tempdir().unwrap();
     let repositories = vec![
@@ -737,14 +1639,20 @@ fn hit_miss_aggregation_retains_zero_mount_modes() {
             mounts: vec![
                 Mount {
                     mode: "cargo".to_owned(),
+                    cache_path: PathBuf::new(),
+                    mount_path: PathBuf::new(),
                     cache_hit: true,
                 },
                 Mount {
                     mode: "cargo".to_owned(),
+                    cache_path: PathBuf::new(),
+                    mount_path: PathBuf::new(),
                     cache_hit: false,
                 },
                 Mount {
                     mode: "unknown".to_owned(),
+                    cache_path: PathBuf::new(),
+                    mount_path: PathBuf::new(),
                     cache_hit: true,
                 },
             ],
@@ -805,13 +1713,43 @@ fn process_runner_classifies_spawn_failed() {
 #[test]
 fn process_runner_classifies_nonzero_exit() {
     let mut nonzero = Command::new_with_process_group("sh");
-    nonzero.args(["-c", "printf 'mount failed' >&2; exit 17"]);
+    nonzero.args([
+        "-c",
+        "printf '\\377mount output\\n'; printf 'mount failed\\n' >&2; exit 17",
+    ]);
+    let error = block_on(run_command_with_timeout(nonzero, UNREACHABLE_TIMEOUT)).unwrap_err();
+
     assert_eq!(
-        block_on(run_command_with_timeout(nonzero, UNREACHABLE_TIMEOUT)),
-        Err(CacheSetupError::NonzeroExit {
+        error,
+        CacheSetupError::NonzeroExit {
             exit_code: Some(17),
+            stdout: "\u{fffd}mount output".to_owned(),
             stderr: "mount failed".to_owned(),
-        })
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "spacectl exited unsuccessfully (exit code Some(17)): stdout: \u{fffd}mount output; stderr: mount failed"
+    );
+}
+
+#[test]
+fn process_runner_bounds_failure_output() {
+    let mut nonzero = Command::new_with_process_group("sh");
+    nonzero.args([
+        "-c",
+        "printf 'out%4097s' ''; printf 'err%4097s' '' >&2; exit 17",
+    ]);
+
+    let error = block_on(run_command_with_timeout(nonzero, UNREACHABLE_TIMEOUT)).unwrap_err();
+
+    assert_eq!(
+        error,
+        CacheSetupError::NonzeroExit {
+            exit_code: Some(17),
+            stdout: "out\n[stdout truncated]".to_owned(),
+            stderr: "err\n[stderr truncated]".to_owned(),
+        }
     );
 }
 
@@ -853,6 +1791,7 @@ fn cache_setup_error_variants_have_expected_is_actionable_classification() {
     assert!(
         !CacheSetupError::NonzeroExit {
             exit_code: Some(1),
+            stdout: String::new(),
             stderr: String::new(),
         }
         .is_actionable()
@@ -870,6 +1809,7 @@ fn failure_categories_are_preserved() {
         CacheSetupError::SpawnFailed,
         CacheSetupError::NonzeroExit {
             exit_code: Some(17),
+            stdout: "mount output".to_owned(),
             stderr: "mount failed".to_owned(),
         },
         CacheSetupError::Timeout,

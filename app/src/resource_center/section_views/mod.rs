@@ -2,9 +2,10 @@ pub mod feature_section;
 pub use feature_section::FeatureSectionView;
 pub mod content_section;
 pub use content_section::ContentSectionView;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 pub mod changelog_section;
 pub use changelog_section::ChangelogSectionView;
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Hoverable, Icon,
     MouseStateHandle, ParentElement, ScrollbarWidth, Shrinkable,
@@ -13,7 +14,6 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, ViewContext, ViewHandle};
 
-use crate::appearance::Appearance;
 use crate::resource_center::TipAction;
 use crate::resource_center::section_views::feature_section::FeatureSection;
 

@@ -1,11 +1,12 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
+use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{CornerRadius, MouseStateHandle, Radius};
 use warpui::ui_components::button::Button;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
-use super::icons::{ICON_DIMENSIONS, Icon};
-use super::{BORDER_RADIUS, blended_colors};
-use crate::appearance::Appearance;
-use crate::themes::theme::{Fill, WarpTheme};
+use super::BORDER_RADIUS;
 
 const ICON_BUTTON_PADDING: f32 = 4.;
 
@@ -59,12 +60,12 @@ fn icon_button_styles(
         (ButtonMode::Accent, ButtonState::Default) => (None, None),
         (ButtonMode::Accent, ButtonState::Hover) => (
             Some(warp_theme.surface_3()),
-            Some(blended_colors::accent(warp_theme)),
+            Some(internal_colors::accent(warp_theme)),
         ),
         (ButtonMode::Accent, ButtonState::Pressed)
         | (ButtonMode::Accent, ButtonState::Disabled) => (
             Some(warp_theme.background()),
-            Some(blended_colors::accent_pressed(warp_theme)),
+            Some(internal_colors::accent_pressed(warp_theme)),
         ),
     };
 
@@ -88,8 +89,8 @@ fn icon_button_styles(
 fn combo_inner_button_styles(warp_theme: &WarpTheme, state: ButtonState) -> UiComponentStyles {
     let background = match state {
         ButtonState::Default => None,
-        ButtonState::Hover => Some(blended_colors::neutral_2(warp_theme)),
-        ButtonState::Pressed => Some(blended_colors::neutral_4(warp_theme)),
+        ButtonState::Hover => Some(internal_colors::neutral_2(warp_theme)),
+        ButtonState::Pressed => Some(internal_colors::neutral_4(warp_theme)),
         ButtonState::Disabled => Some(warp_theme.background().into()),
     };
 
@@ -140,7 +141,7 @@ pub fn combo_inner_button(
 fn icon_color(warp_theme: &WarpTheme, mode: ButtonMode) -> Fill {
     match mode {
         ButtonMode::Base => warp_theme.foreground(),
-        ButtonMode::Accent => blended_colors::accent(warp_theme),
+        ButtonMode::Accent => internal_colors::accent(warp_theme),
     }
 }
 
@@ -231,7 +232,7 @@ pub fn close_button(appearance: &Appearance, mouse_state_handle: MouseStateHandl
 pub fn highlight(button: Button, appearance: &Appearance) -> Button {
     button
         .with_style(UiComponentStyles::default().set_font_color(
-            crate::ui_components::blended_colors::text_main(
+            warp_core::ui::theme::color::internal_colors::text_main(
                 appearance.theme(),
                 appearance.theme().background(),
             ),

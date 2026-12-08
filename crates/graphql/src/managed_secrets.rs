@@ -1,6 +1,7 @@
+use warp_graphql_schema::schema;
+
 use crate::object::Space;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::Enum, Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ManagedSecretType {
@@ -11,6 +12,7 @@ pub enum ManagedSecretType {
     DockerRegistry,
     Dotenvx,
     OpenaiApiKey,
+    LlmProviderApiKey,
     RawValue,
 }
 
@@ -25,6 +27,7 @@ impl ManagedSecretType {
             ManagedSecretType::DockerRegistry => "docker_registry",
             ManagedSecretType::Dotenvx => "dotenvx",
             ManagedSecretType::OpenaiApiKey => "openai_api_key",
+            ManagedSecretType::LlmProviderApiKey => "llm_provider_api_key",
             ManagedSecretType::RawValue => "raw_value",
         }
     }
@@ -40,6 +43,7 @@ pub struct ManagedSecretConfig {
 pub struct ManagedSecret {
     pub name: String,
     pub description: Option<String>,
+    pub provider_id: Option<String>,
     pub created_at: Time,
     pub updated_at: Time,
     // In our GraphQL schema, `Space` is essentially the output type equivalent of an `Owner`.

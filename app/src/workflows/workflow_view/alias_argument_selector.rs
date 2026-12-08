@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use cloud_object_models::{ArgumentType, EnumVariants};
+use cloud_objects::ids::SyncId;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::ChildView;
@@ -15,10 +17,7 @@ use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextOptions,
 };
-use crate::server::ids::SyncId;
 use crate::view_components::{Dropdown, DropdownItem};
-use crate::workflows::workflow::ArgumentType;
-use crate::workflows::workflow_enum::EnumVariants;
 
 /// Width of the argument editor in alias mode.
 pub const ALIAS_ARGUMENT_EDITOR_WIDTH: f32 = 300.;

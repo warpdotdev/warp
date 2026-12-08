@@ -3,17 +3,17 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use build_cache::metadata::CacheUsage;
 use build_cache::{CacheSetupError, CacheSetupReport, RepoIdentity, RepositoryCacheSource};
 use cloud_object_models::SourceRepo;
 use warp_completer::completer::CommandExitStatus;
 use warp_errors::report_error;
 use warp_isolation_platform::IsolationPlatformType;
+use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::ModelSpawner;
 
 use super::environment::RepositoryCloneRequest;
 use super::terminal::TerminalDriver;
-use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
-use crate::terminal::shell::ShellType;
 
 const BUILD_CACHE_ROOT_ENV: &str = "WARP_BUILD_CACHE_ROOT";
 
@@ -63,6 +63,7 @@ pub(crate) fn repository_cache_source(
 pub(super) async fn setup_caches(
     cache_root: PathBuf,
     source_repos: &[RepositoryCloneRequest],
+    additional_usage: Vec<CacheUsage>,
     working_dir: &Path,
     spawner: &ModelSpawner<TerminalDriver>,
 ) -> Result<(), CacheSetupDegraded> {
@@ -73,13 +74,27 @@ pub(super) async fn setup_caches(
         })
         .collect();
     let report = build_cache::setup_cache(
-        cache_root,
+        cache_root.clone(),
         repositories,
         build_cache::global_cache_modes(),
         build_cache::default_run_command,
     )
     .await;
 
+    let metadata_directory = build_cache::metadata::prepare_cache_metadata_directory(
+        &cache_root,
+        build_cache::default_run_command,
+    )
+    .await;
+    if let Err(error) = metadata_directory
+        .and_then(|()| report.cache_usage(&cache_root))
+        .and_then(|mut usage| {
+            usage.extend(additional_usage);
+            build_cache::metadata::write_cache_metadata(&cache_root, usage)
+        })
+    {
+        log::warn!("Namespace cache usage metadata was not updated: {error}");
+    }
     let mut degraded = report_degradations(&report);
 
     if !report.add_envs.is_empty() {

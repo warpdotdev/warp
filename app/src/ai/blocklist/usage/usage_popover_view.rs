@@ -6,10 +6,16 @@ use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use persistence::model::{
+    ChargedUsageTotals, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage, PRIMARY_AGENT_CATEGORY,
+};
 use thousands::Separable;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_multi_agent_api as api;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss,
@@ -24,20 +30,15 @@ use warpui::{
     AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryEvent;
 use crate::ai::blocklist::usage::colors::chart_color;
-use crate::ai::blocklist::view_util::format_credits;
+use crate::ai::blocklist::view_util::{effective_usage_unit, format_credits, format_dollars};
 use crate::ai::llms::LLMPreferences;
-use crate::appearance::Appearance;
-use crate::persistence::model::{
-    ChargedUsageTotals, FULL_TERMINAL_USE_CATEGORY, ModelTokenUsage, PRIMARY_AGENT_CATEGORY,
-};
 use crate::settings::UsageDisplayUnit;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::SettingsSection;
-use crate::ui_components::blended_colors;
 use crate::workspace::WorkspaceAction;
 
 /// Fixed popover width: the Figma reference (`336px`) widened by 15% so long
@@ -231,7 +232,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             appearance.ui_font_size() + 4.,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
 
         let total = Text::new(
@@ -239,7 +240,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             appearance.ui_font_size() + 4.,
         )
-        .with_color(blended_colors::text_sub(theme, background))
+        .with_color(internal_colors::text_sub(theme, background))
         .finish();
         let title = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -249,7 +250,7 @@ impl UsagePopoverView {
             .with_child(total)
             .finish();
 
-        let link_color = blended_colors::text_sub(theme, background);
+        let link_color = internal_colors::text_sub(theme, background);
         let font_family = appearance.ui_font_family();
         let font_size = appearance.ui_font_size();
         let link = Hoverable::new(self.view_account_usage_mouse_state.clone(), move |_state| {
@@ -295,8 +296,8 @@ impl UsagePopoverView {
         } = toggle;
         let theme = appearance.theme();
         let background = theme.surface_2();
-        let label_color = blended_colors::text_disabled(theme, background);
-        let summary_color = blended_colors::text_sub(theme, background);
+        let label_color = internal_colors::text_disabled(theme, background);
+        let summary_color = internal_colors::text_sub(theme, background);
         let icon = if expanded {
             Icon::ChevronDown
         } else {
@@ -368,8 +369,8 @@ impl UsagePopoverView {
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         let background = theme.surface_2();
-        let label_color = blended_colors::text_disabled(theme, background);
-        let value_color = blended_colors::text_sub(theme, background);
+        let label_color = internal_colors::text_disabled(theme, background);
+        let value_color = internal_colors::text_sub(theme, background);
 
         space_between_row()
             .with_child(
@@ -482,7 +483,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
         let all_models_value = self.maybe_with_tooltip(
             "value:all_models".to_string(),
@@ -497,7 +498,7 @@ impl UsagePopoverView {
                         appearance.ui_font_family(),
                         font_size,
                     )
-                    .with_color(blended_colors::text_sub(theme, background))
+                    .with_color(internal_colors::text_sub(theme, background))
                     .finish(),
                 )
                 .with_child(all_models_value)
@@ -558,7 +559,7 @@ impl UsagePopoverView {
             Some(badge) => format!("{} ({badge})", row.label),
             None => row.label.clone(),
         };
-        let chevron_color = blended_colors::text_disabled(theme, background);
+        let chevron_color = internal_colors::text_disabled(theme, background);
         let chevron_icon = if expanded {
             Icon::ChevronDown
         } else {
@@ -574,7 +575,7 @@ impl UsagePopoverView {
             Shrinkable::new(
                 1.,
                 Text::new(row.label.clone(), appearance.ui_font_family(), font_size)
-                    .with_color(blended_colors::text_main(theme, background))
+                    .with_color(internal_colors::text_main(theme, background))
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
                     .finish(),
@@ -588,7 +589,7 @@ impl UsagePopoverView {
                     appearance.ui_font_family(),
                     font_size,
                 )
-                .with_color(blended_colors::text_sub(theme, background))
+                .with_color(internal_colors::text_sub(theme, background))
                 .finish(),
             );
         }
@@ -613,7 +614,7 @@ impl UsagePopoverView {
             appearance.ui_font_family(),
             font_size,
         )
-        .with_color(blended_colors::text_main(theme, background))
+        .with_color(internal_colors::text_main(theme, background))
         .finish();
         let value = self.maybe_with_tooltip(
             format!("value:model:{}", row.key.hover_key()),
@@ -660,7 +661,7 @@ impl UsagePopoverView {
                     appearance.ui_font_family(),
                     font_size,
                 )
-                .with_color(blended_colors::text_disabled(theme, background))
+                .with_color(internal_colors::text_disabled(theme, background))
                 .finish(),
             };
             // Extra right padding keeps the breakdown's values clear of the
@@ -776,13 +777,13 @@ impl UsagePopoverView {
         let background = theme.surface_2();
         let font_size = appearance.ui_font_size();
         let value_element = Text::new(value, appearance.ui_font_family(), font_size)
-            .with_color(blended_colors::text_main(theme, background))
+            .with_color(internal_colors::text_main(theme, background))
             .finish();
         let value_element = self.maybe_with_tooltip(key, value_element, tooltip_text);
         space_between_row()
             .with_child(
                 Text::new(label.to_string(), appearance.ui_font_family(), font_size)
-                    .with_color(blended_colors::text_sub(theme, background))
+                    .with_color(internal_colors::text_sub(theme, background))
                     .finish(),
             )
             .with_child(value_element)
@@ -927,7 +928,6 @@ impl View for UsagePopoverView {
         self.render_count_for_test
             .set(self.render_count_for_test.get() + 1);
         let appearance = Appearance::as_ref(app);
-        let usage_display_unit = AISettings::as_ref(app).usage_display_unit;
         let theme = appearance.theme();
         let history = BlocklistAIHistoryModel::as_ref(app);
         let Some(conversation_id) = self.conversation_id else {
@@ -936,6 +936,7 @@ impl View for UsagePopoverView {
         let Some(conversation) = history.conversation(&conversation_id) else {
             return Empty::new().finish();
         };
+        let usage_display_unit = conversation_usage_display_unit(conversation, app);
         let llm_preferences = LLMPreferences::as_ref(app);
         let custom_endpoint_label =
             |config_key: &str| llm_preferences.custom_endpoint_usage_display_label(config_key);
@@ -1202,16 +1203,23 @@ impl ModelChargedUsage {
 
     fn add(&mut self, usage: &api::InferenceUsage) {
         if let Some(token_count) = usage.token_count.as_ref() {
-            self.input_tokens = self.input_tokens.saturating_add(token_count.input);
-            self.output_tokens = self.output_tokens.saturating_add(token_count.output);
+            // Wire counts are u64 (proto TokenCount); displayed totals stay u32 and saturate.
+            // TODO(Xavientois): widen these fields to u64 to match the proto TokenCount and drop
+            // the saturating narrowing.
+            self.input_tokens = self
+                .input_tokens
+                .saturating_add(u32::try_from(token_count.input).unwrap_or(u32::MAX));
+            self.output_tokens = self
+                .output_tokens
+                .saturating_add(u32::try_from(token_count.output).unwrap_or(u32::MAX));
             self.input_cache_read_tokens = self
                 .input_cache_read_tokens
-                .saturating_add(token_count.input_cache_read);
+                .saturating_add(u32::try_from(token_count.input_cache_read).unwrap_or(u32::MAX));
             self.input_cache_write_tokens = self
                 .input_cache_write_tokens
-                .saturating_add(token_count.input_cache_write);
+                .saturating_add(u32::try_from(token_count.input_cache_write).unwrap_or(u32::MAX));
         }
-        if let Some(token_cost) = usage.token_cost.as_ref() {
+        if let Some(api::inference_usage::Cost::TokenCost(token_cost)) = usage.cost.as_ref() {
             self.input_cost_in_cents += token_cost.input_cost_in_cents;
             self.output_cost_in_cents += token_cost.output_cost_in_cents;
             self.input_cache_read_cost_in_cents += token_cost.input_cache_read_cost_in_cents;
@@ -1560,7 +1568,7 @@ fn render_tooltip_box(text: String, appearance: &Appearance) -> Box<dyn Element>
     let bg = ColorU::new(surface.r, surface.g, surface.b, 255);
     Container::new(
         Text::new(text, appearance.ui_font_family(), appearance.ui_font_size())
-            .with_color(blended_colors::text_main(theme, bg))
+            .with_color(internal_colors::text_main(theme, bg))
             .with_selectable(false)
             .finish(),
     )
@@ -1604,47 +1612,44 @@ fn conversation_charged_totals(conversation: &AIConversation) -> Option<ChargedU
     )
 }
 
+/// The conversation's billed total in US cents: [`conversation_charged_totals`] when known,
+/// otherwise the server's cumulative billed snapshot. `None` when neither is known.
+pub(crate) fn conversation_total_cost_in_cents(conversation: &AIConversation) -> Option<f32> {
+    conversation_charged_totals(conversation)
+        .map(|totals| totals.total_cost_in_cents())
+        .or_else(|| conversation.usage_totals().total_cost_in_cents())
+}
+
+/// The unit the conversation's usage figures display in (see [`effective_usage_unit`]).
+pub(crate) fn conversation_usage_display_unit(
+    conversation: &AIConversation,
+    app: &AppContext,
+) -> UsageDisplayUnit {
+    effective_usage_unit(conversation_total_cost_in_cents(conversation), app)
+}
+
 /// The conversation-level total: [`conversation_charged_totals`] when known,
-/// falling back to the server-seeded provider cost for dollars and to the
+/// falling back to the server's billed snapshot for dollars and to the
 /// metadata's cumulative `credits_spent` for credits. A conversation with
 /// neither renders an em dash rather than a fake zero.
 pub(crate) fn conversation_total_text(
     conversation: &AIConversation,
     usage_display_unit: UsageDisplayUnit,
 ) -> String {
-    let charged_totals = conversation_charged_totals(conversation);
-    let usage_totals = conversation.usage_totals();
     match usage_display_unit {
-        UsageDisplayUnit::Dollars => charged_totals
-            .map(|totals| totals.total_cost_in_cents())
-            .or(usage_totals.total_cost_in_cents())
+        UsageDisplayUnit::Dollars => conversation_total_cost_in_cents(conversation)
             .map(format_dollars)
             .unwrap_or_else(|| EM_DASH.to_string()),
-        UsageDisplayUnit::Credits => charged_totals
+        UsageDisplayUnit::Credits => conversation_charged_totals(conversation)
             .map(|totals| totals.total_cost_in_credits())
             // `credits_spent` is a plain float, so zero is indistinguishable from
             // "never reported"; only a positive figure counts as known.
-            .or_else(|| (usage_totals.credits_spent > 0.0).then_some(usage_totals.credits_spent))
+            .or_else(|| {
+                let credits_spent = conversation.usage_totals().credits_spent;
+                (credits_spent > 0.0).then_some(credits_spent)
+            })
             .map(format_credits)
             .unwrap_or_else(|| EM_DASH.to_string()),
-    }
-}
-
-/// Formats a US-cent amount as dollars. A non-zero amount that would round to
-/// `$0.00` is shown as `<$0.01`, since rounding it to zero would misleadingly
-/// suggest no cost was incurred.
-fn format_dollars(cost_in_cents: f32) -> String {
-    // Summing float costs can produce `-0.0`, which would print as `$-0.00`.
-    let cost_in_cents = if cost_in_cents == 0.0 {
-        0.0
-    } else {
-        cost_in_cents
-    };
-    let dollars = cost_in_cents / 100.;
-    if cost_in_cents > 0.0 && dollars < 0.01 {
-        "<$0.01".to_string()
-    } else {
-        format!("${dollars:.2}")
     }
 }
 
@@ -1759,12 +1764,12 @@ fn render_label_value_row(label: &str, value: String, appearance: &Appearance) -
     space_between_row()
         .with_child(
             Text::new(label.to_string(), appearance.ui_font_family(), font_size)
-                .with_color(blended_colors::text_sub(theme, background))
+                .with_color(internal_colors::text_sub(theme, background))
                 .finish(),
         )
         .with_child(
             Text::new(value, appearance.ui_font_family(), font_size)
-                .with_color(blended_colors::text_main(theme, background))
+                .with_color(internal_colors::text_main(theme, background))
                 .finish(),
         )
         .finish()
@@ -1785,7 +1790,7 @@ fn render_diffs_row(
                 appearance.ui_font_family(),
                 font_size,
             )
-            .with_color(blended_colors::text_sub(theme, background))
+            .with_color(internal_colors::text_sub(theme, background))
             .finish(),
         )
         .with_child(
