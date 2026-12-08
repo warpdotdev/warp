@@ -93,9 +93,12 @@ impl ShellCommandKind {
             (
                 Self::Assignment,
                 PrepareEnvironmentError::TerminalDriver {
-                    source: AgentDriverError::SetupCommandExitedShell { command },
+                    source: AgentDriverError::SetupCommandExitedShell { mut command },
                 },
-            ) => PrepareEnvironmentError::AssignmentCommandExitedShell { command },
+            ) => {
+                redact_secrets_in_string(&mut command);
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+            }
             (_, error) => error,
         }
     }

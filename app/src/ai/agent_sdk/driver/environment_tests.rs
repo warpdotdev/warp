@@ -64,6 +64,22 @@ fn assignment_command_failure_redacts_command_and_output() {
 }
 
 #[test]
+fn assignment_shell_exit_redacts_command() {
+    let error = super::ShellCommandKind::Assignment.classify_error(
+        PrepareEnvironmentError::TerminalDriver {
+            source: AgentDriverError::SetupCommandExitedShell {
+                command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
+            },
+        },
+    );
+    assert!(matches!(
+        &error,
+        PrepareEnvironmentError::AssignmentCommandExitedShell { .. }
+    ));
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+}
+
+#[test]
 fn assignment_timeout_preserves_phase_and_redaction() {
     let error = block_on(await_setup_phase::<()>(
         2,
