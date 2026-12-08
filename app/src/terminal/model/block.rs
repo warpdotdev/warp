@@ -418,6 +418,10 @@ pub struct Block {
     /// Only set on restored blocks. Indicates whether the block was local or from a remote session.
     restored_block_was_local: Option<bool>,
 
+    /// `true` if this block is restored history inserted into an already-bootstrapped block list,
+    /// rather than output produced in this session.
+    restored_after_bootstrap: bool,
+
     /// Tracks which views (terminal and/or agent conversations) this block should be visible in.
     ///
     /// This is only used if `FeatureFlag::AgentView` is enabled.
@@ -1011,6 +1015,7 @@ impl Block {
             leading_linefeeds_ignored: 0,
             is_ai_ugc_telemetry_enabled,
             restored_block_was_local: None,
+            restored_after_bootstrap: false,
             agent_view_visibility: match conversation_id {
                 Some(id) => AgentViewVisibility::new_from_conversation(id),
                 None => AgentViewVisibility::new_from_terminal(),
@@ -1459,6 +1464,10 @@ impl Block {
         self.is_oz_environment_startup_command = is_startup_command;
     }
 
+    pub(super) fn mark_restored_after_bootstrap(&mut self) {
+        self.restored_after_bootstrap = true;
+    }
+
     /// Reset the block so it's no longer hidden. Undoes the effects of Self::hide().
     pub fn unhide(&mut self) {
         self.hidden = false;
@@ -1487,11 +1496,14 @@ impl Block {
 
     /// Returns true iff this block should be used as a scrollback block in a shared session context.
     /// The active block is included when it is eligible so viewers can restore the active prompt.
+    /// Restored history is excluded whether it was loaded before or after bootstrap.
     pub fn is_scrollback_block_for_shared_session(
         &self,
         transcript_scope: &TranscriptScope,
     ) -> bool {
-        !self.should_hide_block(transcript_scope) && !self.is_restored()
+        !self.should_hide_block(transcript_scope)
+            && !self.is_restored()
+            && !self.restored_after_bootstrap
     }
 
     pub fn index(&self) -> BlockIndex {
