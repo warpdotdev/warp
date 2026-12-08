@@ -87,13 +87,13 @@ pub(super) struct AgentCapabilities {
     pub extra: serde_json::Map<String, Value>,
 }
 
-/// The session methods beyond `session/new` and `session/load` that the agent supports. Each is
-/// announced by an object (currently always empty) under its name; this client only uses
-/// `resume`.
+/// The session features beyond `session/new` and `session/load` that the agent supports. Each is
+/// announced by an object under its name; this client only uses `resume` and `systemPrompt`.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct SessionCapabilities {
     resume: Option<Value>,
+    system_prompt: Option<Value>,
 }
 
 impl SessionCapabilities {
@@ -101,6 +101,11 @@ impl SessionCapabilities {
     /// replaying its history the way `session/load` does, and so is preferred to it.
     pub(super) fn supports_resume(&self) -> bool {
         self.resume.is_some()
+    }
+
+    /// Whether the agent takes a [`SystemPrompt`] on the requests that open a session.
+    pub(super) fn supports_system_prompt(&self) -> bool {
+        self.system_prompt.is_some()
     }
 }
 
@@ -126,6 +131,8 @@ pub(super) struct AgentInfo {
 pub(super) struct NewSessionParams {
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<SystemPrompt>,
 }
 
 /// Reopens a session the agent persisted, in place of `session/new`.
@@ -135,6 +142,8 @@ pub(super) struct ResumeSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<SystemPrompt>,
 }
 
 /// Reopens a session the agent persisted, in place of `session/new`, with the agent replaying
@@ -145,6 +154,34 @@ pub(super) struct LoadSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<SystemPrompt>,
+}
+
+/// Instructions for the agent's system prompt, sent on the request that opens a session. Only
+/// agents that announce [`SessionCapabilities::supports_system_prompt`] take one.
+#[derive(Serialize, Clone)]
+pub(super) struct SystemPrompt {
+    mode: SystemPromptMode,
+    content: Vec<ContentBlock>,
+}
+
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum SystemPromptMode {
+    /// The agent keeps its own system prompt and adds the content after it.
+    Append,
+}
+
+impl SystemPrompt {
+    /// Adds `text` after the agent's own system prompt, which every agent that takes a system
+    /// prompt supports.
+    pub(super) fn append(text: String) -> Self {
+        Self {
+            mode: SystemPromptMode::Append,
+            content: vec![ContentBlock::Text { text }],
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
