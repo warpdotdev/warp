@@ -37,6 +37,7 @@ const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
 const OUTPUT_TRUNCATION_MARKER: &str = "\n… git output truncated …\n";
 const MIRRORS_DIRECTORY: &str = "git-mirrors";
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MIRRORS_VERSION: &str = "v2";
 const MIRROR_PACK_LIMIT: usize = 20;
 const IDENTITY_QUERY_TIMEOUT: Duration = Duration::from_secs(2);

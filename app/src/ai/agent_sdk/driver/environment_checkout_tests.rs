@@ -2243,6 +2243,7 @@ impl Fixture {
         let results = checkout_batch(&self.batch(vec![request]), root.as_deref()).unwrap();
         assert_succeeded(&results);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn full_objects(&self, target: &Path) {
         assert!(!target.join(".git/objects/info/alternates").exists());
         for line in git(target, &["rev-list", "--objects", "--all"]).lines() {
