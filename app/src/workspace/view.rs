@@ -7328,6 +7328,45 @@ impl Workspace {
                 tab.selected_color = SelectedTabColor::Color(color);
             }
         }
+        if let Some(group_name) = tab_config.group.as_deref()
+            && FeatureFlag::GroupedTabs.is_enabled()
+        {
+            self.place_active_tab_in_named_group(group_name, ctx);
+        }
+    }
+
+    /// Moves the active tab into the group named `name`, creating that group if none exists.
+    fn place_active_tab_in_named_group(&mut self, name: &str, ctx: &mut ViewContext<Self>) {
+        let existing_group_id = self
+            .tab_groups
+            .iter()
+            .find(|(_, group)| group.name.as_deref() == Some(name))
+            .map(|(group_id, _)| *group_id);
+        let group_id = match existing_group_id {
+            Some(group_id) => group_id,
+            None => {
+                let group = TabGroup {
+                    name: Some(name.to_string()),
+                    ..TabGroup::new()
+                };
+                let group_id = group.id;
+                self.tab_groups.insert(group_id, group);
+                group_id
+            }
+        };
+
+        let target = self
+            .index_after_group(group_id)
+            .unwrap_or_else(|| self.pinned_boundary_index(&self.tabs));
+        let tab_index = self.active_tab_index;
+        if let Some(tab) = self.tabs.get_mut(tab_index) {
+            tab.group_id = Some(group_id);
+        }
+        self.move_tab_to_index(tab_index, target, ctx);
+        self.expand_tab_group(group_id, ctx);
+
+        ctx.dispatch_global_action("workspace:save_app", ());
+        ctx.notify();
     }
 
     /// Opens a tab config, showing the param-fill modal when the config has parameters,
