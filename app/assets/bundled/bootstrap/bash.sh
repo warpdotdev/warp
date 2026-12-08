@@ -229,7 +229,17 @@
          if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
              local diagnostic_stdout_tty=0
              [[ -t 1 ]] && diagnostic_stdout_tty=1
-             builtin printf 'debug bash=%s pid=%s subshell=%s tty=%s inside=%s completion=%s readline=%s interactive=%s history_size=%s options=%s\n' \
+             local diagnostic_command_kind=other diagnostic_history=off
+             case "${BASH_COMMAND:-}" in
+                 __bp_precmd_invoke_cmd) diagnostic_command_kind=precmd ;;
+                 __bp_interactive_mode) diagnostic_command_kind=interactive_mode ;;
+                 warp_report_input) diagnostic_command_kind=input_report ;;
+                 'sleep 4') diagnostic_command_kind=test_sleep ;;
+                 *warp_run_generator_command*) diagnostic_command_kind=generator ;;
+             esac
+             [[ -o history ]] && diagnostic_history=on
+             builtin printf 'debug time=%s kind=%s history=%s bash=%s pid=%s subshell=%s tty=%s inside=%s completion=%s readline=%s interactive=%s history_size=%s options=%s\n' \
+                 "$EPOCHREALTIME" "$diagnostic_command_kind" "$diagnostic_history" \
                  "$BASH_VERSION" "$BASHPID" "$BASH_SUBSHELL" "$diagnostic_stdout_tty" \
                  "${__bp_inside_preexec:-0}" "${COMP_LINE:+set}" "${READLINE_LINE+x}" \
                  "${__bp_preexec_interactive_mode:+set}" "${HISTSIZE-unset}" "$-" \
@@ -280,6 +290,10 @@
          fi
 
          if  __bp_in_prompt_command "${BASH_COMMAND:-}"; then
+             if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
+                 builtin printf 'skip prompt_command_match\n' \
+                     >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
+             fi
              # If we're executing something inside our prompt_command then we don't
              # want to call preexec. Bash prior to 3.1 can't detect this at all :/
              __bp_preexec_interactive_mode=""
@@ -292,7 +306,14 @@
              HISTTIMEFORMAT='' builtin history 1 | sed '1 s/^ *[0-9][0-9]*[* ] //'
          )
          if [[ "${WARP_BASH_CI_DIAGNOSTICS:-}" == 1 ]]; then
-             builtin printf 'history command_length=%s\n' "${#this_command}" \
+             local diagnostic_history_kind=other
+             case "$this_command" in
+                 'sleep 4') diagnostic_history_kind=test_sleep ;;
+                 *warp_run_generator_command*) diagnostic_history_kind=generator ;;
+                 *warp_report_input*) diagnostic_history_kind=input_report ;;
+             esac
+             builtin printf 'history kind=%s command_length=%s\n' \
+                 "$diagnostic_history_kind" "${#this_command}" \
                  >> "/tmp/warp-bash-ci-diagnostics-$BASHPID.log"
          fi
 
