@@ -117,8 +117,9 @@ fn typed_gateway_overrides_worker_endpoint_without_becoming_a_task_secret() {
 
 #[test]
 fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
+    use cloud_object_models::HarnessModelConfig;
+
     use crate::ai::agent_sdk::driver::{AgentDriverOptions, split_run_options};
-    use crate::ai::ambient_agents::task::HarnessModelConfig;
     let root = tempfile::tempdir().unwrap();
     let (_, config) = split_run_options(AgentDriverOptions {
         working_dir: root.path().to_path_buf(),
