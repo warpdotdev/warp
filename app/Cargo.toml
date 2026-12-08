@@ -596,6 +596,7 @@ default = [
     "code_review_find",
     "async_find",
     "shared_session_long_running_commands",
+    "lrc_activity_signal",
     "mcp_grouped_server_context",
     "fork_from_command",
     "context_window_usage_v2",
@@ -885,6 +886,7 @@ ai_rules = []
 am_workflows = []
 shell_selector = []
 shared_session_long_running_commands = []
+lrc_activity_signal = []
 blocklist_markdown_table_rendering = []
 blocklist_markdown_images = []
 minimalist_ui = []
@@ -959,6 +961,7 @@ cloud_runners = []
 cloud_agent_runners = []
 cloud_agent_execution_config = []
 session_agent_messages = []
+session_lifecycle_events = []
 create_environment_slash_command = []
 summarize_conversation_command = []
 mcp_grouped_server_context = []
