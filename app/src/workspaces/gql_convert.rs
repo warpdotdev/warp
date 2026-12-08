@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
+use cloud_object_client::ObjectUpdateMessage;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, ComputerUsePermission,
+    WriteToPtyPermission,
+};
+use cloud_objects::ids::ServerId;
 use ordered_float::OrderedFloat;
 use regex::Regex;
 use warp_errors::report_error;
@@ -51,6 +57,7 @@ use warp_graphql::workspace::{
     WorkspaceSettings as GqlWorkspaceSettings,
     WriteToPtyAutonomyValue as GqlWriteToPtyAutonomyValue,
 };
+use warp_server_auth::user_uid::UserUid;
 
 use super::team::{
     DiscoverableTeam, DiscoverableWorkspace, MembershipRole, Team, TeamMember, TeamVisibility,
@@ -73,18 +80,11 @@ use super::workspace::{
     WorkspaceMemberUsageInfo, WorkspaceSettings, WorkspaceSizePolicy,
 };
 use crate::ai::blocklist::usage::conversation_usage_view::ConversationUsageInfo;
-use crate::ai::execution_profiles::{
-    ActionPermission, ComputerUsePermission, WriteToPtyPermission,
-};
 use crate::ai::llms::ModelsByFeature;
 use crate::ai::{BonusGrant, BonusGrantScope};
-use crate::auth::UserUid;
 use crate::convert_to_server_experiment;
-use crate::server::cloud_objects::listener::ObjectUpdateMessage;
 use crate::server::experiments::ServerExperiment;
 use crate::server::graphql::schema::object_action_history_from_gql;
-use crate::server::ids::ServerId;
-use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::workspaces::workspace::{
     AiOverages, BonusGrantsPurchased, ByoApiKeyPolicy, ByoEndpointPolicy, ChargeUnit,
     CodebaseContextPolicy, EnterpriseCreditsAutoReloadPolicy, EnterprisePayAsYouGoPolicy,
@@ -774,6 +774,7 @@ impl From<GqlCustomerType> for CustomerType {
             GqlCustomerType::Lightspeed => CustomerType::Lightspeed,
             GqlCustomerType::Build => CustomerType::Build,
             GqlCustomerType::BuildMax => CustomerType::BuildMax,
+            GqlCustomerType::Scale => CustomerType::Scale,
             GqlCustomerType::ProTrial | GqlCustomerType::TeamTrial | GqlCustomerType::Other(_) => {
                 CustomerType::Unknown
             }
@@ -893,10 +894,12 @@ impl TryFrom<&BillingMetadata> for StripeSubscriptionPlan {
             CustomerType::Lightspeed => Ok(StripeSubscriptionPlan::Lightspeed),
             CustomerType::Build => Ok(StripeSubscriptionPlan::Build),
             CustomerType::BuildMax => Ok(StripeSubscriptionPlan::BuildMax),
-            // legacy customer types we don't support anymore, or customer types that don't get billed via stripe
+            // Legacy customer types we no longer support, plans not billed through Stripe,
+            // or plans without per-seat pricing.
             CustomerType::Free
             | CustomerType::Legacy
             | CustomerType::Enterprise
+            | CustomerType::Scale
             | CustomerType::Unknown => Err(()),
         }
     }

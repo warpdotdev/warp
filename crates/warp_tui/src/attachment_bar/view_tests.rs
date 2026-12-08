@@ -1,5 +1,5 @@
-use warp::appearance::Appearance;
 use warp::tui_export::{AttachmentType, PendingAttachmentSummary};
+use warp_core::ui::appearance::Appearance;
 use warpui::EntityIdMap;
 use warpui_core::elements::MouseStateHandle;
 use warpui_core::elements::tui::{

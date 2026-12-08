@@ -5,14 +5,14 @@ use std::{env, fs, io};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
 use super::{
     CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
     compare_versions, run_cli_command_logged,
 };
-use crate::features::FeatureFlag;
 use crate::terminal::model::session::LocalCommandExecutor;
-use crate::terminal::shell::ShellType;
 
 const PLUGIN_NAME: &str = "warp";
 const PLUGIN_KEY: &str = "warp@codex-warp";
@@ -28,7 +28,7 @@ const CODEX_HOME_ENV: &str = "CODEX_HOME";
 // Keep in sync with the plugin version in warpdotdev/codex-warp.
 const MINIMUM_PLUGIN_VERSION: &str = "0.4.3";
 // Keep in sync with the orchestration plugin version in warpdotdev/codex-warp.
-const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "0.4.1";
+const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "0.4.2";
 
 pub(super) struct CodexPluginManager {
     executor: LocalCommandExecutor,

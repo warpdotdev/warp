@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::MouseStateHandle;
 use warpui::fonts::Weight;
 use warpui::{Element, EntityId};
@@ -9,7 +10,6 @@ use super::{
     InlineBannerTextButton, InlineBannerTextButtonFont, InlineBannerTextButtonVariant,
     render_inline_block_list_banner,
 };
-use crate::appearance::Appearance;
 use crate::terminal::model::session::Session;
 use crate::terminal::view::open_in_warp::OpenablePath;
 use crate::terminal::view::{InlineBannerId, TerminalAction};

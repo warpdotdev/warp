@@ -7,42 +7,42 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
+use chrono::{DateTime, Utc};
 use futures::channel::oneshot;
 use instant::Instant;
+use regex_dfas::RegexDFAs;
+use secret_redaction::redact_secrets;
 use session_sharing_protocol::common::{Role, SessionId};
 use session_sharing_protocol::sharer::SessionRetentionReason;
 use uuid::Uuid;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_completer::completer::CommandOutput;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_if_error;
-use warp_terminal::model::grid::Dimensions;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::path::ShellFamily;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
 
 use super::AgentDriverError;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::attachments_download_dir;
-use crate::pane_group::NewTerminalOptions;
+use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-use crate::terminal::model::RespectObfuscatedSecrets;
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
-use crate::terminal::model::find::RegexDFAs;
-use crate::terminal::model::grid::RespectDisplayedOutput;
-use crate::terminal::model::index::Point;
+use crate::terminal::TerminalView;
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::model::session::ExecuteCommandOptions;
 use crate::terminal::model::terminal_model::ShellProcessInfo;
 use crate::terminal::shared_session::{
     self, IsSharedSessionCreator, SharedSessionScrollbackType, SharedSessionSource,
 };
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::{ConversationRestorationInNewPaneType, Event};
-use crate::terminal::{ShellLaunchData, TerminalView};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
 
 /// Describes why a terminal session bootstrap failed.
@@ -145,6 +145,7 @@ pub(crate) enum TerminalDriverEvent {
     EstablishedSharedSession {
         session_id: session_sharing_protocol::common::SessionId,
         join_url: String,
+        established_at: DateTime<Utc>,
     },
     /// A shared-session viewer sent input into this session: a command run in it, raw PTY bytes,
     /// or an edit to the shared input. Emitted regardless of whether anything is listening.
@@ -165,6 +166,7 @@ struct WaitingCommand {
 /// - Detecting block completion
 pub(crate) struct TerminalDriver {
     terminal_view: ViewHandle<TerminalView>,
+    pane_group: Option<ViewHandle<PaneGroup>>,
     #[cfg(test)]
     pub(super) launch_env_vars_for_test: Option<HashMap<OsString, OsString>>,
     /// Sender half of the bootstrap result channel. Exactly one of
@@ -222,7 +224,7 @@ impl Entity for TerminalDriver {
 fn create_terminal_view(
     options: TerminalDriverOptions<'_>,
     ctx: &mut AppContext,
-) -> Result<ViewHandle<TerminalView>, AgentDriverError> {
+) -> Result<(ViewHandle<TerminalView>, ViewHandle<PaneGroup>), AgentDriverError> {
     let is_shared_session_creator = if options.should_share {
         IsSharedSessionCreator::Yes {
             source: SharedSessionSource::ambient_agent(options.task_id.map(|t| t.to_string())),
@@ -246,15 +248,18 @@ fn create_terminal_view(
         ctx,
     );
 
-    root_view
+    let pane_group = root_view
         .as_ref(ctx)
         .workspace_view()
         .ok_or(AgentDriverError::TerminalUnavailable)?
         .as_ref(ctx)
         .active_tab_pane_group()
+        .clone();
+    let terminal_view = pane_group
         .as_ref(ctx)
         .active_session_view(ctx)
-        .ok_or(AgentDriverError::TerminalUnavailable)
+        .ok_or(AgentDriverError::TerminalUnavailable)?;
+    Ok((terminal_view, pane_group))
 }
 
 impl TerminalDriver {
@@ -268,14 +273,24 @@ impl TerminalDriver {
         let should_share = options.should_share;
         let task_id = options.task_id;
         let working_dir = options.working_dir.clone();
-        let terminal_view = create_terminal_view(options, ctx)?;
+        let (terminal_view, pane_group) = create_terminal_view(options, ctx)?;
         let driver =
             ctx.add_model(|ctx| Self::new(terminal_view, should_share, task_id, working_dir, ctx));
+        driver.update(ctx, |driver, _| driver.pane_group = Some(pane_group));
         #[cfg(test)]
         driver.update(ctx, |driver, _| {
             driver.launch_env_vars_for_test = Some(launch_env_vars_for_test);
         });
         Ok(driver)
+    }
+
+    pub(super) fn session_path(&self, ctx: &AppContext) -> Option<String> {
+        self.terminal_view.read(ctx, |terminal, ctx| {
+            let session = terminal
+                .active_block_session_id()
+                .and_then(|id| terminal.sessions_model().as_ref(ctx).get(id))?;
+            session.path().clone()
+        })
     }
 
     /// Wrap an already-created terminal view in a new `TerminalDriver` model.
@@ -363,6 +378,7 @@ impl TerminalDriver {
 
         Self {
             terminal_view,
+            pane_group: None,
             #[cfg(test)]
             launch_env_vars_for_test: None,
             bootstrap_tx,
@@ -383,6 +399,10 @@ impl TerminalDriver {
     /// Get a handle to the backing terminal view.
     pub fn terminal_view(&self) -> &ViewHandle<TerminalView> {
         &self.terminal_view
+    }
+
+    pub(crate) fn pane_group(&self) -> Option<&ViewHandle<PaneGroup>> {
+        self.pane_group.as_ref()
     }
 
     pub(super) fn bind_prewarmed_task(
@@ -1057,6 +1077,7 @@ impl TerminalDriver {
                 ctx.emit(TerminalDriverEvent::SlowBootstrap);
             }
             crate::terminal::view::Event::EstablishedSharedSession { session_id } => {
+                let established_at = Utc::now();
                 self.shared_session_id = Some(*session_id);
                 if let Some(tx) = self.session_share_tx.take() {
                     let _ = tx.send(Ok(()));
@@ -1068,6 +1089,7 @@ impl TerminalDriver {
                 ctx.emit(TerminalDriverEvent::EstablishedSharedSession {
                     session_id: *session_id,
                     join_url: shared_session::join_link(session_id),
+                    established_at,
                 });
             }
             crate::terminal::view::Event::FailedToShareSession { reason, cause } => {

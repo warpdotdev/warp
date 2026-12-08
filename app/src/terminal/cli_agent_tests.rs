@@ -3,9 +3,12 @@ use std::sync::Arc;
 
 use ai::skills::SkillProvider;
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use pathfinder_color::ColorU;
 use smol_str::SmolStr;
+use warp_core::ui::icons::Icon;
 use warp_editor::render::model::LineCount;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::EscapeChar;
 use warpui::App;
 
@@ -14,15 +17,12 @@ use super::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::ai::agent::{AgentReviewCommentBatch, DiffSetHunk};
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code_review::comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentOrigin, LineDiffContent,
 };
-use crate::server::ids::ServerId;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
-use crate::ui_components::icons::Icon;
 use crate::workspaces::team::Team;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
@@ -302,6 +302,116 @@ fn test_detect_with_arguments() {
                 Some(CLIAgent::Muse),
             );
             assert_eq!(CLIAgent::detect("npx muse", None, None, ctx), None);
+        });
+    });
+}
+
+#[test]
+fn test_detect_does_not_match_auth_commands() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            for command in [
+                "codex login",
+                "codex login status",
+                "codex login --device-auth",
+                "codex logout",
+                "claude auth",
+                "claude auth status --json",
+                "claude auth login",
+                "claude auth logout",
+                "/usr/local/bin/codex login status",
+                r"C:\tools\claude auth status --json",
+            ] {
+                for escape_char in [
+                    None,
+                    Some(EscapeChar::Backslash),
+                    Some(EscapeChar::Backtick),
+                ] {
+                    assert_eq!(
+                        CLIAgent::detect(command, escape_char, None, ctx),
+                        None,
+                        "unexpected session for {command:?} with {escape_char:?}",
+                    );
+                }
+            }
+        });
+    });
+}
+
+#[test]
+fn test_detect_does_not_match_auth_commands_with_shell_syntax() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            for command in [
+                "FOO=bar codex login status",
+                "FOO=bar claude auth status --json",
+                "'/opt/CLI Tools/codex' 'login' status",
+                "'/opt/CLI Tools/claude' 'auth' status --json",
+                "codex login status && claude",
+            ] {
+                assert_eq!(
+                    CLIAgent::detect(command, Some(EscapeChar::Backslash), None, ctx),
+                    None,
+                    "unexpected session for {command:?}",
+                );
+            }
+            assert_eq!(
+                CLIAgent::detect(
+                    r#""C:\Program Files\Claude\claude" auth status --json"#,
+                    Some(EscapeChar::Backtick),
+                    None,
+                    ctx,
+                ),
+                None,
+            );
+        });
+    });
+}
+
+#[test]
+fn test_detect_does_not_match_auth_commands_through_aliases() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            let map = aliases(&[
+                ("cx", "codex"),
+                ("cc", "claude"),
+                ("cx-status", "FOO=bar codex login status"),
+                ("cc-status", "FOO=bar claude auth status --json"),
+            ]);
+            for command in [
+                "cx login status",
+                "cc auth status --json",
+                "cx-status",
+                "cc-status",
+            ] {
+                assert_eq!(
+                    CLIAgent::detect(command, Some(EscapeChar::Backslash), Some(&map), ctx),
+                    None,
+                    "unexpected session for {command:?}",
+                );
+            }
+        });
+    });
+}
+
+#[test]
+fn test_detect_matches_auth_words_as_prompt_arguments() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            for (command, expected) in [
+                ("codex --model gpt-5 'fix login'", CLIAgent::Codex),
+                ("claude --model opus 'fix auth'", CLIAgent::Claude),
+                ("codex 'fix login status'", CLIAgent::Codex),
+                ("claude 'fix auth status'", CLIAgent::Claude),
+                ("codex resume", CLIAgent::Codex),
+                ("claude --continue", CLIAgent::Claude),
+            ] {
+                assert_eq!(
+                    CLIAgent::detect(command, Some(EscapeChar::Backslash), None, ctx),
+                    Some(expected),
+                    "failed to detect {command:?}",
+                );
+            }
         });
     });
 }

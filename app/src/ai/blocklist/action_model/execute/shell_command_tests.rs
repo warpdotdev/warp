@@ -3,30 +3,31 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::{AIAgentActionType, ShellCommandDelay};
+use ai::agent::action_result::{
+    AIAgentActionResultType, ReadShellCommandOutputResult, RequestCommandOutputResult,
+    ShellCommandError, TransferShellCommandControlToUserResult,
+};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use async_channel::unbounded;
 use futures::channel::oneshot;
 use futures_lite::future::poll_once;
 use parking_lot::FairMutex;
 use warp_terminal::event::ObservedExitStatus;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warpui::{App, EntityId, ModelHandle};
 
 use super::{
     ActionResult, AnyActionExecution, BlockSelector, ExecuteActionInput, ShellCommandExecutor,
     ShellCommandExecutorEvent, ShellRecoveryResult,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType,
-    ReadShellCommandOutputResult, RequestCommandOutputResult, ShellCommandDelay, ShellCommandError,
-    TransferShellCommandControlToUserResult,
-};
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::terminal::event::{BlockMetadataReceivedEvent, BlockWorkingDirectoryUpdatedEvent};
-use crate::terminal::model::block::{BlockId, BlockMetadata, BlockState, CURSOR_MARKER};
+use crate::terminal::model::block::{BlockMetadata, BlockState, CURSOR_MARKER};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::terminal_model::{BlockIndex, TerminalModel};
+use crate::terminal::model::terminal_model::TerminalModel;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 

@@ -1,13 +1,13 @@
 use enum_iterator::Sequence;
 use serde::{Deserialize, Serialize};
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_core::settings::Setting as _;
 use warp_core::telemetry::TelemetryEvent as _;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity as _};
 
 use crate::code_review::telemetry_event::{CodeReviewTelemetryEvent, DiffLayoutChangeSource};
-use crate::send_telemetry_from_app_ctx;
 use crate::settings::CodeSettings;
 
 /// How diffs are laid out in the code review pane.

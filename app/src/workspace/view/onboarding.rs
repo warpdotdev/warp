@@ -1,11 +1,9 @@
-use onboarding::SelectedSettings;
+use onboarding::{OnboardingIntention, SelectedSettings};
 use warp_core::execution_mode::AppExecutionMode;
 use warpui::{SingletonEntity as _, ViewContext};
 
 use crate::settings::AISettings;
-use crate::terminal::view::{
-    AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction,
-};
+use crate::terminal::view::{AgentOnboardingVersion, OnboardingVersion, TerminalAction};
 use crate::workspace::{OneTimeModalModel, Workspace};
 use crate::{FeatureFlag, terminal};
 

@@ -1,8 +1,9 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::AICreditAvailability;
 use crate::billing::{ChargeUnit, PricingInfo, PurchaseAddOnCreditsPolicy};
 use crate::experiment::Experiment;
 use crate::request_context::RequestContext;
-use crate::schema;
 use crate::user::DiscoverableTeamData;
 use crate::workspace::Workspace;
 

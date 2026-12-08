@@ -19,7 +19,7 @@ use tracing::Instrument as _;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
 use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::cache_setup;
@@ -27,6 +27,9 @@ use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
     CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, parse_resolved_head_sha,
     sanitize_git_author_name, sanitize_git_credential_username,
+};
+use super::environment_preparation::{
+    CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
 };
 use super::failure_output;
 
@@ -114,20 +117,25 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
         .map_err(|error| sanitized_error("could not read environment checkout requests", error))?;
     let mut batch = CheckoutBatch::parse(&bytes)
         .map_err(|error| sanitized_error("could not parse environment checkout requests", error))?;
-    super::environment_preparation::resolve_from_environment(
-        &mut batch,
-        args.fail_if_target_exists,
-        args.remove_origins_only,
-    )
-    .map_err(|error| sanitized_error("execution repository preparation rejected", error))?;
+    let preparation = if !args.legacy_preparation {
+        super::environment_preparation::resolve_from_environment(
+            &mut batch,
+            args.fail_if_target_exists,
+            args.remove_origins_only,
+        )
+        .map_err(|error| sanitized_error("execution repository preparation rejected", error))?
+    } else {
+        None
+    };
     let mirror_root = (!args.remove_origins_only)
         .then(optional_mirror_root)
         .flatten();
-    let mut outcomes = checkout_batch(
+    let mut outcomes = checkout_batch_with_preparation(
         &batch,
         mirror_root.as_deref(),
         args.remove_origins_only,
         args.fail_if_target_exists,
+        preparation.as_ref(),
     )
     .await?;
     let failed = outcomes.iter().any(|outcome| outcome.failure.is_some());
@@ -136,7 +144,7 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     } else {
         None
     };
-    if !failed && !args.remove_origins_only {
+    if !args.remove_origins_only {
         resolve_heads(&batch, &mut outcomes).await;
     }
     let bytes = serde_json::to_vec(&CheckoutReport {
@@ -170,6 +178,7 @@ async fn resolve_heads(batch: &CheckoutBatch, outcomes: &mut [CheckoutOutcome]) 
     let mut capture = stream::iter(
         outcomes
             .iter_mut()
+            .filter(|outcome| outcome.failure.is_none())
             .filter(|outcome| outcome.resolved_head.is_none())
             .filter_map(|outcome| {
                 batch
@@ -387,17 +396,35 @@ fn mirror_key(request: &CheckoutRequest) -> RepoCacheKey {
 
 /// Runs every request in the batch, returning one outcome per request in order. Requests that
 /// share a mirror run one after another, and at most `CHECKOUT_WORKERS` groups run concurrently.
+#[cfg(test)]
+async fn checkout_batch(
+    batch: &CheckoutBatch,
+    mirror_root: Option<&Path>,
+    remove_origins_only: bool,
+    fail_if_target_exists: bool,
+) -> anyhow::Result<Vec<CheckoutOutcome>> {
+    checkout_batch_with_preparation(
+        batch,
+        mirror_root,
+        remove_origins_only,
+        fail_if_target_exists,
+        None,
+    )
+    .await
+}
+
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     repository_count = batch.repositories.len(),
     cache_enabled = mirror_root.is_some(),
     remove_origins_only,
 ))]
-async fn checkout_batch(
+async fn checkout_batch_with_preparation(
     batch: &CheckoutBatch,
     mirror_root: Option<&Path>,
     remove_origins_only: bool,
     fail_if_target_exists: bool,
+    preparation: Option<&ResolvedPreparation>,
 ) -> anyhow::Result<Vec<CheckoutOutcome>> {
     batch.validate().map_err(|error| anyhow!(error))?;
     let mut groups = HashMap::<_, Vec<_>>::new();
@@ -466,6 +493,52 @@ async fn checkout_batch(
                             .await
                             .map_err(|_| CheckoutFailureKind::RemoveOrigin)?;
                     }
+                    if let Some(prep) = preparation
+                        && let Some(logical_source) = prep
+                            .logical_sources
+                            .get(index)
+                            .and_then(|source| source.as_ref())
+                    {
+                        let target = batch.working_dir.join(&request.checkout_name);
+                        let matching_specs = prep
+                            .policy
+                            .deferred_hooks
+                            .iter()
+                            .filter(|spec| spec.repo.identity() == logical_source.identity())
+                            .collect::<Vec<_>>();
+                        if !matching_specs.is_empty() {
+                            if let Err(error) =
+                                validate_strict_deferred_hooks(&target, &matching_specs)
+                            {
+                                git.record(&error);
+                                rollback_checkout_target(
+                                    &target,
+                                    "could not remove checkout after hook validation failure",
+                                    &mut git,
+                                )
+                                .await?;
+                                return Err(CheckoutFailureKind::HookValidation);
+                            }
+                            let marker = CheckoutMarker {
+                                repo: logical_source.clone(),
+                                checkout_path: target.clone(),
+                            };
+                            if let Err(error) = write_checkout_marker(&prep.checkouts_dir, &marker)
+                            {
+                                git.record_error(
+                                    "could not record deferred hook checkout marker",
+                                    error,
+                                );
+                                rollback_checkout_target(
+                                    &target,
+                                    "could not remove checkout after marker failure",
+                                    &mut git,
+                                )
+                                .await?;
+                                return Err(CheckoutFailureKind::HookValidation);
+                            }
+                        }
+                    }
                     Ok(())
                 }
             }
@@ -512,6 +585,69 @@ async fn checkout_batch(
         }
     }
     Ok(outcomes)
+}
+
+/// Removes a freshly created checkout directory during rollback.
+async fn rollback_checkout_target(
+    target: &Path,
+    context: &str,
+    git: &mut Git,
+) -> Result<(), CheckoutFailureKind> {
+    if let Err(error) = fs::remove_dir_all(target).await
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        git.record_error(context, error);
+        return Err(CheckoutFailureKind::RemoveTarget);
+    }
+    Ok(())
+}
+
+/// Validates every `strict: true` deferred hook configuration in `specs` against the newly
+/// cloned repository at `target`.
+fn validate_strict_deferred_hooks(
+    target: &Path,
+    specs: &[&DeferredHookSpec],
+) -> Result<(), String> {
+    use ai::hooks::{
+        ExplicitHookSource, HookDirectory, HookOnAsk, HookSourceKind, HookSourcePolicy,
+        validate_explicit_source,
+    };
+
+    let mut errors = Vec::new();
+    for spec in specs.iter().filter(|spec| spec.strict) {
+        let relative =
+            match crate::ai::agent_sdk::execution_config::hook_repository_path(&spec.path) {
+                Ok(relative) => relative,
+                Err(error) => {
+                    errors.push(format!("{}: {error:#}", spec.path));
+                    continue;
+                }
+            };
+        let directory = HookDirectory::Repository {
+            directory: target.join(relative),
+            root: target.to_path_buf(),
+        };
+        let source = ExplicitHookSource::from_directory(
+            spec.format,
+            &directory,
+            HookSourceKind::FactoryWide,
+            HookSourcePolicy {
+                strict: true,
+                on_ask: HookOnAsk::Deny,
+            },
+        );
+        if let Err(error) = validate_explicit_source(&source) {
+            errors.push(format!("{}: {error}", spec.path));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "strict deferred hook validation failed: {}",
+            errors.join("; ")
+        ))
+    }
 }
 
 /// Git CLI wrapper that buffers diagnostic messages. Every request reports them in the checkout
@@ -713,7 +849,18 @@ async fn checkout(
             git.record_error("could not create checkout target", error);
             CheckoutFailureKind::Clone
         })?;
-        checkout_direct(request, &url, &target, git).await
+        let result = checkout_direct(request, &url, &target, git).await;
+        if result == Err(CheckoutFailureKind::Clone) {
+            // A failed blob transfer can leave HEAD but no working tree. This target was created
+            // by this attempt, so remove it before a retry can mistake it for an existing checkout.
+            if let Err(error) = fs::remove_dir_all(&target).await
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                git.record_error("could not remove failed clone target", error);
+                return Err(CheckoutFailureKind::RemoveTarget);
+            }
+        }
+        result
     }
     .await;
     tracing::Span::current().record("existing", existing_field);
@@ -757,7 +904,7 @@ async fn attempt_cached_checkout(
         }
         fs::remove_dir_all(target).await.map_err(|error| {
             git.record_error("could not remove failed cached checkout target", error);
-            CheckoutFailureKind::Clone
+            CheckoutFailureKind::RemoveTarget
         })?;
         Ok(CachedCheckout::Failed)
     }
@@ -1090,9 +1237,8 @@ async fn checkout_direct(
     let result = async {
         // Branch-only and pinned-commit requests start from an empty repository because a clone would
         // also download the default branch's history, which they do not want.
-        if request.fetch_branch_only
-            || matches!(request.head, Some(RepositoryHeadRef::CommitSha(_)))
-        {
+        let pinned = matches!(request.head, Some(RepositoryHeadRef::CommitSha(_)));
+        if request.fetch_branch_only || pinned {
             git.run("checkout initialization", target, &["init", "--quiet"])
                 .await
                 .map_err(|_| CheckoutFailureKind::Clone)?;
@@ -1106,7 +1252,19 @@ async fn checkout_direct(
         } else {
             clone_repository(request, url, target, git).await?;
         }
-        checkout_requested_head(request, target, git).await
+        let result = checkout_requested_head(request, target, git).await;
+        // A pinned commit's fetch is the first time the remote is contacted, so a failure only
+        // means the commit is missing if the remote answers.
+        if pinned
+            && result == Err(CheckoutFailureKind::Checkout)
+            && git
+                .run("remote probe", target, &["ls-remote", "origin", "HEAD"])
+                .await
+                .is_err()
+        {
+            return Err(CheckoutFailureKind::Clone);
+        }
+        result
     }
     .await;
     tracing::Span::current().record("result_ok", result.is_ok());
@@ -1194,18 +1352,24 @@ async fn clone_from_mirror(
         .map_err(|_| clone_error)?;
         let result = match head {
             Some(RepositoryHeadRef::Branch(branch)) => {
-                git.run(
-                    "requested head checkout",
-                    target,
-                    &[
-                        "-c",
-                        "checkout.workers=0",
-                        "checkout",
-                        "--detach",
-                        &format!("refs/remotes/origin/{branch}"),
-                    ],
-                )
-                .await
+                let branch_ref = format!("refs/remotes/origin/{branch}");
+                match git
+                    .run(
+                        "requested head checkout",
+                        target,
+                        &[
+                            "-c",
+                            "checkout.workers=0",
+                            "checkout",
+                            "--detach",
+                            &branch_ref,
+                        ],
+                    )
+                    .await
+                {
+                    Ok(output) => Ok(output),
+                    Err(()) => checkout_tag_without_branch(branch, &branch_ref, target, git).await,
+                }
             }
             Some(RepositoryHeadRef::CommitSha(sha)) => {
                 // No branch or tag necessarily reaches a pinned commit, so the mirror may lack it.
@@ -1239,6 +1403,34 @@ async fn clone_from_mirror(
     .await;
     tracing::Span::current().record("result_ok", result.is_ok());
     result
+}
+
+/// Checks out the tag `name` in a clone of the mirror after its branch checkout failed. Tags ride
+/// branch heads, so a name with no branch falls back to the tag of that name; a branch that
+/// exists keeps its checkout failure, so the branch wins when both exist.
+async fn checkout_tag_without_branch(
+    name: &str,
+    branch_ref: &str,
+    target: &Path,
+    git: &mut Git,
+) -> Result<String, ()> {
+    let tag_ref = format!("refs/tags/{name}");
+    let refs = git
+        .run(
+            "requested tag lookup",
+            target,
+            &["for-each-ref", "--format=%(refname)", branch_ref, &tag_ref],
+        )
+        .await?;
+    if refs.lines().any(|line| line == branch_ref) || !refs.lines().any(|line| line == tag_ref) {
+        return Err(());
+    }
+    git.run(
+        "requested tag checkout",
+        target,
+        &["-c", "checkout.workers=0", "checkout", "--detach", &tag_ref],
+    )
+    .await
 }
 
 /// Builds the checkout for a branch-only request by fetching just that branch from the remote
@@ -1387,8 +1579,9 @@ async fn clone_repository(
 /// A branch-only request fetches just the requested branch and stores it under the default
 /// branch's tracking ref, so the repository holds a single remote-tracking branch that
 /// `origin/HEAD` resolves to. Any other head is fetched by name, which also reaches commits that
-/// no branch points to. Fetches are blobless so file contents are downloaded only for what gets
-/// checked out.
+/// no branch points to, except that a branch head is first fetched as `refs/heads/<name>`, because
+/// fetching a bare name prefers a tag of the same name. Fetches are blobless so file contents are
+/// downloaded only for what gets checked out.
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     head_kind = head_kind(request.head.as_ref()),
@@ -1447,13 +1640,31 @@ async fn checkout_requested_head(
             .await
             .map_err(|_| checkout_error)?;
         } else {
-            git.run(
-                "requested head fetch",
-                target,
-                &["fetch", "--filter=blob:none", "origin", head.value()],
-            )
-            .await
-            .map_err(|_| checkout_error)?;
+            let fetched_branch = match head {
+                RepositoryHeadRef::Branch(branch) => git
+                    .run(
+                        "requested branch fetch",
+                        target,
+                        &[
+                            "fetch",
+                            "--filter=blob:none",
+                            "origin",
+                            &format!("refs/heads/{branch}"),
+                        ],
+                    )
+                    .await
+                    .is_ok(),
+                RepositoryHeadRef::CommitSha(_) => false,
+            };
+            if !fetched_branch {
+                git.run(
+                    "requested head fetch",
+                    target,
+                    &["fetch", "--filter=blob:none", "origin", head.value()],
+                )
+                .await
+                .map_err(|_| checkout_error)?;
+            }
             git.run(
                 "requested head checkout",
                 target,

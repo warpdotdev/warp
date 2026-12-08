@@ -1,3 +1,6 @@
+use warp_core::channel::ChannelState;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::ColorScheme;
 use warpui::assets::asset_cache::AssetSource;
 use warpui::elements::{
     Align, CacheOption, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Image,
@@ -11,9 +14,6 @@ use super::settings_page::{
     MatchData, PageType, SettingsPageEvent, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget,
 };
-use crate::appearance::Appearance;
-use crate::channel::ChannelState;
-use crate::themes::theme::ColorScheme;
 use crate::workspace::WorkspaceAction;
 
 pub struct AboutPageView {

@@ -10,64 +10,58 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Duration, FixedOffset, Local};
+use cloud_objects::ids::SyncId;
 use enum_iterator::all;
 use hex;
 use instant::Instant;
 pub use interaction_mode::*;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
+use regex_dfas::RegexDFAs;
+use secret_redaction::redact_secrets;
 pub use serialized_block::*;
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
-use warp_terminal::model::grid::Dimensions as _;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
+    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
+};
+use warp_terminal::model::block_filter::BlockFilterQuery;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::grid_handler::{GridHandler, PerformResetGridChecks, TermMode};
+use warp_terminal::model::grid::{Cursor, Dimensions as _, GridStorage, RespectDisplayedOutput};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
+use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{BlockId, BlockIndex, KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::shell::ShellType;
 use warp_util::lazy::Lazy;
 use warp_util::path::user_friendly_path;
 use warpui::r#async::executor::Background;
 use warpui::record_trace_event;
 use warpui::units::{IntoLines, Lines};
 
-pub use super::BlockId;
 use super::bootstrap::BootstrapStage;
-use super::find::RegexDFAs;
-use super::grid::grid_handler::{GridHandler, PerformResetGridChecks};
-use super::grid::{Cursor, RespectDisplayedOutput};
 use super::header_grid::{HeaderGrid, PromptEndPoint};
-use super::image_map::StoredImageMetadata;
-use super::kitty::{KittyAction, KittyResponse};
-use super::secrets::RespectObfuscatedSecrets;
-use super::selection::ScrollDelta;
 use super::session::{Sessions, command_executor};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::server::block::DisplaySetting;
-use crate::server::ids::SyncId;
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
     BlockCompletedEvent, BlockMetadataReceivedEvent, BlockType, BlockWorkingDirectoryUpdatedEvent,
     Event, UserBlockCompleted,
 };
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::GridStorage;
-use crate::terminal::model::ansi::{
-    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
-};
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::grid::grid_handler::TermMode;
-use crate::terminal::model::index::{Point, VisibleRow};
-use crate::terminal::model::iterm_image::ITermImage;
-use crate::terminal::model::secrets::ObfuscateSecrets;
-use crate::terminal::model::session::SessionId;
-use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
-use crate::terminal::shell::ShellType;
+use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
-
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;
 

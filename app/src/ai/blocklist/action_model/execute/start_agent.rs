@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
+use ai::agent::action::{LifecycleEventType, StartAgentExecutionMode};
+use ai_types::AIConversationId;
 use warp_errors::report_error;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
-use crate::ai::agent::{LifecycleEventType, StartAgentExecutionMode};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::server::team_scope::RequestTeamScope;
@@ -35,6 +36,7 @@ impl StartAgentRequestId {
 
 #[derive(Clone)]
 pub struct StartAgentRequest {
+    pub delegated_github_coauthor_user_uid: Option<String>,
     pub metadata: HashMap<String, String>,
     pub id: StartAgentRequestId,
     pub name: String,
@@ -257,6 +259,7 @@ impl StartAgentExecutor {
         lifecycle_subscription: Option<Vec<LifecycleEventType>>,
         parent_conversation_id: AIConversationId,
         parent_run_id: Option<String>,
+        delegated_github_coauthor_user_uid: Option<String>,
         request_team_scope: RequestTeamScope,
         ctx: &mut ModelContext<Self>,
     ) -> async_channel::Receiver<StartAgentOutcome> {
@@ -280,6 +283,7 @@ impl StartAgentExecutor {
                 lifecycle_subscription,
                 parent_conversation_id,
                 parent_run_id,
+                delegated_github_coauthor_user_uid,
                 request_team_scope,
             },
         )));

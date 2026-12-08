@@ -24,16 +24,17 @@ use std::time::Duration;
 
 use ::http::header::CONTENT_LENGTH;
 use ai::AIClient;
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
-use auth::AuthClient;
 use block::BlockClient;
 use channel_versions::ChannelVersions;
 use chrono::{DateTime, FixedOffset, Utc};
+use cloud_object_client::ObjectClient;
 use factory::FactoryClient;
 use instant::Instant;
 use managed_mcp::ManagedMcpClient;
 use managed_secrets::AppManagedSecretsClient;
-use object::ObjectClient;
+use non_structural_derive::non_structural_derive;
 use parking_lot::Mutex;
 use referral::ReferralsClient;
 use reqwest::StatusCode;
@@ -45,8 +46,9 @@ use url::Url;
 use warp_core::context_flag::ContextFlag;
 use warp_core::telemetry::TelemetryEvent;
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error, report_error};
+use warp_server_auth::auth_state::AuthState;
 use warp_server_client::HttpStatusError;
-use warp_server_client::auth::{AuthClientImpl, AuthEvent, EXPERIMENT_ID_HEADER};
+use warp_server_client::auth::{AuthClient, AuthClientImpl, AuthEvent, EXPERIMENT_ID_HEADER};
 use warp_server_client::base_client::{
     AmbientHeaderPolicy, AuthenticatedGraphqlConfig, BaseClient, GraphqlRoutingConfig,
     HeaderOverride, TEAM_UID_HEADER,
@@ -58,7 +60,6 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 use workspace::WorkspaceClient;
 
 use super::experiments::{ServerExperiment, ServerExperiments};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::get_relevant_files::api::{GetRelevantFiles, GetRelevantFilesResponse};
 use crate::ai::predict::generate_ai_input_suggestions::GenerateAIInputSuggestionsRequest;
 use crate::ai::predict::generate_am_query_suggestions::GenerateAMQuerySuggestionsRequest;
@@ -66,17 +67,12 @@ use crate::ai::predict::predict_am_queries::{PredictAMQueriesRequest, PredictAMQ
 use crate::ai::predict::{generate_ai_input_suggestions, generate_am_query_suggestions};
 use crate::ai::voice::transcribe::{TranscribeRequest, TranscribeResponse};
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::auth_state::AuthState;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryApi;
 use crate::settings::PrivacySettingsSnapshot;
 use crate::{ChannelState, settings_view};
 
 pub const FETCH_CHANNEL_VERSIONS_TIMEOUT: std::time::Duration = Duration::from_secs(60);
-#[derive(Serialize)]
-struct AgentTipShownAnalyticsRequest {
-    tip: String,
-}
 
 /// We use a special error code header `X-Warp-Error-Code` to allow the server to send
 /// more specific error code information, so that the client can discern between different
@@ -437,8 +433,17 @@ register_error!(TranscribeError);
 /// Prefer NOT adding new methods directly on this struct; instead, add to one of the existing
 /// client trait objects, or create your own. This helps keep `ServerApi` from being overloaded
 /// with disparate types of calls, and allows you to mock methods in tests.
+//
+// `Send` and `Sync` are implemented explicitly, rather than left to the compiler's auto-trait
+// rules, to save compile time. rustc does not share auto-trait results between async functions,
+// so each async method that needs `ServerApi: Send` or `ServerApi: Sync` would otherwise re-check
+// every type reachable from these fields, down through the HTTP client internals. The macro still
+// verifies that each field is `Send` and `Sync`.
+#[non_structural_derive(Send, Sync)]
 pub struct ServerApi {
     base_client: Arc<BaseClient>,
+    session_message_task: Mutex<Option<String>>,
+    session_lifecycle_task: Mutex<Option<String>>,
     // TODO(jeff): Make `TelemetryApi` another type of client, and move it off `ServerApi`.
     telemetry_api: TelemetryApi,
     last_server_time: Arc<Mutex<Option<ServerTime>>>,
@@ -509,6 +514,8 @@ impl ServerApi {
             base_client,
             telemetry_api,
             last_server_time: Arc::new(Mutex::new(None)),
+            session_message_task: Mutex::new(None),
+            session_lifecycle_task: Mutex::new(None),
         }
     }
 
@@ -520,7 +527,7 @@ impl ServerApi {
 
         Self::new_with_parts(
             client,
-            Arc::new(http_client::Client::new_external()),
+            Arc::new(http_client::Client::new_external_for_test()),
             auth_state,
             tx,
             None,
@@ -540,13 +547,21 @@ impl ServerApi {
         }
         Self::new_with_parts(
             Arc::new(http_client::Client::new_for_test()),
-            Arc::new(http_client::Client::new_external()),
+            Arc::new(http_client::Client::new_external_for_test()),
             auth_state,
             event_sender,
             None,
             None,
             TelemetryApi::new(),
         )
+    }
+
+    pub(crate) fn uses_session_agent_messages(&self, task_id: &str) -> bool {
+        self.session_message_task.lock().as_deref() == Some(task_id)
+    }
+
+    pub(crate) fn uses_session_lifecycle_events(&self, task_id: &str) -> bool {
+        self.session_lifecycle_task.lock().as_deref() == Some(task_id)
     }
 
     /// Sets the ambient agent task ID to be sent with all subsequent requests.
@@ -1109,41 +1124,6 @@ impl ServerApi {
             .await
     }
 
-    pub async fn send_agent_tip_shown_analytics_event(&self, tip: String) -> Result<()> {
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .context("Failed to get access token for API request")?;
-        let url = format!(
-            "{}/analytics/agent-tip-shown",
-            ChannelState::server_root_url()
-        );
-        let mut request = self
-            .base_client
-            .http_client()
-            .post(&url)
-            .json(&AgentTipShownAnalyticsRequest { tip });
-        if let Some(token) = auth_token.as_bearer_token() {
-            request = request.bearer_auth(token);
-        }
-
-        for (name, value) in self.ambient_agent_headers().await? {
-            request = request.header(name, value);
-        }
-
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("Failed to send API request to {url}"))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            self.observe_iap_challenge(&response);
-            Err(Self::error_from_response(response).await)
-        }
-    }
-
     /// Drains all queued [`TelemetryEvent`]s into Rudderstack requests containing the corresponding
     /// batch of events. Events are queued using the [`send_telemetry_from_ctx`] or
     /// [`send_telemetry_from_app_ctx`] macros. If telemetry is disabled for the user, this flushes
@@ -1384,7 +1364,7 @@ impl ServerApi {
         }
 
         let time_endpoint = format!("{}/current_time", ChannelState::server_root_url());
-        log::info!("Sending server time request to {}", &time_endpoint);
+        log::info!("Sending server time request to {}", time_endpoint);
         let res = self
             .base_client
             .http_client()
@@ -1401,7 +1381,7 @@ impl ServerApi {
                 let time_response: TimeResponse = res.json().await?;
                 log::info!(
                     "Received current time from server: {:?}",
-                    &time_response.current_time
+                    time_response.current_time
                 );
                 let server_time = ServerTime {
                     time_at_fetch: time_response.current_time,

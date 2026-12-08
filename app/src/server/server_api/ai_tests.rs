@@ -1,4 +1,7 @@
+use ai_types::AmbientAgentTaskId;
 use chrono::{TimeZone, Utc};
+use cloud_object_models::NotebookId;
+use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use itertools::Itertools;
 use mockito::{Matcher, Mock, Server};
@@ -12,18 +15,16 @@ use warp_server_client::base_client::{
 
 use super::super::ServerApi;
 use super::{
-    AIClient, AgentMessageHeader, AgentRunEvent, AgentSource, AmbientAgentTaskId,
+    AIClient, AgentMessageHeader, AgentRunEvent, AgentRunEventKind, AgentSource,
     AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
     CONNECTED_SELF_HOSTED_WORKERS_PATH, ConnectedSelfHostedWorker, CreateAgentRequest,
     ExecutionLocation, ForkConversationResponse, ListConnectedSelfHostedWorkersResponse,
     ListRunsResponse, PrepareAttachmentUploadsResponse, ReadAgentMessageResponse,
-    RunFollowupRequest, RunSortBy, RunSortOrder, SpawnAgentRequest, TaskGitCredentialsError,
-    TaskListFilter, TaskStatusUpdate, UploadFieldValue, UserQueryMode,
+    RunFollowupRequest, RunSortBy, RunSortOrder, SendAgentMessageRequest, SpawnAgentRequest,
+    TaskGitCredentialsError, TaskListFilter, TaskStatusUpdate, UploadFieldValue, UserQueryMode,
     agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
     build_run_followup_url, is_unknown_git_credential_schema_error,
 };
-use crate::notebooks::NotebookId;
-use crate::server::ids::ServerId;
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
@@ -33,15 +34,18 @@ fn request_scope_for_team(team_uid: ServerId) -> RequestTeamScope {
 }
 
 #[test]
-fn list_run_previews_uses_ambient_run_auth_and_ignores_preview_details() {
+fn list_run_previews_uses_ambient_run_auth_and_reads_app_ports() {
     let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
     let request = {
         let mut server = warp_core::channel::ChannelState::mock_server();
-        server.mock("GET", format!("/api/v1/agent/runs/{task_id}/previews").as_str())
+        server
+            .mock("GET", format!("/api/v1/agent/runs/{task_id}/previews").as_str())
             .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
             .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
             .with_status(200)
-            .with_body(r#"{"execution_id":42,"previews":[{"expires_at":"2026-10-22T18:00:00Z","port":3000}]}"#)
+            .with_body(
+                r#"{"execution_id":42,"previews":[{"id":"550e8400-e29b-41d4-a716-446655440003","url":"https://preview.example.test","port":3000}]}"#,
+            )
             .expect(1)
             .create()
     };
@@ -49,9 +53,17 @@ fn list_run_previews_uses_ambient_run_auth_and_ignores_preview_details() {
     let response = block_on(api.list_run_previews(&task_id)).unwrap();
     assert_eq!(response.execution_id, Some(42));
     assert_eq!(response.previews.len(), 1);
+    assert_eq!(response.previews[0].port, 3000);
+    assert_eq!(
+        response.previews[0].id.as_deref(),
+        Some("550e8400-e29b-41d4-a716-446655440003")
+    );
+    assert_eq!(
+        response.previews[0].url.as_deref(),
+        Some("https://preview.example.test")
+    );
     request.assert();
 }
-
 #[test]
 fn list_run_previews_no_execution_and_older_server() {
     let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440001".parse().unwrap();
@@ -102,6 +114,7 @@ fn execution_bootstrap_response() -> Value {
                         "mcpServersJson": "{}",
                         "skills": [],
                         "factorySkillDirs": [],
+                        "factoryBranch": null,
                         "computerUseEnabled": false,
                         "computerUseModelId": null,
                         "inferenceProviders": null,
@@ -117,7 +130,8 @@ fn execution_bootstrap_response() -> Value {
                         "skipInitialTurn": false,
                         "idleOnCompleteSeconds": null,
                         "idleOnFailSeconds": null,
-                        "snapshotDisabled": false
+                        "snapshotDisabled": false,
+                        "agentHookSources": []
                     },
                     "attachments": [{
                         "fileId": "file-one",
@@ -271,6 +285,125 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
         assert_eq!(data.attachments.unwrap()[0].filename, "file-one_test.txt");
         request.assert();
     }
+}
+
+#[test]
+fn execution_bootstrap_uses_the_server_selected_message_owner() {
+    let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
+    for selected in [false, true] {
+        let mut response = execution_bootstrap_response();
+        response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =
+            json!(selected);
+        let request = mock_execution_bootstrap(response, "token-success", false);
+        let api = execution_bootstrap_server_api();
+        block_on(api.get_execution_bootstrap("task-one", "1", "token-success".into(), false))
+            .unwrap();
+
+        assert_eq!(api.uses_session_agent_messages("task-one"), selected);
+        assert!(!api.uses_session_agent_messages("another-task"));
+        request.assert();
+    }
+}
+
+#[test]
+fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
+    let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    for selected in [false, true] {
+        let mut response = execution_bootstrap_response();
+        response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
+            json!(selected);
+        let request = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2")
+                .match_query(Matcher::UrlEncoded(
+                    "op".into(),
+                    "ExecutionBootstrap".into(),
+                ))
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {
+                        "executionId": "1",
+                        "supportsDeferredRepositories": false,
+                        "supportsSessionLifecycleEvents": true,
+                        "secretsInput": {
+                            "taskId": "task-one",
+                            "workloadToken": "token-lifecycle-owner"
+                        },
+                        "taskInput": {"taskId": "task-one"}
+                    }
+                })))
+                .match_request(|request| {
+                    let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let query = body["query"].as_str().unwrap();
+                    query.contains("sessionLifecycleEvents")
+                })
+                .with_status(200)
+                .with_body(response.to_string())
+                .expect(1)
+                .create()
+        };
+        let api = execution_bootstrap_server_api();
+        block_on(api.get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-lifecycle-owner".into(),
+            false,
+        ))
+        .unwrap();
+
+        assert_eq!(api.uses_session_lifecycle_events("task-one"), selected);
+        assert!(!api.uses_session_lifecycle_events("another-task"));
+        request.assert();
+    }
+}
+
+#[test]
+fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batch() {
+    let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440010".parse().unwrap();
+    let api = execution_bootstrap_server_api();
+
+    // Empty batches must not issue a network request.
+    block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &[], &[])).unwrap();
+
+    for status in [200, 204] {
+        let request = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+                .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+                .match_body(Matcher::Json(json!({
+                    "message_ids": ["msg-1"],
+                    "lifecycle_event_ids": ["evt-1", "evt-2"]
+                })))
+                .with_status(status)
+                .expect(1)
+                .create()
+        };
+        block_on(api.mark_agent_inputs_delivered_for_task(
+            &task_id,
+            &["msg-1".to_string()],
+            &["evt-1".to_string(), "evt-2".to_string()],
+        ))
+        .unwrap();
+        request.assert();
+    }
+
+    let failed = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(503)
+            .expect(1)
+            .create()
+    };
+    assert!(
+        block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &["msg-1".to_string()], &[]))
+            .is_err()
+    );
+    failed.assert();
 }
 
 #[test]
@@ -670,8 +803,33 @@ fn list_agent_runs_omits_team_header_for_teamless_scope() {
 }
 
 #[test]
+fn send_message_serialization_distinguishes_empty_and_absent_github_attribution() {
+    let mut request = SendAgentMessageRequest {
+        delegated_github_coauthor_user_uid: Some("delegated-human".to_string()),
+        to: vec!["child".to_string()],
+        subject: "Follow-up".to_string(),
+        body: "Continue".to_string(),
+        sender_run_id: "parent-run".to_string(),
+    };
+    let value = serde_json::to_value(&request).unwrap();
+    assert_eq!(
+        value["delegated_github_coauthor_user_uid"],
+        "delegated-human"
+    );
+
+    request.delegated_github_coauthor_user_uid = Some(String::new());
+    let value = serde_json::to_value(&request).unwrap();
+    assert_eq!(value["delegated_github_coauthor_user_uid"], "");
+
+    request.delegated_github_coauthor_user_uid = None;
+    let value = serde_json::to_value(&request).unwrap();
+    assert!(value.get("delegated_github_coauthor_user_uid").is_none());
+}
+
+#[test]
 fn spawn_agent_request_serializes_explicit_personal_ownership() {
     let request = SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         prompt: Some("hello".to_string()),
         mode: UserQueryMode::Normal,
@@ -700,6 +858,7 @@ fn spawn_agent_request_serializes_explicit_personal_ownership() {
 #[test]
 fn spawn_agent_request_serializes_agent_uid_as_agent_identity_uid() {
     let request = SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         prompt: Some("hello".to_string()),
         mode: UserQueryMode::Normal,
@@ -800,6 +959,7 @@ fn deserialize_connected_self_hosted_workers_response() {
 #[test]
 fn spawn_agent_request_omits_prompt_when_none() {
     let request = SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         prompt: None,
         mode: UserQueryMode::Normal,
@@ -1630,11 +1790,11 @@ fn test_deserialize_agent_run_events_with_optional_fields() {
     let events: Vec<AgentRunEvent> = serde_json::from_str(json).unwrap();
 
     assert_eq!(events.len(), 2);
-    assert_eq!(events[0].event_type, "run_started");
+    assert_eq!(events[0].kind, AgentRunEventKind::LegacyStarted);
     assert_eq!(events[0].execution_id.as_deref(), Some("exec-1"));
     assert_eq!(events[0].ref_id, None);
     assert_eq!(events[0].sequence, 7);
-    assert_eq!(events[1].event_type, "new_message");
+    assert_eq!(events[1].kind, AgentRunEventKind::NewMessage);
     assert_eq!(events[1].ref_id.as_deref(), Some("message-9"));
     assert_eq!(events[1].execution_id, None);
     assert_eq!(events[1].sequence, 8);

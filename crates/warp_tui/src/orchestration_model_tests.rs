@@ -1,12 +1,13 @@
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warp::tui_export::{
-    AIConversationId, AmbientAgentTaskId, BlocklistAIHistoryModel, CloudAgentStartupBlocker,
-    CloudAgentStartupFailure, CloudAgentStartupIssue, ConversationStatus, Harness,
-    OrchestrationEventStreamerEvent, RenderableAIError, RequestTeamScope, StartAgentExecutionMode,
-    StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
+    BlocklistAIHistoryModel, CloudAgentStartupBlocker, CloudAgentStartupFailure,
+    CloudAgentStartupIssue, ConversationStatus, Harness, OrchestrationEventStreamerEvent,
+    RenderableAIError, RequestTeamScope, StartAgentExecutionMode, StartAgentExecutor,
+    StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
     TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR, UserWorkspaces,
     register_tui_session_view_test_singletons, set_tui_workspace_teams_for_test,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, Entity, ModelHandle, ReadModel, SingletonEntity as _, UpdateModel};
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect, text_width};
@@ -76,6 +77,7 @@ fn local_dispatch_fails_after_window_team_change() {
                 model.dispatch_create_agent(
                     parent_session_id,
                     StartAgentRequest {
+                        delegated_github_coauthor_user_uid: None,
                         metadata: Default::default(),
                         id: Default::default(),
                         name: "local-child".to_string(),
@@ -116,6 +118,7 @@ fn local_dispatch_fails_after_window_team_change() {
 }
 fn remote_request(parent_conversation_id: AIConversationId) -> StartAgentRequest {
     StartAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         id: Default::default(),
         name: "cloud-researcher".to_string(),
@@ -322,6 +325,7 @@ fn dispatch_and_recv(
             None,
             parent_conversation_id,
             Some("parent-run-1".to_string()),
+            None,
             RequestTeamScope::from_scope(
                 &UserWorkspaces::teamless_context_for_operation_for_test(),
             ),
@@ -464,6 +468,7 @@ fn local_oz_child_session_indexes_run_id_immediately() {
 
         let task_id: AmbientAgentTaskId = "44444444-4444-4444-4444-444444444444".parse().unwrap();
         let request = StartAgentRequest {
+            delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),
             id: Default::default(),
             name: "verify-child".to_string(),

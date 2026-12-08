@@ -22,7 +22,7 @@ use session_sharing_protocol::sharer::{
     ReconnectPayload, ReconnectToken, ReconnectionFailedReason, SessionEndedReason,
     SessionSourceType, SessionTerminatedReason, UpstreamMessage,
 };
-use warp_server_client::iap::IapManager;
+use warp_server_auth::auth_state::AuthStateProvider;
 #[cfg(not(target_family = "wasm"))]
 use warpui::r#async::executor::Foreground;
 use warpui::r#async::{FutureExt as _, Timer};
@@ -37,7 +37,6 @@ use super::{
     StartupRetryState, confirm_reconnection, share_with_team_uid_for_init_payload,
     startup_max_attempts,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
@@ -290,6 +289,7 @@ fn test_reconnect_retries_eof_before_ack() {
             Duration::from_secs(2),
         );
         assert_eventually!(
+            400 =>
             network.read(&app, |network, _| network.is_connected()),
             "EOF before acknowledgement should retry and reconnect"
         );
@@ -1044,7 +1044,7 @@ fn test_oversized_initialize_fails_startup_without_retry() {
 }
 #[test]
 fn test_share_with_team_uid_for_init_payload_includes_team_scoped_view() {
-    let team_uid = crate::server::ids::ServerId::from(123);
+    let team_uid = cloud_objects::ids::ServerId::from(123);
     let scope = crate::workspaces::user_workspaces::TeamContextForOperation::new_for_test(team_uid);
     assert_eq!(
         share_with_team_uid_for_init_payload(&scope),
@@ -1750,16 +1750,6 @@ fn test_messages_are_buffered_before_session_initialized() {
 fn test_messages_are_buffered_while_reconnecting() {
     App::test((), |mut app| async move {
         app.add_singleton_model(|_| ServerApiProvider::new_for_test());
-        // Disabled (`None`) IapManager so the reconnect path, which reads the
-        // singleton, doesn't panic; inert no-op in tests.
-        app.add_singleton_model(|ctx| {
-            IapManager::new(
-                None,
-                Box::new(|_| futures::FutureExt::boxed(futures::future::ready(None::<String>))),
-                None,
-                ctx,
-            )
-        });
         app.add_singleton_model(|_| AuthStateProvider::new_for_test());
         app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
         app.add_singleton_model(AuthManager::new_for_test);

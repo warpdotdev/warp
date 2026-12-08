@@ -14,8 +14,9 @@ use warp_server_auth::auth_state::AuthState;
 use warp_server_auth::credentials::AuthToken;
 #[cfg(feature = "agent_mode_evals")]
 use warp_server_auth::credentials::Credentials;
+use warp_server_auth::user_uid::UserUid;
 
-use crate::auth::{AuthEvent, AuthSession, UserUid};
+use crate::auth::{AuthEvent, AuthSession};
 
 /// Header key for the ambient agent workload token attached to authenticated requests.
 pub const AMBIENT_WORKLOAD_TOKEN_HEADER: &str = "X-Warp-Ambient-Workload-Token";
@@ -212,6 +213,7 @@ impl BaseClient {
             http::header::CONTENT_TYPE.as_str(),
             http::header::CONTENT_LENGTH.as_str(),
             http_client::iap::IAP_PROXY_AUTH_HEADER,
+            http_client::iap::IAP_OPT_IN_HEADER,
             AMBIENT_WORKLOAD_TOKEN_HEADER,
             CLOUD_AGENT_ID_HEADER,
             PREWARMED_SANDBOX_ID_HEADER,
@@ -513,6 +515,7 @@ impl BaseClient {
 
     /// Wraps an eventsource stream so IAP challenges notify the application without changing the
     /// original stream result or reconnecting it.
+    #[allow(clippy::result_large_err)]
     pub fn wrap_eventsource_with_iap_detection(
         &self,
         stream: http_client::EventSourceStream,
@@ -560,12 +563,12 @@ impl BaseClient {
     #[cfg(target_family = "wasm")]
     pub fn report_ws_iap_challenge(&self, _error: &anyhow::Error) {}
 
-    /// Returns the current IAP proxy authorization header for transports outside the HTTP client.
-    pub fn iap_proxy_auth_header(&self) -> Option<(&'static str, String)> {
-        self.iap_token_provider
-            .as_ref()?
-            .cached_token()
-            .map(|token| http_client::iap::proxy_auth_header(&token))
+    /// Returns IAP headers for transports outside the HTTP client.
+    pub fn iap_headers(&self) -> Vec<(&'static str, String)> {
+        let Some(provider) = self.iap_token_provider.as_ref() else {
+            return Vec::new();
+        };
+        http_client::iap::headers(provider.cached_token(), provider.routing_opt_in_enabled())
     }
 }
 

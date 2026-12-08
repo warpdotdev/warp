@@ -1,14 +1,16 @@
 use chrono::Local;
+use cloud_object_models::{CloudWorkflow, CloudWorkflowModel, Workflow};
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::drive::sharing::SharingAccessLevel;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use session_sharing_protocol::common::SessionId;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, SingletonEntity, TypedActionView, ViewHandle};
 
 use super::{SharingDialog, SharingDialogAction, SharingDialogMode};
-use crate::auth::UserUid;
-use crate::cloud_object::Owner;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::drive::sharing::{ShareableObject, SharingAccessLevel};
-use crate::server::ids::{ClientId, ServerId, SyncId};
+use crate::drive::sharing::ShareableObject;
 use crate::terminal::TerminalView;
 use crate::terminal::shared_session::manager::Manager;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
@@ -16,8 +18,6 @@ use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::{
     add_window_with_id_and_terminal, initialize_app_for_terminal_view,
 };
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel};
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;

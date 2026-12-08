@@ -1,7 +1,10 @@
 //! The "Editor and Code Review" settings page, shown under the Code umbrella.
 
-use warp_core::settings::{Setting as _, ToggleableSetting as _};
+use ::settings::{Setting as _, ToggleableSetting as _};
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::Element;
 #[cfg(feature = "local_fs")]
 use warpui::elements::{ChildView, Empty};
@@ -22,15 +25,13 @@ use super::{
     LocalOnlyIconState, SettingsAction, SettingsSection, ToggleSettingActionPair, ToggleState,
     flags,
 };
-use crate::appearance::Appearance;
+use crate::TelemetryEvent;
 use crate::code::diff_layout::{DiffLayout, switch_diff_layout};
 use crate::code_review::telemetry_event::DiffLayoutChangeSource;
-use crate::features::FeatureFlag;
 use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, CodeSettings};
 use crate::terminal::general_settings::GeneralSettings;
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspace::tab_settings::TabSettings;
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
 
 const PAGE_TITLE: &str = "Editor and Code Review";
 

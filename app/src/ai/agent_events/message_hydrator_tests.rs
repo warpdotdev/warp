@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mockall::predicate::eq;
+use warp_server_client::HttpStatusError;
 
 use super::*;
 use crate::server::server_api::ai::{
     AIClient, AgentRunEvent, MockAIClient, ReadAgentMessageResponse,
 };
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 fn make_run_event(
     sequence: i64,
@@ -17,7 +17,7 @@ fn make_run_event(
     ref_id: Option<&str>,
 ) -> AgentRunEvent {
     AgentRunEvent {
-        event_type: event_type.to_string(),
+        kind: serde_json::from_value(serde_json::json!({"event_type": event_type})).unwrap(),
         run_id: run_id.to_string(),
         ref_id: ref_id.map(|value| value.to_string()),
         execution_id: None,

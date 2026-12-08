@@ -1,5 +1,5 @@
-use crate::external_secrets::ExternalSecret;
-use crate::search::mixer::SearchMixer;
+use cloud_object_models::ExternalSecret;
+use warp_search_core::mixer::SearchMixer;
 
 pub type ExternalSecretSearchMixer = SearchMixer<ExternalSecretSearchItemAction>;
 

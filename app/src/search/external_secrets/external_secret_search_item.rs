@@ -1,15 +1,16 @@
+use cloud_object_models::ExternalSecret;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::{IconLocation, SearchItem};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{ConstrainedBox, Container, Highlight, Text};
 use warpui::fonts::{Properties, Weight};
 use warpui::{AppContext, Element, SingletonEntity};
 
 use super::external_secret_fuzzy_match::FuzzyMatchExternalSecretResult;
 use super::searcher::ExternalSecretSearchItemAction;
-use crate::appearance::Appearance;
-use crate::external_secrets::{ExternalSecret, ExternalSecretManager};
+use crate::external_secrets::ExternalSecretManager;
 use crate::search::external_secrets::view::styles;
-use crate::search::item::{IconLocation, SearchItem};
-use crate::search::result_renderer::ItemHighlightState;
 
 const ICON_SIZE: f32 = 16.;
 
@@ -94,6 +95,6 @@ impl SearchItem for ExternalSecretSearchItem {
     }
 
     fn accessibility_label(&self) -> String {
-        format!("Secret: {}", &self.external_secret.get_display_name())
+        format!("Secret: {}", self.external_secret.get_display_name())
     }
 }

@@ -1,10 +1,12 @@
-use ai::agent::action::{RunAgentsExecutionMode, RunAgentsRequest};
+use ai::agent::action::{AIAgentActionType, RunAgentsExecutionMode, RunAgentsRequest};
 use ai::agent::action_result::{
-    RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode, RunAgentsResult,
+    AIAgentActionResultType, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
+    RunAgentsResult,
 };
 use ai::agent::orchestration_config::{
     OrchestrationConfig, OrchestrationConfigStatus, OrchestrationExecutionMode,
 };
+use ai_types::AIConversationId;
 use serde::Serialize;
 use serde_json::{Value, json};
 use strum_macros::{EnumDiscriminants, EnumIter};
@@ -12,8 +14,6 @@ use warp_core::send_telemetry_from_app_ctx;
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warpui::AppContext;
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType};
 use crate::ai::orchestration::OrchestrationConfigState;
 
 #[derive(Debug, EnumDiscriminants)]

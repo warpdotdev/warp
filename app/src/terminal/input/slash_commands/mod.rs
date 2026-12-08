@@ -8,24 +8,25 @@ pub(super) mod view;
 use std::path::PathBuf;
 
 use ai::skills::SkillReference;
+use ai_types::AIConversationId;
 pub use cloud_mode_v2_view::{CloudModeV2SlashCommandView, Section as CloudModeV2Section};
+use cloud_objects::ids::SyncId;
 pub use data_source::*;
 pub use mixer::{SlashCommandMixer, build_slash_command_mixer, slash_command_query};
 pub use view::{CloseReason, InlineSlashCommandView, SlashCommandsEvent};
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_util::path::{CleanPathResult, LineAndColumnArg, expand_session_home};
 use warpui::clipboard::ClipboardContent;
 use warpui::{AppContext, SingletonEntity, ViewContext};
 
 use crate::TelemetryEvent;
-use crate::ai::agent::conversation::AIConversationId;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 #[cfg(not(target_family = "wasm"))]
@@ -49,7 +50,6 @@ use crate::search::slash_command_menu::static_commands::commands;
 use crate::search::slash_command_menu::static_commands::commands::COMMAND_REGISTRY;
 use crate::search::slash_command_menu::static_commands::{Availability, SlashCommandKind};
 use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
-use crate::server::ids::SyncId;
 use crate::server::telemetry::{AgentModeAutoDetectionSettingOrigin, SlashCommandAcceptedDetails};
 use crate::settings::AISettings;
 use crate::tab::SelectedTabColor;
@@ -507,36 +507,26 @@ impl Input {
                     return true;
                 }
 
-                // REMOTE-2661: a retained setup-failure session has no local conversation to
-                // start into, so route it through the same authenticated follow-up path plain
-                // input already uses for this pane, rather than `EnterAgentView` below.
-                let retained_setup_failure_debug_task_id = {
+                let needs_session_attachment = {
                     let model = self.model.lock();
-                    match resolve_ai_query_routing(
-                        self.terminal_view_id,
-                        self.ambient_agent_view_model(),
-                        &model,
-                        ctx,
-                    ) {
-                        AIQueryRouting::RetainedSetupFailureDebug { task_id } => Some(task_id),
-                        _ => None,
-                    }
-                };
-                if let Some(task_id) = retained_setup_failure_debug_task_id {
-                    let prompt = argument
-                        .map(|argument| argument.trim().to_owned())
-                        .filter(|prompt| !prompt.is_empty());
-                    let Some(prompt) = prompt else {
-                        show_error_toast(
-                            format!(
-                                "{} needs a message to debug this session, e.g. \"{} why did my setup fail\"",
-                                command.name, command.name
-                            ),
+                    matches!(
+                        resolve_ai_query_routing(
+                            self.terminal_view_id,
+                            self.ambient_agent_view_model(),
+                            &model,
                             ctx,
-                        );
-                        return true;
-                    };
-                    ctx.emit(Event::SubmitSetupFailureDebugFollowup { task_id, prompt });
+                        ),
+                        AIQueryRouting::LiveRemoteVm {
+                            is_executor: false,
+                            ..
+                        }
+                    )
+                };
+                if needs_session_attachment {
+                    show_error_toast(
+                        "Reopen the Oz session link in a new pane to send a query.".to_string(),
+                        ctx,
+                    );
                     return true;
                 }
 

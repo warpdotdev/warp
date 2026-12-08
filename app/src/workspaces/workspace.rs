@@ -1,28 +1,26 @@
 use std::cmp::Ordering;
 use std::path::PathBuf;
 
+use ai::llm_provider::LLMProvider;
 use chrono::Utc;
+use cloud_object_models::{
+    ActionPermission, AgentModeCommandExecutionPredicate, ComputerUsePermission,
+    WriteToPtyPermission,
+};
+use cloud_objects::ids::ServerId;
 use ordered_float::OrderedFloat;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use warp_graphql::billing::{
-    AddonCreditAutoReloadStatus, AddonCreditsOption, ServiceAgreement, ServiceAgreementType,
+    AddonCreditAutoReloadStatus, AddonCreditsOption, AiCreditsUsageAndCostSubjectType,
+    AiCreditsUsageAndCostType, AiCreditsUsageBucket, AiCreditsUsageSource, ServiceAgreement,
+    ServiceAgreementType,
 };
-pub use warp_graphql::billing::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    AiCreditsUsageSource,
-};
+use warp_server_auth::user_uid::UserUid;
 
 use super::gql_convert::{ToAgentModeCommandExecutionPredicates, ToPathBufs};
 use super::team::{DiscoverableTeam, MembershipRole, Team};
-use crate::ai::execution_profiles::{
-    ActionPermission, ComputerUsePermission, WriteToPtyPermission,
-};
-use crate::ai::llms::{LLMModelHost, LLMProvider, ModelsByFeature};
-use crate::auth::UserUid;
-use crate::server::ids::ServerId;
-use crate::settings::AgentModeCommandExecutionPredicate;
-
+use crate::ai::llms::{LLMModelHost, ModelsByFeature};
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub struct WorkspaceUid(ServerId);
 impl From<String> for WorkspaceUid {
@@ -305,6 +303,7 @@ pub enum CustomerType {
     Lightspeed,
     Build,
     BuildMax,
+    Scale,
     Unknown,
 }
 
@@ -321,6 +320,7 @@ impl CustomerType {
             CustomerType::Lightspeed => "Lightspeed".to_string(),
             CustomerType::Build => "Build".to_string(),
             CustomerType::BuildMax => "Max".to_string(),
+            CustomerType::Scale => "Scale".to_string(),
             CustomerType::Unknown => "".to_string(),
         }
     }
@@ -693,7 +693,8 @@ impl BillingMetadata {
             | CustomerType::Business
             | CustomerType::Enterprise
             | CustomerType::Build
-            | CustomerType::BuildMax => false,
+            | CustomerType::BuildMax
+            | CustomerType::Scale => false,
             CustomerType::Free
             | CustomerType::Legacy
             | CustomerType::Prosumer
@@ -726,7 +727,8 @@ impl BillingMetadata {
             | CustomerType::Business
             | CustomerType::Lightspeed
             | CustomerType::Build
-            | CustomerType::BuildMax => true,
+            | CustomerType::BuildMax
+            | CustomerType::Scale => true,
             CustomerType::Free
             | CustomerType::Enterprise
             | CustomerType::Legacy
@@ -744,13 +746,18 @@ impl BillingMetadata {
             | CustomerType::Enterprise
             | CustomerType::Legacy
             | CustomerType::Build
-            | CustomerType::BuildMax => true,
+            | CustomerType::BuildMax
+            | CustomerType::Scale => true,
             CustomerType::Free | CustomerType::Unknown => false,
         }
     }
 
     pub fn is_on_stripe_paid_plan(&self) -> bool {
         BillingMetadata::is_stripe_paid_plan(self.customer_type)
+    }
+
+    pub fn is_on_scale_plan(&self) -> bool {
+        self.customer_type == CustomerType::Scale
     }
 
     pub fn is_on_build_plan(&self) -> bool {
@@ -793,6 +800,7 @@ impl BillingMetadata {
             | CustomerType::Enterprise
             | CustomerType::Build
             | CustomerType::BuildMax
+            | CustomerType::Scale
             | CustomerType::Unknown => false,
         }
     }

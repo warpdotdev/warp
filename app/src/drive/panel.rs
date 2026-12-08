@@ -1,3 +1,10 @@
+use ai::document::AIDocumentId;
+use cloud_object_models::{CloudAIFactModel, CloudEnvVarCollection, CloudNotebook, CloudWorkflow};
+use cloud_objects::cloud_object::{
+    CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType, Owner,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use futures::Future;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -10,6 +17,7 @@ use warpui::{
     ViewHandle,
 };
 
+use super::DriveObjectType;
 use super::drive_helpers::{
     has_feature_gated_anonymous_user_reached_env_var_limit,
     has_feature_gated_anonymous_user_reached_notebook_limit,
@@ -17,23 +25,15 @@ use super::drive_helpers::{
 };
 use super::index::{DriveIndex, DriveIndexAction, DriveIndexEvent};
 use super::items::WarpDriveItemId;
-use super::{CloudObjectTypeAndId, DriveObjectType};
-use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::facts::CloudAIFactModel;
+use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType, Owner, Space,
-};
-use crate::env_vars::CloudEnvVarCollection;
 use crate::env_vars::manager::EnvVarCollectionSource;
-use crate::notebooks::CloudNotebook;
 use crate::notebooks::manager::NotebookSource;
 use crate::server::cloud_objects::update_manager::{InitiatedBy, UpdateManager};
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::telemetry::SharingDialogSource;
+use crate::workflows::WorkflowViewMode;
 use crate::workflows::manager::WorkflowOpenSource;
-use crate::workflows::{CloudWorkflow, WorkflowViewMode};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 pub const MIN_SIDEBAR_WIDTH: f32 = 250.;
@@ -398,17 +398,18 @@ impl DrivePanel {
                                 return;
                             }
                         }
-                        CloudObjectTypeAndId::Workflow(_) => {
-                            if !UserWorkspaces::has_capacity_for_shared_workflows(team_uid, ctx, 1)
-                            {
-                                // If team has reached the limit for workflows, show the modal
-                                // and return early.
-                                ctx.emit(DrivePanelEvent::OpenSharedObjectsCreationDeniedModal(
-                                    DriveObjectType::Workflow,
-                                    team_uid,
-                                ));
-                                return;
-                            }
+                        CloudObjectTypeAndId::Workflow(_)
+                            if !UserWorkspaces::has_capacity_for_shared_workflows(
+                                team_uid, ctx, 1,
+                            ) =>
+                        {
+                            // If team has reached the limit for workflows, show the modal
+                            // and return early.
+                            ctx.emit(DrivePanelEvent::OpenSharedObjectsCreationDeniedModal(
+                                DriveObjectType::Workflow,
+                                team_uid,
+                            ));
+                            return;
                         }
                         _ => (),
                     }
@@ -428,10 +429,8 @@ impl DrivePanel {
                         object_type:
                             GenericStringObjectFormat::Json(JsonObjectType::EnvVarCollection),
                         id: _,
-                    } => {
-                        if has_feature_gated_anonymous_user_reached_env_var_limit(ctx) {
-                            return;
-                        }
+                    } if has_feature_gated_anonymous_user_reached_env_var_limit(ctx) => {
+                        return;
                     }
                     _ => {}
                 },

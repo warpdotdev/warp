@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use ai::skills::parse_skill;
+use ai::agent::action::StartAgentExecutionMode;
+use ai::skills::{SkillReference, parse_skill};
 use anyhow::anyhow;
 use tempfile::TempDir;
 use warpui::{App, SingletonEntity as _};
@@ -10,9 +11,9 @@ use super::{
     CloudAgentStartupIssue, CloudAgentStartupPresentation, RemoteChildLaunchConfig,
     classify_cloud_agent_startup_error, prepare_remote_child_launch,
 };
-use crate::ai::agent::{StartAgentExecutionMode, UserQueryMode};
+use crate::ai::agent::UserQueryMode;
 use crate::ai::blocklist::StartAgentRequest;
-use crate::ai::skills::{BundledSkillActivation, SkillManager, SkillReference};
+use crate::ai::skills::{BundledSkillActivation, SkillManager};
 use crate::server::server_api::{AIApiError, ClientError, CloudAgentCapacityError};
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
@@ -26,6 +27,7 @@ fn pi_remote_child_forwards_auth_and_model_without_computer_use() {
     App::test((), |mut app| async move {
         crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);
         let request = StartAgentRequest {
+            delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),
             id: Default::default(),
             name: "child".to_string(),
@@ -35,7 +37,7 @@ fn pi_remote_child_forwards_auth_and_model_without_computer_use() {
                 model_id: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -102,6 +104,7 @@ fn prepared_remote_request_matches_gui_wire_semantics() {
     App::test((), |mut app| async move {
         crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);
         let request = StartAgentRequest {
+            delegated_github_coauthor_user_uid: Some("delegated-human".to_string()),
             metadata: [("ticket_id".to_string(), "ENG-42".to_string())].into(),
             id: Default::default(),
             name: "  researcher  ".to_string(),
@@ -119,7 +122,7 @@ fn prepared_remote_request_matches_gui_wire_semantics() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -159,6 +162,10 @@ fn prepared_remote_request_matches_gui_wire_semantics() {
             );
             assert_eq!(prepared.spawn_request.team, Some(true));
             let wire = serde_json::to_value(&prepared.spawn_request).unwrap();
+            assert_eq!(
+                wire["delegated_github_coauthor_user_uid"],
+                "delegated-human"
+            );
             assert_eq!(wire["metadata"]["ticket_id"], "ENG-42");
             let config = prepared.spawn_request.config.unwrap();
             assert_eq!(config.environment_id.as_deref(), Some("env-1"));
@@ -210,6 +217,7 @@ fn repo_qualified_skill_spec_resolves_into_runtime_skills() {
             SkillReference::BundledSkillId("bundled-test".to_string()),
         ];
         let request = StartAgentRequest {
+            delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),
             id: Default::default(),
             name: "child".to_string(),
@@ -227,7 +235,7 @@ fn repo_qualified_skill_spec_resolves_into_runtime_skills() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -263,6 +271,7 @@ fn missing_repo_qualified_skill_reports_repository_and_reason() {
     App::test((), |mut app| async move {
         crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);
         let request = StartAgentRequest {
+            delegated_github_coauthor_user_uid: None,
             metadata: Default::default(),
             id: Default::default(),
             name: "child".to_string(),
@@ -280,7 +289,7 @@ fn missing_repo_qualified_skill_reports_repository_and_reason() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };

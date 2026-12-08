@@ -6,7 +6,7 @@ use warp::tui_export::{
     empty_env_recommendation_message, environment_snapshot, model_snapshot,
     should_show_auth_secret_picker,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_core::AppContext;
 use warpui_core::elements::CrossAxisAlignment;

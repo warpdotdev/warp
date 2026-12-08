@@ -9,6 +9,7 @@ license.workspace = true
 pathfinder_color.workspace = true
 pathfinder_geometry.workspace = true
 warpui_core.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 
 [dev-dependencies]

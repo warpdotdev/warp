@@ -40,7 +40,6 @@ mod font_fallback;
 mod global_resource_handles;
 mod gpu_state;
 mod input_classifier;
-mod interval_timer;
 mod linear;
 #[cfg(feature = "local_fs")]
 mod local_control;
@@ -58,6 +57,8 @@ mod prefix;
 #[cfg(target_os = "macos")]
 mod preview_config_migration;
 mod pricing;
+#[cfg(feature = "local_tty")]
+mod process_environment;
 mod profiling;
 mod projects;
 mod prompt;
@@ -118,7 +119,6 @@ mod workspaces;
 // simpler API for integration tests to consume.
 pub mod ai_assistant;
 pub mod appearance;
-pub mod channel;
 pub mod editor;
 pub mod features;
 pub mod input_suggestions;
@@ -135,6 +135,7 @@ pub mod settings_view;
 pub mod tab_configs;
 pub mod terminal;
 pub mod themes;
+use ::ai::hooks::{HookRegistry, LogOnlyMessenger, UnavailableRunner};
 use ::ai::index::DEFAULT_SYNC_REQUESTS_PER_MIN;
 #[cfg(feature = "local_fs")]
 use ::ai::index::full_source_code_embedding::SnapshotStorage;
@@ -144,10 +145,10 @@ use ::ai::index::full_source_code_embedding::manager::{
 };
 use ::ai::project_context::model::ProjectContextModel;
 pub use ai::agent::todos::AIAgentTodoList;
-pub use ai::agent::{AIAgentActionResultType, FileEdit, TodoOperation};
 use ai::agent_conversations_model::AgentConversationsModel;
 use ai::agent_management::AgentNotificationsModel;
 use ai::ambient_agents::scheduled::ScheduledAgentManager;
+use ai::blocklist::hooks::HookRuntime;
 use ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use ai::chatgpt_subscription::ChatGPTSubscriptionModel;
 use ai::execution_profiles::editor::ExecutionProfileEditorManager;
@@ -155,7 +156,7 @@ use ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use ai::metadata_project_rules::read_project_rule_contents;
 use ai::persisted_workspace::PersistedWorkspace;
 use auth::auth_manager::{AuthManager, AuthManagerEvent};
-use auth::auth_state::{AuthState, AuthStateProvider};
+use cloud_object_models::CloudNotebook;
 use code::editor_management::CodeManager;
 use code::opened_files::OpenedFilesModel;
 use code_review::GlobalCodeReviewModel;
@@ -173,12 +174,13 @@ use settings::import::model::ImportedConfigModel;
 use settings_view::pane_manager::SettingsPaneManager;
 use terminal::general_settings::GeneralSettings;
 use terminal::keys_settings::KeysSettings;
-#[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
+#[cfg(feature = "local_tty")]
 use terminal::local_shell::LocalShellState;
 pub use util::bindings::cmd_or_ctrl_shift;
 use voice::transcriber::VoiceTranscriber;
 use warp_cli::agent::AgentCommand;
 use warp_cli::{CliCommand, GlobalOptions};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 #[cfg(feature = "local_fs")]
 use watcher::HomeDirectoryWatcher;
 
@@ -200,13 +202,18 @@ use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ::persistence::model::AgentConversationData;
+use ::settings::manager::SettingsManager;
 use ::settings::{Setting, ToggleableSetting};
+use ai_types::AIConversationId;
+#[cfg(not(target_family = "wasm"))]
+use ai_types::AmbientAgentTaskId;
 #[cfg(feature = "local_tty")]
 use anyhow::Context;
 use anyhow::{Result, anyhow};
-use appearance::{Appearance, AppearanceManager};
-use channel::ChannelState;
-use interval_timer::IntervalTimer;
+use appearance::AppearanceManager;
+use cloud_object_client::ObjectAction;
+use cloud_objects::drive::CloudObjectTypeAndId;
 use itertools::Itertools;
 #[cfg(feature = "integration_tests")]
 pub use persistence::testing as sqlite_testing;
@@ -218,15 +225,13 @@ use shellexpand::tilde;
 use terminal::input;
 use terminal::session_settings::SessionSettings;
 use url::Url;
-// Re-export the debounce function to simplify imports.
-pub use warp_core::r#async::debounce;
+use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-// Re-export the send_telemetry_from_ctx macro at the crate root level
-pub use warp_core::send_telemetry_from_app_ctx;
-pub use warp_core::send_telemetry_from_ctx;
-// Re-export the safe logging macros at the crate root level for backwards compatibility
-pub use warp_core::{safe_debug, safe_error, safe_info, safe_warn};
+use warp_core::interval_timer::IntervalTimer;
+use warp_core::send_telemetry_from_app_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
 use warp_logging::{LogDestination, LogFrontend};
@@ -242,11 +247,7 @@ use window_settings::WindowSettings;
 use workflows::manager::WorkflowManager;
 use workspace::sync_inputs::SyncedInputState;
 
-use self::features::FeatureFlag;
 use crate::ai::AIRequestUsageModel;
-use crate::ai::agent::conversation::AIConversationId;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
 use crate::ai::blocklist::RecordingController;
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
@@ -264,7 +265,7 @@ use crate::antivirus::AntivirusInfo;
 use crate::app_state::AppState;
 use crate::autoupdate::{AutoupdateState, RelaunchModel};
 use crate::changelog_model::ChangelogModel;
-use crate::cloud_object::model::actions::{ObjectAction, ObjectActions};
+use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::code::global_buffer_model::GlobalBufferModel;
@@ -272,20 +273,17 @@ use crate::code::global_buffer_model::GlobalBufferModel;
 use crate::code::language_server_shutdown_manager::LanguageServerShutdownManager;
 use crate::context_chips::prompt::Prompt;
 use crate::default_terminal::DefaultTerminal;
-use crate::drive::CloudObjectTypeAndId;
 use crate::drive::export::ExportManager;
 use crate::env_vars::manager::EnvVarCollectionManager;
 use crate::experiments::ImprovedPaletteSearch;
 pub use crate::global_resource_handles::{GlobalResourceHandles, GlobalResourceHandlesProvider};
 use crate::gpu_state::GPUState;
 use crate::network::NetworkStatus;
-use crate::notebooks::CloudNotebook;
 use crate::notebooks::editor::keys::NotebookKeybindings;
 use crate::notebooks::manager::NotebookManager;
 use crate::notification::NotificationContext;
 use crate::palette::PaletteMode;
 use crate::persistence::PersistenceWriter;
-use crate::persistence::model::AgentConversationData;
 use crate::projects::ProjectManagementModel;
 use crate::root_view::{
     OpenFromRestoredArg, OpenPath, quake_mode_window_id, quake_mode_window_is_open,
@@ -305,12 +303,11 @@ use crate::session_management::{RunningSessionSummary, SessionNavigationData};
 use crate::settings::cloud_preferences_syncer::{
     CloudPreferencesSyncerEvent, initialize_cloud_preferences_syncer,
 };
-use crate::settings::manager::SettingsManager;
 use crate::settings::{AISettings, AccessibilitySettings, ScrollSettings, SelectionSettings};
 use crate::settings_view::DisplayCount;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::suggestions::ignored_suggestions_model::IgnoredSuggestionsModel;
-use crate::system::SystemStats;
+use crate::system::{SystemStats, SystemStatsEvent};
 use crate::tab::TabShortcutModifierState;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::keys::TerminalKeybindings;
@@ -366,7 +363,7 @@ fn determine_agent_source(
 fn daemon_codebase_index_snapshot_storage(launch_mode: &LaunchMode) -> Option<SnapshotStorage> {
     match launch_mode {
         LaunchMode::RemoteServerDaemon { identity_key } => {
-            let data_dir = remote_server::setup::remote_server_daemon_data_dir(identity_key);
+            let data_dir = ::remote_server::setup::remote_server_daemon_data_dir(identity_key);
             let snapshot_dir = PathBuf::from(tilde(&data_dir).into_owned())
                 .join("cache")
                 .join("codebase_index_snapshots");
@@ -925,6 +922,8 @@ fn run_worker_command(worker: &warp_cli::WorkerCommand) -> Result<()> {
             crate::ai::agent_sdk::driver::harness::acp::run_bridge(launch_file)
         }
         #[cfg(not(target_family = "wasm"))]
+        warp_cli::WorkerCommand::ComputerUseMcp(args) => run_computer_use_mcp(args),
+        #[cfg(not(target_family = "wasm"))]
         warp_cli::WorkerCommand::RipgrepSearch {
             parent,
             ignore_case,
@@ -949,6 +948,64 @@ fn run_worker_command(worker: &warp_cli::WorkerCommand) -> Result<()> {
             panic!("Worker process not supported on WASM: {worker:?}")
         }
     }
+}
+
+/// Serves computer-use tools to an external agent harness over MCP on stdin/stdout.
+#[cfg(not(target_family = "wasm"))]
+fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -> Result<()> {
+    use computer_use_mcp::{
+        ComputerUseMcpConfig, ImageConstraints, KeyDialect, RecordingDestination,
+        ScreenshotDestination,
+    };
+    use warp_cli::computer_use_mcp::ComputerUseModelFamily;
+
+    use crate::ai::blocklist::video_recording_enabled;
+
+    if !FeatureFlag::ComputerUseMcp.is_enabled() {
+        return Err(anyhow!(
+            "The computer use MCP server is not enabled in this build"
+        ));
+    }
+    // Stdout is the protocol channel, so log to stderr. No crash reporting, no initialize_app.
+    warp_logging::init(warp_logging::LogConfig {
+        frontend: LogFrontend::Cli,
+        log_destination: Some(LogDestination::Stderr),
+        ..Default::default()
+    })?;
+    let run = args
+        .run_id
+        .as_ref()
+        .map(|run_id| {
+            let cli = std::env::current_exe().context("Failed to locate the Warp CLI")?;
+            anyhow::Ok((cli, run_id.clone()))
+        })
+        .transpose()?;
+    let recording = if args.no_recording || !video_recording_enabled() {
+        None
+    } else if let Some((cli, run_id)) = run.clone() {
+        Some(RecordingDestination::OzRun { cli, run_id })
+    } else {
+        Some(RecordingDestination::Directory(
+            args.recordings_dir
+                .clone()
+                .unwrap_or_else(|| std::env::temp_dir().join("warp-computer-use-recordings")),
+        ))
+    };
+    let (defaults, key_dialect) = match args.model_family {
+        ComputerUseModelFamily::Anthropic => (ImageConstraints::ANTHROPIC, KeyDialect::Anthropic),
+        ComputerUseModelFamily::OpenAi => (ImageConstraints::OPENAI, KeyDialect::OpenAi),
+    };
+    computer_use_mcp::run_stdio(ComputerUseMcpConfig {
+        image_constraints: ImageConstraints {
+            max_long_edge_px: args.max_long_edge_px.unwrap_or(defaults.max_long_edge_px),
+            max_total_px: args.max_total_px.unwrap_or(defaults.max_total_px),
+        },
+        key_dialect,
+        settle_delay: std::time::Duration::from_millis(args.settle_ms),
+        recording,
+        recording_end_card: FeatureFlag::VideoRecordingEndCard.is_enabled(),
+        screenshots: run.map(|(cli, run_id)| ScreenshotDestination { cli, run_id }),
+    })
 }
 
 /// Runs an integration test using the provided test driver.
@@ -977,7 +1034,7 @@ pub fn run_tui(api_key: Option<String>, mount: TuiMountFn) -> Result<()> {
 
 /// Executes a CLI command after initializing TUI-scoped settings and secure storage.
 #[cfg(feature = "tui")]
-pub fn run_tui_cli_command(execute: Box<dyn FnOnce(&mut warpui::AppContext)>) -> Result<()> {
+pub fn run_tui_cli_command(execute: Box<dyn FnOnce(&mut AppContext)>) -> Result<()> {
     run_internal(LaunchMode::Tui {
         entrypoint: TuiEntryPoint::CliCommand { execute },
     })
@@ -1014,6 +1071,8 @@ pub type TuiMountFn = Box<dyn FnOnce(&mut warpui::AppContext)>;
 /// in place of the GUI/CLI `launch()` path.
 fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     let mut timer = IntervalTimer::new();
+    #[cfg(feature = "local_tty")]
+    let initial_process_environment = process_environment::InitialProcessEnvironment::capture();
 
     // ── Early initialization (pre-AppBuilder) ──────────────────────
     // These steps run before the platform event loop is started.
@@ -1217,8 +1276,8 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     // spawned ptys.
     //
     #[cfg(feature = "local_tty")]
-    let pty_spawner =
-        terminal::local_tty::spawner::PtySpawner::new().context("Failed to create pty spawner")?;
+    let pty_spawner = warp_terminal::local_tty::spawner::PtySpawner::new()
+        .context("Failed to create pty spawner")?;
 
     // The TUI front-end skips the GUI lifecycle callbacks, which reach for
     // windows and GUI-only state, but still flushes telemetry and reporting on
@@ -1347,12 +1406,15 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
             .detach();
 
         ctx.add_singleton_model(|ctx| {
-            AppExecutionMode::new(
+            AppExecutionMode::new_with_headlessness(
                 launch_mode.execution_mode(),
                 launch_mode.is_sandboxed(),
+                launch_mode.is_headless(),
                 ctx,
             )
         });
+        #[cfg(feature = "local_tty")]
+        ctx.add_singleton_model(move |_| initial_process_environment);
         #[cfg(feature = "crash_reporting")]
         crate::crash_reporting::set_client_type_tag(launch_mode.execution_mode().client_id());
 
@@ -1568,6 +1630,16 @@ pub(crate) fn initialize_app(
     let iap_state = ChannelState::iap_config().map(|cfg| Arc::new(IapState::new(&cfg)));
     #[cfg(target_family = "wasm")]
     let iap_state: Option<Arc<IapState>> = None;
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(state) = iap_state.clone() {
+        state.set_routing_opt_in(*settings::IapRoutingSettings::as_ref(ctx).routing_enabled);
+        ctx.subscribe_to_model(
+            &settings::IapRoutingSettings::handle(ctx),
+            move |settings, _, ctx| {
+                state.set_routing_opt_in(*settings.as_ref(ctx).routing_enabled);
+            },
+        );
+    }
 
     let server_api_provider = ctx.add_singleton_model({
         let auth_state = auth_state.clone();
@@ -1946,7 +2018,7 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(|_ctx| SyncedInputState::new());
 
-    ctx.add_singleton_model(remote_server::manager::RemoteServerManager::new);
+    ctx.add_singleton_model(::remote_server::manager::RemoteServerManager::new);
     #[cfg(not(target_family = "wasm"))]
     ctx.add_singleton_model(remote_server::codebase_index_model::RemoteCodebaseIndexModel::new);
     #[cfg(not(target_family = "wasm"))]
@@ -2094,7 +2166,7 @@ pub(crate) fn initialize_app(
             // metadata snapshots and incremental updates populate the remote
             // sub-model and trigger RepoMetadataEvent emissions.
             {
-                use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
+                use ::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
                 let mgr = RemoteServerManager::handle(ctx);
                 ctx.subscribe_to_model(&mgr, |me, _, event, ctx| match event {
                     RemoteServerManagerEvent::RepoMetadataSnapshot { host_id, update } => {
@@ -2315,6 +2387,11 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
     ctx.add_singleton_model(AgentNotificationsModel::new);
     ctx.add_singleton_model(BlocklistAIPermissions::new);
+    // The hook runtime reads the registry handle, so the registry is registered first.
+    ctx.add_singleton_model(|_| HookRegistry::new());
+    ctx.add_singleton_model(|ctx| {
+        HookRuntime::new(Arc::new(UnavailableRunner), Arc::new(LogOnlyMessenger), ctx)
+    });
     ctx.add_singleton_model(ai::blocklist::orchestration_events::OrchestrationEventService::new);
     ctx.add_singleton_model(
         ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel::new,
@@ -2436,10 +2513,13 @@ pub(crate) fn initialize_app(
         )
     });
 
-    #[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
+    #[cfg(feature = "local_tty")]
     {
         ctx.add_singleton_model(LocalShellState::new);
         ctx.add_singleton_model(system::SystemInfo::new);
+        // Hook processes want the login shell's PATH, so the runner is installed once
+        // `LocalShellState` is available to capture it.
+        HookRuntime::install_command_runner(ctx);
     }
 
     // In a sandboxed Oz runner, mint IAP tokens by self-minting via Workload
@@ -2458,11 +2538,8 @@ pub(crate) fn initialize_app(
     // Register it after `LocalShellState`: the Manager needs to know where the gcloud
     // cli lives & thus needs PATH config set by ~/.zshrc et al.
     //
-    // Registered on all targets (including wasm) so consumers such as the
-    // shared-session viewer network — which compiles and runs on wasm — can
-    // read the singleton without panicking. On wasm `iap_state` is always
-    // `None`, making this an inert no-op: `IapManager::new` early-returns from
-    // its refresh loop and `iap_state()` yields no proxy-auth header.
+    // Keep the singleton registered on all targets for shared callers.
+    // On wasm `iap_state` is `None`, so credential refresh is inert.
     ctx.add_singleton_model(move |ctx| {
         let path_resolver = Box::new(|_ctx: &mut AppContext| {
             #[cfg(feature = "local_tty")]
@@ -2501,18 +2578,29 @@ pub(crate) fn initialize_app(
             _ => {}
         };
     });
+    if IapManager::as_ref(ctx).is_enabled() {
+        ctx.subscribe_to_model(&SystemStats::handle(ctx), |_, event, ctx| match event {
+            SystemStatsEvent::CpuWasAwakened => {
+                IapManager::handle(ctx).update(ctx, |manager, ctx| manager.handle_system_wake(ctx));
+            }
+            SystemStatsEvent::CpuWillSleep => {}
+        });
+    }
 
-    // CLI commands establish IAP access and refresh auth in their dispatch path so they can
-    // surface failures synchronously. Other interactive clients gate startup user authentication
-    // on IAP here, since the request itself calls the IAP-gated warp-server — except the TUI,
-    // which authenticates immediately and resolves IAP out of band (see
-    // `startup_auth_is_non_blocking`).
-    let startup_authentication = if matches!(launch_mode, LaunchMode::CommandLine { .. }) {
-        None
-    } else {
-        pending_api_key
+    let startup_authentication = match launch_mode {
+        // CLI commands establish IAP access and refresh auth in their dispatch path so they can
+        // surface failures synchronously. Other interactive clients gate startup user authentication
+        // on IAP here, since the request itself calls the IAP-gated warp-server — except the TUI,
+        // which authenticates immediately and resolves IAP out of band (see
+        // `startup_auth_is_non_blocking`).
+        LaunchMode::CommandLine { .. } => None,
+        // Login-required TUI commands subscribe before starting authentication in their dispatch path.
+        LaunchMode::Tui {
+            entrypoint: TuiEntryPoint::CliCommand { .. },
+        } => None,
+        _ => pending_api_key
             .map(StartupUserAuthentication::ApiKey)
-            .or_else(|| user_is_logged_in.then_some(StartupUserAuthentication::RefreshUser))
+            .or_else(|| user_is_logged_in.then_some(StartupUserAuthentication::RefreshUser)),
     };
     if let Some(authentication) = startup_authentication {
         authenticate_user_after_iap_access(
@@ -2785,9 +2873,12 @@ pub(crate) fn app_callbacks(
             // after terminating the persistence writer, so we don't keep track
             // of the fact that the shell sessions terminated.
             #[cfg(feature = "local_tty")]
-            terminal::local_tty::spawner::PtySpawner::handle(ctx).update(ctx, |pty_spawner, _| {
-                pty_spawner.prepare_for_app_termination();
-            });
+            warp_terminal::local_tty::spawner::PtySpawner::handle(ctx).update(
+                ctx,
+                |pty_spawner, _| {
+                    pty_spawner.prepare_for_app_termination();
+                },
+            );
 
             #[cfg(all(feature = "local_tty", windows))]
             terminal::local_tty::shutdown_all_pty_event_loops(ctx);

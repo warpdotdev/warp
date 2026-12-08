@@ -7,14 +7,15 @@ use lazy_static::lazy_static;
 use ordered_float::OrderedFloat;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
+use warpui_core::r#async::BoxFuture;
 use warpui_core::{Action, AppContext, Element, Entity, ModelHandle};
 
 use super::item::SearchItem;
-use super::mixer::{AsyncDataSource, BoxFuture, DataSourceRunErrorWrapper};
+use super::mixer::{AsyncDataSource, DataSourceRunErrorWrapper};
 use crate::item::IconLocation;
 use crate::mixer::{DataSourceRunError, SyncDataSource};
 use crate::result_renderer::ItemHighlightState;

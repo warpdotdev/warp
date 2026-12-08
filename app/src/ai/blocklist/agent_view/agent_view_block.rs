@@ -1,8 +1,10 @@
+use ai_types::AIConversationId;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
 use settings::Setting;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Empty, Expanded, Flex, Hoverable, MainAxisSize,
     MouseStateHandle, ParentElement, SavePosition, Shrinkable, Text,
@@ -20,10 +22,8 @@ use warpui::{
 use super::{AgentViewController, AgentViewEntryOrigin};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::terminal::BlockListSettings;
-use crate::ui_components::blended_colors;
 use crate::ui_components::icon_with_status::{IconWithStatusVariant, render_icon_with_status};
 use crate::view_components::DismissibleToast;
 use crate::workspace::{ToastStack, WorkspaceAction};
@@ -149,7 +149,7 @@ fn render_subtext(text: String, appearance: &Appearance) -> Box<dyn Element> {
             appearance.ui_font_family(),
             appearance.monospace_font_size() - 2.,
         )
-        .with_color(blended_colors::text_disabled(
+        .with_color(internal_colors::text_disabled(
             appearance.theme(),
             appearance.theme().background(),
         ))
@@ -188,9 +188,9 @@ where
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.)));
 
         let container = if state.is_clicked() {
-            container.with_background(blended_colors::fg_overlay_4(appearance.theme()))
+            container.with_background(internal_colors::fg_overlay_4(appearance.theme()))
         } else if state.is_hovered() {
-            container.with_background(blended_colors::fg_overlay_3(appearance.theme()))
+            container.with_background(internal_colors::fg_overlay_3(appearance.theme()))
         } else {
             container
         };
@@ -209,7 +209,7 @@ fn render_deleted_state(
     are_block_dividers_enabled: bool,
 ) -> Box<dyn Element> {
     let disabled_color =
-        blended_colors::text_disabled(appearance.theme(), appearance.theme().background());
+        internal_colors::text_disabled(appearance.theme(), appearance.theme().background());
 
     let row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -233,7 +233,7 @@ fn render_deleted_state(
     render_block_container(
         origin,
         row,
-        blended_colors::fg_overlay_1(appearance.theme()).into(),
+        internal_colors::fg_overlay_1(appearance.theme()).into(),
         appearance,
         are_block_dividers_enabled,
     )
@@ -320,7 +320,7 @@ impl View for AgentViewEntryBlock {
                         appearance.ui_font_family(),
                         appearance.monospace_font_size(),
                     )
-                    .with_color(blended_colors::text_main(
+                    .with_color(internal_colors::text_main(
                         appearance.theme(),
                         appearance.theme().background(),
                     ))
@@ -339,7 +339,7 @@ impl View for AgentViewEntryBlock {
         }
 
         let conversation_id = self.conversation_id;
-        let icon_color = blended_colors::text_sub(theme, theme.background());
+        let icon_color = internal_colors::text_sub(theme, theme.background());
         let fork_button = ConstrainedBox::new(render_agent_view_block_button(
             Icon::ArrowSplit,
             icon_color,
@@ -385,9 +385,9 @@ impl View for AgentViewEntryBlock {
         SavePosition::new(
             Hoverable::new(self.state_handles.block.clone(), move |hoverable_state| {
                 let background = if hoverable_state.is_hovered() {
-                    blended_colors::fg_overlay_2(appearance.theme())
+                    internal_colors::fg_overlay_2(appearance.theme())
                 } else {
-                    blended_colors::fg_overlay_1(appearance.theme())
+                    internal_colors::fg_overlay_1(appearance.theme())
                 };
                 render_block_container(
                     origin.clone(),

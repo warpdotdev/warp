@@ -23,10 +23,10 @@ pub fn init(app: &mut AppContext) {
     )]);
 }
 
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 
 use crate::ai::persisted_workspace::PersistedWorkspace;
-use crate::appearance::Appearance;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
 use crate::modal::ModalAction;
 use crate::tab_configs::branch_picker::BranchPicker;

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use warp_core::ui::appearance::Appearance;
 use warpui::Element;
 use warpui::elements::MouseStateHandle;
 use warpui::notification::RequestPermissionsOutcome;
@@ -7,7 +8,6 @@ use super::{
     InlineBannerButtonState, InlineBannerCloseButton, InlineBannerContent, InlineBannerStyle,
     InlineBannerTextButton, InlineBannerTextButtonVariant, render_inline_block_list_banner,
 };
-use crate::appearance::Appearance;
 use crate::terminal::session_settings::NotificationsMode;
 use crate::terminal::view::{InlineBannerId, NotificationsTrigger, TerminalAction};
 

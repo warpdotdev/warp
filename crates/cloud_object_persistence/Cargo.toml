@@ -15,8 +15,10 @@ diesel = { workspace = true, features = ["sqlite", "chrono"] }
 log.workspace = true
 persistence.workspace = true
 serde.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_graphql.workspace = true
+warp_server_auth.workspace = true
 
 [dev-dependencies]
 cloud_objects = { workspace = true, features = ["test-util"] }

@@ -30,6 +30,7 @@ fn policy(root: &TempDir) -> PreparationPolicy {
         supports_deferred_repositories: true,
         eager: Vec::new(),
         deferred: Vec::new(),
+        deferred_hooks: Vec::new(),
     }
 }
 

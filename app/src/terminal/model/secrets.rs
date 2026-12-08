@@ -1,5 +1,5 @@
+use secret_redaction::SecretLevel;
 use string_offset::StringRange;
-pub use warp_terminal::model::secrets::*;
 use warpui::EntityId;
 
 use crate::ai::blocklist::block::TextLocation;

@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use anyhow::Result;
-use remote_server::auth::RemoteServerAuthContext;
-use remote_server::client::RemoteServerClient;
-use remote_server::manager::RemoteServerExitStatus;
-use remote_server::setup::{
+use ::remote_server::client::RemoteServerClient;
+use ::remote_server::manager::RemoteServerExitStatus;
+use ::remote_server::setup::{
     PreinstallCheckResult, RemotePlatform, parse_uname_output, remote_server_daemon_dir,
 };
+use anyhow::Result;
+use remote_server::auth::RemoteServerAuthContext;
 use remote_server::ssh::ssh_args;
 use remote_server::transport::{Connection, ControlPath, Error, InstallOutcome, RemoteTransport};
 use warpui::r#async::executor;
@@ -74,7 +74,7 @@ impl SshTransport {
         format!(
             "{}/{}",
             remote_server_daemon_dir(&self.auth_context.remote_server_identity_key()),
-            remote_server::setup::daemon_socket_name(),
+            ::remote_server::setup::daemon_socket_name(),
         )
     }
 
@@ -82,12 +82,12 @@ impl SshTransport {
         format!(
             "{}/{}",
             remote_server_daemon_dir(&self.auth_context.remote_server_identity_key()),
-            remote_server::setup::daemon_pid_name(),
+            ::remote_server::setup::daemon_pid_name(),
         )
     }
 
     fn remote_proxy_command(&self) -> String {
-        let binary = remote_server::setup::remote_server_binary();
+        let binary = ::remote_server::setup::remote_server_binary();
         let identity_key = self.auth_context.remote_server_identity_key();
         let quoted_identity_key = shell_words::quote(&identity_key);
         format!("{binary} remote-server-proxy --identity-key {quoted_identity_key}")
@@ -100,7 +100,7 @@ async fn detect_remote_platform(socket_path: &Path) -> Result<RemotePlatform, Er
     let output = remote_server::ssh::run_ssh_command(
         socket_path,
         "uname -sm",
-        remote_server::setup::CHECK_TIMEOUT,
+        ::remote_server::setup::CHECK_TIMEOUT,
     )
     .await?;
     if output.status.success() {
@@ -130,8 +130,8 @@ impl RemoteTransport for SshTransport {
         Box::pin(async move {
             match remote_server::ssh::run_ssh_script(
                 &socket_path,
-                remote_server::setup::PREINSTALL_CHECK_SCRIPT,
-                remote_server::setup::CHECK_TIMEOUT,
+                ::remote_server::setup::PREINSTALL_CHECK_SCRIPT,
+                ::remote_server::setup::CHECK_TIMEOUT,
             )
             .await
             {
@@ -152,12 +152,12 @@ impl RemoteTransport for SshTransport {
     fn check_binary(&self) -> Pin<Box<dyn Future<Output = Result<bool, Error>> + Send>> {
         let socket_path = self.socket_path.clone();
         Box::pin(async move {
-            let cmd = remote_server::setup::binary_check_command();
+            let cmd = ::remote_server::setup::binary_check_command();
             log::info!("Running binary check: {cmd}");
             let output = remote_server::ssh::run_ssh_command(
                 &socket_path,
                 &cmd,
-                remote_server::setup::CHECK_TIMEOUT,
+                ::remote_server::setup::CHECK_TIMEOUT,
             )
             .await?;
             // `<binary> --version` exits 0 when present, executable, and
@@ -192,11 +192,11 @@ impl RemoteTransport for SshTransport {
             // exists, something was installed there before, so any mismatch
             // with the client's expected binary path should be auto-updated
             // rather than surfaced as a first-time install prompt.
-            let cmd = format!("test -d {}", remote_server::setup::remote_server_dir());
+            let cmd = format!("test -d {}", ::remote_server::setup::remote_server_dir());
             let output = remote_server::ssh::run_ssh_command(
                 &socket_path,
                 &cmd,
-                remote_server::setup::CHECK_TIMEOUT,
+                ::remote_server::setup::CHECK_TIMEOUT,
             )
             .await?;
             // `test -d` exits 0 when present, 1 when missing.
@@ -286,12 +286,12 @@ impl RemoteTransport for SshTransport {
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>> {
         let socket_path = self.socket_path.clone();
         Box::pin(async move {
-            let cmd = remote_server::setup::remote_server_removal_command();
+            let cmd = ::remote_server::setup::remote_server_removal_command();
             log::info!("Removing stale remote server binary: {cmd}");
             let output = remote_server::ssh::run_ssh_command(
                 &socket_path,
                 &cmd,
-                remote_server::setup::CHECK_TIMEOUT,
+                ::remote_server::setup::CHECK_TIMEOUT,
             )
             .await?;
             if output.status.success() {

@@ -164,7 +164,7 @@ impl ConversationListViewModel {
                 })
                 .collect();
 
-            matched_items.sort_by(|a, b| b.0.cmp(&a.0));
+            matched_items.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
             self.filtered_items = matched_items.into_iter().map(|(_, item)| item).collect();
         }
     }

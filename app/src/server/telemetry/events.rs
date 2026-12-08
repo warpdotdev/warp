@@ -1,58 +1,57 @@
 use std::time::Duration;
 
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, EntrypointType};
+use cloud_object_models::{
+    AskUserQuestionPermission, NotebookId, SuggestedLoggingId, TemplateVariable, WorkflowId,
+};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, ObjectType};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{GenericStringObjectId, ObjectUid, ServerId};
+use input_classifier::InputType;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::{ParticipantId, Role, SessionId as SharedSessionId};
 use session_sharing_protocol::sharer::{SessionEndedReason, SessionSourceType};
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_completer::completer::MatchType;
-use warp_core::command::ExitCode;
+use warp_core::SessionId;
+use warp_core::channel::Channel;
 use warp_core::interval_timer::TimingDataPoint;
 use warp_core::telemetry::{
     EnablementState, TelemetryEvent as TelemetryEventTrait, TelemetryEventDesc,
 };
-pub use warp_terminal::ImageProtocol;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::QueryFilter;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 use warpui::keymap::Keystroke;
 use warpui::notification::{NotificationSendError, RequestPermissionsOutcome};
 use warpui::rendering::ThinStrokes;
 
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentExchangeId, AIAgentInput as FullAIAgentInput, AIIdentifiers,
-    EntrypointType, PassiveSuggestionTrigger, ServerOutputId, SuggestedLoggingId,
+    AIAgentExchangeId, AIAgentInput as FullAIAgentInput, AIIdentifiers, PassiveSuggestionTrigger,
+    ServerOutputId,
 };
 use crate::ai::agent_management::notifications::NotificationSourceAgent;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::{
-    AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputType,
-    InputTypeAutoDetectionSource, QueuedQueryOrigin,
+    AIBlockResponseRating, CommandExecutionPermissionAllowedReason, InputTypeAutoDetectionSource,
+    QueuedQueryOrigin,
 };
-use crate::ai::execution_profiles::AskUserQuestionPermission;
-use crate::ai::mcp::TemplateVariable;
-use crate::ai::predict::generate_ai_input_suggestions::{
-    GenerateAIInputSuggestionsRequest, GenerateAIInputSuggestionsResponseV2,
-};
-use crate::ai::predict::next_command_model::HistoryBasedAutosuggestionState;
 use crate::auth::auth_manager::LoginGatedFeature;
-use crate::channel::Channel;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{GenericStringObjectFormat, ObjectType, Space};
+use crate::cloud_object::Space;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
-use crate::drive::{CloudObjectTypeAndId, DriveSortOrder};
-use crate::features::FeatureFlag;
+use crate::drive::DriveSortOrder;
 use crate::launch_configs::save_modal::SaveState;
+use crate::notebooks::NotebookLocation;
 use crate::notebooks::telemetry::NotebookTelemetryAction;
-use crate::notebooks::{NotebookId, NotebookLocation};
 use crate::palette::PaletteMode;
 use crate::pane_group::PaneDragDropLocation;
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
-use crate::search::QueryFilter;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::server::block::DisplaySetting;
-use crate::server::ids::{ObjectUid, ServerId};
 use crate::settings::AgentModeCodingPermissionsType;
 use crate::settings::import::config::ParsedTerminalSetting;
 use crate::settings::import::model::TerminalType;
@@ -61,12 +60,9 @@ use crate::tab::TabTelemetryAction;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputEntrypoint, CLIAgentRichInputCloseReason};
 use crate::terminal::input::TelemetryInputSuggestionsMode;
-use crate::terminal::model::block::BlockId;
-use crate::terminal::model::session::SessionId;
 use crate::terminal::model::terminal_model::BlockSelectionCardinality;
 use crate::terminal::settings::AltScreenPaddingMode;
 use crate::terminal::shared_session::SharedSessionActionSource;
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::inline_banner::{
     ZeroStatePromptSuggestionTriggeredFrom, ZeroStatePromptSuggestionType,
 };
@@ -80,7 +76,7 @@ use crate::tips::WelcomeTipFeature;
 use crate::util::file::external_editor::settings::EditorLayout;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::FileTarget;
-use crate::workflows::{WorkflowId, WorkflowSelectionSource, WorkflowSource};
+use crate::workflows::{WorkflowSelectionSource, WorkflowSource};
 use crate::workspace::TabMovement;
 use crate::workspace::tab_settings::{TabCloseButtonPosition, WorkspaceDecorationVisibility};
 
@@ -107,18 +103,6 @@ pub struct BootstrappingInfo {
     pub warp_attributed_bootstrap_duration_seconds: Option<f64>,
     pub shell_version: Option<String>,
     pub terminal_session_id: Option<SessionId>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct SlowBootstrapInfo {
-    pub shell: &'static str,
-    pub is_ssh: bool,
-    pub is_subshell: bool,
-    pub is_wsl: bool,
-    pub is_msys2: bool,
-    /// Contents of the bootstrap block when the slow bootstrap was detected.
-    /// This includes both command and output content from the block.
-    pub bootstrap_block_contents: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -898,17 +882,6 @@ pub enum AgentModeAutoDetectionSettingOrigin {
     SlashCommand,
 }
 
-/// Payload for the [`AgentModePotentialAutodetectionFalsePositive`] event.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum AgentModeAutoDetectionFalsePositivePayload {
-    /// Payload includes input text for dogfood channels.
-    InternalDogfoodUsers { input_text: String },
-
-    /// Do not include the misclassified input text in stable channels due to privacy concerns.
-    ExternalUsers,
-}
-
 /// How the user triggered the [`AgentModeCodeFilesNavigated`] event.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub enum AgentModeCodeFileNavigationSource {
@@ -1156,6 +1129,7 @@ pub enum TelemetryQueuedQueryOrigin {
     PendingLrcAutoQueue,
     CompactAndSlashCommand,
     ForkAndCompactSlashCommand,
+    HookFollowUp,
 }
 
 impl From<QueuedQueryOrigin> for TelemetryQueuedQueryOrigin {
@@ -1170,6 +1144,7 @@ impl From<QueuedQueryOrigin> for TelemetryQueuedQueryOrigin {
             QueuedQueryOrigin::PendingLrcAutoQueue => Self::PendingLrcAutoQueue,
             QueuedQueryOrigin::CompactAndSlashCommand => Self::CompactAndSlashCommand,
             QueuedQueryOrigin::ForkAndCompactSlashCommand => Self::ForkAndCompactSlashCommand,
+            QueuedQueryOrigin::HookFollowUp => Self::HookFollowUp,
         }
     }
 }
@@ -1277,25 +1252,6 @@ pub enum TelemetryEvent {
         /// Whether the command was executed while in an active agent view.
         is_in_agent_view: bool,
     },
-    /// This is identical to the `BlockCompleted` event, but includes extra fields for
-    /// the command run / time it took the block to complete / exit code.
-    /// That sort of telemetry should *NEVER* be sent in production, so
-    /// DO NOT SEND THIS IN NON-DOGFOOD ENVIRONMENTS!
-    BlockCompletedOnDogfoodOnly {
-        block_finished_to_precmd_delay_ms: u64,
-        honor_ps1_enabled: bool,
-        num_secrets_redacted: usize,
-        /// The number of lines in the block's output grid when it was
-        /// finished.
-        num_output_lines: u64,
-        /// The number of lines of output that were truncated while the block
-        /// was active and receiving output.
-        num_output_lines_truncated: u64,
-        command: String,
-        duration: Duration,
-        exit_code: ExitCode,
-        terminal_session_id: Option<SessionId>,
-    },
     /// A new block of background output was started and added to the block list.
     BackgroundBlockStarted,
     SessionCreation,
@@ -1335,7 +1291,6 @@ pub enum TelemetryEvent {
     },
     BlockSelection(BlockSelectionDetails),
     BootstrappingSlow(BootstrappingInfo),
-    BootstrappingSlowContents(SlowBootstrapInfo),
     /// Logged when a pending session is abandoned before it hits Bootstrapped.
     SessionAbandonedBeforeBootstrap {
         pending_shell: Option<ShellType>,
@@ -1949,39 +1904,6 @@ pub enum TelemetryEvent {
     AgentModeToggleAutoDetectionSetting {
         is_autodetection_enabled: bool,
         origin: AgentModeAutoDetectionSettingOrigin,
-    },
-
-    /// Emitted when the input type is changed from one type to new_input_type.
-    AgentModeChangedInputType {
-        input: Option<String>,
-        buffer_length: usize,
-        is_manually_changed: bool,
-        new_input_type: InputType,
-        active_block_id: BlockId,
-        /// Whether or not Universal Developer Input mode is enabled
-        is_udi_enabled: bool,
-    },
-
-    /// Emitted when the user manually toggles the terminal input from AI mode to shell mode when
-    /// the current input text has been auto-detected as AI input -- this is likely a natural
-    /// language auto-detection false-positive.
-    AgentModePotentialAutoDetectionFalsePositive(AgentModeAutoDetectionFalsePositivePayload),
-
-    /// This is a telemetry event used to help track performance of Agent Predict in Warp,
-    /// by keeping track of the context given and the predictions generated.
-    AgentModePrediction {
-        was_suggestion_accepted: bool,
-        request_duration_ms: i64,
-        is_from_ai: bool,
-        does_actual_command_match_prediction: bool,
-        does_actual_command_match_history_prediction: bool,
-        history_prediction_likelihood: f64,
-        total_history_count: usize,
-        // The below fields are only collected if telemetry is enabled.
-        actual_next_command_run: Option<String>,
-        history_based_autosuggestion_state: Option<HistoryBasedAutosuggestionState>,
-        generate_ai_input_suggestions_request: Option<GenerateAIInputSuggestionsRequest>,
-        generate_ai_input_suggestions_response: Option<GenerateAIInputSuggestionsResponseV2>,
     },
 
     /// Keeps track of number of times the user is presented with a Prompt Suggestions banner.
@@ -2815,7 +2737,7 @@ pub enum TelemetryEvent {
     /// Emitted when the remote server connection + initialization completes.
     /// `error` is `None` on success, `Some(reason)` on failure.
     RemoteServerInitialization {
-        phase: remote_server::manager::RemoteServerInitPhase,
+        phase: ::remote_server::manager::RemoteServerInitPhase,
         error: Option<String>,
         remote_os: Option<String>,
         remote_arch: Option<String>,
@@ -2835,8 +2757,8 @@ pub enum TelemetryEvent {
     },
     /// Emitted when a client request to the remote server fails.
     RemoteServerClientRequestError {
-        operation: remote_server::manager::RemoteServerOperation,
-        error_type: remote_server::manager::RemoteServerErrorKind,
+        operation: ::remote_server::manager::RemoteServerOperation,
+        error_type: ::remote_server::manager::RemoteServerErrorKind,
         remote_os: Option<String>,
         remote_arch: Option<String>,
     },
@@ -2865,7 +2787,7 @@ pub enum TelemetryEvent {
         remote_arch: Option<String>,
         /// Typed unsupported reason. Converted into stable telemetry
         /// fields in `payload()`.
-        unsupported_reason: remote_server::setup::UnsupportedReason,
+        unsupported_reason: ::remote_server::setup::UnsupportedReason,
         /// Detected libc on the remote host, e.g. `"glibc 2.28"`,
         /// `"musl"`, `"unknown"`.
         detected_libc: String,
@@ -2900,7 +2822,7 @@ pub enum TelemetryEvent {
         has_failure_message: bool,
         progress_completed: Option<u64>,
         progress_total: Option<u64>,
-        mutation_kind: Option<remote_server::manager::RemoteCodebaseIndexUpdateOperation>,
+        mutation_kind: Option<::remote_server::manager::RemoteCodebaseIndexUpdateOperation>,
         source: RemoteCodebaseIndexStatusTelemetrySource,
         remote_os: Option<String>,
         remote_arch: Option<String>,
@@ -2998,7 +2920,6 @@ impl TelemetryEvent {
                 num_blocks_reverted,
             } => Some(json!({"num_blocks_reverted": num_blocks_reverted})),
             TelemetryEvent::BootstrappingSlow(info) => Some(json!(info)),
-            TelemetryEvent::BootstrappingSlowContents(info) => Some(json!(info)),
             TelemetryEvent::ToggleSettingsSync {
                 is_settings_sync_enabled,
             } => Some(json!({ "is_settings_sync_enabled": is_settings_sync_enabled })),
@@ -3034,27 +2955,6 @@ impl TelemetryEvent {
             })),
             TelemetryEvent::ToggleFocusPaneOnHover { enabled } => Some(json!({
                 "enabled": enabled,
-            })),
-            TelemetryEvent::BlockCompletedOnDogfoodOnly {
-                block_finished_to_precmd_delay_ms,
-                honor_ps1_enabled,
-                num_secrets_redacted,
-                num_output_lines,
-                num_output_lines_truncated,
-                command,
-                duration,
-                exit_code,
-                terminal_session_id,
-            } => Some(json!({
-                "block_finished_to_precmd_delay_ms": block_finished_to_precmd_delay_ms,
-                "honor_ps1_enabled": honor_ps1_enabled,
-                "num_secrets_redacted": num_secrets_redacted,
-                "num_output_lines": num_output_lines,
-                "num_output_lines_truncated": num_output_lines_truncated,
-                "command": command,
-                "duration": duration,
-                "exit_code": exit_code,
-                "terminal_session_id": terminal_session_id,
             })),
             TelemetryEvent::BootstrappingSucceeded(info) => Some(json!(info)),
             TelemetryEvent::SSHBootstrapAttempt(remote_shell) => {
@@ -3558,57 +3458,6 @@ impl TelemetryEvent {
             TelemetryEvent::ToggleVoiceInputSetting {
                 is_voice_input_enabled,
             } => Some(json!({"is_voice_input_enabled": is_voice_input_enabled})),
-            TelemetryEvent::AgentModePotentialAutoDetectionFalsePositive(
-                AgentModeAutoDetectionFalsePositivePayload::InternalDogfoodUsers { input_text },
-            ) => Some(json!({"input_text": input_text})),
-            TelemetryEvent::AgentModeChangedInputType {
-                input,
-                buffer_length,
-                is_manually_changed,
-                new_input_type,
-                active_block_id,
-                is_udi_enabled,
-            } => Some(
-                json!({"input": input, "buffer_length": buffer_length, "is_manually_changed": is_manually_changed, "new_input_type": new_input_type, "active_block_id": active_block_id, "is_udi_enabled": is_udi_enabled}),
-            ),
-            TelemetryEvent::AgentModePrediction {
-                was_suggestion_accepted,
-                request_duration_ms,
-                is_from_ai,
-                does_actual_command_match_prediction,
-                does_actual_command_match_history_prediction,
-                history_prediction_likelihood,
-                total_history_count,
-                actual_next_command_run,
-                history_based_autosuggestion_state,
-                generate_ai_input_suggestions_request,
-                generate_ai_input_suggestions_response,
-            } => {
-                let (history_command_prediction, history_command_prediction_likelihood) =
-                    if let Some(state) = history_based_autosuggestion_state {
-                        (
-                            Some(state.history_command_prediction.clone()),
-                            Some(state.history_command_prediction_likelihood),
-                        )
-                    } else {
-                        (None, None)
-                    };
-
-                Some(json!({
-                    "was_suggestion_accepted": was_suggestion_accepted,
-                    "request_duration_ms": request_duration_ms,
-                    "is_from_ai": is_from_ai,
-                    "does_actual_command_match_prediction": does_actual_command_match_prediction,
-                    "does_actual_command_match_history_prediction": does_actual_command_match_history_prediction,
-                    "history_prediction_likelihood": history_prediction_likelihood,
-                    "total_history_count": total_history_count,
-                    "actual_next_command_run": actual_next_command_run,
-                    "generate_ai_input_suggestions_request": generate_ai_input_suggestions_request,
-                    "generate_ai_input_suggestions_response": generate_ai_input_suggestions_response,
-                    "history_command_prediction": history_command_prediction,
-                    "history_command_prediction_likelihood": history_command_prediction_likelihood,
-                }))
-            }
             TelemetryEvent::PromptSuggestionShown {
                 id,
                 request_duration_ms,
@@ -4137,9 +3986,6 @@ impl TelemetryEvent {
             | TelemetryEvent::PaneDragInitiated
             | TelemetryEvent::SharedObjectLimitHitBannerViewPlansButtonClicked
             | TelemetryEvent::SharedSessionModalUpgradePressed
-            | TelemetryEvent::AgentModePotentialAutoDetectionFalsePositive(
-                AgentModeAutoDetectionFalsePositivePayload::ExternalUsers,
-            )
             | TelemetryEvent::SettingsImportResetButtonClicked
             | TelemetryEvent::ITermMultipleHotkeys
             | TelemetryEvent::DriveSharingOnboardingBlockShown
@@ -4316,20 +4162,20 @@ impl TelemetryEvent {
                 detected_libc,
             } => {
                 let unsupported_os = match unsupported_reason {
-                    remote_server::setup::UnsupportedReason::UnsupportedOs { os } => {
+                    ::remote_server::setup::UnsupportedReason::UnsupportedOs { os } => {
                         Some(os.clone())
                     }
-                    remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
-                    | remote_server::setup::UnsupportedReason::NonGlibc { .. }
-                    | remote_server::setup::UnsupportedReason::UnsupportedArch { .. } => None,
+                    ::remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
+                    | ::remote_server::setup::UnsupportedReason::NonGlibc { .. }
+                    | ::remote_server::setup::UnsupportedReason::UnsupportedArch { .. } => None,
                 };
                 let unsupported_arch = match unsupported_reason {
-                    remote_server::setup::UnsupportedReason::UnsupportedArch { arch } => {
+                    ::remote_server::setup::UnsupportedReason::UnsupportedArch { arch } => {
                         Some(arch.clone())
                     }
-                    remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
-                    | remote_server::setup::UnsupportedReason::NonGlibc { .. }
-                    | remote_server::setup::UnsupportedReason::UnsupportedOs { .. } => None,
+                    ::remote_server::setup::UnsupportedReason::GlibcTooOld { .. }
+                    | ::remote_server::setup::UnsupportedReason::NonGlibc { .. }
+                    | ::remote_server::setup::UnsupportedReason::UnsupportedOs { .. } => None,
                 };
                 Some(json!({
                     "remote_os": remote_os,
@@ -4756,39 +4602,16 @@ impl TelemetryEvent {
     pub fn contains_ugc(&self) -> bool {
         match self {
             TelemetryEvent::GrepToolFailed { .. } => true,
-            TelemetryEvent::BootstrappingSlowContents { .. } => true,
             TelemetryEvent::AIInputNotSent { .. } => true,
             TelemetryEvent::AgentExitedShellProcess { .. } => true,
             TelemetryEvent::CreateProjectPromptSubmitted { .. } => false,
             TelemetryEvent::CreateProjectPromptSubmittedContent { .. } => true,
             TelemetryEvent::InputBufferSubmitted { .. } => false,
-            TelemetryEvent::AgentModePrediction {
-                actual_next_command_run,
-                history_based_autosuggestion_state,
-                generate_ai_input_suggestions_request,
-                generate_ai_input_suggestions_response,
-                ..
-            } => {
-                // These fields can contain UGC, so if any are set, assume this event contains UGC.
-                actual_next_command_run.is_some()
-                    || history_based_autosuggestion_state.is_some()
-                    || generate_ai_input_suggestions_request.is_some()
-                    || generate_ai_input_suggestions_response.is_some()
-            }
-            TelemetryEvent::AgentModeChangedInputType { input, .. } => input.is_some(),
             TelemetryEvent::UnitTestSuggestionAccepted { query, .. } => query.is_some(),
-            TelemetryEvent::AgentModePotentialAutoDetectionFalsePositive(payload) => {
-                // For internal dogfood users, the payload contains UGC.
-                matches!(
-                    payload,
-                    AgentModeAutoDetectionFalsePositivePayload::InternalDogfoodUsers { .. }
-                )
-            }
             TelemetryEvent::ShowedSuggestedAgentModeWorkflowModal { .. }
             | TelemetryEvent::ShowedSuggestedAgentModeWorkflowChip { .. }
             | TelemetryEvent::AISuggestedAgentModeWorkflowAdded { .. }
             | TelemetryEvent::BlockCompleted { .. }
-            | TelemetryEvent::BlockCompletedOnDogfoodOnly { .. }
             | TelemetryEvent::BackgroundBlockStarted
             | TelemetryEvent::SessionCreation
             | TelemetryEvent::Login
@@ -5320,7 +5143,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             | Self::AnonymousUserAttemptLoginGatedFeature
             | Self::AnonymousUserHitCloudObjectLimit => EnablementState::Always,
 
-            Self::AgentModeChangedInputType => EnablementState::Always,
             Self::StartedSharingCurrentSession
             | Self::StoppedSharingCurrentSession
             | Self::SharedSessionModalUpgradePressed => {
@@ -5353,7 +5175,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::GenerateBlockSharingLink => EnablementState::Always,
             Self::BlockSelection => EnablementState::Always,
             Self::BootstrappingSlow => EnablementState::Always,
-            Self::BootstrappingSlowContents => EnablementState::Always,
             Self::SessionAbandonedBeforeBootstrap => EnablementState::Always,
             Self::BootstrappingSucceeded => EnablementState::Always,
             Self::CopyInviteLink => EnablementState::Always,
@@ -5565,23 +5386,17 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::TransientMemorySpike => EnablementState::Always,
             Self::AgentModeClickedEntrypoint
             | Self::AgentModeAttachedBlockContext
-            | Self::AgentModeToggleAutoDetectionSetting
-            | Self::AgentModePotentialAutoDetectionFalsePositive => {
+            | Self::AgentModeToggleAutoDetectionSetting => {
                 EnablementState::Flag(FeatureFlag::AgentMode)
             }
             Self::EnvVarCollectionInvoked | Self::EnvVarWorkflowParameterization => {
                 EnablementState::Always
             }
-            Self::BlockCompletedOnDogfoodOnly => EnablementState::ChannelSpecific {
-                channels: vec![Channel::Local, Channel::Dev],
-            },
             Self::CompletedSettingsImport
             | Self::SettingsImportConfigFocused
             | Self::SettingsImportResetButtonClicked
             | Self::ITermMultipleHotkeys => EnablementState::Always,
-            Self::ToggleIntelligentAutosuggestionsSetting | Self::AgentModePrediction => {
-                EnablementState::Always
-            }
+            Self::ToggleIntelligentAutosuggestionsSetting => EnablementState::Always,
             Self::PromptSuggestionShown
             | Self::SuggestedCodeDiffBannerShown
             | Self::SuggestedCodeDiffFailed
@@ -5770,7 +5585,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             // when it's created, we are still naming it "Block Creation" to
             // preserve our historical telemetry data.
             Self::BlockCompleted => "Block Creation",
-            Self::BlockCompletedOnDogfoodOnly => "Block Completed (dogfood only)",
             Self::BackgroundBlockStarted => "Background Block Started",
             Self::SessionCreation => "Tab Creation",
             Self::Login => "Logged in to native app",
@@ -5792,7 +5606,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::GenerateBlockSharingLink => "Generate Block Sharing Link",
             Self::BlockSelection => "Block Selection",
             Self::BootstrappingSlow => "Bootstrapping Slow",
-            Self::BootstrappingSlowContents => "Bootstrap Slow Contents",
             Self::ObjectLinkCopied => "Object Link Copied",
             Self::FileTreeToggled => "File Tree Toggled",
             Self::FileTreeItemAttachedAsContext => "FileTree.AttachedAsContext",
@@ -6067,11 +5880,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::MemoryUsageHigh => "perf_metrics.memory_usage_high",
             Self::TransientMemorySpike => "perf_metrics.transient_memory_spike",
             Self::AgentModeToggleAutoDetectionSetting => "AgentMode.ToggleAutoDetectionSetting",
-            Self::AgentModePotentialAutoDetectionFalsePositive => {
-                "AgentMode.PotentialAutoDetectionFalsePositive"
-            }
-            Self::AgentModeChangedInputType => "AgentMode.ChangedInputType",
-            Self::AgentModePrediction => "Agent Predict",
             // Agent Mode Query Suggestions is the legacy name for Prompt Suggestions - we avoid renaming
             // the event to avoid breaking historical telemetry data.
             Self::PromptSuggestionShown => "Agent Mode Query Suggestions Banner Shown",
@@ -6318,9 +6126,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::AgentModeRewindExecuted { .. } => {
                 "User executed a rewind to a previous conversation state"
             }
-            Self::BlockCompletedOnDogfoodOnly => {
-                "Completed a block, with extra information for dogfood only"
-            }
             Self::InitiateAnonymousUserSignup => "An anonymous user initiated the sign up flow",
             Self::AnonymousUserExpirationLockout => {
                 "An anonymous user opened Warp after their conversion deadline and was locked out"
@@ -6386,9 +6191,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::GenerateBlockSharingLink => "Generated Block sharing link",
             Self::BlockSelection => "Selected Block",
             Self::BootstrappingSlow => "Slow bootstrap on session startup",
-            Self::BootstrappingSlowContents => {
-                "Contents of the bootstrap block if bootstrapping is slow"
-            }
             Self::SessionAbandonedBeforeBootstrap => {
                 "Abandoned session before the bootstrapping completes"
             }
@@ -6788,13 +6590,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::AgentModeToggleAutoDetectionSetting => {
                 "Toggled the setting that enables or disables natural language auto-detection in the input. "
             }
-            Self::AgentModePotentialAutoDetectionFalsePositive => {
-                "Manually toggled input to shell mode after input was auto-detected as natural language."
-            }
-            Self::AgentModeChangedInputType => {
-                "The input type was changed from shell -> AI or AI -> shell"
-            }
-            Self::AgentModePrediction => "Completed an Agent Predict prediction",
             Self::ToggleIntelligentAutosuggestionsSetting => {
                 "Toggled on/off the intelligent autosuggestions setting"
             }

@@ -23,6 +23,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose;
 use element::CommandXRayMouseStateHandle;
 use figma_utils::is_figma_png;
+use input_classifier::InputType;
 use itertools::{Either, Itertools};
 use mime_guess::from_path;
 use model::{
@@ -50,9 +51,17 @@ use vim::{
     vim_word_iterator_from_offset,
 };
 use warp_completer::completer::Description;
+use warp_core::channel::{Channel, ChannelState};
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::ContrastingColor;
+use warp_core::ui::color::contrast::MinimumAllowedContrast;
+use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
 use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_editor::editor::NavigationKey;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warp_util::path::ShellFamily;
 use warp_util::user_input::UserInput;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
@@ -68,6 +77,7 @@ use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystr
 use warpui::platform::keyboard::KeyCode;
 use warpui::platform::{Cursor, FilePickerConfiguration, OperatingSystem};
 use warpui::text::TextBuffer;
+use warpui::text::point::Point;
 use warpui::text::word_boundaries::WordBoundariesPolicy;
 use warpui::text_layout::TextStyle;
 use warpui::ui_components::button::ButtonTooltipPosition;
@@ -91,18 +101,14 @@ pub use {
 };
 
 use self::model::{LocalSelections, Selection, UpdateBufferOption};
-use super::Point;
 use super::soft_wrap::{ClampDirection, DisplayPointAndClampDirection};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::ImageContext;
-use crate::ai::blocklist::{BlocklistAIContextModel, InputType, PendingAttachment, PendingFile};
+use crate::ai::blocklist::{BlocklistAIContextModel, PendingAttachment, PendingFile};
 use crate::ai::predict::next_command_model::{NextCommandModel, NextCommandSuggestionState};
-use crate::appearance::Appearance;
-use crate::channel::{Channel, ChannelState};
 use crate::editor::RangeExt;
 use crate::editor::accept_autosuggestion_keybinding_view::AcceptAutosuggestionKeybinding;
 use crate::editor::autosuggestion_ignore_view::{AutosuggestionIgnore, AutosuggestionIgnoreEvent};
-use crate::features::FeatureFlag;
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 use crate::search::ai_context_menu::view::{
     AIContextMenu, AIContextMenuCategory, AIContextMenuEvent,
@@ -117,14 +123,10 @@ use crate::settings::{
 use crate::settings_view::flags;
 use crate::suggestions::ignored_suggestions_model::{IgnoredSuggestionsModel, SuggestionType};
 use crate::terminal::grid_size_util::grid_cell_dimensions;
-use crate::terminal::model::block::BlockId;
-use crate::themes::theme::Fill;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons;
 use crate::util::bindings::{CustomAction, cmd_or_ctrl_shift, keybinding_name_to_keystroke};
 use crate::util::clipboard::clipboard_content_with_escaped_paths;
-use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 use crate::util::image::{MAX_IMAGE_COUNT_FOR_QUERY, MAX_IMAGE_SIZE_BYTES, resize_image};
 use crate::util::merge_ranges;
 use crate::view_components::DismissibleToast;
@@ -1681,11 +1683,7 @@ impl ImageContextOptions {
                 }
 
                 let total_images = *num_images_attached + *num_images_in_conversation;
-                if total_images >= MAX_IMAGES_PER_CONVERSATION {
-                    return false;
-                }
-
-                true
+                total_images < MAX_IMAGES_PER_CONVERSATION
             }
             ImageContextOptions::Disabled => false,
         }
@@ -4455,7 +4453,7 @@ impl EditorView {
         if (!self.vim_mode_enabled(ctx)
             || self
                 .vim_mode(ctx)
-                .is_some_and(|vim_mode| matches![vim_mode, VimMode::Normal | VimMode::Insert]))
+                .is_some_and(|vim_mode| matches!(vim_mode, VimMode::Normal | VimMode::Insert)))
             && !is_agent_responding
             && !is_pending_passive_ai_block
         {

@@ -3,13 +3,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::agent::UnknownCitationTypeError;
-use ai::agent::action::ReadSkillRequest;
+use ai::agent::action::{
+    AIAgentActionType, ReadSkillRequest, RunAgentsAgentRunConfig, RunAgentsExecutionMode,
+    RunAgentsRequest,
+};
 use ai::agent::convert::ToolToAIAgentActionError;
+use ai::agent::{AIAgentCitation, UnknownCitationTypeError};
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::skills::{
     ParsedSkill, SkillPathOrigin, skill_reference_from_api_skill_ref,
     skill_reference_from_read_skill_ref,
 };
+use ai_types::TaskId;
 use api::ask_user_question::question::QuestionType;
 use warp_core::channel::ChannelState;
 use warp_multi_agent_api as api;
@@ -18,19 +23,15 @@ use crate::ai::agent::api::convert_conversation::{
     convert_input_context, convert_tool_call_result_to_input,
 };
 use crate::ai::agent::comment::CodeReview;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::util::parse_markdown_into_text_and_code_sections;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionType, AIAgentAttachment, AIAgentCitation, AIAgentInput,
-    AIAgentOutputMessage, AIAgentText, AIAgentTodo, ArtifactCreatedData, BaseUserQuery,
-    CloneRepositoryURL, InvokeSkillUserQuery, MessageId, RunAgentsAgentRunConfig,
-    RunAgentsExecutionMode, RunAgentsRequest, SubagentCall, SubagentType,
-    SuggestedAgentModeWorkflow, SuggestedRule, Suggestions, SummarizationType, TodoOperation,
-    UserQueryMode, WebFetchStatus, WebSearchStatus,
+    AIAgentAction, AIAgentAttachment, AIAgentInput, AIAgentOutputMessage, AIAgentText, AIAgentTodo,
+    ArtifactCreatedData, BaseUserQuery, CloneRepositoryURL, InvokeSkillUserQuery, MessageId,
+    SubagentCall, SubagentType, SuggestedAgentModeWorkflow, SuggestedRule, Suggestions,
+    SummarizationType, TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
 };
 use crate::ai::artifact_download::sanitized_basename;
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 
 impl TryFrom<api::Attachment> for AIAgentAttachment {
     type Error = anyhow::Error;
@@ -117,6 +118,7 @@ fn convert_run_agents(
     skill_path_origin: &SkillPathOrigin,
 ) -> AIAgentActionType {
     let api::RunAgents {
+        github_commit_attribution,
         metadata,
         summary,
         base_prompt,
@@ -128,6 +130,8 @@ fn convert_run_agents(
         plan_id,
     } = run_agents;
     AIAgentActionType::RunAgents(Box::new(RunAgentsRequest {
+        delegated_github_coauthor_user_uid: github_commit_attribution
+            .map(|attribution| attribution.coauthor_user_uid),
         metadata,
         summary,
         base_prompt,
@@ -778,6 +782,9 @@ impl ConvertAPIToolCallToAIAgentAction for api::message::ToolCall {
                     addresses: send_message.addresses,
                     subject: send_message.subject,
                     message: send_message.message,
+                    delegated_github_coauthor_user_uid: send_message
+                        .github_commit_attribution
+                        .map(|attribution| attribution.coauthor_user_uid),
                 })
             }
             api::message::tool_call::Tool::InsertReviewComments(insert_review_comments) => {

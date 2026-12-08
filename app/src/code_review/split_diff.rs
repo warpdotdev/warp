@@ -14,6 +14,7 @@ use warp_editor::content::text::LineCount;
 use warp_editor::multiline::{LF, MultilineString};
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_editor::render::model::LineCount as RenderLineCount;
+use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
 use warpui::{AppContext, SingletonEntity as _, ViewContext, ViewHandle};
 
@@ -30,7 +31,6 @@ use crate::code::editor::{EditorReviewComment, GutterHoverTarget};
 use crate::code::local_code_editor::LocalCodeEditorView;
 use crate::code_review::comments::AttachedReviewCommentTarget;
 use crate::editor::InteractionState;
-use crate::features::FeatureFlag;
 use crate::pane_group::PaneEvent;
 use crate::settings::CodeSettings;
 

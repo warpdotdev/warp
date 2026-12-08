@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::render_search_item_icon;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon;
 
 /// SearchItem for a matching [`LaunchConfig`].
 #[derive(Debug)]
@@ -27,7 +27,7 @@ impl SearchItem {
     }
 }
 
-impl crate::search::item::SearchItem for SearchItem {
+impl warp_search_core::item::SearchItem for SearchItem {
     type Action = CommandPaletteItemAction;
 
     fn render_icon(

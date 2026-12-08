@@ -4,14 +4,19 @@ use std::sync::Arc;
 
 use ::ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use chrono::Local;
+use cloud_objects::ids::ServerId;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use settings::Setting;
 use thousands::Separable;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
-use warp_graphql::billing::AddonCreditsOption;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_graphql::billing::{AddonCreditsOption, BonusGrantType};
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, FormattedTextElement, HighlightedHyperlink, MainAxisAlignment, MainAxisSize,
@@ -31,6 +36,7 @@ use super::billing_and_usage::billing_cycle_usage_section::BillingCycleUsageSect
 use super::billing_and_usage::chatgpt_usage_card::{
     chatgpt_manage_usage_button, render_chatgpt_usage_card,
 };
+use super::billing_and_usage::included_usage_pool::render_included_usage_card;
 use super::billing_and_usage::overage_limit_modal::{SpendingLimitModal, SpendingLimitModalEvent};
 use super::billing_and_usage::usage_history_entry::UsageHistoryEntry;
 use super::billing_and_usage::usage_history_model::UsageHistoryModel;
@@ -41,34 +47,30 @@ use super::billing_and_usage_page::{
 };
 use super::settings_page::{AdditionalInfo, render_customer_type_badge, render_info_icon};
 use super::{SettingsSection, plan_header_presentation};
+use crate::WorkspaceAction;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::blocklist::view_util::{format_dollars, usage_display_unit};
 use crate::ai::request_usage_model::{
-    AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD, BonusGrant, BonusGrantScope, BonusGrantType,
+    AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD, BonusGrant, BonusGrantScope,
 };
-use crate::auth::auth_state::AuthState;
+use crate::auth::AuthManager;
 use crate::auth::auth_view_modal::AuthViewVariant;
-use crate::auth::{AuthManager, AuthStateProvider};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
 use crate::pricing::PricingInfoModel;
 use crate::pricing::addon_pack::{PackAmount, addon_credits_description};
-use crate::server::ids::ServerId;
 use crate::server::telemetry::TelemetryEvent;
 use crate::settings::ai::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::ui_components::tab_selector::{self, SettingsTab};
 use crate::view_components::ToastFlavor;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme, SecondaryTheme};
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use crate::workspaces::workspace::{CustomerType, Workspace, WorkspaceUid};
-use crate::{WorkspaceAction, send_telemetry_from_ctx};
 
 const ADDITIONAL_ADDON_CREDITS_DESCRIPTION_FOR_TEAM: &str =
     "Purchased add-on credits are added to your team's shared credit pool.";
-const ADDON_USAGE_DESCRIPTION: &str = "Usage rolls over each billing cycle and expires after one year. Once your base plan usage is depleted, any additional purchased usage will be consumed.";
+const ADDON_USAGE_DESCRIPTION: &str = "Usage rolls over each billing cycle and expires after one year. Once your included usage is depleted, any additional purchased usage will be consumed.";
 const ADDITIONAL_ADDON_USAGE_DESCRIPTION_FOR_TEAM: &str =
     "Purchased usage is added to your team's shared pool.";
 const MANAGED_AUTO_RELOAD_HEADER: &str = "Auto-reload is enabled";
@@ -208,8 +210,9 @@ struct UsageHistoryState {
 
 /// A balance in the unit it is displayed in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum BalanceAmount {
+pub(super) enum BalanceAmount {
     Credits(i64),
+    RoundedCredits(f64),
     /// US cents, shown as dollars.
     Cents(f64),
 }
@@ -218,6 +221,14 @@ impl BalanceAmount {
     fn format(self) -> String {
         match self {
             BalanceAmount::Credits(credits) => credits.separate_with_commas(),
+            BalanceAmount::RoundedCredits(credits) => {
+                let rounded = credits.round() as i64;
+                if credits > 0.0 && rounded == 0 {
+                    "<1".to_string()
+                } else {
+                    rounded.separate_with_commas()
+                }
+            }
             BalanceAmount::Cents(cents) => format_dollars(cents as f32),
         }
     }
@@ -225,7 +236,9 @@ impl BalanceAmount {
     /// Names the pool a balance card shows, e.g. `Team credits` or `Team usage`.
     fn pool_label(self, pool: &str) -> String {
         match self {
-            BalanceAmount::Credits(_) => format!("{pool} credits"),
+            BalanceAmount::Credits(_) | BalanceAmount::RoundedCredits(_) => {
+                format!("{pool} credits")
+            }
             BalanceAmount::Cents(_) => format!("{pool} usage"),
         }
     }
@@ -301,7 +314,11 @@ impl ClassifiedGrants {
             if grant.expiration.is_some_and(|exp| now >= exp) {
                 continue;
             }
-            if grant.request_credits_remaining <= 0 {
+            if grant.request_credits_remaining <= 0
+                && grant
+                    .usage_cents_remaining
+                    .is_none_or(|cents| !cents.is_finite() || cents <= 0.0)
+            {
                 continue;
             }
             if grant.grant_type == BonusGrantType::AmbientOnly {
@@ -911,7 +928,8 @@ impl BillingAndUsagePageV2View {
         let unit = usage_display_unit(app);
         let classified = ClassifiedGrants::new(grants, workspace_uid);
 
-        if !has_base_credits && !classified.has_any() {
+        let included_pool = ai_model.workspace_included_usage(app);
+        if included_pool.is_none() && !has_base_credits && !classified.has_any() {
             return None;
         }
 
@@ -920,6 +938,12 @@ impl BillingAndUsagePageV2View {
             .with_main_axis_size(MainAxisSize::Max);
 
         let outline_color = theme.outline().into_solid();
+
+        if let Some(pool) = included_pool {
+            cards_row.add_child(
+                Expanded::new(1., render_included_usage_card(pool, unit, appearance)).finish(),
+            );
+        }
 
         if has_base_credits {
             let reset_str = ai_model
@@ -940,7 +964,7 @@ impl BillingAndUsagePageV2View {
                     render_balance_card(
                         appearance,
                         BASE_CREDITS_DOT_COLOR,
-                        &base_remaining.pool_label("Base"),
+                        &base_remaining.pool_label("Included personal"),
                         &reset_str,
                         base_remaining,
                         base_limit,
@@ -1038,7 +1062,7 @@ impl BillingAndUsagePageV2View {
             ),
         };
         let credits_label = Text::new_inline(credits_text, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish();
 
         let left_side = Flex::row()
@@ -1699,7 +1723,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         12.,
                     )
-                    .with_color(blended_colors::text_disabled(theme, theme.surface_1()))
+                    .with_color(internal_colors::text_disabled(theme, theme.surface_1()))
                     .finish(),
                 )
                 .with_margin_right(8.)
@@ -1712,7 +1736,7 @@ impl BillingAndUsagePageV2View {
                 appearance.ui_font_family(),
                 12.,
             )
-            .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+            .with_color(internal_colors::text_sub(theme, theme.surface_1()))
             .finish(),
         );
 
@@ -1989,7 +2013,7 @@ impl BillingAndUsagePageV2View {
             .with_child(
                 Container::new(
                     Text::new_inline("Last 30 days", appearance.ui_font_family(), 14.)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ))
@@ -2080,7 +2104,7 @@ impl BillingAndUsagePageV2View {
                         ConstrainedBox::new(
                             Icon::Conversation
                                 .to_warpui_icon(
-                                    blended_colors::text_sub(
+                                    internal_colors::text_sub(
                                         appearance.theme(),
                                         appearance.theme().surface_1(),
                                     )
@@ -2098,7 +2122,7 @@ impl BillingAndUsagePageV2View {
                 .with_child(
                     Container::new(
                         Text::new("No usage history", appearance.ui_font_family(), 14.)
-                            .with_color(blended_colors::text_sub(
+                            .with_color(internal_colors::text_sub(
                                 appearance.theme(),
                                 appearance.theme().surface_1(),
                             ))
@@ -2113,7 +2137,7 @@ impl BillingAndUsagePageV2View {
                         appearance.ui_font_family(),
                         14.,
                     )
-                    .with_color(blended_colors::text_disabled(
+                    .with_color(internal_colors::text_disabled(
                         appearance.theme(),
                         appearance.theme().surface_1(),
                     ))
@@ -2455,7 +2479,7 @@ fn base_allowance_balance(
     }
 }
 
-fn render_balance_card(
+pub(super) fn render_balance_card(
     appearance: &Appearance,
     dot_color: ColorU,
     label: &str,
@@ -2465,7 +2489,30 @@ fn render_balance_card(
     border_color: ColorU,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let sub_color = blended_colors::text_sub(theme, theme.background());
+    let sub_color = internal_colors::text_sub(theme, theme.background());
+
+    let credit_count = Text::new_inline(remaining.format(), appearance.ui_font_family(), 24.)
+        .with_color(theme.active_ui_text_color().into())
+        .with_style(Properties::default().weight(Weight::Semibold))
+        .finish();
+
+    let remaining_label_text = match total {
+        Some(limit) => format!("/ {} remaining", limit.format()),
+        None => "remaining".to_string(),
+    };
+    let remaining_label = Text::new_inline(remaining_label_text, appearance.ui_font_family(), 14.)
+        .with_color(sub_color)
+        .finish();
+
+    let value_row = Flex::row()
+        .with_child(credit_count)
+        .with_child(
+            Container::new(remaining_label)
+                .with_margin_left(4.)
+                .with_padding_bottom(1.)
+                .finish(),
+        )
+        .with_cross_axis_alignment(CrossAxisAlignment::End);
 
     let status_dot = ConstrainedBox::new(
         Container::new(Empty::new().finish())
@@ -2501,29 +2548,6 @@ fn render_balance_card(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Max)
         .finish();
-
-    let credit_count = Text::new_inline(remaining.format(), appearance.ui_font_family(), 24.)
-        .with_color(theme.active_ui_text_color().into())
-        .with_style(Properties::default().weight(Weight::Semibold))
-        .finish();
-
-    let remaining_label_text = match total {
-        Some(limit) => format!("/ {} remaining", limit.format()),
-        None => "remaining".to_string(),
-    };
-    let remaining_label = Text::new_inline(remaining_label_text, appearance.ui_font_family(), 14.)
-        .with_color(sub_color)
-        .finish();
-
-    let value_row = Flex::row()
-        .with_child(credit_count)
-        .with_child(
-            Container::new(remaining_label)
-                .with_margin_left(4.)
-                .with_padding_bottom(1.)
-                .finish(),
-        )
-        .with_cross_axis_alignment(CrossAxisAlignment::End);
 
     Container::new(
         Flex::column()

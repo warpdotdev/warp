@@ -2,11 +2,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use http::StatusCode;
 use mockall::predicate::eq;
+use warp_multi_agent_api::agent_event::lifecycle_event::{
+    Blocked, Cancelled, Detail, Errored, Failed,
+};
 use warpui::App;
 
 use super::*;
-use crate::ai::agent::conversation::{AIConversation, ConversationDriver, ConversationStatus};
+use crate::ai::agent::conversation::{
+    AIAgentHarness, AIConversation, AIConversationAutoexecuteMode, ConversationDriver,
+    ConversationStatus,
+};
 use crate::ai::agent::{
     AIAgentExchange, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputStatus,
     FinishedAIAgentOutput, MessageId, ReceivedMessageDisplay, Shared,
@@ -15,7 +23,6 @@ use crate::ai::agent_events::{
     AgentEventConsumerControlFlow, DEFAULT_AGENT_EVENT_RECONNECT_BACKOFF_STEPS,
     agent_event_backoff, agent_event_failures_exceeded_threshold,
 };
-use crate::ai::llms::LLMId;
 use crate::persistence::ModelEvent;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::MockAIClient;
@@ -49,6 +56,375 @@ fn sse_backoff_escalates_then_caps() {
         agent_event_backoff(100, DEFAULT_AGENT_EVENT_RECONNECT_BACKOFF_STEPS),
         Duration::from_secs(10)
     );
+}
+
+#[test]
+fn waited_on_notifies_parent_recipient_from_child_sender() {
+    let event = AgentRunEvent {
+        kind: AgentRunEventKind::WaitedOn,
+        run_id: "parent-run".into(),
+        ref_id: Some("child-run".into()),
+        execution_id: None,
+        occurred_at: "2026-01-01T00:00:00Z".into(),
+        sequence: 42,
+    };
+    assert_eq!(
+        classify_family_event(&event, "parent-run"),
+        FamilyEvent::ParentSelf(event.clone())
+    );
+    let result = convert_lifecycle_events(&[event], "parent-run");
+    assert_eq!(result.len(), 1);
+    let Some(api::agent_event::Event::LifecycleEvent(lifecycle)) = &result[0].event else {
+        panic!("expected lifecycle event");
+    };
+    assert_eq!(lifecycle.sender_agent_id, "child-run");
+    assert_eq!(lifecycle.detail, Some(Detail::Waiting(())));
+}
+
+#[test]
+fn waited_on_notifies_child_recipient_from_parent_sender() {
+    let event = make_seq_event("run_waited_on", "child-run", Some("parent-run"), 43);
+    let result = convert_lifecycle_events(&[event], "child-run");
+    assert_eq!(result.len(), 1);
+    let Some(api::agent_event::Event::LifecycleEvent(lifecycle)) = &result[0].event else {
+        panic!("expected lifecycle event");
+    };
+    assert_eq!(lifecycle.sender_agent_id, "parent-run");
+    assert_eq!(lifecycle.detail, Some(Detail::Waiting(())));
+}
+
+#[test]
+fn waited_on_does_not_leak_from_child_stream_to_parent() {
+    let event = make_seq_event("run_waited_on", "child-run", Some("parent-run"), 43);
+    assert_eq!(
+        classify_family_event(&event, "parent-run"),
+        FamilyEvent::Opaque
+    );
+    assert!(convert_lifecycle_events(&[event], "parent-run").is_empty());
+}
+
+#[test]
+fn waited_on_without_waiter_is_not_actionable() {
+    let event = make_run_event("run_waited_on", "self-run", None);
+    assert_eq!(
+        classify_family_event(&event, "self-run"),
+        FamilyEvent::Opaque
+    );
+    assert!(convert_lifecycle_events(&[event], "self-run").is_empty());
+    let empty = make_run_event("run_waited_on", "self-run", Some(""));
+    assert!(convert_lifecycle_events(&[empty], "self-run").is_empty());
+}
+
+#[test]
+fn waited_on_projects_as_in_progress() {
+    assert_eq!(
+        conversation_status_from_lifecycle_event_type(api::LifecycleEventType::Waiting),
+        ConversationStatus::InProgress
+    );
+    assert_eq!(
+        AgentRunEventKind::WaitedOn.lifecycle_type(),
+        Some(api::LifecycleEventType::Waiting)
+    );
+}
+
+#[test]
+fn restored_local_child_observer_seed_generation() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let parent = make_parent_task_id_for_test(0xe1);
+        let stale = make_parent_task_id_for_test(0xe2);
+        let current = make_parent_task_id_for_test(0xe3);
+        let mut mock = MockAIClient::new();
+        mock.expect_list_agent_runs_page()
+            .returning(|_, _| Err(anyhow!("completion is supplied at the production boundary")));
+        let server_api = ServerApiProvider::new_for_test().get();
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(Arc::new(mock), server_api, ctx)
+        });
+        let consumer = warpui::EntityId::new();
+        streamer.update(&mut app, |streamer, ctx| {
+            streamer.register_viewer_mode_consumer(parent, AIConversationId::new(), consumer, ctx);
+            let old_generation = streamer.viewer_mode_orchestrators[&parent]
+                .seed_generation
+                .unwrap();
+            streamer.unregister_viewer_mode_consumer(parent, consumer);
+            streamer.register_viewer_mode_consumer(
+                parent,
+                AIConversationId::new(),
+                warpui::EntityId::new(),
+                ctx,
+            );
+            let entry = streamer.viewer_mode_orchestrators.get_mut(&parent).unwrap();
+            entry.event_cursor = 37;
+            let generation = entry.seed_generation.unwrap();
+            assert_ne!(generation, old_generation);
+            assert!(!entry.seeded);
+            assert!(entry.sse_connection.is_none());
+
+            streamer.finish_ancestor_seed_fetch(
+                parent,
+                old_generation,
+                Ok(vec![make_ambient_task_with_task_id(stale, Some(999))]),
+                ctx,
+            );
+            let entry = &streamer.viewer_mode_orchestrators[&parent];
+            assert!(!entry.seeded);
+            assert!(entry.seed_fetch_in_flight);
+            assert!(entry.sse_connection.is_none());
+            assert!(entry.known_children.is_empty());
+            assert_eq!(entry.event_cursor, 37);
+            assert_eq!(entry.seed_generation, Some(generation));
+
+            streamer.finish_ancestor_seed_fetch(
+                parent,
+                generation,
+                Ok(vec![make_ambient_task_with_task_id(current, Some(999))]),
+                ctx,
+            );
+            let entry = &streamer.viewer_mode_orchestrators[&parent];
+            assert!(entry.seeded);
+            assert!(!entry.seed_fetch_in_flight);
+            assert_eq!(entry.known_children, HashSet::from([current.to_string()]));
+            assert_eq!(entry.event_cursor, 37);
+            assert!(entry.sse_connection.is_some());
+        });
+    });
+}
+
+#[test]
+fn restored_local_child_transcript_error() {
+    use crate::ai::agent::conversation::LocalChildRestorationStatus;
+    for failure in [
+        "fetch/decode",
+        "permanent-fetch",
+        "token",
+        "harness",
+        "conversion",
+    ] {
+        App::test((), |mut app| async move {
+            initialize_settings_for_tests(&mut app);
+            let (sender, _receiver) = std::sync::mpsc::sync_channel::<ModelEvent>(16);
+            let mut resources = GlobalResourceHandles::mock(&mut app);
+            resources.model_event_sender = Some(sender);
+            app.add_singleton_model(|_| GlobalResourceHandlesProvider::new(resources));
+            let history =
+                app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+            let child_id = AIConversationId::new();
+            let task_id = make_parent_task_id_for_test(0xf1);
+            let mut child = AIConversation::new_local_child_for_restoration(child_id);
+            child.set_task_id(task_id);
+            child.set_parent_agent_id(make_parent_task_id_for_test(0xf0).to_string());
+            child.set_parent_conversation_id(AIConversationId::new());
+            child.set_server_conversation_token("server-token".into());
+            child.set_last_event_sequence(13);
+            history.update(&mut app, |history, ctx| {
+                history.restore_conversations(warpui::EntityId::new(), vec![child], ctx);
+            });
+            let mut client = MockAIClient::new();
+            client
+                .expect_get_ai_conversation()
+                .times(1)
+                .returning(move |_| {
+                    if failure == "fetch/decode" {
+                        return Err(anyhow::anyhow!("invalid transcript"));
+                    }
+                    if failure == "permanent-fetch" {
+                        return Err(warp_graphql::client::GraphQLError::HttpError {
+                            status: StatusCode::NOT_FOUND,
+                            body: "missing transcript".into(),
+                        }
+                        .into());
+                    }
+                    let mut metadata = make_server_metadata_with_harness(AIAgentHarness::Oz);
+                    if failure == "token" {
+                        metadata.server_conversation_token =
+                            crate::ai::agent::api::ServerConversationToken::new(
+                                "wrong-token".into(),
+                            );
+                    }
+                    if failure == "harness" {
+                        metadata.harness = AIAgentHarness::ClaudeCode;
+                    }
+                    Ok((api::ConversationData::default(), metadata))
+                });
+            let reported_error = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            client
+                .expect_update_agent_task()
+                .times(1)
+                .withf(move |id, state, _, _, _, status, _, _| {
+                    *id == task_id
+                        && *state == Some(warp_graphql::ai::AgentTaskState::Error)
+                        && status.is_some()
+                })
+                .returning({
+                    let reported_error = reported_error.clone();
+                    move |_, _, _, _, _, _, _, _| {
+                        reported_error.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Ok(())
+                    }
+                });
+            let server_api = ServerApiProvider::new_for_test().get();
+            let streamer = app.add_singleton_model(|ctx| {
+                OrchestrationEventStreamer::new_with_clients_for_test(
+                    Arc::new(client),
+                    server_api,
+                    ctx,
+                )
+            });
+            streamer.update(&mut app, |streamer, ctx| {
+                assert!(!streamer.is_eligible(child_id, ctx));
+                assert!(streamer.restore_local_child(child_id, ctx));
+                assert!(streamer.restore_local_child(child_id, ctx));
+                assert!(streamer.restore_local_child(child_id, ctx));
+                assert_eq!(
+                    streamer.local_child_restoration_status(child_id, ctx),
+                    Some(LocalChildRestorationStatus::Restoring)
+                );
+                assert_eq!(
+                    BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(&child_id)
+                        .unwrap()
+                        .autoexecute_override(),
+                    AIConversationAutoexecuteMode::RunToCompletion
+                );
+                assert!(!streamer.is_eligible(child_id, ctx));
+            });
+            crate::test_util::assert_eventually!(
+                history.read(&app, |history, _| history
+                    .conversation(&child_id)
+                    .unwrap()
+                    .status()
+                    == &ConversationStatus::Error)
+                    && reported_error.load(std::sync::atomic::Ordering::SeqCst),
+                "hydration failure {failure} did not become Error"
+            );
+            streamer.update(&mut app, |streamer, ctx| {
+                assert!(streamer.restore_local_child(child_id, ctx));
+                assert!(!streamer.is_eligible(child_id, ctx));
+                assert!(
+                    streamer
+                        .streams
+                        .get(&child_id)
+                        .unwrap()
+                        .sse_connection
+                        .is_none()
+                );
+                let child = BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(&child_id)
+                    .unwrap();
+                assert_eq!(
+                    child.local_child_restoration_status(),
+                    Some(LocalChildRestorationStatus::Error)
+                );
+                assert_eq!(child.last_event_sequence(), Some(13));
+                assert!(
+                    child
+                        .status_error_message()
+                        .unwrap()
+                        .contains(&task_id.to_string())
+                );
+            });
+        });
+    }
+}
+
+#[test]
+fn restored_local_child_exhausted_transcript_fetch_retries() {
+    App::test((), |mut app| async move {
+        initialize_settings_for_tests(&mut app);
+        let (sender, _receiver) = std::sync::mpsc::sync_channel::<ModelEvent>(16);
+        let mut resources = GlobalResourceHandles::mock(&mut app);
+        resources.model_event_sender = Some(sender);
+        app.add_singleton_model(|_| GlobalResourceHandlesProvider::new(resources));
+        let history =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let child_id = AIConversationId::new();
+        let task_id = make_parent_task_id_for_test(0xf4);
+        let mut child = AIConversation::new_local_child_for_restoration(child_id);
+        child.set_task_id(task_id);
+        child.set_parent_agent_id(make_parent_task_id_for_test(0xf5).to_string());
+        child.set_parent_conversation_id(AIConversationId::new());
+        child.set_server_conversation_token("server-token".into());
+        child.set_last_event_sequence(17);
+        history.update(&mut app, |history, ctx| {
+            history.restore_conversations(warpui::EntityId::new(), vec![child], ctx);
+        });
+
+        let mut client = MockAIClient::new();
+        client.expect_get_ai_conversation().times(3).returning(|_| {
+            Err(warp_graphql::client::GraphQLError::HttpError {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                body: "persistent failure".into(),
+            }
+            .into())
+        });
+        client
+            .expect_update_agent_task()
+            .times(1)
+            .returning(|_, _, _, _, _, _, _, _| Ok(()));
+        let server_api = ServerApiProvider::new_for_test().get();
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(Arc::new(client), server_api, ctx)
+        });
+
+        streamer.update(&mut app, |streamer, ctx| {
+            assert!(streamer.restore_local_child(child_id, ctx));
+            assert!(streamer.restore_local_child(child_id, ctx));
+            assert_eq!(
+                streamer.local_child_restoration_status(child_id, ctx),
+                Some(LocalChildRestorationStatus::Restoring)
+            );
+        });
+        crate::test_util::assert_eventually!(
+            2000 => history.read(&app, |history, _| history
+                .conversation(&child_id)
+                .unwrap()
+                .status()
+                == &ConversationStatus::Error),
+            "exhausted transcript retries did not fail restoration"
+        );
+        assert_eq!(
+            history.read(&app, |history, _| history
+                .conversation(&child_id)
+                .unwrap()
+                .last_event_sequence()),
+            Some(17)
+        );
+        streamer.update(&mut app, |streamer, ctx| {
+            assert!(streamer.restore_local_child(child_id, ctx));
+            assert!(!streamer.is_eligible(child_id, ctx));
+            assert!(
+                streamer
+                    .streams
+                    .get(&child_id)
+                    .is_none_or(|stream| stream.sse_connection.is_none())
+            );
+        });
+    });
+}
+
+#[test]
+fn mixed_json_events_preserve_cancellation_context_for_parent() {
+    let events: Vec<AgentRunEvent> = serde_json::from_value(serde_json::json!([
+        {"event_type":"future_event","run_id":"child","sequence":1,"occurred_at":"2026-01-01T00:00:00Z"},
+        {"event_type":"new_message","run_id":"self-run","ref_id":"message","sequence":2,"occurred_at":"2026-01-01T00:00:00Z"},
+        {"event_type":"run_cancelled","run_id":"child","detail":{"reason":"Requester cancelled"},"sequence":3,"occurred_at":"2026-01-01T00:00:00Z"}
+    ])).unwrap();
+    let parent_events = api::message::EventsFromAgents {
+        agent_events: convert_lifecycle_events(&events, "self-run"),
+    };
+    assert_eq!(parent_events.agent_events.len(), 1);
+    let Some(api::agent_event::Event::LifecycleEvent(lifecycle)) =
+        &parent_events.agent_events[0].event
+    else {
+        panic!("expected lifecycle event");
+    };
+    assert_eq!(lifecycle.sender_agent_id, "child");
+    let Some(api::agent_event::lifecycle_event::Detail::Cancelled(cancelled)) = &lifecycle.detail
+    else {
+        panic!("expected cancellation");
+    };
+    assert_eq!(cancelled.reason, "Requester cancelled");
 }
 
 #[test]
@@ -419,14 +795,14 @@ fn threshold_exceeded_at_and_above_limit() {
 }
 
 fn make_run_event(event_type: &str, run_id: &str, ref_id: Option<&str>) -> AgentRunEvent {
-    AgentRunEvent {
-        event_type: event_type.to_string(),
-        run_id: run_id.to_string(),
-        ref_id: ref_id.map(|s| s.to_string()),
-        execution_id: None,
-        occurred_at: "2026-01-01T00:00:00Z".to_string(),
-        sequence: 1,
-    }
+    serde_json::from_value(serde_json::json!({
+        "event_type": event_type,
+        "run_id": run_id,
+        "ref_id": ref_id,
+        "occurred_at": "2026-01-01T00:00:00Z",
+        "sequence": 1
+    }))
+    .unwrap()
 }
 
 fn make_seq_event(
@@ -458,6 +834,85 @@ fn convert_lifecycle_events_includes_run_blocked() {
 }
 
 #[test]
+fn convert_lifecycle_events_maps_typed_context() {
+    for (kind, expected) in [
+        (
+            AgentRunEventKind::Failed {
+                reason: Some("environment_setup_failed".into()),
+                error_message: Some("Repository unavailable".into()),
+            },
+            Detail::Failed(Failed {
+                reason: "environment_setup_failed".into(),
+                error_message: "Repository unavailable".into(),
+            }),
+        ),
+        (
+            AgentRunEventKind::Errored {
+                reason: Some("internal_error".into()),
+                error_message: Some("Child process failed".into()),
+            },
+            Detail::Errored(Errored {
+                stage: String::new(),
+                reason: "internal_error".into(),
+                error_message: "Child process failed".into(),
+            }),
+        ),
+        (
+            AgentRunEventKind::Blocked {
+                blocked_action: Some("Approval required".into()),
+            },
+            Detail::Blocked(Blocked {
+                blocked_action: "Approval required".into(),
+            }),
+        ),
+        (
+            AgentRunEventKind::Cancelled {
+                reason: Some("Requester cancelled".into()),
+            },
+            Detail::Cancelled(Cancelled {
+                reason: "Requester cancelled".into(),
+            }),
+        ),
+    ] {
+        let events = [AgentRunEvent {
+            kind,
+            run_id: "child-run".into(),
+            ref_id: None,
+            execution_id: None,
+            occurred_at: "2026-01-01T00:00:00Z".into(),
+            sequence: 1,
+        }];
+        let result = convert_lifecycle_events(&events, "self-run");
+        assert_eq!(result.len(), 1);
+        let Some(api::agent_event::Event::LifecycleEvent(lifecycle)) = &result[0].event else {
+            panic!("expected lifecycle event");
+        };
+        assert_eq!(lifecycle.detail.as_ref(), Some(&expected));
+    }
+}
+
+#[test]
+fn convert_lifecycle_events_errored_without_detail_has_no_diagnosis() {
+    let events = vec![make_run_event(
+        "run_errored",
+        "child-run",
+        Some("legacy-ref"),
+    )];
+    let result = convert_lifecycle_events(&events, "self-run");
+    assert_eq!(result.len(), 1);
+    let Some(api::agent_event::Event::LifecycleEvent(lifecycle)) = &result[0].event else {
+        panic!("expected lifecycle event");
+    };
+    let Some(api::agent_event::lifecycle_event::Detail::Errored(errored)) = &lifecycle.detail
+    else {
+        panic!("expected errored detail");
+    };
+    assert!(errored.reason.is_empty());
+    assert!(errored.stage.is_empty());
+    assert!(errored.error_message.is_empty());
+}
+
+#[test]
 fn convert_lifecycle_events_filters_self_run_blocked() {
     let events = vec![make_run_event("run_blocked", "self-run", None)];
     let result = convert_lifecycle_events(&events, "self-run");
@@ -484,8 +939,10 @@ fn ai_conversation_new_restored_preserves_last_event_sequence() {
     // Guards against regressions that drop the field when wiring the restore
     // path: a conversation restored with `last_event_sequence: Some(N)`
     // should expose it via `conversation.last_event_sequence()`.
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
-    use crate::persistence::model::AgentConversationData;
+    use ai_types::AIConversationId;
+    use persistence::model::AgentConversationData;
+
+    use crate::ai::agent::conversation::AIConversation;
 
     let task = api::Task {
         id: "root".to_string(),
@@ -588,11 +1045,11 @@ fn make_server_metadata_with_harness(
     harness: AIAgentHarness,
 ) -> crate::ai::agent::conversation::ServerAIConversationMetadata {
     use chrono::Utc;
+    use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
+    use cloud_objects::ids::ServerId;
+    use persistence::model::ConversationUsageMetadata;
 
     use crate::ai::agent::api::ServerConversationToken;
-    use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
-    use crate::persistence::model::ConversationUsageMetadata;
-    use crate::server::ids::ServerId;
 
     crate::ai::agent::conversation::ServerAIConversationMetadata {
         title: "test".to_string(),
@@ -728,9 +1185,10 @@ fn dormant_local_claude_child_skips_generic_sse_but_allows_wake_listener() {
 fn persist_event_cursor_keeps_the_max_sequence_and_updates_history_model() {
     use std::sync::Arc;
 
+    use ai_types::AIConversationId;
     use warpui::App;
 
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+    use crate::ai::agent::conversation::AIConversation;
     use crate::persistence::ModelEvent;
     use crate::server::server_api::ServerApiProvider;
     use crate::server::server_api::ai::MockAIClient;
@@ -939,7 +1397,7 @@ async fn dormant_claude_wake_consumer_stops_on_first_target_event() {
     let mut consumer = DormantClaudeWakeConsumer::new("target-run".to_string());
 
     let ignored_event = AgentRunEvent {
-        event_type: "new_message".to_string(),
+        kind: AgentRunEventKind::NewMessage,
         run_id: "other-run".to_string(),
         ref_id: Some("message-1".to_string()),
         execution_id: None,
@@ -953,7 +1411,7 @@ async fn dormant_claude_wake_consumer_stops_on_first_target_event() {
     assert_eq!(consumer.wake_message, None);
 
     let ignored_same_run_lifecycle = AgentRunEvent {
-        event_type: "run_restarted".to_string(),
+        kind: AgentRunEventKind::LegacyRestarted,
         run_id: "target-run".to_string(),
         ref_id: None,
         execution_id: None,
@@ -971,7 +1429,7 @@ async fn dormant_claude_wake_consumer_stops_on_first_target_event() {
     consumer.persist_cursor(7).await.unwrap();
 
     let target_event = AgentRunEvent {
-        event_type: "new_message".to_string(),
+        kind: AgentRunEventKind::NewMessage,
         run_id: "target-run".to_string(),
         ref_id: Some("message-2".to_string()),
         execution_id: None,
@@ -1114,7 +1572,7 @@ fn finish_restore_fetch_uses_server_cursor_when_sqlite_is_absent() {
             me.streams.entry(conversation_id).or_default();
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -1139,9 +1597,10 @@ fn finish_restore_fetch_uses_server_cursor_when_sqlite_is_absent() {
 fn handle_event_batch_persists_max_seq_to_history_model() {
     use std::sync::Arc;
 
+    use ai_types::AIConversationId;
     use warpui::App;
 
-    use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+    use crate::ai::agent::conversation::AIConversation;
     use crate::persistence::ModelEvent;
     use crate::server::server_api::ServerApiProvider;
     use crate::server::server_api::ai::MockAIClient;
@@ -1186,7 +1645,7 @@ fn handle_event_batch_persists_max_seq_to_history_model() {
         // (which we did not register in this test App).
         let events = vec![
             AgentRunEvent {
-                event_type: "unrecognized_event_type".to_string(),
+                kind: AgentRunEventKind::Unknown,
                 run_id: "some-other-run".to_string(),
                 ref_id: None,
                 execution_id: None,
@@ -1194,7 +1653,7 @@ fn handle_event_batch_persists_max_seq_to_history_model() {
                 sequence: 17,
             },
             AgentRunEvent {
-                event_type: "unrecognized_event_type".to_string(),
+                kind: AgentRunEventKind::Unknown,
                 run_id: "some-other-run".to_string(),
                 ref_id: None,
                 execution_id: None,
@@ -1274,7 +1733,7 @@ fn handle_event_batch_drops_events_for_killed_run_ids_after_persisting_cursor() 
                 0,
                 vec![
                     AgentRunEvent {
-                        event_type: "new_message".to_string(),
+                        kind: AgentRunEventKind::NewMessage,
                         run_id: killed_run_id.clone(),
                         ref_id: Some("message-from-killed-child".to_string()),
                         execution_id: None,
@@ -1282,7 +1741,7 @@ fn handle_event_batch_drops_events_for_killed_run_ids_after_persisting_cursor() 
                         sequence: 17,
                     },
                     AgentRunEvent {
-                        event_type: "run_cancelled".to_string(),
+                        kind: AgentRunEventKind::Cancelled { reason: None },
                         run_id: killed_run_id.clone(),
                         ref_id: None,
                         execution_id: None,
@@ -1290,7 +1749,7 @@ fn handle_event_batch_drops_events_for_killed_run_ids_after_persisting_cursor() 
                         sequence: 18,
                     },
                     AgentRunEvent {
-                        event_type: "new_message".to_string(),
+                        kind: AgentRunEventKind::NewMessage,
                         run_id: killed_run_id.clone(),
                         ref_id: None,
                         execution_id: None,
@@ -1412,7 +1871,7 @@ fn finish_restore_fetch_no_ops_when_conversation_deleted_mid_flight() {
         });
 
         // The in-flight fetch now completes — with children.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -1479,7 +1938,7 @@ fn finish_restore_fetch_err_does_not_resurrect_deleted_conversation() {
         });
 
         // The in-flight fetch now completes with an error.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -1744,9 +2203,9 @@ fn repeated_viewer_registration_starts_one_ancestor_seed_fetch() {
         app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
 
         let mut mock = MockAIClient::new();
-        mock.expect_list_ambient_agent_tasks()
+        mock.expect_list_agent_runs_page()
             .times(1)
-            .returning(|_, _, _| Err(anyhow::anyhow!("fetch observed")));
+            .returning(|_, _| Err(anyhow::anyhow!("fetch observed")));
         let ai_client: Arc<dyn AIClient> = Arc::new(mock);
         let server_api = ServerApiProvider::new_for_test().get();
         let streamer = app.add_singleton_model(|ctx| {
@@ -2170,7 +2629,7 @@ fn finish_restore_fetch_reconnects_sse_when_children_added_to_open_connection() 
         });
 
         // The restore fetch returns with a child run_id.
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -2276,6 +2735,9 @@ fn finish_ancestor_seed_fetch_emits_child_spawned_for_each_seeded_child() {
         streamer.update(&mut app, |me, ctx| {
             me.finish_ancestor_seed_fetch(
                 parent_task_id,
+                me.viewer_mode_orchestrators[&parent_task_id]
+                    .seed_generation
+                    .unwrap(),
                 Ok(vec![
                     make_ambient_task_with_task_id(parent_task_id, Some(5)),
                     make_ambient_task_with_task_id(child_a, Some(11)),
@@ -2319,8 +2781,8 @@ fn finish_ancestor_seed_fetch_emits_child_spawned_for_each_seeded_child() {
                 .expect("viewer-mode entry exists after seed");
             assert!(entry.seeded, "seeded flag must flip after seed apply");
             assert_eq!(
-                entry.event_cursor, 11,
-                "event_cursor must advance to max(child.last_event_sequence)"
+                entry.event_cursor, 0,
+                "listing must not advance the locally processed Observer cursor"
             );
         });
     });
@@ -2338,22 +2800,26 @@ fn repeated_ancestor_seed_results_do_not_rebroadcast_known_children() {
         });
         let parent_task_id = make_parent_task_id_for_test(0xd4);
         let child_task_id = make_parent_task_id_for_test(0xd5);
+        let generation = Uuid::new_v4();
         streamer.update(&mut app, |streamer, _| {
             streamer
                 .viewer_mode_orchestrators
                 .entry(parent_task_id)
-                .or_default();
+                .or_default()
+                .seed_generation = Some(generation);
         });
         let captured_spawns = capture_child_spawns(&mut app, &streamer);
 
         streamer.update(&mut app, |streamer, ctx| {
             streamer.finish_ancestor_seed_fetch(
                 parent_task_id,
+                generation,
                 Ok(vec![make_ambient_task_with_task_id(child_task_id, None)]),
                 ctx,
             );
             streamer.finish_ancestor_seed_fetch(
                 parent_task_id,
+                generation,
                 Ok(vec![make_ambient_task_with_task_id(child_task_id, None)]),
                 ctx,
             );
@@ -2396,6 +2862,9 @@ fn register_viewer_mode_consumer_replays_known_children_for_later_panes() {
             me.register_viewer_mode_consumer(parent_task_id, placeholder_a, consumer_a, ctx);
             me.finish_ancestor_seed_fetch(
                 parent_task_id,
+                me.viewer_mode_orchestrators[&parent_task_id]
+                    .seed_generation
+                    .unwrap(),
                 Ok(vec![make_ambient_task_with_task_id(child_a, Some(3))]),
                 ctx,
             );
@@ -2649,7 +3118,7 @@ fn restored_parent_with_children_opens_ancestor_include_self_stream() {
             stream.consumers.insert(consumer_id);
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -2719,7 +3188,7 @@ fn restored_child_without_children_opens_self_run_id_stream() {
             stream.consumers.insert(consumer_id);
         });
 
-        let task_id: crate::ai::ambient_agents::AmbientAgentTaskId =
+        let task_id: ai_types::AmbientAgentTaskId =
             "550e8400-e29b-41d4-a716-446655440000".parse().unwrap();
         poller.update(&mut app, |me, ctx| {
             me.finish_restore_fetch(
@@ -2930,7 +3399,7 @@ fn wait_registration_fetch_error_does_not_register() {
 
 #[test]
 fn classify_child_agent_started_on_self_is_child_started() {
-    let event = make_run_event(EVENT_CHILD_AGENT_STARTED, "parent-run", Some("child-run"));
+    let event = make_run_event("child_agent_started", "parent-run", Some("child-run"));
     assert_eq!(
         classify_family_event(&event, "parent-run"),
         FamilyEvent::ChildStarted {
@@ -2942,7 +3411,7 @@ fn classify_child_agent_started_on_self_is_child_started() {
 #[test]
 fn classify_child_agent_started_without_ref_id_is_opaque() {
     // A discovery event with no child run id carries nothing actionable.
-    let event = make_run_event(EVENT_CHILD_AGENT_STARTED, "parent-run", None);
+    let event = make_run_event("child_agent_started", "parent-run", None);
     assert_eq!(
         classify_family_event(&event, "parent-run"),
         FamilyEvent::Opaque
@@ -2951,7 +3420,7 @@ fn classify_child_agent_started_without_ref_id_is_opaque() {
 
 #[test]
 fn classify_run_session_linked_on_child_is_session_linked() {
-    let event = make_run_event(EVENT_RUN_SESSION_LINKED, "child-run", Some("session-uuid"));
+    let event = make_run_event("run_session_linked", "child-run", Some("session-uuid"));
     assert_eq!(
         classify_family_event(&event, "parent-run"),
         FamilyEvent::ChildSessionLinked {
@@ -3044,12 +3513,7 @@ fn drain_family_events_primary_routes_mixed_batch_and_delivers_inbox() {
         });
 
         let events = vec![
-            make_seq_event(
-                EVENT_CHILD_AGENT_STARTED,
-                &parent_run_id,
-                Some(&child_a),
-                10,
-            ),
+            make_seq_event("child_agent_started", &parent_run_id, Some(&child_a), 10),
             make_seq_event("run_in_progress", &child_a, None, 11),
             make_seq_event("new_message", &parent_run_id, Some("msg-1"), 12),
             make_seq_event("some_unknown_event", &child_b, None, 13),
@@ -3168,7 +3632,7 @@ fn drain_family_events_primary_does_not_queue_delivery_for_an_external_harness_o
         // Non-terminal child lifecycle events only: a terminal one would also evict the child's
         // cached task through `AgentConversationsModel`, which this fixture does not register.
         let events = vec![
-            make_seq_event(EVENT_CHILD_AGENT_STARTED, &parent_run_id, Some(&child), 20),
+            make_seq_event("child_agent_started", &parent_run_id, Some(&child), 20),
             make_seq_event("run_in_progress", &child, None, 21),
             make_seq_event("new_message", &parent_run_id, Some("msg-1"), 22),
             make_seq_event("run_blocked", &child, None, 23),
@@ -3625,4 +4089,438 @@ fn shared_session_viewer_does_not_confirm_delivery_for_echoed_messages() {
             "only the recipient's own process confirms delivery, never a viewer"
         );
     });
+}
+
+/// Negotiates `sessionLifecycleEvents` on `server_api` for `task_id` through the real GraphQL
+/// bootstrap path.
+#[cfg(not(target_family = "wasm"))]
+async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &str, selected: bool) {
+    let _flag = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    let response = serde_json::json!({
+        "data": {
+            "task": {
+                "__typename": "TaskOutput",
+                "task": {
+                    "executionConfig": {
+                        "sessionLifecycleEvents": selected,
+                        "taskId": task_id,
+                        "executionId": "1",
+                        "teamId": null,
+                        "conversationId": null,
+                        "parentRunId": null,
+                        "harness": "OZ",
+                        "modelId": null,
+                        "reasoningLevel": null,
+                        "profileId": null,
+                        "mcpServersJson": "{}",
+                        "skills": [],
+                        "factorySkillDirs": [],
+                        "factoryBranch": null,
+                        "computerUseEnabled": false,
+                        "computerUseModelId": null,
+                        "inferenceProviders": null,
+                        "repositories": [],
+                        "setupCommands": [],
+                        "providers": null,
+                        "sessionSharingAcls": [],
+                        "skipInitialTurn": false,
+                        "idleOnCompleteSeconds": null,
+                        "idleOnFailSeconds": null,
+                        "snapshotDisabled": false,
+                        "agentHookSources": []
+                    },
+                    "attachments": []
+                }
+            },
+            "taskSecrets": {
+                "__typename": "TaskSecretsOutput",
+                "secrets": []
+            }
+        }
+    });
+    let request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("POST", "/graphql/v2")
+            .match_query(mockito::Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .with_status(200)
+            .with_body(response.to_string())
+            .expect(1)
+            .create()
+    };
+    server_api
+        .get_execution_bootstrap(task_id, "1", "workload-token".into(), false)
+        .await
+        .unwrap();
+    request.assert();
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn exchange_echoing_messages_and_events(
+    message_ids: &[&str],
+    event_ids: &[&str],
+) -> AIAgentExchange {
+    let mut messages = Vec::new();
+    if !message_ids.is_empty() {
+        messages.push(AIAgentOutputMessage::messages_received_from_agents(
+            MessageId::new("output-messages".to_string()),
+            message_ids
+                .iter()
+                .map(|message_id| ReceivedMessageDisplay {
+                    message_id: (*message_id).to_string(),
+                    sender_agent_id: "child-run".to_string(),
+                    addresses: vec!["parent-run".to_string()],
+                    subject: "subject".to_string(),
+                    message_body: "body".to_string(),
+                })
+                .collect(),
+        ));
+    }
+    if !event_ids.is_empty() {
+        messages.push(AIAgentOutputMessage::events_from_agents(
+            MessageId::new("output-events".to_string()),
+            event_ids.iter().map(|id| (*id).to_string()).collect(),
+        ));
+    }
+    let output = AIAgentOutput {
+        messages,
+        ..Default::default()
+    };
+    AIAgentExchange {
+        id: AIAgentExchangeId::new(),
+        input: vec![],
+        output_status: AIAgentOutputStatus::Finished {
+            finished_output: FinishedAIAgentOutput::Success {
+                output: Shared::new(output),
+            },
+        },
+        added_message_ids: Default::default(),
+        start_time: chrono::Local::now(),
+        finish_time: None,
+        time_to_first_token_ms: None,
+        working_directory: None,
+        model_id: LLMId::from("test-model"),
+        request_cost: None,
+        coding_model_id: LLMId::from("test-model"),
+        cli_agent_model_id: LLMId::from("test-model"),
+        computer_use_model_id: LLMId::from("test-model"),
+        response_initiator: None,
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn echoed_messages_and_lifecycle_events_are_batch_confirmed_once_when_session_lifecycle_enabled() {
+    App::test((), |mut app| async move {
+        let run_id = "550e8400-e29b-41d4-a716-446655440910";
+        let server_api = ServerApiProvider::new_for_test().get();
+        negotiate_session_lifecycle_events(&server_api, run_id, true).await;
+
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_run_id(run_id.to_string());
+        let exchange =
+            exchange_echoing_messages_and_events(&["msg-1", "msg-1"], &["evt-1", "evt-2"]);
+        let exchange_id = exchange.id;
+        conversation.append_root_exchange_for_test(exchange);
+        let conversation_id = conversation.id();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+        });
+
+        let (ack_tx, ack_rx) = async_channel::bounded::<serde_json::Value>(2);
+        let batch_ack = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let _ = ack_tx.try_send(body);
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+
+        let ai_client: Arc<dyn AIClient> = Arc::new(MockAIClient::new());
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+        });
+
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+
+        let payload = ack_rx.recv().await.unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "message_ids": ["msg-1"],
+                "lifecycle_event_ids": ["evt-1", "evt-2"]
+            })
+        );
+        // Trigger a third update after completion to verify confirmed IDs stay deduplicated.
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+        warpui::r#async::Timer::after(Duration::from_millis(50)).await;
+        assert!(ack_rx.try_recv().is_err());
+        batch_ack.assert();
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn failed_batch_delivery_confirmation_retries_on_subsequent_exchange_update() {
+    App::test((), |mut app| async move {
+        let run_id = "550e8400-e29b-41d4-a716-446655440911";
+        let server_api = ServerApiProvider::new_for_test().get();
+        negotiate_session_lifecycle_events(&server_api, run_id, true).await;
+
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_run_id(run_id.to_string());
+        let exchange = exchange_echoing_messages_and_events(&["msg-retry"], &["evt-retry"]);
+        let exchange_id = exchange.id;
+        conversation.append_root_exchange_for_test(exchange);
+        let conversation_id = conversation.id();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+        });
+
+        let (first_tx, first_rx) = async_channel::bounded::<()>(1);
+        let first_attempt = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(503)
+                .with_body_from_request(move |_| {
+                    let _ = first_tx.try_send(());
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+        let (second_tx, second_rx) = async_channel::bounded::<serde_json::Value>(1);
+        let second_attempt = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(
+                    warp_server_client::base_client::CLOUD_AGENT_ID_HEADER,
+                    run_id,
+                )
+                .with_status(200)
+                .with_body_from_request(move |request| {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let _ = second_tx.try_send(body);
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+
+        let ai_client: Arc<dyn AIClient> = Arc::new(MockAIClient::new());
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+        });
+
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+        first_rx.recv().await.unwrap();
+        // Wait for the spawned callback to clear the failed IDs from the dedupe sets.
+        let deadline = instant::Instant::now() + Duration::from_secs(2);
+        while streamer.read(&app, |me, _| {
+            me.streams
+                .get(&conversation_id)
+                .is_some_and(|s| !s.confirmed_message_ids.is_empty())
+        }) {
+            assert!(
+                instant::Instant::now() < deadline,
+                "failed batch confirmation should roll back dedupe sets"
+            );
+            warpui::r#async::Timer::after(Duration::from_millis(10)).await;
+        }
+
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+        let retried_payload = second_rx.recv().await.unwrap();
+        assert_eq!(
+            retried_payload,
+            serde_json::json!({
+                "message_ids": ["msg-retry"],
+                "lifecycle_event_ids": ["evt-retry"]
+            })
+        );
+        first_attempt.assert();
+        second_attempt.assert();
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn echoed_lifecycle_events_are_ignored_and_messages_use_legacy_ack_when_session_lifecycle_disabled()
+{
+    App::test((), |mut app| async move {
+        let run_id = "550e8400-e29b-41d4-a716-446655440912";
+        let server_api = ServerApiProvider::new_for_test().get();
+        negotiate_session_lifecycle_events(&server_api, run_id, false).await;
+
+        let history_model =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        conversation.set_run_id(run_id.to_string());
+        let exchange = exchange_echoing_messages_and_events(&["msg-legacy"], &["evt-ignored"]);
+        let exchange_id = exchange.id;
+        conversation.append_root_exchange_for_test(exchange);
+        let conversation_id = conversation.id();
+        history_model.update(&mut app, |model, ctx| {
+            model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+        });
+
+        let (legacy_tx, legacy_rx) = async_channel::bounded::<()>(1);
+        let legacy_ack = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/agent/messages/msg-legacy/delivered")
+                .with_status(200)
+                .with_body_from_request(move |_| {
+                    let _ = legacy_tx.try_send(());
+                    Vec::new()
+                })
+                .expect(1)
+                .create()
+        };
+        let batch_ack = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .expect(0)
+                .create()
+        };
+
+        let ai_client: Arc<dyn AIClient> = Arc::new(MockAIClient::new());
+        let streamer = app.add_singleton_model(|ctx| {
+            OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+        });
+
+        streamer.update(&mut app, |me, ctx| {
+            me.on_streaming_exchange_updated(conversation_id, exchange_id, ctx);
+        });
+        legacy_rx.recv().await.unwrap();
+        legacy_ack.assert();
+        batch_ack.assert();
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+#[serial_test::serial]
+fn handle_event_batch_suppresses_sse_lifecycle_injection_while_preserving_status_updates() {
+    for session_lifecycle_enabled in [false, true] {
+        App::test((), |mut app| async move {
+            initialize_settings_for_tests(&mut app);
+            let (sender, _receiver) = std::sync::mpsc::sync_channel::<ModelEvent>(4);
+            let mut global_resource_handles = GlobalResourceHandles::mock(&mut app);
+            global_resource_handles.model_event_sender = Some(sender);
+            app.add_singleton_model(|_| {
+                GlobalResourceHandlesProvider::new(global_resource_handles)
+            });
+
+            let history_model =
+                app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+            let event_service = app.add_singleton_model(|_| OrchestrationEventService::default());
+
+            let parent_task_id = make_parent_task_id_for_test(0xf8);
+            let parent_run_id = parent_task_id.to_string();
+            let child_run_id = make_parent_task_id_for_test(0xf9).to_string();
+
+            let mut conversation = AIConversation::new(false, false);
+            conversation.set_run_id(parent_run_id.clone());
+            let conversation_id = conversation.id();
+            history_model.update(&mut app, |model, ctx| {
+                model.restore_conversations(warpui::EntityId::new(), vec![conversation], ctx);
+            });
+
+            let server_api = ServerApiProvider::new_for_test().get();
+            negotiate_session_lifecycle_events(
+                &server_api,
+                &parent_run_id,
+                session_lifecycle_enabled,
+            )
+            .await;
+
+            let mut mock = MockAIClient::new();
+            mock.expect_update_event_sequence_on_server()
+                .returning(|_, _| Ok(()));
+            let ai_client: Arc<dyn AIClient> = Arc::new(mock);
+            let streamer = app.add_singleton_model(|ctx| {
+                OrchestrationEventStreamer::new_with_clients_for_test(ai_client, server_api, ctx)
+            });
+            let watched_statuses = Rc::new(RefCell::new(Vec::new()));
+            app.update(|ctx| {
+                let watched_statuses = Rc::clone(&watched_statuses);
+                ctx.subscribe_to_model(&streamer, move |_, event, _| {
+                    if let OrchestrationEventStreamerEvent::WatchedRunStatusChanged {
+                        run_id,
+                        status,
+                        ..
+                    } = event
+                    {
+                        watched_statuses
+                            .borrow_mut()
+                            .push((run_id.clone(), status.clone()));
+                    }
+                });
+            });
+
+            let events = vec![make_seq_event("run_in_progress", &child_run_id, None, 31)];
+            streamer.update(&mut app, |me, ctx| {
+                me.handle_event_batch(conversation_id, &parent_run_id, 0, events, vec![], ctx);
+            });
+
+            event_service.read(&app, |service, _| {
+                assert_eq!(
+                    service.has_pending_events(conversation_id),
+                    !session_lifecycle_enabled,
+                    "SSE lifecycle injection must be suppressed iff session_lifecycle_events is negotiated"
+                );
+            });
+            assert_eq!(
+                *watched_statuses.borrow(),
+                vec![(child_run_id, ConversationStatus::InProgress)],
+                "UI status updates must still emit regardless of session_lifecycle_events"
+            );
+            history_model.read(&app, |model, _| {
+                assert_eq!(
+                    model
+                        .conversation(&conversation_id)
+                        .and_then(|c| c.last_event_sequence()),
+                    Some(31),
+                );
+            });
+        });
+    }
 }

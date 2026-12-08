@@ -1,3 +1,6 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::Element;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, Flex, Highlight, ParentElement, Radius,
@@ -7,10 +10,7 @@ use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::text::Span;
 
-use crate::appearance::Appearance;
 use crate::launch_configs::launch_config::LaunchConfig;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::themes::theme::Fill;
 
 impl LaunchConfig {
     /// Renders a [`LaunchConfig`] using a [`StylesProvider`]. Any character indices of the launch

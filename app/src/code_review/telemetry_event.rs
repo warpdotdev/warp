@@ -6,10 +6,10 @@ use serde_json::json;
 use serde_with::SerializeDisplay;
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
+use warp_features::FeatureFlag;
 
 use crate::code::diff_layout::DiffLayout;
 use crate::code_review::diff_state::{BackendOrigin, DiffMode, DiffOperation};
-use crate::features::FeatureFlag;
 use crate::terminal::CLIAgent;
 use crate::view_components::find::FindDirection;
 

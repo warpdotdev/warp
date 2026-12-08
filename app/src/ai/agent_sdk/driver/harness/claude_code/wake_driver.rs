@@ -3,11 +3,13 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use shell_words::quote as shell_quote;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_graphql::ai::AgentTaskState;
+use warp_terminal::shell::ShellType;
 
 use super::super::claude_transcript::{
     ClaudeTranscriptEnvelope, claude_config_dir, write_envelope, write_session_index_entry,
@@ -22,7 +24,7 @@ use super::parent_bridge::{
 use super::{ClaudeHarness, claude_command, prepare_claude_environment_config};
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
 use crate::ai::agent_events::{AgentMessageEventMetadata, MessageHydrator};
-use crate::ai::ambient_agents::{AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::AmbientAgentTaskState;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::AIClient;
 use crate::server::server_api::harness_support::ResolvePromptRequest;
@@ -97,6 +99,7 @@ impl ClaudeHarness {
             .update_agent_task(
                 task_id,
                 Some(AgentTaskState::InProgress),
+                None,
                 None,
                 None,
                 None,
@@ -238,6 +241,7 @@ impl ClaudeHarness {
             None,
             None,
             true,
+            ShellType::Bash,
         );
         let env_vars = local_wake_task_env_vars(Some(&task_id), parent_run_id.as_deref());
 
