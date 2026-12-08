@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use rangemap::RangeSet;
-use warp_core::settings::Setting as _;
+use settings::Setting as _;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::content::text::LineCount;
 use warp_editor::multiline::{LF, MultilineString};

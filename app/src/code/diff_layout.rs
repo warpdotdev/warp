@@ -1,7 +1,7 @@
 use enum_iterator::Sequence;
 use serde::{Deserialize, Serialize};
+use settings::Setting as _;
 use warp_core::send_telemetry_from_app_ctx;
-use warp_core::settings::Setting as _;
 use warp_core::telemetry::TelemetryEvent as _;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
