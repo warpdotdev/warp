@@ -4095,7 +4095,7 @@ fn shared_session_viewer_does_not_confirm_delivery_for_echoed_messages() {
 /// bootstrap path.
 #[cfg(not(target_family = "wasm"))]
 async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &str, selected: bool) {
-    let _flag = crate::features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    let _flag = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     let response = serde_json::json!({
         "data": {
             "task": {
