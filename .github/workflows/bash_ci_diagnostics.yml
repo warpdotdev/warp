@@ -52,7 +52,7 @@ jobs:
       - name: Reproduce missing hooks and shell recovery
         uses: coactions/setup-xvfb@b6b4fcfb9f5a895edadc3bc76318fae0ac17c8b3 # v1
         with:
-          run: cargo nextest run --workspace --locked --success-output immediate -E 'package(integration) and (test(=shell_integration_tests::test_typeahead) or test(=ui_tests::test_cloud_agent_shell_respawn))'
+          run: cargo nextest run --workspace --locked --success-output immediate -E "package(integration) and (test(=shell_integration_tests::test_typeahead) or test(=ui_tests::test_cloud_agent_shell_respawn))"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
