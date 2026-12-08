@@ -204,9 +204,12 @@ struct ConversationStreamState {
     /// Last fully handled event sequence number. 0 means "no events
     /// processed yet".
     event_cursor: i64,
-    /// Message IDs already confirmed delivered, so repeated updates of a streaming exchange do
-    /// not reissue the same confirmation.
+    /// Message IDs already confirmed delivered (or in flight), so repeated updates of a streaming
+    /// exchange do not reissue the same confirmation.
     confirmed_message_ids: HashSet<String>,
+    /// Lifecycle event IDs already confirmed delivered (or in flight), so repeated updates of a
+    /// streaming exchange do not reissue the same confirmation.
+    confirmed_lifecycle_event_ids: HashSet<String>,
     /// Local consumers (terminal pane id for an open agent view, driver
     /// model id for `agent_sdk`) that need events delivered to this
     /// conversation.
@@ -1750,8 +1753,9 @@ impl OrchestrationEventStreamer {
             .insert(run_id)
     }
 
-    /// Confirms delivery of every agent message echoed in the exchange's output, whichever route
-    /// delivered it, so a message injected outside the event stream is not redelivered later.
+    /// Confirms delivery of every agent message (and, when session lifecycle events are enabled,
+    /// every lifecycle event) echoed in the exchange's output, so inputs injected outside the event
+    /// stream are not redelivered later.
     fn on_streaming_exchange_updated(
         &mut self,
         conversation_id: AIConversationId,
@@ -1771,18 +1775,112 @@ impl OrchestrationEventStreamer {
             return;
         };
 
-        let mut observed_ids = Vec::new();
+        let run_id = conversation.run_id().unwrap_or_default();
+        let use_batch_endpoint = self.server_api.uses_session_lifecycle_events(&run_id);
+
+        let mut observed_message_ids = Vec::new();
+        let mut observed_lifecycle_event_ids = Vec::new();
         if let Some(output) = exchange.output_status.output() {
             for msg in &output.get().messages {
-                if let AIAgentOutputMessageType::MessagesReceivedFromAgents { messages } =
-                    &msg.message
-                {
-                    observed_ids
-                        .extend(messages.iter().map(|received| received.message_id.clone()));
+                match &msg.message {
+                    AIAgentOutputMessageType::MessagesReceivedFromAgents { messages } => {
+                        observed_message_ids.extend(
+                            messages
+                                .iter()
+                                .filter(|received| !received.message_id.is_empty())
+                                .map(|received| received.message_id.clone()),
+                        );
+                    }
+                    AIAgentOutputMessageType::EventsFromAgents { event_ids }
+                        if use_batch_endpoint =>
+                    {
+                        observed_lifecycle_event_ids
+                            .extend(event_ids.iter().filter(|id| !id.is_empty()).cloned());
+                    }
+                    AIAgentOutputMessageType::EventsFromAgents { .. }
+                    | AIAgentOutputMessageType::Text(_)
+                    | AIAgentOutputMessageType::Reasoning { .. }
+                    | AIAgentOutputMessageType::Summarization { .. }
+                    | AIAgentOutputMessageType::Subagent(_)
+                    | AIAgentOutputMessageType::Action(_)
+                    | AIAgentOutputMessageType::TodoOperation(_)
+                    | AIAgentOutputMessageType::WebSearch(_)
+                    | AIAgentOutputMessageType::WebFetch(_)
+                    | AIAgentOutputMessageType::CommentsAddressed { .. }
+                    | AIAgentOutputMessageType::DebugOutput { .. }
+                    | AIAgentOutputMessageType::ArtifactCreated(_)
+                    | AIAgentOutputMessageType::SkillInvoked(_) => {}
                 }
             }
         }
-        if observed_ids.is_empty() {
+
+        if use_batch_endpoint {
+            if observed_message_ids.is_empty() && observed_lifecycle_event_ids.is_empty() {
+                return;
+            }
+            let Ok(task_id) = run_id.parse::<AmbientAgentTaskId>() else {
+                log::warn!(
+                    "Cannot batch-confirm delivery for {conversation_id:?}: invalid run_id={run_id:?}"
+                );
+                return;
+            };
+            let (newly_confirmed_message_ids, newly_confirmed_lifecycle_event_ids) = {
+                let stream = self.streams.entry(conversation_id).or_default();
+                let new_messages: Vec<String> = observed_message_ids
+                    .into_iter()
+                    .filter(|id| stream.confirmed_message_ids.insert(id.clone()))
+                    .collect();
+                let new_events: Vec<String> = observed_lifecycle_event_ids
+                    .into_iter()
+                    .filter(|id| stream.confirmed_lifecycle_event_ids.insert(id.clone()))
+                    .collect();
+                (new_messages, new_events)
+            };
+            if newly_confirmed_message_ids.is_empty()
+                && newly_confirmed_lifecycle_event_ids.is_empty()
+            {
+                return;
+            }
+
+            let server_api = self.server_api.clone();
+            ctx.spawn(
+                async move {
+                    let result = server_api
+                        .mark_agent_inputs_delivered_for_task(
+                            &task_id,
+                            &newly_confirmed_message_ids,
+                            &newly_confirmed_lifecycle_event_ids,
+                        )
+                        .await;
+                    (
+                        result,
+                        newly_confirmed_message_ids,
+                        newly_confirmed_lifecycle_event_ids,
+                    )
+                },
+                move |me, (result, message_ids, lifecycle_event_ids), _| {
+                    if let Err(err) = result {
+                        log::warn!(
+                            "Failed to confirm delivery for {} agent message(s) and {} lifecycle event(s): {err:#}",
+                            message_ids.len(),
+                            lifecycle_event_ids.len(),
+                        );
+                        // Remove failed IDs so a subsequent exchange update retries confirmation.
+                        if let Some(stream) = me.streams.get_mut(&conversation_id) {
+                            for id in &message_ids {
+                                stream.confirmed_message_ids.remove(id);
+                            }
+                            for id in &lifecycle_event_ids {
+                                stream.confirmed_lifecycle_event_ids.remove(id);
+                            }
+                        }
+                    }
+                },
+            );
+            return;
+        }
+
+        if observed_message_ids.is_empty() {
             return;
         }
 
@@ -1792,7 +1890,7 @@ impl OrchestrationEventStreamer {
                 .entry(conversation_id)
                 .or_default()
                 .confirmed_message_ids;
-            observed_ids
+            observed_message_ids
                 .into_iter()
                 .filter(|id| confirmed.insert(id.clone()))
                 .collect()
@@ -1801,8 +1899,7 @@ impl OrchestrationEventStreamer {
             return;
         }
 
-        let hydrator =
-            self.message_hydrator_for_run_id(conversation.run_id().as_deref().unwrap_or_default());
+        let hydrator = self.message_hydrator_for_run_id(&run_id);
         ctx.spawn(
             async move {
                 hydrator
@@ -2656,7 +2753,11 @@ impl OrchestrationEventStreamer {
             });
         }
 
-        let lifecycle_events = convert_lifecycle_events(&events, self_run_id);
+        let lifecycle_events = if self.server_api.uses_session_lifecycle_events(self_run_id) {
+            Vec::new()
+        } else {
+            convert_lifecycle_events(&events, self_run_id)
+        };
         if messages.is_empty() && lifecycle_events.is_empty() {
             return;
         }

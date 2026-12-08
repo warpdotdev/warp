@@ -246,6 +246,8 @@ impl PrewarmedSandboxClient for RenewalClient {
             credentials[0].token = "renewed-standby-token".into();
             credentials[0].expires_at = Some((Utc::now() + TimeDelta::hours(2)).into());
             return Ok(PrewarmedSandboxConfiguration {
+                standby_renewal: false,
+                assignment_margin: Duration::from_secs(300),
                 runner_preparation: false,
                 sandbox_id: "sandbox".into(),
                 generation: "renewed".into(),

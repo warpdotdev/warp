@@ -33,6 +33,15 @@ impl CloudProviderSetupError {
 
 /// A cloud provider that we configure automatic Oz access to.
 pub(crate) trait CloudProvider: Send {
+    #[cfg(not(target_family = "wasm"))]
+    fn standby_renewal(
+        &self,
+        _spawner: ModelSpawner<TerminalDriver>,
+        _registration: super::standby_renewal::Registration,
+    ) -> Option<futures::future::BoxFuture<'static, anyhow::Result<()>>> {
+        None
+    }
+
     /// Return environment variables that should be injected into the terminal
     /// session.
     fn env_vars(&self) -> Result<HashMap<OsString, OsString>>;

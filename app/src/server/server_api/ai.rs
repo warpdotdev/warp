@@ -460,6 +460,12 @@ pub struct AgentMessageHeader {
     pub read_at: Option<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+struct MarkAgentInputsDeliveredRequest<'a> {
+    message_ids: &'a [String],
+    lifecycle_event_ids: &'a [String],
+}
+
 #[cfg(not(target_family = "wasm"))]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UndeliveredAgentMessage {
@@ -2118,6 +2124,7 @@ impl ServerApi {
             execution_id: execution_id.to_string().into(),
             supports_deferred_repositories,
             supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+            supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
             secrets_input: TaskSecretsInput {
                 task_id: task_id.to_string().into(),
                 workload_token,
@@ -2142,6 +2149,10 @@ impl ServerApi {
         };
         *self.session_message_task.lock() = config
             .session_agent_messages
+            .unwrap_or(false)
+            .then(|| task_id.to_owned());
+        *self.session_lifecycle_task.lock() = config
+            .session_lifecycle_events
             .unwrap_or(false)
             .then(|| task_id.to_owned());
         Ok(ExecutionBootstrapData {
@@ -2225,6 +2236,27 @@ impl ServerApi {
             task_id,
             &format!("agent/messages/{message_id}/delivered"),
             &(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn mark_agent_inputs_delivered_for_task(
+        &self,
+        task_id: &AmbientAgentTaskId,
+        message_ids: &[String],
+        lifecycle_event_ids: &[String],
+    ) -> anyhow::Result<()> {
+        if message_ids.is_empty() && lifecycle_event_ids.is_empty() {
+            return Ok(());
+        }
+        self.post_public_api_response_for_task(
+            task_id,
+            "harness-support/inputs/delivered",
+            &MarkAgentInputsDeliveredRequest {
+                message_ids,
+                lifecycle_event_ids,
+            },
         )
         .await?;
         Ok(())

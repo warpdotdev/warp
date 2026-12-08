@@ -44,6 +44,7 @@ use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, ModelSpawner, SingletonEntity,
+    ViewUpdateError,
 };
 
 use crate::ai::agent::conversation::ConversationStatus;
@@ -134,6 +135,8 @@ mod restored_children;
 mod setup_vars;
 mod skill_references;
 mod snapshot;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod standby_renewal;
 pub(crate) mod terminal;
 mod termination;
 
@@ -1217,6 +1220,8 @@ pub struct AgentDriver {
     /// The replaceable credentials of the managed MCP servers started for the run, until the
     /// run takes them to keep them valid.
     managed_mcp_refresh: Option<managed_mcp_refresh::ManagedMcpRefresh>,
+    #[cfg(not(target_family = "wasm"))]
+    standby_renewal: Option<standby_renewal::Registration>,
 }
 
 #[derive(Clone)]
@@ -1743,6 +1748,8 @@ impl AgentDriver {
             harness_transport_fallback: None,
             sandbox_deadline: sandbox_deadline(),
             managed_mcp_refresh: None,
+            #[cfg(not(target_family = "wasm"))]
+            standby_renewal: None,
         }
     }
 
@@ -1926,11 +1933,14 @@ impl AgentDriver {
             });
         }
         let terminal = self.terminal_driver.as_ref(ctx).terminal_view().clone();
-        terminal.update(ctx, |terminal, ctx| {
+        match terminal.try_update(ctx, |terminal, ctx| {
             terminal.ai_controller().update(ctx, |controller, ctx| {
                 controller.unbind_native_prompt_conversation(ctx);
             });
-        });
+        }) {
+            Ok(()) | Err(ViewUpdateError::WindowClosed) => {}
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+        }
         let Some(conversation_id) = self.run_conversation_id else {
             return;
         };
@@ -5158,6 +5168,22 @@ impl AgentDriver {
             if provider_result.is_err() {
                 result = provider_result;
                 break;
+            }
+        }
+
+        #[cfg(not(target_family = "wasm"))]
+        if result.is_ok() {
+            let registration = spawner.spawn(|me, _| me.standby_renewal.clone()).await?;
+            if let Some(registration) = registration {
+                for provider in &providers {
+                    if let Some(renewal) =
+                        provider.standby_renewal(terminal_spawner.clone(), registration.clone())
+                    {
+                        registration
+                            .register(renewal)
+                            .map_err(AgentDriverError::ConfigBuildFailed)?;
+                    }
+                }
             }
         }
 
