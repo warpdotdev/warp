@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -16,10 +16,12 @@ use regex_dfas::RegexDFAs;
 use secret_redaction::redact_secrets;
 use session_sharing_protocol::common::{Role, SessionId};
 use session_sharing_protocol::sharer::SessionRetentionReason;
+use tempfile::TempDir;
 use uuid::Uuid;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_completer::completer::CommandOutput;
 use warp_core::command::ExitCode;
+use warp_core::execution_mode::AppExecutionMode;
 use warp_errors::report_if_error;
 use warp_features::FeatureFlag;
 use warp_terminal::model::BlockId;
@@ -110,6 +112,7 @@ pub(crate) enum ShareSessionError {
 }
 
 const TERMINAL_SESSION_BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(60);
+const POWERSHELL_SETUP_ENTRY_DIR_ENV: &str = "WARP_POWERSHELL_SETUP_ENTRY_DIR";
 /// The total time to wait for session sharing to start, including retries.
 const TERMINAL_SESSION_SHARE_DELAY: Duration = Duration::from_secs(20);
 
@@ -167,6 +170,7 @@ struct WaitingCommand {
 pub(crate) struct TerminalDriver {
     terminal_view: ViewHandle<TerminalView>,
     pane_group: Option<ViewHandle<PaneGroup>>,
+    powershell_setup_entry_dir: Option<std::io::Result<TempDir>>,
     #[cfg(test)]
     pub(super) launch_env_vars_for_test: Option<HashMap<OsString, OsString>>,
     /// Sender half of the bootstrap result channel. Exactly one of
@@ -265,9 +269,19 @@ fn create_terminal_view(
 impl TerminalDriver {
     /// Create a terminal view from the given options and wrap it in a new `TerminalDriver` model.
     pub(crate) fn create(
-        options: TerminalDriverOptions<'_>,
+        mut options: TerminalDriverOptions<'_>,
         ctx: &mut AppContext,
     ) -> Result<ModelHandle<Self>, AgentDriverError> {
+        let powershell_setup_entry_dir = (cfg!(windows)
+            && ctx.has_singleton_model::<AppExecutionMode>()
+            && AppExecutionMode::as_ref(ctx).is_headless())
+        .then(|| tempfile::Builder::new().prefix("warp-setup-").tempdir());
+        if let Some(Ok(dir)) = &powershell_setup_entry_dir {
+            options.env_vars.insert(
+                POWERSHELL_SETUP_ENTRY_DIR_ENV.into(),
+                dir.path().as_os_str().to_owned(),
+            );
+        }
         #[cfg(test)]
         let launch_env_vars_for_test = options.env_vars.clone();
         let should_share = options.should_share;
@@ -276,7 +290,10 @@ impl TerminalDriver {
         let (terminal_view, pane_group) = create_terminal_view(options, ctx)?;
         let driver =
             ctx.add_model(|ctx| Self::new(terminal_view, should_share, task_id, working_dir, ctx));
-        driver.update(ctx, |driver, _| driver.pane_group = Some(pane_group));
+        driver.update(ctx, |driver, _| {
+            driver.pane_group = Some(pane_group);
+            driver.powershell_setup_entry_dir = powershell_setup_entry_dir;
+        });
         #[cfg(test)]
         driver.update(ctx, |driver, _| {
             driver.launch_env_vars_for_test = Some(launch_env_vars_for_test);
@@ -379,6 +396,7 @@ impl TerminalDriver {
         Self {
             terminal_view,
             pane_group: None,
+            powershell_setup_entry_dir: None,
             #[cfg(test)]
             launch_env_vars_for_test: None,
             bootstrap_tx,
@@ -772,6 +790,19 @@ impl TerminalDriver {
     pub fn active_session_shell_type(&self, ctx: &AppContext) -> Option<ShellType> {
         self.terminal_view
             .read(ctx, |terminal, app| terminal.active_session_shell_type(app))
+    }
+
+    pub(super) fn powershell_setup_entry_dir(&self, ctx: &AppContext) -> Option<Result<&Path, ()>> {
+        let dir = self.powershell_setup_entry_dir.as_ref()?;
+        let is_native = self.terminal_view.read(ctx, |terminal, app| {
+            terminal.active_session_is_local(app) == Some(true)
+                && terminal.active_session_wsl_distro(app).is_none()
+        });
+        if is_native && self.active_session_shell_type(ctx) == Some(ShellType::PowerShell) {
+            Some(dir.as_ref().map(TempDir::path).map_err(|_| ()))
+        } else {
+            None
+        }
     }
 
     /// Build the shell-aware `cd <escaped>` command for the active session.

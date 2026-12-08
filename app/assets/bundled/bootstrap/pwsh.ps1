@@ -6,6 +6,12 @@ param()
 # NOTE: If you do need a function to be global and also have access to variables in this scope, add
 # the function name to the 'Export-ModuleMember' call at the end.
 $null = New-Module -Name Warp-Module -ScriptBlock {
+    $setupEntryDirectory = $null
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and $env:WARP_POWERSHELL_SETUP_ENTRY_DIR) {
+        $setupEntryDirectory = $env:WARP_POWERSHELL_SETUP_ENTRY_DIR
+        Remove-Item Env:WARP_POWERSHELL_SETUP_ENTRY_DIR
+    }
+
     # Byte sequence used to signal the start of an OSC for Warp JSON messages.
     $oscStart = "$([char]0x1b)]9278;"
 
@@ -1029,6 +1035,34 @@ $null = New-Module -Name Warp-Module -ScriptBlock {
         Warp-Send-JsonMessage $inputBufferMsg
     }
 
+    function Warp-Resolve-SetupEntry([string]$line) {
+        if (-not $line.StartsWith('Warp-Read-SetupEntry ', [StringComparison]::Ordinal)) {
+            return $line
+        }
+        $reference = [regex]::Match($line, '\AWarp-Read-SetupEntry ([0-9a-f]{32})\z')
+        if (-not $reference.Success) {
+            return "throw 'Invalid PowerShell setup entry reference'"
+        }
+        try {
+            $path = [System.IO.Path]::Combine($setupEntryDirectory, $reference.Groups[1].Value)
+            $text = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        } catch {
+            return "throw 'Could not read the multiline PowerShell setup entry'"
+        }
+        if ([string]::IsNullOrWhiteSpace($text)) {
+            return ';'
+        }
+        # Do not leave ConsoleHost waiting for more lines from a file that has ended.
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$parseErrors)
+        foreach ($parseError in $parseErrors) {
+            if ($parseError.IncompleteInput) {
+                return "throw 'Incomplete multiline PowerShell setup entry'"
+            }
+        }
+        return $text
+    }
+
     function Warp-Finish-Bootstrap {
         param([decimal]$rcStartTime, [decimal]$rcEndTime)
         Warp-Configure-PSReadLine
@@ -1043,6 +1077,10 @@ $null = New-Module -Name Warp-Module -ScriptBlock {
 
             Warp-Preexec "$line"
 
+            # ConsoleHost must run the source at the top level to preserve the last statement's status.
+            if ($setupEntryDirectory -and $null -ne $line) {
+                return (Warp-Resolve-SetupEntry $line)
+            }
             $line
         }
 
