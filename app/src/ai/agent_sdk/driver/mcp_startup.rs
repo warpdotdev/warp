@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState};
 use futures::channel::oneshot;
 use futures::future::{self, Either};
-use futures::{StreamExt as _, stream};
+use futures::{FutureExt as _, StreamExt as _, stream};
 use handlebars::get_arguments;
 use instant::Instant;
 use itertools::Itertools as _;
@@ -126,6 +126,7 @@ fn log_unresolved_secret_refs(
 struct ResolvedMcpSpecs {
     local_uuids: Vec<Uuid>,
     ephemeral_installations: Vec<TemplatableMCPServerInstallation>,
+    unrefreshable_managed_credentials: Vec<String>,
     /// The expiring credentials among `ephemeral_installations`.
     leases: Vec<ManagedMcpLease>,
 }
@@ -138,6 +139,7 @@ enum ResolvedMcpSpec {
     ManagedInstallations {
         installations: Vec<TemplatableMCPServerInstallation>,
         leases: Vec<ManagedMcpLease>,
+        unrefreshable_credential: bool,
     },
     Skipped,
 }
@@ -149,9 +151,14 @@ impl ResolvedMcpSpec {
         warp_id: &str,
     ) -> Self {
         let leases = managed_mcp_refresh::leases_for_installations(config, &installations, warp_id);
+        let carries_credential =
+            config.authorization_header_value.is_some() || config.expires_at.is_some();
+        let unrefreshable_credential =
+            carries_credential && (leases.is_empty() || leases.len() != installations.len());
         Self::ManagedInstallations {
             installations,
             leases,
+            unrefreshable_credential,
         }
     }
 }
@@ -385,7 +392,16 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
         .cloned()
         .collect::<Vec<_>>();
     let resolved_mcp_specs =
-        resolve_mcp_specs(&mcp_specs, managed_mcp_client, task_id, foreground).await?;
+        resolve_mcp_specs(&mcp_specs, managed_mcp_client.clone(), task_id, foreground).await?;
+    if matches!(mode, McpStartupMode::Standby)
+        && !resolved_mcp_specs
+            .unrefreshable_managed_credentials
+            .is_empty()
+    {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Standby managed MCP credentials cannot be refreshed"
+        )));
+    }
     let mut existing_uuids = resolved_mcp_specs.local_uuids;
     let mut ephemeral_installations = resolved_mcp_specs.ephemeral_installations;
     if matches!(mode, McpStartupMode::Standby) {
@@ -405,9 +421,15 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
             .await?;
     }
     let leases = match mode {
-        McpStartupMode::Run => resolved_mcp_specs.leases,
-        // An assignment resolves its servers again, so standby credentials are never refreshed.
-        McpStartupMode::Standby => Vec::new(),
+        McpStartupMode::Run if !FeatureFlag::ManagedMcpCredentialRefresh.is_enabled() => Vec::new(),
+        McpStartupMode::Run | McpStartupMode::Standby => resolved_mcp_specs.leases,
+    };
+
+    #[cfg(not(target_family = "wasm"))]
+    let standby_registration = if matches!(mode, McpStartupMode::Standby) {
+        foreground.spawn(|me, _| me.standby_renewal.clone()).await?
+    } else {
+        None
     };
 
     attach_builtin_mcp_servers(
@@ -451,6 +473,37 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
 
     foreground
         .spawn(move |me, ctx| {
+            #[cfg(not(target_family = "wasm"))]
+            let result = start_mcp_servers_concurrently(
+                me,
+                existing_uuids,
+                ephemeral_installations,
+                leases,
+                profile_allowlist,
+                mode,
+                ctx,
+            );
+            #[cfg(not(target_family = "wasm"))]
+            {
+                if let Some(registration) = standby_registration
+                    && let Some(refresh) = me.managed_mcp_refresh.take()
+                    && let Err(error) = registration.register(
+                        refresh
+                            .run_standby(
+                                managed_mcp_client,
+                                registration.clone(),
+                                super::standby_renewal::Clock::default(),
+                            )
+                            .boxed(),
+                    )
+                {
+                    return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+                        error,
+                    ))));
+                }
+                Either::Left(result)
+            }
+            #[cfg(target_family = "wasm")]
             start_mcp_servers_concurrently(
                 me,
                 existing_uuids,
@@ -528,6 +581,18 @@ fn start_mcp_servers_concurrently(
         )
     }));
 
+    let lease_count = leases.len();
+    if matches!(mode, McpStartupMode::Standby)
+        && leases.iter().any(|lease| {
+            !ephemeral_installations
+                .iter()
+                .any(|installation| installation.uuid() == lease.installation_id)
+        })
+    {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential lost its installation"),
+        ))));
+    }
     let refresh = ManagedMcpRefresh::new(leases.into_iter().filter(|lease| {
         ephemeral_installations
             .iter()
@@ -537,6 +602,11 @@ fn start_mcp_servers_concurrently(
         .as_ref()
         .map(ManagedMcpRefresh::headers)
         .unwrap_or_default();
+    if matches!(mode, McpStartupMode::Standby) && refreshable_headers.len() != lease_count {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential cannot be refreshed"),
+        ))));
+    }
     me.managed_mcp_refresh = refresh;
 
     let wait = wait_for_mcp_servers_started(me, named_servers, ctx);
@@ -938,7 +1008,15 @@ impl AgentDriver {
                 ResolvedMcpSpec::ManagedInstallations {
                     installations,
                     leases,
+                    unrefreshable_credential,
                 } => {
+                    if unrefreshable_credential {
+                        resolved.unrefreshable_managed_credentials.extend(
+                            installations.iter().map(|installation| {
+                                installation.templatable_mcp_server().name.clone()
+                            }),
+                        );
+                    }
                     resolved.ephemeral_installations.extend(installations);
                     resolved.leases.extend(leases);
                 }

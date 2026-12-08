@@ -20,6 +20,27 @@ use crate::server::server_api::prewarmed_sandbox::tests::parse_configuration;
 mod support;
 
 #[test]
+fn configuration_refresh_rejects_changed_identity_deadline_or_credential_scope() {
+    let mut expected = parse_configuration();
+    expected.standby_renewal = true;
+    expected.git_credentials[0].expires_at = Some((Utc::now() + TimeDelta::hours(1)).into());
+    let mut refreshed = expected.clone();
+    refreshed.git_credentials[0].token = "replacement".into();
+    assert!(validate_configuration_refresh(&expected, &refreshed).is_ok());
+    refreshed.generation = "another".into();
+    assert!(validate_configuration_refresh(&expected, &refreshed).is_err());
+    refreshed = expected.clone();
+    refreshed.expires_at += TimeDelta::seconds(1);
+    assert!(validate_configuration_refresh(&expected, &refreshed).is_err());
+    refreshed = expected.clone();
+    refreshed.git_credentials[0].host = "other.example".into();
+    assert!(validate_configuration_refresh(&expected, &refreshed).is_err());
+    refreshed = expected.clone();
+    refreshed.git_credentials[0].expires_at = None;
+    assert!(validate_configuration_refresh(&expected, &refreshed).is_err());
+}
+
+#[test]
 fn unsupported_deferred_preparation_fails_before_workspace_setup() {
     App::test((), |mut app| async move {
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
@@ -28,10 +49,16 @@ fn unsupported_deferred_preparation_fails_before_workspace_setup() {
             Arc::new(MockAIClient::new()),
             app.background_executor(),
         );
-        let error = prepare(&foreground, parse_configuration(), false, &setup_events)
-            .await
-            .err()
-            .expect("unsupported preparation must fail");
+        let error = prepare(
+            &foreground,
+            parse_configuration(),
+            false,
+            &setup_events,
+            None,
+        )
+        .await
+        .err()
+        .expect("unsupported preparation must fail");
         let AgentDriverError::ConfigBuildFailed(source) = error else {
             panic!("expected unsupported preparation");
         };
@@ -52,7 +79,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
         let mut claude = parse_configuration();
         claude.preparation.harness = "claude".into();
         claude.preparation.factory_skill_dirs = vec!["../outside".into()];
-        let error = prepare(&foreground, claude, true, &setup_events)
+        let error = prepare(&foreground, claude, true, &setup_events, None)
             .await
             .err()
             .unwrap();
@@ -67,7 +94,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
         let mut codex = parse_configuration();
         codex.preparation.harness = "codex".into();
         codex.preparation.factory_skill_dirs = vec!["../outside".into()];
-        let error = prepare(&foreground, codex, true, &setup_events)
+        let error = prepare(&foreground, codex, true, &setup_events, None)
             .await
             .err()
             .unwrap();
@@ -117,7 +144,7 @@ fn invalid_preparation_inputs_fail_before_driver_creation_or_metadata_access() {
             unknown_repository,
             unknown_deferred_repository,
         ] {
-            let error = prepare(&foreground, config, true, &setup_events)
+            let error = prepare(&foreground, config, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");
@@ -145,7 +172,7 @@ fn skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
         ] {
             let mut config = parse_configuration();
             config.preparation.skills = specs.into_iter().map(str::to_owned).collect();
-            let error = prepare(&foreground, config, true, &setup_events)
+            let error = prepare(&foreground, config, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");
@@ -192,7 +219,7 @@ fn global_skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
             });
             let mut config = parse_configuration();
             config.preparation.skills = configured.into_iter().map(str::to_owned).collect();
-            let error = prepare(&foreground, config, true, &setup_events)
+            let error = prepare(&foreground, config, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");
@@ -705,4 +732,38 @@ fn config_gone_does_not_fail_a_committed_assignment() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(hooks.count(Call::Install), 1);
     assert_eq!(hooks.count(Call::Run), 1);
+}
+
+#[test]
+fn accepted_assignment_cancels_renewal_while_readiness_response_is_pending() {
+    let clock = TestClock::new();
+    let (events, receiver) = async_channel::unbounded();
+    let (prepared, preparation) = oneshot::channel::<()>();
+    let (request, response) = oneshot::channel::<()>();
+    let (stop, cancellation) = future::AbortHandle::new_pair();
+    let mut renewal = Box::pin(future::Abortable::new(response, cancellation));
+    let timing = clock.clock();
+    let waiting = wait_for_assignment(
+        "abc123",
+        async {
+            preparation.await.unwrap();
+            Ok(7)
+        },
+        &receiver,
+        &timing,
+        stop,
+    );
+    futures::pin_mut!(waiting);
+    assert!(renewal.as_mut().now_or_never().is_none());
+    assert!(waiting.as_mut().now_or_never().is_none());
+    events.try_send(assignment("chosen", &clock)).unwrap();
+    assert!(waiting.as_mut().now_or_never().is_none());
+    assert!(renewal.as_mut().now_or_never().unwrap().is_err());
+    drop(renewal);
+    assert!(request.is_canceled());
+    prepared.send(()).unwrap();
+    assert_eq!(
+        waiting.as_mut().now_or_never().unwrap().unwrap().unwrap().0,
+        7
+    );
 }
