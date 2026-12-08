@@ -1886,6 +1886,29 @@ fn unfiltered_transcript_scope_shows_restored_conversation_command_blocks() {
 }
 
 #[test]
+fn inserted_restored_block_is_not_shared_session_scrollback() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    let serialized_block =
+        SerializedBlock::new_for_test(b"echo restored".to_vec(), b"restored\r\n".to_vec());
+    let block_id = serialized_block.id.clone();
+
+    block_list.insert_restored_block(&serialized_block);
+
+    let transcript_scope = block_list.transcript_scope();
+    let restored_block = block_list
+        .block_with_id(&block_id)
+        .expect("restored command block should exist");
+    assert!(restored_block.is_visible(transcript_scope));
+    assert!(!restored_block.is_scrollback_block_for_shared_session(transcript_scope));
+    assert!(
+        block_list
+            .active_block()
+            .is_scrollback_block_for_shared_session(transcript_scope)
+    );
+}
+
+#[test]
 fn test_finish_startup_commands_at_block_attaches_and_unhides_command_blocks_since_target_block() {
     let _agent_view_flag = FeatureFlag::AgentView.override_enabled(true);
     let mut block_list =
