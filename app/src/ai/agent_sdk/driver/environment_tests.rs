@@ -45,6 +45,47 @@ fn checkout_outcome(
     }
 }
 
+#[test]
+fn assignment_command_failure_redacts_command_and_output() {
+    let error = super::ShellCommandKind::Assignment.classify_error(setup_command_failure(
+        "./configure AKIAIOSFODNN7EXAMPLE".into(),
+        Some("failed with AKIAIOSFODNN7EXAMPLE".into()),
+    ));
+    assert!(matches!(
+        &error,
+        PrepareEnvironmentError::AssignmentCommand { .. }
+    ));
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(
+        error
+            .to_string()
+            .starts_with("Failed to run assignment command:")
+    );
+}
+
+#[test]
+fn assignment_timeout_preserves_phase_and_redaction() {
+    let error = block_on(await_setup_phase::<()>(
+        2,
+        "./configure AKIAIOSFODNN7EXAMPLE",
+        SetupCommandPhase::ResetWorkingDirectory,
+        pending(),
+        ready(()),
+    ))
+    .unwrap_err();
+    let error = super::ShellCommandKind::Assignment.classify_error(error);
+    assert!(matches!(
+        &error,
+        PrepareEnvironmentError::AssignmentCommandTimedOut {
+            command_index: 2,
+            phase: SetupCommandPhase::ResetWorkingDirectory,
+            timeout_seconds: 30,
+            ..
+        }
+    ));
+    assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+}
+
 fn checkout_result(outcomes: Vec<CheckoutOutcome>) -> CheckoutHelperResult {
     CheckoutHelperResult {
         command_result: ExecutedCommand {

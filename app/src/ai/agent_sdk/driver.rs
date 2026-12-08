@@ -629,6 +629,9 @@ fn setup_failure_status_update(error: &AgentDriverError) -> TaskStatusUpdate {
     match error {
         AgentDriverError::SetupCommandFailed {
             command, output, ..
+        }
+        | AgentDriverError::AssignmentCommandFailed {
+            command, output, ..
         } => error_classification::setup_command_status_update(error, command, output.as_deref()),
         _ => TaskStatusUpdate::with_error_code(
             error.to_string(),
@@ -1414,6 +1417,18 @@ pub enum AgentDriverError {
     },
     #[error("Environment setup failed: {message}")]
     SetupCommandTimedOut { message: String },
+    #[error("Assignment commands failed: {message}")]
+    AssignmentCommandFailed {
+        message: String,
+        command: String,
+        output: Option<String>,
+    },
+    #[error("Assignment commands failed: {message}")]
+    AssignmentCommandTimedOut { message: String },
+    #[error(
+        "The shell exited during assignment command `{command}`, so the run could not continue."
+    )]
+    AssignmentCommandExitedShell { command: String },
     #[error("Cloud provider setup failed")]
     CloudProviderSetupFailed(#[from] cloud_provider::CloudProviderSetupError),
     #[error("Could not resolve working directory {}", path.display())]
@@ -1597,6 +1612,19 @@ impl From<PrepareEnvironmentError> for AgentDriverError {
             }
             PrepareEnvironmentError::SetupCommandTimedOut { .. } => {
                 AgentDriverError::SetupCommandTimedOut { message }
+            }
+            PrepareEnvironmentError::AssignmentCommand { command, output } => {
+                AgentDriverError::AssignmentCommandFailed {
+                    message,
+                    command,
+                    output,
+                }
+            }
+            PrepareEnvironmentError::AssignmentCommandTimedOut { .. } => {
+                AgentDriverError::AssignmentCommandTimedOut { message }
+            }
+            PrepareEnvironmentError::AssignmentCommandExitedShell { command } => {
+                AgentDriverError::AssignmentCommandExitedShell { command }
             }
             _ => AgentDriverError::EnvironmentSetupFailed(message),
         }
@@ -2325,6 +2353,9 @@ impl AgentDriver {
                         | AgentDriverError::SetupCommandFailed { .. }
                         | AgentDriverError::SetupCommandTimedOut { .. }
                         | AgentDriverError::SetupCommandExitedShell { .. }
+                        | AgentDriverError::AssignmentCommandFailed { .. }
+                        | AgentDriverError::AssignmentCommandTimedOut { .. }
+                        | AgentDriverError::AssignmentCommandExitedShell { .. }
                 ) {
                     let _ = foreground_for_error
                         .spawn(|me, ctx| {
@@ -2631,6 +2662,17 @@ impl AgentDriver {
                 })
                 .await?;
             let workspace = workspace.ok_or(AgentDriverError::InvalidRuntimeState)?;
+            let assignment_commands = match &workspace {
+                WorkspaceState::Prepared(prepared) => {
+                    prepared.configuration.assignment_commands.clone()
+                }
+                WorkspaceState::Pending(workspace) | WorkspaceState::PendingRunner(workspace) => {
+                    workspace.assignment_commands.clone()
+                }
+                WorkspaceState::RunnerPrepared(_) => {
+                    return Err(AgentDriverError::InvalidRuntimeState);
+                }
+            };
             let runner_preparation = matches!(&workspace, WorkspaceState::PendingRunner(_));
             let (run_skills, cloned_repositories) = match workspace {
                 // A standby sandbox already cloned the repositories, ran the setup commands, and
@@ -2767,6 +2809,7 @@ impl AgentDriver {
                     return Err(AgentDriverError::InvalidRuntimeState);
                 }
             };
+            Self::run_assignment_commands(&foreground, assignment_commands, &setup_events).await?;
             if matches!(&task.harness, HarnessKind::Oz) {
                 let managed_mcp_client = foreground
                     .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_managed_mcp_client())
@@ -2990,6 +3033,41 @@ impl AgentDriver {
         }
     }
 
+    async fn run_assignment_commands(
+        foreground: &ModelSpawner<Self>,
+        commands: Vec<String>,
+        setup_events: &SetupClientEventReporter,
+    ) -> Result<(), AgentDriverError> {
+        if commands.is_empty() {
+            return Ok(());
+        }
+        let setup_events = setup_events.clone();
+        let result = foreground
+            .spawn(move |me, ctx| {
+                let working_dir = me.working_dir.clone();
+                me.terminal_driver.update(ctx, |_, ctx| {
+                    let spawner = ctx.spawner();
+                    async move {
+                        environment::run_shell_commands(
+                            &spawner,
+                            &working_dir,
+                            commands,
+                            environment::ShellCommandKind::Assignment,
+                            &setup_events,
+                        )
+                        .await
+                        .map_err(AgentDriverError::from)
+                    }
+                })
+            })
+            .await?
+            .await;
+        if let Err(error) = &result {
+            Self::linger_after_failure(foreground, "assignment_commands", error).await;
+        }
+        result
+    }
+
     /// Holds the agent process — and with it the run's shared session — open for the
     /// `--idle-on-fail` window before a setup failure propagates. A no-op without that flag.
     ///
@@ -3002,7 +3080,11 @@ impl AgentDriver {
         error: &AgentDriverError,
     ) {
         // The terminal may still be executing setup; do not retain it or accept debug turns.
-        if matches!(error, AgentDriverError::SetupCommandTimedOut { .. }) {
+        if matches!(
+            error,
+            AgentDriverError::SetupCommandTimedOut { .. }
+                | AgentDriverError::AssignmentCommandTimedOut { .. }
+        ) {
             log::warn!(
                 "Environment setup lifecycle: event=timeout_teardown stage={stage} retention_skipped=true"
             );
