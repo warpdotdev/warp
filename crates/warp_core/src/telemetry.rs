@@ -7,10 +7,10 @@ use std::marker::PhantomData;
 pub use inventory::submit;
 use serde_json::Value;
 use strum::IntoEnumIterator;
+use warp_features::FeatureFlag;
 use warpui_core::{AppContext, Entity, SingletonEntity};
 
 use crate::channel::{Channel, ChannelState};
-use crate::features::FeatureFlag;
 
 /// Core trait defining telemetry event behavior.
 ///

@@ -8,8 +8,8 @@ use anyhow::Result;
 use chrono::Local;
 use log::LevelFilter;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 

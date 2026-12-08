@@ -8,22 +8,26 @@ use ai::index::full_source_code_embedding::store_client::{IntermediateNode, Stor
 use ai::index::full_source_code_embedding::{
     self, CodebaseContextConfig, ContentHash, EmbeddingConfig, NodeHash, RepoMetadata,
 };
+use ai_types::{AmbientAgentTaskId, WarpAiExecutionContext};
 use anyhow::{Context as _, anyhow};
 use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AgentConfigSnapshot, CodeForge};
+#[cfg(not(feature = "agent_mode_evals"))]
+use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
 use itertools::Itertools;
 #[cfg(test)]
 use mockall::automock;
+use persistence::model::ConversationUsageMetadata;
 use prost::Message;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::client::Operation;
+use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
 use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
     ConfirmFileArtifactUpload, ConfirmFileArtifactUploadInput, ConfirmFileArtifactUploadResult,
@@ -159,12 +163,10 @@ use crate::ai::agent::conversation::{
     AIAgentConversationFormat, AIAgentHarness, AIAgentSerializedBlockFormat,
     ServerAIConversationMetadata,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 // Re-export ambient agent types for backwards compatibility
+pub use crate::ai::ambient_agents::task::{AttachmentInput, TaskAttachment};
 pub use crate::ai::ambient_agents::{
-    AgentConfigSnapshot, AgentSource, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
-    TaskStatusMessage,
-    task::{AttachmentInput, TaskAttachment},
+    AgentSource, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation, TaskStatusMessage,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::generate_code_review_content::api::{
@@ -180,20 +182,14 @@ use crate::ai::request_usage_model::RequestLimitInfo;
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::ai::request_usage_model::WorkspaceIncludedUsage;
 use crate::ai::{AICreditAvailability, RequestUsageInfo};
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::ai_assistant::requests::GenerateDialogueResult;
 use crate::ai_assistant::utils::TranscriptPart;
 use crate::ai_assistant::{AIGeneratedCommand, GenerateCommandsFromNaturalLanguageError};
 use crate::drive::workflows::ai_assist::{GeneratedCommandMetadata, GeneratedCommandMetadataError};
-use crate::persistence::model::ConversationUsageMetadata;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::block::SerializedBlock;
 #[cfg(not(feature = "agent_mode_evals"))]
-use crate::{
-    server::ids::ServerId,
-    workspaces::{gql_convert::PLACEHOLDER_WORKSPACE_UID, workspace::WorkspaceUid},
-};
+use crate::workspaces::{gql_convert::PLACEHOLDER_WORKSPACE_UID, workspace::WorkspaceUid};
 
 const AI_ASSISTANT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 
@@ -462,6 +458,12 @@ pub struct AgentMessageHeader {
     pub sent_at: String,
     pub delivered_at: Option<String>,
     pub read_at: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct MarkAgentInputsDeliveredRequest<'a> {
+    message_ids: &'a [String],
+    lifecycle_event_ids: &'a [String],
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -2122,6 +2124,7 @@ impl ServerApi {
             execution_id: execution_id.to_string().into(),
             supports_deferred_repositories,
             supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+            supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
             secrets_input: TaskSecretsInput {
                 task_id: task_id.to_string().into(),
                 workload_token,
@@ -2146,6 +2149,10 @@ impl ServerApi {
         };
         *self.session_message_task.lock() = config
             .session_agent_messages
+            .unwrap_or(false)
+            .then(|| task_id.to_owned());
+        *self.session_lifecycle_task.lock() = config
+            .session_lifecycle_events
             .unwrap_or(false)
             .then(|| task_id.to_owned());
         Ok(ExecutionBootstrapData {
@@ -2229,6 +2236,27 @@ impl ServerApi {
             task_id,
             &format!("agent/messages/{message_id}/delivered"),
             &(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn mark_agent_inputs_delivered_for_task(
+        &self,
+        task_id: &AmbientAgentTaskId,
+        message_ids: &[String],
+        lifecycle_event_ids: &[String],
+    ) -> anyhow::Result<()> {
+        if message_ids.is_empty() && lifecycle_event_ids.is_empty() {
+            return Ok(());
+        }
+        self.post_public_api_response_for_task(
+            task_id,
+            "harness-support/inputs/delivered",
+            &MarkAgentInputsDeliveredRequest {
+                message_ids,
+                lifecycle_event_ids,
+            },
         )
         .await?;
         Ok(())

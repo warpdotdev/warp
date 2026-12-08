@@ -2,13 +2,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Duration, Utc};
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
 use instant::Instant;
 use parking_lot::Mutex;
 use persistence::model::{AgentConversationData, ChargedUsageTotals, ConversationUsageMetadata};
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_client::HttpStatusError;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::entry::{
@@ -25,25 +31,15 @@ use super::{
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversation, AIConversationId, ConversationStatus,
-    ServerAIConversationMetadata,
+    AIAgentHarness, AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
-use crate::ai::ambient_agents::task::{
-    HarnessConfig, TaskPrincipalInfo, TaskScope, TaskStatusMessage,
-};
-use crate::ai::ambient_agents::{
-    AgentConfigSnapshot, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-    ExecutionLocation,
-};
+use crate::ai::ambient_agents::task::{TaskPrincipalInfo, TaskScope, TaskStatusMessage};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation};
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
 use crate::ai::conversation_navigation::ConversationNavigationData;
-use crate::auth::AuthStateProvider;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
-use crate::server::ids::ServerId;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 use crate::test_util::settings::initialize_history_persistence_for_tests;

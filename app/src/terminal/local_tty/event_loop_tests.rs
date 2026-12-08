@@ -6,12 +6,13 @@ use std::{io, thread};
 use instant::Instant;
 use mio::Interest;
 use parking_lot::FairMutex;
+use warp_terminal::SizeInfo;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::local_tty::event_loop::{EventLoop, PTY_TOKEN, SIGNALS_TOKEN};
+use warp_terminal::local_tty::{ChildEvent, EventedPty, EventedReadWrite, mio_channel};
+use warp_terminal::writeable_pty::Message;
 
-use super::event_loop::{EventLoop, PTY_TOKEN, SIGNALS_TOKEN};
-use super::*;
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::writeable_pty::Message;
-use crate::terminal::{SizeInfo, TerminalModel};
+use crate::terminal::TerminalModel;
 
 struct TestPty {
     reader: io::Empty,

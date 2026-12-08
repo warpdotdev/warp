@@ -2,12 +2,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ai::agent::action::{AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType};
-use ai::agent::action_result::{AskUserQuestionAnswerItem, AskUserQuestionResult};
+use ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult,
+};
 use ai::agent::{
     AskUserQuestionAction, AskUserQuestionCurrent, AskUserQuestionEffect, AskUserQuestionPhase,
     AskUserQuestionSession, QuestionDraft,
 };
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
+use cloud_object_models::AskUserQuestionPermission;
 use itertools::Itertools;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -29,10 +34,8 @@ use warpui::{
 };
 
 use crate::Appearance;
-use crate::ai::agent::conversation::AIConversationId;
+use crate::ai::agent::AIAgentActionResult;
 use crate::ai::agent::icons::yellow_stop_icon;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentActionId, AIAgentActionResult, AIAgentActionResultType};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
@@ -51,14 +54,11 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::{self, icon_size};
 use crate::ai::blocklist::inline_action::requested_action::CTRL_C_KEYSTROKE;
-use crate::ai::execution_profiles::AskUserQuestionPermission;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::terminal::input::message_bar::common::{
     render_standard_message, standard_message_bar_height, styles,
 };
 use crate::terminal::input::message_bar::{Message, MessageItem};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{
     ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
@@ -785,7 +785,7 @@ impl AskUserQuestionView {
             content.add_child(self.render_nav_footer(appearance, theme, app));
         }
 
-        let border_color = blended_colors::neutral_4(theme);
+        let border_color = internal_colors::neutral_4(theme);
         Some(
             wrap_with_content_item_spacing(
                 ConstrainedBox::new(content.finish())
@@ -1134,7 +1134,7 @@ impl AskUserQuestionView {
         Container::new(footer_row)
             .with_horizontal_padding(INLINE_ACTION_HORIZONTAL_PADDING)
             .with_vertical_padding(8.)
-            .with_border(Border::top(1.).with_border_fill(blended_colors::neutral_4(theme)))
+            .with_border(Border::top(1.).with_border_fill(internal_colors::neutral_4(theme)))
             .finish()
     }
 }
@@ -1330,7 +1330,7 @@ fn render_answers(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let font_size = appearance.monospace_font_size();
-    let text_color = blended_colors::text_main(theme, theme.surface_2());
+    let text_color = internal_colors::text_main(theme, theme.surface_2());
     let muted_color = internal_colors::neutral_5(theme);
 
     let mut content = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -1357,7 +1357,7 @@ fn render_answers(
             .with_vertical_padding(8.);
         if index > 0 {
             item_container = item_container
-                .with_border(Border::top(1.).with_border_fill(blended_colors::neutral_2(theme)));
+                .with_border(Border::top(1.).with_border_fill(internal_colors::neutral_2(theme)));
         }
         content.add_child(item_container.finish());
     }

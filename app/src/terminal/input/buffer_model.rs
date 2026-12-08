@@ -1,6 +1,7 @@
+use warpui::text::point::Point;
 use warpui::{Entity, ModelContext, ViewHandle};
 
-use crate::editor::{self, EditorView, Point};
+use crate::editor::{self, EditorView};
 
 /// A 'replica' of the input buffer's contents that may be subscribed to without
 /// a strict dependency on the Input view itself.

@@ -22,6 +22,7 @@ tink-hybrid = "0.3"
 tracing.workspace = true
 zeroize = "1.8"
 warpui_core.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_graphql.workspace = true
 vec1.workspace = true

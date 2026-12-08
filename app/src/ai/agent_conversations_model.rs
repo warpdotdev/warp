@@ -5,8 +5,11 @@ mod query;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::{DateTime, Utc};
 use clap::ValueEnum;
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::ids::{ServerId, SyncId};
 pub use entry::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationNavigationSubject,
     AgentConversationProvenance,
@@ -19,10 +22,13 @@ pub use query::query_conversation_entries;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use warp_cli::agent::Harness;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 use warpui::color::ColorU;
 use warpui::windowing::{StateEvent, WindowManager};
@@ -33,33 +39,27 @@ use warpui::{
 
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentLiveSessionState, AmbientAgentTask, AmbientAgentTaskId,
-    AmbientAgentTaskState,
+    AgentSource, AmbientAgentLiveSessionState, AmbientAgentTask, AmbientAgentTaskState,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::orchestration_topology::orchestration_aware_conversation_status;
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::conversation_navigation::ConversationNavigationData;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::server::cloud_objects::update_manager::{UpdateManager, UpdateManagerEvent};
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::retry_strategies::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL_RETRY_STRATEGY, is_transient_http_error,
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
-use crate::ui_components::icons::Icon;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
 use crate::workspaces::user_workspaces::{TeamContextResolver, TeamScope};
 
@@ -2162,7 +2162,7 @@ impl AgentConversationsModel {
                     .is_some_and(|creator| creator.uid == current_user_uid)
             })
             .collect::<Vec<_>>();
-        personal_tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        personal_tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
         retained_task_ids.extend(
             personal_tasks
                 .into_iter()
@@ -2185,10 +2185,10 @@ impl AgentConversationsModel {
         }
 
         for tasks in team_tasks.values_mut() {
-            tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
             retained_task_ids.extend(tasks.iter().take(MAX_TEAM_TASKS).map(|task| task.task_id));
         }
-        unscoped_shared_tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        unscoped_shared_tasks.sort_by_key(|task| std::cmp::Reverse(task.updated_at));
         retained_task_ids.extend(
             unscoped_shared_tasks
                 .into_iter()

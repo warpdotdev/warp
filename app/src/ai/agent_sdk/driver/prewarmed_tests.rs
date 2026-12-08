@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use chrono::TimeDelta;
+use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 #[cfg(not(feature = "skip_login"))]
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
@@ -15,7 +16,6 @@ use super::environment_preparation::{FILE_ENV, MODE_ENV, PreparationPolicy};
 use super::*;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::ambient_agents::task::TaskAttachment;
-use crate::ai::cloud_environments::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
 use crate::server::server_api::ai::MockAIClient;
 use crate::server::server_api::prewarmed_sandbox::PrewarmedSandboxControlEvent;
 use crate::terminal::model::blocks::BlockHeightItem;

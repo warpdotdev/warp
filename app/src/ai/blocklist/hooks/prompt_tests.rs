@@ -3,16 +3,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
 use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{DeclaredBinding, HookBoundary, HookNoticeKind, HookPayload, PromptProvenance};
 use warpui::{App, SingletonEntity};
 
 use super::*;
 use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::{
-    AIAgentAttachment, AnyFileContent, CancellationReason, FileContext, ImageContext,
-    ResolvedRunPrompt,
-};
+use crate::ai::agent::{AIAgentAttachment, CancellationReason, ImageContext, ResolvedRunPrompt};
 use crate::ai::blocklist::hooks::test_utils::{
     controller_harness, conversation_status, exchange_count, hook_test_app,
     let_background_work_settle, settle,

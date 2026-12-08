@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use cloud_object_models::HarnessModelConfig;
 use futures::channel::oneshot;
 use tempfile::TempDir;
 use warp_cli::agent::{Harness, HarnessTransport};
@@ -20,7 +21,6 @@ use crate::ai::agent_sdk::driver::{
     AgentDriver, AgentDriverError, HarnessSetupStage, IdleTimeoutSender,
 };
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::parse_event;
 use crate::terminal::cli_agent_sessions::{

@@ -16,6 +16,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 url = { workspace = true, features = ["serde"] }
 uuid = { workspace = true }
+warp_features.workspace = true
 warp_core = { path = "../warp_core" }
 color-print = "0.3"
 warp_util = { path = "../warp_util" }

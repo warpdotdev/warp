@@ -41,6 +41,7 @@ use ai::hooks::{
     HookBindingId, HookBoundary, HookDiagnostic, HookEnvelope, HookMessenger, HookVerdict,
     MergedEffects, PromptProvenance, TurnStopStatus,
 };
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
@@ -49,7 +50,7 @@ use warpui::{AppContext, ModelHandle, SingletonEntity};
 
 use super::envelope::{EnvelopeSite, envelope_for_turn_stop};
 use super::{HookRuntime, longest_matching_timeout, owns_turn_lifecycle};
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, QueuedQuery, QueuedQueryModel, QueuedQueryOrigin,
 };

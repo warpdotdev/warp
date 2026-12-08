@@ -4,8 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -13,10 +15,12 @@ use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
 use warp_core::safe_info;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -41,15 +45,10 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::{JSONMCPServer, JSONTransportType};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
-use crate::terminal::model::block::BlockId;
-use crate::terminal::shell::{ShellType, shell_quote_arg};
 
 pub(crate) struct CodexHarness;
 
@@ -137,6 +136,7 @@ impl ThirdPartyHarness for CodexHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -198,6 +198,7 @@ impl ThirdPartyHarness for CodexHarness {
             harness_working_dir,
             client,
             terminal_driver,
+            shell_type,
             codex_resume,
         )?))
     }
@@ -255,10 +256,10 @@ enum CodexRunnerState {
 }
 
 struct CodexHarnessRunner {
-    config_overrides: Vec<String>,
+    command: String,
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
-    temp_prompt_file: NamedTempFile,
+    _temp_prompt_file: NamedTempFile,
     client: Arc<dyn HarnessSupportClient>,
     terminal_driver: ModelHandle<TerminalDriver>,
     state: Mutex<CodexRunnerState>,
@@ -284,6 +285,7 @@ impl CodexHarnessRunner {
         harness_working_dir: &Path,
         client: Arc<dyn HarnessSupportClient>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<CodexResumeInfo>,
     ) -> Result<Self, AgentDriverError> {
         let temp_file = write_temp_file("oz_prompt_", prompt, ".txt")?;
@@ -305,6 +307,14 @@ impl CodexHarnessRunner {
             None => (None, None, None),
         };
 
+        let command = codex_command(
+            cli_command,
+            config_overrides,
+            session_id.as_ref(),
+            &temp_file.path().display().to_string(),
+            shell_type,
+        );
+
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
         if let Some(id) = session_id {
             let _ = session_id_cell.set(id);
@@ -315,9 +325,9 @@ impl CodexHarnessRunner {
         }
 
         Ok(Self {
-            config_overrides: config_overrides.to_vec(),
+            command,
             cli_name: cli_command.to_string(),
-            temp_prompt_file: temp_file,
+            _temp_prompt_file: temp_file,
             client,
             terminal_driver,
             state: Mutex::new(CodexRunnerState::Preexec),
@@ -423,26 +433,11 @@ impl HarnessRunner for CodexHarnessRunner {
             }
         };
 
-        let cli_name = self.cli_name.clone();
-        let config_overrides = self.config_overrides.clone();
-        let session_id = self.session_id.get().copied();
-        let prompt_path = self.temp_prompt_file.path().display().to_string();
+        let command = self.command.clone();
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| {
-                    let shell_type = driver
-                        .active_session_shell_type(ctx)
-                        .unwrap_or(ShellType::Bash);
-                    let command = codex_command(
-                        &cli_name,
-                        &config_overrides,
-                        session_id.as_ref(),
-                        &prompt_path,
-                        shell_type,
-                    );
-                    driver.execute_command(&command, ctx)
-                })
+                terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
             })
             .await??
             .await?;

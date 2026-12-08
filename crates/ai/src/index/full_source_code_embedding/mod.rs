@@ -17,6 +17,7 @@ use std::time::Duration;
 pub use codebase_index::{CodebaseIndex, RetrievalID, SyncProgress};
 pub use fragment_metadata::{FragmentLocation as FragmentMetadataLocation, FragmentMetadata};
 pub use merkle_tree::{ContentHash, NodeHash};
+use repo_metadata::BuildTreeError;
 pub use snapshot::SnapshotStorage;
 use string_offset::ByteOffset;
 pub use sync_client::SyncTask;
@@ -31,7 +32,7 @@ pub enum Error {
     #[error("Not a git repository")]
     NotAGitRepository,
     #[error("Build tree error {0:#}")]
-    BuildTreeError(#[from] crate::index::BuildTreeError),
+    BuildTreeError(#[from] BuildTreeError),
     #[error("Unsupported platform")]
     UnsupportedPlatform,
     #[error("Invalid hash: {0:#}")]

@@ -1,11 +1,12 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use ai_types::AIConversationId;
 use chrono::TimeZone;
 use warpui::{AppContext, EntityId, SingletonEntity, WindowId};
 
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::blocklist::history_model::{AIConversationMetadata, BlocklistAIHistoryModel};
 use crate::terminal::view::blocklist_filter;
 use crate::undo_close::UndoCloseStack;

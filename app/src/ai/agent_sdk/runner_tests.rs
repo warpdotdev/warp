@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use cloud_objects::ids::ServerId;
 use warp_cli::agent::OutputFormat;
 use warp_cli::runner::{RunnerMacosVersionArg, UpdateRunnerArgs};
 use warp_cli::scope::{ObjectScope, TeamSelection};
@@ -14,7 +15,6 @@ use super::{
     RunnerArch, RunnerArchArg, RunnerOsArg, build_update_input, confirm_delete, execute_update,
     merge_instance_shape, resolve_arch, resolve_create_request_scope, resolve_updated_name,
 };
-use crate::server::ids::ServerId;
 use crate::server::server_api::factory::{MockFactoryClient, UpsertedRunner};
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
@@ -75,10 +75,8 @@ fn create_without_explicit_team_uses_unscoped_request_for_sole_team_user() {
             uid: ServerId::from(7),
             name: "Sole team".to_string(),
             color: None,
-            invite_link: None,
             members: vec![],
             pending_email_invites: vec![],
-            invite_link_domain_restrictions: vec![],
             billing_metadata: Default::default(),
             stripe_customer_id: None,
             settings: Default::default(),

@@ -139,7 +139,7 @@ fn cold_setup_metadata_precedes_setup_and_file_values_reach_mcp_processes() {
         TemplatableMCPServerManager::handle(&app).read(&app, |manager, _| {
             assert!(matches!(
                 manager.get_server_state(pending_uuid),
-                Some(crate::ai::mcp::MCPServerState::Starting)
+                Some(cloud_object_models::MCPServerState::Starting)
             ));
         });
 
@@ -152,7 +152,7 @@ fn cold_setup_metadata_precedes_setup_and_file_values_reach_mcp_processes() {
         TemplatableMCPServerManager::handle(&app).update(&mut app, |manager, ctx| {
             assert!(matches!(
                 manager.get_server_state(pending_uuid),
-                Some(crate::ai::mcp::MCPServerState::Starting)
+                Some(cloud_object_models::MCPServerState::Starting)
             ));
             manager.shutdown_server(pending_uuid, ctx);
         });

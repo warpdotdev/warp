@@ -8,7 +8,6 @@ use parking_lot::Mutex;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
@@ -18,6 +17,7 @@ use warp_editor::render::element::{RenderableBlock, RichTextElement, VerticalExp
 use warp_editor::render::model::{
     BlockLocation, ExpansionType, LineCount, RenderState, gutter_expansion_button_types,
 };
+use warp_features::FeatureFlag;
 use warpui::elements::new_scrollable::{NewScrollableElement, ScrollableAxis};
 use warpui::elements::{
     Align, Axis, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, Empty, F32Ext, Flex,
@@ -1643,16 +1643,14 @@ impl<V: EditorView> Element for EditorWrapper<V> {
                         .store(in_bound, Ordering::Relaxed);
                 }
             }
-            Some(Event::LeftMouseUp { position, .. }) => {
-                if !gutter_handled {
-                    let was_clicking = self.state_handle.in_click.swap(false, Ordering::Relaxed);
+            Some(Event::LeftMouseUp { position, .. }) if !gutter_handled => {
+                let was_clicking = self.state_handle.in_click.swap(false, Ordering::Relaxed);
 
-                    if was_clicking
-                        && let Some(gutter_range) =
-                            self.gutter_element_range_containing_position(*position, false)
-                    {
-                        (self.click_handler)(gutter_range, ctx);
-                    }
+                if was_clicking
+                    && let Some(gutter_range) =
+                        self.gutter_element_range_containing_position(*position, false)
+                {
+                    (self.click_handler)(gutter_range, ctx);
                 }
             }
             _ => (),

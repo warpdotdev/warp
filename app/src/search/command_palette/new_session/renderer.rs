@@ -1,11 +1,11 @@
+use warp_core::ui::appearance::Appearance;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::Element;
 use warpui::elements::{Container, Flex, Highlight, ParentElement, Text};
 use warpui::fonts::{Properties, Weight};
 
 use super::new_session_option::NewSessionOption;
-use crate::appearance::Appearance;
 use crate::search::command_palette::styles::SEARCH_ITEM_TEXT_PADDING;
-use crate::search::result_renderer::ItemHighlightState;
 
 impl NewSessionOption {
     pub(super) fn render(

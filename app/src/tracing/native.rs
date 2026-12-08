@@ -66,6 +66,7 @@ use tracing::subscriber;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use url::{Host, Url};
+use warp_core::channel::ChannelState;
 use warpui::AppContext;
 
 use super::Initialization;
@@ -74,7 +75,6 @@ use super::cloud_agent_auth::{
     self, AssignmentCredential, AuthContext, CLOUD_AGENT_OTLP_TOKEN,
     CLOUD_AGENT_OTLP_TOKEN_EXPIRES_AT,
 };
-use crate::channel::ChannelState;
 use crate::server::server_api::managed_secrets::AppManagedSecretsClient;
 use crate::tracing::install_no_subscriber;
 

@@ -1,9 +1,9 @@
 use chrono::{DateTime, Duration, Local, TimeZone as _};
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
 
 use super::*;
 use crate::terminal::HistoryEntry;
-use crate::terminal::model::session::SessionId;
 
 /// Fixed clock all fixtures are evaluated against, so recency comparisons are deterministic.
 fn now() -> DateTime<Local> {

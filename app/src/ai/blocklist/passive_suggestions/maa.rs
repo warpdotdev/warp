@@ -1,19 +1,21 @@
 use std::sync::Arc;
 
 use ai::agent::action::{AIAgentActionType, FileEdit};
+use ai::agent::action_result::FileContext;
 use ai::diff_validation::ParsedDiff;
+use ai::paths::host_native_absolute_path;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Utc};
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::super::controller::{BlocklistAIController, BlocklistAIControllerEvent};
 use crate::ai::agent::api::generate_multi_agent_output;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIIdentifiers, FileContext, PassiveCodeDiffEntry, PassiveSuggestionTrigger,
-    ShellCommandCompletedTrigger,
+    AIIdentifiers, PassiveCodeDiffEntry, PassiveSuggestionTrigger, ShellCommandCompletedTrigger,
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::diff_types::FileDiff;
@@ -21,8 +23,6 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryModel, FileReadResult, RequestFileEditsFormatKind, SessionContext,
     apply_edits,
 };
-use crate::ai::paths::host_native_absolute_path;
-use crate::auth::auth_state::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
@@ -40,7 +40,7 @@ cfg_if::cfg_if! {
         use crate::workspaces::user_workspaces::TeamScope;
         use warp_terminal::shell::ShellLaunchData;
         use crate::util::link_detection::{detect_file_paths, DetectedLinkType};
-        use crate::util::openable_file_type::is_binary_file;
+        use warp_util::file_type::is_binary_file;
         use ai::agent::FileLocations;
         use warpui::AppContext;
         use warpui::r#async::FutureExt as AsyncFutureExt;
@@ -531,7 +531,7 @@ impl PassiveSuggestionsModel {
                 .pwd
                 .clone()
         {
-            let block_contents = format!("{}\n{}", &block_context.command, &block_context.output);
+            let block_contents = format!("{}\n{}", block_context.command, block_context.output);
             let shell = self.active_session.as_ref(ctx).shell_launch_data(ctx);
             let shell_for_detection = shell.clone();
             let current_working_directory_for_detection = current_working_directory.clone();

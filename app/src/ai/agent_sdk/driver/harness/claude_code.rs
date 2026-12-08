@@ -4,8 +4,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -14,6 +16,8 @@ use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -38,15 +42,10 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONTransportType;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::session::ExecuteCommandOptions;
-use crate::terminal::shell::{ShellType, shell_quote_arg};
 mod parent_bridge;
 mod wake_driver;
 
@@ -148,6 +147,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -196,6 +196,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             task_id,
             server_api,
             terminal_driver,
+            shell_type,
             claude_resume,
             &resolved_mcp_servers.configs,
         )?))
@@ -267,14 +268,15 @@ enum ClaudeRunnerState {
 }
 
 struct ClaudeHarnessRunner {
+    command: String,
     /// The CLI name used to invoke Claude Code.
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
-    temp_prompt_file: NamedTempFile,
+    _temp_prompt_file: NamedTempFile,
     /// Held so the system prompt temp file is cleaned up when the runner is dropped.
-    temp_system_prompt_file: Option<NamedTempFile>,
+    _temp_system_prompt_file: Option<NamedTempFile>,
     /// Held so the MCP config temp file lives until the CLI exits.
-    temp_mcp_config_file: Option<NamedTempFile>,
+    _temp_mcp_config_file: Option<NamedTempFile>,
     client: Arc<dyn HarnessSupportClient>,
     server_api: Arc<ServerApi>,
     terminal_driver: ModelHandle<TerminalDriver>,
@@ -301,6 +303,7 @@ impl ClaudeHarnessRunner {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ClaudeResumeInfo>,
         resolved_mcp_servers: &HashMap<String, JSONMCPServer>,
     ) -> Result<Self, AgentDriverError> {
@@ -338,12 +341,28 @@ impl ClaudeHarnessRunner {
             .transpose()
             .map_err(AgentDriverError::ConfigBuildFailed)?;
         let client: Arc<dyn HarnessSupportClient> = server_api.clone();
+        let command = claude_command(
+            cli_command,
+            &session_id,
+            &temp_file.path().display().to_string(),
+            temp_system_prompt_file
+                .as_ref()
+                .map(|file| file.path().display().to_string())
+                .as_deref(),
+            temp_mcp_config_file
+                .as_ref()
+                .map(|file| file.path().display().to_string())
+                .as_deref(),
+            preexisting_conversation_id.is_some(),
+            shell_type,
+        );
 
         Ok(Self {
+            command,
             cli_name: cli_command.to_string(),
-            temp_prompt_file: temp_file,
-            temp_system_prompt_file,
-            temp_mcp_config_file,
+            _temp_prompt_file: temp_file,
+            _temp_system_prompt_file: temp_system_prompt_file,
+            _temp_mcp_config_file: temp_mcp_config_file,
             client,
             server_api,
             terminal_driver,
@@ -493,51 +512,40 @@ impl HarnessRunner for ClaudeHarnessRunner {
                 id
             }
         };
-        self.start_parent_bridge(foreground)
-            .await
-            .map_err(AgentDriverError::ConfigBuildFailed)?;
-
-        let cli_name = self.cli_name.clone();
-        let session_id = self.session_id;
-        let prompt_path = self.temp_prompt_file.path().display().to_string();
-        let system_prompt_path = self
-            .temp_system_prompt_file
-            .as_ref()
-            .map(|file| file.path().display().to_string());
-        let mcp_config_path = self
-            .temp_mcp_config_file
-            .as_ref()
-            .map(|file| file.path().display().to_string());
-        let resuming = self.preexisting_conversation_id.is_some();
-        let terminal_driver = self.terminal_driver.clone();
-        let command_handle = match foreground
-            .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| {
-                    let shell_type = driver
-                        .active_session_shell_type(ctx)
-                        .unwrap_or(ShellType::Bash);
-                    let command = claude_command(
-                        &cli_name,
-                        &session_id,
-                        &prompt_path,
-                        system_prompt_path.as_deref(),
-                        mcp_config_path.as_deref(),
-                        resuming,
-                        shell_type,
-                    );
-                    driver.execute_command(&command, ctx)
-                })
+        log::info!("Claude harness startup: stage=message_bridge event=started");
+        setup_events
+            .record_result(SetupStep::ClaudeMessageBridge, async {
+                self.start_parent_bridge(foreground)
+                    .await
+                    .map_err(AgentDriverError::ConfigBuildFailed)
             })
-            .await??
-            .await
-        {
-            Ok(command_handle) => command_handle,
-            Err(err) => {
-                self.cleanup_parent_bridge(false)
-                    .map_err(AgentDriverError::ConfigBuildFailed)?;
-                return Err(err);
-            }
-        };
+            .await?;
+        log::info!("Claude harness startup: stage=message_bridge event=completed");
+
+        let command = self.command.clone();
+        let terminal_driver = self.terminal_driver.clone();
+        log::info!("Claude harness startup: stage=command_start event=started");
+        let command_handle = setup_events
+            .record_result(SetupStep::ClaudeCommandStart, async {
+                let command_handle = match foreground
+                    .spawn(move |_, ctx| {
+                        terminal_driver
+                            .update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+                    })
+                    .await??
+                    .await
+                {
+                    Ok(command_handle) => command_handle,
+                    Err(err) => {
+                        self.cleanup_parent_bridge(false)
+                            .map_err(AgentDriverError::ConfigBuildFailed)?;
+                        return Err(err);
+                    }
+                };
+                Ok(command_handle)
+            })
+            .await?;
+        log::info!("Claude harness startup: stage=command_start event=completed");
 
         // Only store conversation info once the CLI command has started.
         *self.state.lock() = ClaudeRunnerState::Running {

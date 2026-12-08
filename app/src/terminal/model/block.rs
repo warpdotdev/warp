@@ -10,64 +10,58 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Duration, FixedOffset, Local};
+use cloud_objects::ids::SyncId;
 use enum_iterator::all;
 use hex;
 use instant::Instant;
 pub use interaction_mode::*;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
+use regex_dfas::RegexDFAs;
+use secret_redaction::redact_secrets;
 pub use serialized_block::*;
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
-use warp_terminal::model::grid::Dimensions as _;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
+    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
+};
+use warp_terminal::model::block_filter::BlockFilterQuery;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::grid_handler::{GridHandler, PerformResetGridChecks, TermMode};
+use warp_terminal::model::grid::{Cursor, Dimensions as _, GridStorage, RespectDisplayedOutput};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
+use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{BlockId, BlockIndex, KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::shell::ShellType;
 use warp_util::lazy::Lazy;
 use warp_util::path::user_friendly_path;
 use warpui::r#async::executor::Background;
 use warpui::record_trace_event;
 use warpui::units::{IntoLines, Lines};
 
-pub use super::BlockId;
 use super::bootstrap::BootstrapStage;
-use super::find::RegexDFAs;
-use super::grid::grid_handler::{GridHandler, PerformResetGridChecks};
-use super::grid::{Cursor, RespectDisplayedOutput};
 use super::header_grid::{HeaderGrid, PromptEndPoint};
-use super::image_map::StoredImageMetadata;
-use super::kitty::{KittyAction, KittyResponse};
-use super::secrets::RespectObfuscatedSecrets;
-use super::selection::ScrollDelta;
 use super::session::{Sessions, command_executor};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::server::block::DisplaySetting;
-use crate::server::ids::SyncId;
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::{
     BlockCompletedEvent, BlockMetadataReceivedEvent, BlockType, BlockWorkingDirectoryUpdatedEvent,
     Event, UserBlockCompleted,
 };
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::GridStorage;
-use crate::terminal::model::ansi::{
-    self, Handler, PrecmdValue, PreexecValue, Processor, PromptMetadata,
-};
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::grid::grid_handler::TermMode;
-use crate::terminal::model::index::{Point, VisibleRow};
-use crate::terminal::model::iterm_image::ITermImage;
-use crate::terminal::model::secrets::ObfuscateSecrets;
-use crate::terminal::model::session::SessionId;
-use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
-use crate::terminal::shell::ShellType;
+use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
-
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
 pub const LONG_RUNNING_BOTTOM_PADDING_LINES: f32 = 0.2;
 
@@ -423,6 +417,10 @@ pub struct Block {
 
     /// Only set on restored blocks. Indicates whether the block was local or from a remote session.
     restored_block_was_local: Option<bool>,
+
+    /// `true` if this block is restored history inserted into an already-bootstrapped block list,
+    /// rather than output produced in this session.
+    restored_after_bootstrap: bool,
 
     /// Tracks which views (terminal and/or agent conversations) this block should be visible in.
     ///
@@ -1017,6 +1015,7 @@ impl Block {
             leading_linefeeds_ignored: 0,
             is_ai_ugc_telemetry_enabled,
             restored_block_was_local: None,
+            restored_after_bootstrap: false,
             agent_view_visibility: match conversation_id {
                 Some(id) => AgentViewVisibility::new_from_conversation(id),
                 None => AgentViewVisibility::new_from_terminal(),
@@ -1465,6 +1464,10 @@ impl Block {
         self.is_oz_environment_startup_command = is_startup_command;
     }
 
+    pub(super) fn mark_restored_after_bootstrap(&mut self) {
+        self.restored_after_bootstrap = true;
+    }
+
     /// Reset the block so it's no longer hidden. Undoes the effects of Self::hide().
     pub fn unhide(&mut self) {
         self.hidden = false;
@@ -1493,11 +1496,14 @@ impl Block {
 
     /// Returns true iff this block should be used as a scrollback block in a shared session context.
     /// The active block is included when it is eligible so viewers can restore the active prompt.
+    /// Restored history is excluded whether it was loaded before or after bootstrap.
     pub fn is_scrollback_block_for_shared_session(
         &self,
         transcript_scope: &TranscriptScope,
     ) -> bool {
-        !self.should_hide_block(transcript_scope) && !self.is_restored()
+        !self.should_hide_block(transcript_scope)
+            && !self.is_restored()
+            && !self.restored_after_bootstrap
     }
 
     pub fn index(&self) -> BlockIndex {

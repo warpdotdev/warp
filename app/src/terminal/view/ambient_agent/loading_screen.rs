@@ -4,6 +4,7 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::shimmering_text::ShimmeringTextStateHandle;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex,
@@ -21,7 +22,6 @@ use crate::ai::agent_tips::{AITip, AITipModel};
 use crate::ai::loading::shimmering_warp_loading_text;
 use crate::ai::orchestration::{CloudAgentStartupAuthFlow, CloudAgentStartupPresentation};
 use crate::terminal::view::ambient_agent::CloudModeTip;
-use crate::ui_components::blended_colors;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 /// Icon size for the error icon
@@ -61,7 +61,7 @@ pub fn render_cloud_mode_loading_screen<T: Entity>(
             tip_font_size,
             appearance.ui_font_family(),
             appearance.monospace_font_family(),
-            blended_colors::text_sub(theme, theme.surface_1()),
+            internal_colors::text_sub(theme, theme.surface_1()),
             Default::default(),
         )
         .with_alignment(TextAlignment::Center)
@@ -173,7 +173,7 @@ fn render_tier_limits_footer<T: Entity>(
         footer_font_size,
         appearance.ui_font_family(),
         appearance.monospace_font_family(),
-        blended_colors::text_sub(theme, theme.surface_1()),
+        internal_colors::text_sub(theme, theme.surface_1()),
         Default::default(),
     )
     .with_alignment(TextAlignment::Center)
@@ -190,7 +190,7 @@ fn render_tier_limits_footer<T: Entity>(
     let icon_size = footer_font_size;
     let info_icon = ConstrainedBox::new(
         Icon::Info
-            .to_warpui_icon(blended_colors::text_sub(theme, theme.surface_1()).into())
+            .to_warpui_icon(internal_colors::text_sub(theme, theme.surface_1()).into())
             .finish(),
     )
     .with_width(icon_size)
@@ -310,13 +310,13 @@ pub fn render_cloud_mode_github_auth_required_screen(
     );
 
     // Use main text color for the icon and title
-    let title_color = blended_colors::text_main(theme, theme.surface_1());
+    let title_color = internal_colors::text_main(theme, theme.surface_1());
     // Use sub text color for the message
-    let message_color = blended_colors::text_sub(theme, theme.surface_1());
+    let message_color = internal_colors::text_sub(theme, theme.surface_1());
     // Use accent color for the button
-    let accent_color = blended_colors::accent(theme);
+    let accent_color = internal_colors::accent(theme);
     // Use neutral_4 for the border
-    let border_color = blended_colors::neutral_4(theme);
+    let border_color = internal_colors::neutral_4(theme);
 
     // Info icon with fixed size constraints
     let auth_icon = ConstrainedBox::new(Icon::Info.to_warpui_icon(accent_color).finish())
@@ -400,11 +400,11 @@ pub fn render_cloud_mode_cancelled_screen(appearance: &Appearance) -> Box<dyn El
     let theme = appearance.theme();
 
     // Use main text color for the icon and title
-    let title_color = blended_colors::text_main(theme, theme.surface_1());
+    let title_color = internal_colors::text_main(theme, theme.surface_1());
     // Use sub text color for the subtitle
-    let subtitle_color = blended_colors::text_sub(theme, theme.surface_1());
+    let subtitle_color = internal_colors::text_sub(theme, theme.surface_1());
     // Use neutral_4 for the border
-    let border_color = blended_colors::neutral_4(theme);
+    let border_color = internal_colors::neutral_4(theme);
 
     // SlashCircle icon with fixed size constraints
     let cancelled_icon = ConstrainedBox::new(

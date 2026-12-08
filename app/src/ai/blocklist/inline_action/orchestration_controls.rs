@@ -10,8 +10,11 @@ use ai::agent::action::RunAgentsExecutionMode;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
     Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
@@ -46,11 +49,8 @@ pub use crate::ai::orchestration::{
     resolve_auth_secret_selection_for_harness, resolve_default_host_slug,
     should_show_auth_secret_picker,
 };
-use crate::appearance::Appearance;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::server::experiments::{ServerExperiment, ServerExperiments};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::view_components::FilterableDropdown;
 use crate::view_components::dropdown::{
     Dropdown, DropdownAction, DropdownItemAction, DropdownStyle,
@@ -1078,7 +1078,7 @@ pub fn render_mode_toggle<A: OrchestrationControlAction>(
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 1.,
     )
-    .with_color(blended_colors::text_disabled(theme, theme.surface_1()))
+    .with_color(internal_colors::text_disabled(theme, theme.surface_1()))
     .finish();
 
     let local_segment = render_segment_button::<A>(
@@ -1148,8 +1148,8 @@ fn render_segment_button<A: OrchestrationControlAction>(
     let label_owned = label.to_string();
     let font_family = appearance.ui_font_family();
     let font_size = ORCHESTRATION_PICKER_FONT_SIZE;
-    let active_text_color = blended_colors::text_main(theme, theme.surface_1());
-    let inactive_text_color = blended_colors::text_disabled(theme, theme.surface_1());
+    let active_text_color = internal_colors::text_main(theme, theme.surface_1());
+    let inactive_text_color = internal_colors::text_disabled(theme, theme.surface_1());
     let segment_active_bg = active_bg_override
         .unwrap_or_else(|| warp_core::ui::theme::color::internal_colors::fg_overlay_4(theme));
     Hoverable::new(mouse_state, move |_| {
@@ -1347,7 +1347,7 @@ pub fn render_picker_column(
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 1.,
     )
-    .with_color(blended_colors::text_disabled(theme, theme.surface_1()))
+    .with_color(internal_colors::text_disabled(theme, theme.surface_1()))
     .finish();
 
     let body: Box<dyn Element> = picker.unwrap_or_else(|| Empty::new().finish());

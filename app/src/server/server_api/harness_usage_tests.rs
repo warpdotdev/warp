@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{TimeZone, Utc};
 use futures::executor::block_on;
 use http_client::StatusCode;
@@ -18,7 +19,6 @@ use super::{
     HarnessUsagePublicationStatus, ResolvedHarnessPrompt, ServerApi,
     parse_harness_usage_retry_after,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 
 fn task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()

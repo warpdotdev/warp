@@ -1,6 +1,6 @@
-use cloud_objects::UserUid;
 use cloud_objects::ids::ServerId;
 use session_sharing_protocol::common::ProfileData;
+use warp_server_auth::user_uid::UserUid;
 
 /// Public struct for storing all the UserProfile data that's fed in from either sqlite or the server.
 #[derive(Clone, Debug, PartialEq, Eq)]

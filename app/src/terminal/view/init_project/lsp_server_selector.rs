@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use lsp::supported_servers::LSPServerType;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Expanded, Flex,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable,
@@ -17,8 +19,6 @@ use crate::ai::agent::icons::yellow_stop_icon;
 use crate::ai::blocklist::block::toggleable_items::{ToggleableItemBuilder, ToggleableItemsView};
 use crate::ai::blocklist::inline_action::inline_action_header::INLINE_ACTION_HORIZONTAL_PADDING;
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
-use crate::appearance::Appearance;
-use crate::ui_components::blended_colors;
 
 #[derive(Debug, Clone)]
 pub struct LSPServerInfo {
@@ -129,7 +129,7 @@ pub fn render_lsp_selector_block(
         "Would you like to enable available language support for this codebase? This will give you smarter code navigation and inline error checking.",
         UiComponentStyles {
             font_family_id: Some(appearance.ui_font_family()),
-            font_color: Some(blended_colors::text_main(appearance.theme(), header_background)),
+            font_color: Some(internal_colors::text_main(appearance.theme(), header_background)),
             font_size: Some(appearance.monospace_font_size()),
             ..Default::default()
         },
@@ -185,7 +185,7 @@ pub fn render_lsp_selector_block(
         UiComponentStyles {
             font_family_id: Some(appearance.ui_font_family()),
             font_size: Some(appearance.monospace_font_size() - 2.),
-            font_color: Some(blended_colors::text_sub(
+            font_color: Some(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().accent(),
             )),

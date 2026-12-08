@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use warp_core::features::FeatureFlag;
+use ai_types::{AIConversationId, EntrypointType};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use super::response_stream::RecoveryBudget;
@@ -10,10 +11,9 @@ use super::{
     input_context_for_request, parse_context_attachments,
 };
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentContext, AIAgentInput, CancellationReason, CloneRepositoryURL, EntrypointType,
-    InvokeSkillUserQuery, RequestMetadata,
+    AIAgentContext, AIAgentInput, CancellationReason, CloneRepositoryURL, InvokeSkillUserQuery,
+    RequestMetadata,
 };
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::context_model::{

@@ -2,19 +2,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use base64::Engine as _;
 use prost::Message as _;
 use session_sharing_protocol::common::{
     AgentPromptRequest, AgentPromptRequestId, ParticipantId, ProfileData,
 };
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, SingletonEntity};
 
 use super::{accept_agent_prompt, is_setup_failure_debug_prompt_authorized};
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
-use crate::auth::UserUid;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{

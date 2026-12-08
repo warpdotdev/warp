@@ -1,5 +1,5 @@
-use crate::search::mixer::SearchMixer;
-use crate::server::ids::SyncId;
+use cloud_objects::ids::SyncId;
+use warp_search_core::mixer::SearchMixer;
 
 pub type EmbeddingSearchMixer = SearchMixer<EmbeddingSearchItemAction>;
 

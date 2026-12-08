@@ -1,6 +1,6 @@
+use ai_types::AIConversationId;
 use warpui::{EntityId, WindowId};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::conversation_navigation::ConversationNavigationData;
 
 #[test]

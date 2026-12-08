@@ -1,3 +1,5 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::queries::execution_config::{
     CloudProviderClientConfigs, ExecutionRepository, SourceRepo,
@@ -8,7 +10,6 @@ use crate::queries::task_restricted_git_credentials::{
 use crate::queries::task_secrets::TaskSecretEntry;
 use crate::request_context::RequestContext;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::QueryVariables)]
 pub struct PrewarmedSandboxConfigVariables {
@@ -18,6 +19,8 @@ pub struct PrewarmedSandboxConfigVariables {
 
 #[derive(cynic::InputObject)]
 pub struct PrewarmedSandboxConfigInput {
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub standby_credential_renewal_contract_version: Option<i32>,
     pub sandbox_id: cynic::Id,
     pub github_credential_contract_version: Option<i32>,
     pub runner_preparation_contract_version: Option<i32>,
@@ -36,6 +39,20 @@ pub struct PrewarmedSandboxConfig {
     pub prewarmed_sandbox_config: PrewarmedSandboxConfigResult,
 }
 
+impl PrewarmedSandboxConfig {
+    pub fn build_with_renewal(
+        variables: PrewarmedSandboxConfigVariables,
+        renewal: bool,
+    ) -> Result<cynic::Operation<Self, PrewarmedSandboxConfigVariables>, cynic::OperationBuildError>
+    {
+        let mut builder = cynic::OperationBuilder::mutation().with_variables(variables);
+        if renewal {
+            builder = builder.with_feature_enabled("standby_renewal");
+        }
+        builder.build()
+    }
+}
+
 crate::client::define_operation! {
     prewarmed_sandbox_config(PrewarmedSandboxConfigVariables) -> PrewarmedSandboxConfig;
 }
@@ -50,6 +67,10 @@ pub enum PrewarmedSandboxConfigResult {
 
 #[derive(cynic::QueryFragment)]
 pub struct PrewarmedSandboxConfiguration {
+    #[cynic(feature = "standby_renewal")]
+    pub standby_credential_renewal_contract_version: Option<i32>,
+    #[cynic(feature = "standby_renewal")]
+    pub standby_assignment_margin_seconds: Option<i32>,
     pub sandbox_id: cynic::Id,
     pub fingerprint: String,
     pub preparation_kind: String,

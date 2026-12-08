@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use session_sharing_protocol::common::{ParticipantId, Role, RoleRequestId};
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle,
     ParentElement, Text,
@@ -13,11 +15,9 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::{BODY_PADDING, HEADER_FONT_SIZE, MODAL_PADDING, TEXT_FONT_SIZE};
-use crate::appearance::Appearance;
 use crate::terminal::shared_session::render_util::{
     ParticipantAvatarParams, non_hoverable_participant_avatar,
 };
-use crate::ui_components::blended_colors;
 
 pub const BUTTON_HEIGHT: f32 = 32.;
 pub const BUTTON_WIDTH: f32 = 75.;
@@ -231,7 +231,7 @@ impl SharerResponseBody {
                         appearance.ui_font_family(),
                         TEXT_FONT_SIZE,
                     )
-                    .with_color(blended_colors::text_main(
+                    .with_color(internal_colors::text_main(
                         appearance.theme(),
                         appearance.theme().background(),
                     ))
@@ -273,7 +273,7 @@ impl View for SharerResponseBody {
                 .with_child(
                     Container::new(
                         Text::new_inline(header, appearance.ui_font_family(), HEADER_FONT_SIZE)
-                            .with_color(blended_colors::text_main(
+                            .with_color(internal_colors::text_main(
                                 appearance.theme(),
                                 appearance.theme().background(),
                             ))
@@ -287,7 +287,7 @@ impl View for SharerResponseBody {
                     Flex::column()
                         .with_child(
                             Text::new(text1, appearance.ui_font_family(), TEXT_FONT_SIZE)
-                                .with_color(blended_colors::text_sub(
+                                .with_color(internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().background(),
                                 ))
@@ -295,7 +295,7 @@ impl View for SharerResponseBody {
                         )
                         .with_child(
                             Text::new(text2, appearance.ui_font_family(), TEXT_FONT_SIZE)
-                                .with_color(blended_colors::text_sub(
+                                .with_color(internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().background(),
                                 ))

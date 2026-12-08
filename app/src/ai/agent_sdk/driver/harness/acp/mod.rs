@@ -37,9 +37,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 pub(crate) use bridge::run_bridge;
+use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, future, pin_mut, select};
 use parking_lot::Mutex;
@@ -54,6 +56,7 @@ use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_multi_agent_api::response_event::StreamFinished;
 use warp_multi_agent_api::{ClientAction, ResponseEvent, response_event};
+use warp_terminal::shell::ShellType;
 use warp_util::path::{EscapeChar, ShellFamily, resolve_executable};
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
@@ -73,7 +76,7 @@ use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
     InitializeResponse, McpServer, PROTOCOL_VERSION, PermissionOptionKind, PermissionOutcome,
     ReadTextFileParams, ReadTextFileResponse, RequestPermissionParams, RequestPermissionResponse,
-    WriteTextFileParams,
+    SessionCapabilities, SessionRequestMeta, WriteTextFileParams,
 };
 use self::resume::{
     PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
@@ -104,18 +107,15 @@ use super::{
     validate_cli_installed,
 };
 use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{BaseUserQuery, CancellationReason};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::attachment_utils::{DownloadedAttachment, attachments_download_dir};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::{
     BlocklistAIController, BlocklistAIHistoryModel, ExternalHarnessCancel, ExternalHarnessPrompt,
     ExternalHarnessTurn, QueuedQueryId, ResponseStreamId,
 };
-use crate::ai::mcp::JSONTransportType;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
@@ -153,26 +153,23 @@ impl AcpHarness {
         })
     }
 
-    /// The text of the initial prompt. ACP has no system-prompt channel of its own, so every
-    /// server-composed block that the harness bootstrap did not already place is folded into
-    /// the user turn ahead of the prompt itself. A resumed session's transcript already holds
-    /// the system prompt from its first turn, so it is left out of that turn; the terminal runner
-    /// passes it again through a CLI flag, which keeps it out of the transcript, and ACP has no
-    /// such flag.
+    /// The text of the opening turn: every server-composed block that reaches the agent no
+    /// other way, folded into the user turn ahead of the prompt itself. The system prompt is
+    /// one of them when `system_prompt_in_turn`, unless the harness bootstrap placed it in the
+    /// harness's own config.
     fn initial_prompt_text(
         &self,
         prompt: &str,
         system_prompt: Option<&str>,
         resumption_prompt: Option<&str>,
         context: Option<&str>,
-        origin: &SessionOrigin,
+        system_prompt_in_turn: bool,
     ) -> String {
-        let system_prompt_in_turn = match (self.harness, origin) {
-            (_, SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load)) => None,
-            (Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Unknown, _) => {
-                system_prompt
+        let system_prompt_in_turn = match self.harness {
+            Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Unknown => {
+                system_prompt.filter(|_| system_prompt_in_turn)
             }
-            (Harness::Codex | Harness::Gemini | Harness::Pi, _) => None,
+            Harness::Codex | Harness::Gemini | Harness::Pi => None,
         };
         [
             resumption_prompt,
@@ -185,6 +182,22 @@ impl AcpHarness {
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
+    }
+
+    /// The system prompt for the request that opens the session to carry. Only Claude's goes
+    /// there: the harness bootstrap places the other harnesses' in their own config.
+    fn session_system_prompt(&self, system_prompt: Option<&str>) -> Option<String> {
+        match self.harness {
+            Harness::Claude => system_prompt
+                .filter(|system_prompt| !system_prompt.trim().is_empty())
+                .map(str::to_owned),
+            Harness::Codex
+            | Harness::Gemini
+            | Harness::Pi
+            | Harness::Oz
+            | Harness::OpenCode
+            | Harness::Unknown => None,
+        }
     }
 
     /// Writes the harness's own config files (trust, auth, system prompt) the way the terminal
@@ -367,6 +380,7 @@ impl ThirdPartyHarness for AcpHarness {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        _: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -402,14 +416,14 @@ impl ThirdPartyHarness for AcpHarness {
             system_prompt,
             resumption_prompt,
             context,
-            &SessionOrigin::New,
+            true,
         );
-        let resumed_prompt_text = self.initial_prompt_text(
+        let prompt_text_without_system_prompt = self.initial_prompt_text(
             initial_prompt,
             system_prompt,
             resumption_prompt,
             context,
-            &SessionOrigin::Resumed(ReopenMethod::Resume),
+            false,
         );
         let attachments = AttachmentResolver::new(
             server_api.clone(),
@@ -444,7 +458,8 @@ impl ThirdPartyHarness for AcpHarness {
             user_prompt: prompt.to_owned(),
             opening_base: prompt_attribution.cloned(),
             prompt_text,
-            resumed_prompt_text,
+            prompt_text_without_system_prompt,
+            session_system_prompt: self.session_system_prompt(system_prompt),
             initial_attachments: self.initial_attachments.clone(),
             harness_working_dir: harness_working_dir.to_path_buf(),
             model_config: third_party_harness_model_config.cloned(),
@@ -553,9 +568,11 @@ pub(crate) struct AcpHarnessRunner {
     opening_base: Option<BaseUserQuery>,
     /// The full text sent to the agent, including server-composed context.
     prompt_text: String,
-    /// `prompt_text` for a run that reopened its agent session, without what the session's
-    /// transcript already holds.
-    resumed_prompt_text: String,
+    /// `prompt_text` for a session that has the system prompt from elsewhere.
+    prompt_text_without_system_prompt: String,
+    /// The system prompt to send on the request that opens the session, to an agent that takes
+    /// one there.
+    session_system_prompt: Option<String>,
     /// Task attachments downloaded before the run started. They are shaped for the agent only
     /// once the handshake has revealed what it accepts inline.
     initial_attachments: Vec<DownloadedAttachment>,
@@ -988,16 +1005,23 @@ impl HarnessRunner for AcpHarnessRunner {
             let steering_supported = initialize.supports_steering();
             log::info!(
                 "ACP agent initialized: protocol v{} agent={agent_description} auth_methods={} \
-                 load_session={} resume_session={} prompt_capabilities={:?} \
-                 steering={steering_supported} other_capabilities={extra_capabilities:?}",
+                 load_session={} resume_session={} session_system_prompt={} \
+                 prompt_capabilities={:?} steering={steering_supported} \
+                 other_capabilities={extra_capabilities:?}",
                 initialize.protocol_version,
                 initialize.auth_methods.len(),
                 capabilities.load_session,
                 capabilities.session_capabilities.supports_resume(),
+                capabilities.session_capabilities.supports_system_prompt(),
                 capabilities.prompt_capabilities,
             );
             self.attachments
                 .set_prompt_capabilities(capabilities.prompt_capabilities);
+            let session_meta = session_meta_for_system_prompt(
+                self.session_system_prompt.as_deref(),
+                &capabilities.session_capabilities,
+            );
+            let system_prompt_sent_with_session = session_meta.is_some();
             clock.restart(HarnessSetupStage::SessionOpen, "opening its session");
             let (mut session, origin) = setup_events
                 .record_result_with_outcome(
@@ -1009,6 +1033,7 @@ impl HarnessRunner for AcpHarnessRunner {
                             plan,
                             self.harness_working_dir.display().to_string(),
                             self.mcp_servers.clone(),
+                            session_meta,
                             &clock,
                         )
                         .await
@@ -1042,6 +1067,7 @@ impl HarnessRunner for AcpHarnessRunner {
                 suppressed_startup_message,
                 origin,
                 steering_supported,
+                system_prompt_sent_with_session,
             ))
         }
         .fuse();
@@ -1055,8 +1081,13 @@ impl HarnessRunner for AcpHarnessRunner {
             result = handshake => result,
             _ = deadline => Err(HandshakeError::TimedOut(clock.phase())),
         };
-        let (session_id, suppressed_startup_message, origin, steering_supported) = match session_id
-        {
+        let (
+            session_id,
+            suppressed_startup_message,
+            origin,
+            steering_supported,
+            system_prompt_sent_with_session,
+        ) = match session_id {
             Ok(session) => session,
             Err(error) => {
                 connection.close().await;
@@ -1129,11 +1160,11 @@ impl HarnessRunner for AcpHarnessRunner {
                 .opening_base
                 .as_ref()
                 .is_some_and(BaseUserQuery::is_agent_message_wake);
-        let prompt_text = match &origin {
-            SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load) => {
-                self.resumed_prompt_text.clone()
-            }
-            SessionOrigin::New | SessionOrigin::ResumeMissed(_) => self.prompt_text.clone(),
+        let prompt_text = if system_prompt_belongs_in_turn(&origin, system_prompt_sent_with_session)
+        {
+            self.prompt_text.clone()
+        } else {
+            self.prompt_text_without_system_prompt.clone()
         };
         let (follow_up_rx, initial_inbox_ready) = match (&self.inbox_server, self.task_id) {
             (Some(server), Some(task_id)) => {
@@ -1726,6 +1757,28 @@ async fn write_text_file(context: &AgentRequestContext, params: Value) -> Result
         Ok(Value::Null)
     })
     .await
+}
+
+/// The extension data that carries `system_prompt` on the request that opens a session, which
+/// only an agent that announced it takes a system prompt there is sent.
+fn session_meta_for_system_prompt(
+    system_prompt: Option<&str>,
+    capabilities: &SessionCapabilities,
+) -> Option<SessionRequestMeta> {
+    system_prompt
+        .filter(|_| capabilities.supports_system_prompt())
+        .map(|system_prompt| SessionRequestMeta::claude_system_prompt(system_prompt.to_owned()))
+}
+
+/// Whether the opening turn of a session opened as `origin` carries the system prompt. It does
+/// not when the request that opened the session did. Nor does it in a reopened session, whose
+/// transcript holds the system prompt from its first turn: sending it in another turn would
+/// add it to that transcript again.
+fn system_prompt_belongs_in_turn(origin: &SessionOrigin, sent_with_session: bool) -> bool {
+    match origin {
+        SessionOrigin::Resumed(ReopenMethod::Resume | ReopenMethod::Load) => false,
+        SessionOrigin::New | SessionOrigin::ResumeMissed(_) => !sent_with_session,
+    }
 }
 
 /// The MCP servers `harness` is handed when its session opens. A harness that withholds its
