@@ -15,6 +15,7 @@ use warp_cli::agent::Harness;
 use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 use warpui::{ModelHandle, ModelSpawner};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -67,6 +68,7 @@ impl ThirdPartyHarness for GeminiHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        _: ShellType,
         _resume: Option<ResumePayload>,
         _resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],

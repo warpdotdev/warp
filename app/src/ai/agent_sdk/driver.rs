@@ -44,6 +44,7 @@ use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, ModelSpawner, SingletonEntity,
+    ViewUpdateError,
 };
 
 use crate::ai::agent::conversation::ConversationStatus;
@@ -134,6 +135,8 @@ mod restored_children;
 mod setup_vars;
 mod skill_references;
 mod snapshot;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod standby_renewal;
 pub(crate) mod terminal;
 mod termination;
 
@@ -1217,6 +1220,8 @@ pub struct AgentDriver {
     /// The replaceable credentials of the managed MCP servers started for the run, until the
     /// run takes them to keep them valid.
     managed_mcp_refresh: Option<managed_mcp_refresh::ManagedMcpRefresh>,
+    #[cfg(not(target_family = "wasm"))]
+    standby_renewal: Option<standby_renewal::Registration>,
 }
 
 #[derive(Clone)]
@@ -1597,6 +1602,18 @@ impl AgentDriver {
         options: AgentDriverOptions,
         ctx: &mut AppContext,
     ) -> Result<ModelHandle<Self>, AgentDriverError> {
+        Self::create_with_terminal_factory(options, ctx, terminal::TerminalDriver::create)
+    }
+
+    fn create_with_terminal_factory(
+        options: AgentDriverOptions,
+        ctx: &mut AppContext,
+        create_terminal: impl FnOnce(
+            terminal::TerminalDriverOptions<'_>,
+            &mut AppContext,
+        )
+            -> Result<ModelHandle<terminal::TerminalDriver>, AgentDriverError>,
+    ) -> Result<ModelHandle<Self>, AgentDriverError> {
         // If we're not logged in, the root view will go to an auth screen, and all subsequent steps will fail.
         // This should be impossible, since we enforce login before reaching this point.
         if !AuthStateProvider::as_ref(ctx).get().is_logged_in() {
@@ -1622,7 +1639,7 @@ impl AgentDriver {
             )
         );
 
-        let terminal_driver = terminal::TerminalDriver::create(
+        let terminal_driver = create_terminal(
             terminal::TerminalDriverOptions {
                 working_dir: working_dir.clone(),
                 env_vars: HashMap::clone(&config.resolved_env_vars),
@@ -1731,6 +1748,8 @@ impl AgentDriver {
             harness_transport_fallback: None,
             sandbox_deadline: sandbox_deadline(),
             managed_mcp_refresh: None,
+            #[cfg(not(target_family = "wasm"))]
+            standby_renewal: None,
         }
     }
 
@@ -1914,11 +1933,14 @@ impl AgentDriver {
             });
         }
         let terminal = self.terminal_driver.as_ref(ctx).terminal_view().clone();
-        terminal.update(ctx, |terminal, ctx| {
+        match terminal.try_update(ctx, |terminal, ctx| {
             terminal.ai_controller().update(ctx, |controller, ctx| {
                 controller.unbind_native_prompt_conversation(ctx);
             });
-        });
+        }) {
+            Ok(()) | Err(ViewUpdateError::WindowClosed) => {}
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+        }
         let Some(conversation_id) = self.run_conversation_id else {
             return;
         };
@@ -3651,8 +3673,15 @@ impl AgentDriver {
             .spawn(|me, _| Arc::clone(&me.resolved_env_vars))
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
-        let resume = foreground
-            .spawn(|me, _| me.resume_payload.take())
+        let (resume, shell_type) = foreground
+            .spawn(|me, ctx| {
+                let shell_type = me
+                    .terminal_driver
+                    .as_ref(ctx)
+                    .active_session_shell_type(ctx)
+                    .unwrap_or(ShellType::Bash);
+                (me.resume_payload.take(), shell_type)
+            })
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
 
@@ -3668,6 +3697,7 @@ impl AgentDriver {
                 task_id,
                 server_api.clone(),
                 terminal_driver,
+                shell_type,
                 resume,
                 &resolved_env_vars,
                 &skill_dirs,
@@ -5138,6 +5168,22 @@ impl AgentDriver {
             if provider_result.is_err() {
                 result = provider_result;
                 break;
+            }
+        }
+
+        #[cfg(not(target_family = "wasm"))]
+        if result.is_ok() {
+            let registration = spawner.spawn(|me, _| me.standby_renewal.clone()).await?;
+            if let Some(registration) = registration {
+                for provider in &providers {
+                    if let Some(renewal) =
+                        provider.standby_renewal(terminal_spawner.clone(), registration.clone())
+                    {
+                        registration
+                            .register(renewal)
+                            .map_err(AgentDriverError::ConfigBuildFailed)?;
+                    }
+                }
             }
         }
 

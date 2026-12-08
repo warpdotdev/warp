@@ -20,6 +20,7 @@ use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use super::super::terminal::{CommandHandle, TerminalDriver};
@@ -135,6 +136,7 @@ impl ThirdPartyHarness for CodexHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        _: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],

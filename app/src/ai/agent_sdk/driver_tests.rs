@@ -1758,6 +1758,27 @@ fn docker_registry_secret_never_injected_as_env_var() {
     }
 }
 
+#[test]
+fn unregister_streamer_consumer_tolerates_closed_terminal_window() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let window_id = terminal_view.read(&app, |_, ctx| terminal_view.window_id(ctx));
+        let temp = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal_view, ctx);
+            AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx)
+        });
+
+        app.update(|ctx| ctx.simulate_window_closed(window_id));
+
+        driver.update(&mut app, |driver, ctx| {
+            driver.unregister_streamer_consumer(ctx);
+        });
+    });
+}
+
 // ── Skill-loading integration test ───────────────────────────────────────────
 
 /// Verifies that `load_environment_skills` loads every skill from an env repo
@@ -4155,13 +4176,21 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
         .expect(1)
         .create();
     App::test((), |mut app| async move {
-        initialize_workspace_test_app(&mut app);
+        initialize_app_for_terminal_view(&mut app);
         let root = TempDir::new().unwrap();
         let mut options = crate::ai::agent_sdk::tests::agent_driver_options();
         options.working_dir = root.path().to_path_buf();
         options.selected_harness = Harness::Codex;
         options.harness_transport = HarnessTransport::Acp;
-        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
+        let terminal = add_window_with_terminal(&mut app, None);
+        let driver = app.update(|ctx| {
+            AgentDriver::create_with_terminal_factory(options, ctx, |_, ctx| {
+                Ok(super::terminal::TerminalDriver::create_from_existing_view(
+                    terminal, ctx,
+                ))
+            })
+            .unwrap()
+        });
         let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
         let HarnessKind::ThirdParty(harness) =
             harness_kind(Harness::Codex, HarnessTransport::Acp).unwrap()
@@ -4260,7 +4289,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                     let _capability = warp_features::FeatureFlag::FactoryDeferredRepositories
                         .override_enabled(!use_factory_repositories);
                     let should_activate = use_factory_repositories;
-                    initialize_workspace_test_app(&mut app);
+                    initialize_app_for_terminal_view(&mut app);
                     let root = TempDir::new().unwrap();
                     let skill_parent = root.path().join(skill_parent);
                     fs::write(&skill_parent, "existing file").unwrap();
@@ -4282,7 +4311,22 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                             ManagedSecretValue::raw_value("1"),
                         );
                     }
-                    let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
+                    // File publication does not require a host shell process.
+                    let terminal = add_window_with_terminal(&mut app, None);
+                    let driver = app.update(|ctx| {
+                        AgentDriver::create_with_terminal_factory(options, ctx, |options, ctx| {
+                            assert!(!options.should_share);
+                            assert!(options.task_id.is_none());
+                            let driver = super::terminal::TerminalDriver::create_from_existing_view(
+                                terminal, ctx,
+                            );
+                            driver.update(ctx, |driver, _| {
+                                driver.launch_env_vars_for_test = Some(options.env_vars);
+                            });
+                            Ok(driver)
+                        })
+                        .unwrap()
+                    });
                     let foreground = driver.update(&mut app, |driver, ctx| {
                         let Some(super::WorkspaceState::Pending(workspace)) =
                             driver.workspace.take()

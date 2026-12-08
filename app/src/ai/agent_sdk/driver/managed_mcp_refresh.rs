@@ -16,7 +16,6 @@ use futures::future::{self, BoxFuture};
 use futures::{FutureExt as _, StreamExt as _};
 use mcp::refreshable_headers::{RefreshableHeaders, RejectionHandler};
 use uuid::Uuid;
-use warp_features::FeatureFlag;
 use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
@@ -59,6 +58,7 @@ const MINT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) struct ManagedMcpCredential {
     pub(crate) header_value: String,
     pub(crate) expires_at: DateTime<Utc>,
+    proxy_url: Option<String>,
 }
 
 impl fmt::Debug for ManagedMcpCredential {
@@ -87,9 +87,6 @@ pub(super) fn leases_for_installations(
     installations: &[TemplatableMCPServerInstallation],
     warp_id: &str,
 ) -> Vec<ManagedMcpLease> {
-    if !FeatureFlag::ManagedMcpCredentialRefresh.is_enabled() {
-        return Vec::new();
-    }
     let Some((header_name, credential)) = credential_from_client_config(config) else {
         return Vec::new();
     };
@@ -126,6 +123,7 @@ fn credential_from_client_config(
         ManagedMcpCredential {
             header_value: config.authorization_header_value.clone()?,
             expires_at: config.expires_at?.utc(),
+            proxy_url: config.proxy_url.clone(),
         },
     ))
 }
@@ -195,6 +193,11 @@ pub(crate) async fn mint_credential(
     if !header_name.eq_ignore_ascii_case(&lease.header_name) {
         return Err(MintError::Rejected(anyhow!(
             "the server now sends the credential in a different header"
+        )));
+    }
+    if credential.proxy_url != lease.credential.proxy_url {
+        return Err(MintError::Rejected(anyhow!(
+            "the server returned a different managed MCP endpoint"
         )));
     }
     Ok(credential)
@@ -310,6 +313,63 @@ impl ManagedMcpRefresh {
             .iter()
             .map(|(lease, headers)| (lease.installation_id, headers.clone()))
             .collect()
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) async fn run_standby(
+        self,
+        client: Arc<dyn ManagedMcpClient>,
+        registration: super::standby_renewal::Registration,
+        clock: super::standby_renewal::Clock,
+    ) -> anyhow::Result<()> {
+        let mut renewals = futures::stream::FuturesUnordered::new();
+        for (lease, headers) in self.leases {
+            let client = client.clone();
+            let registration = registration.clone();
+            let clock = clock.clone();
+            renewals.push(async move {
+                let initial_expiry = lease.credential.expires_at;
+                let header_name = lease.header_name.clone();
+                super::standby_renewal::renew(
+                    super::standby_renewal::CredentialFamily::ManagedMcp,
+                    initial_expiry,
+                    &registration,
+                    &clock,
+                    move || {
+                        let client = client.clone();
+                        let lease = lease.clone();
+                        async move {
+                            mint_credential(client.as_ref(), &lease)
+                                .await
+                                .map_err(|error| match error {
+                                    MintError::Transient(error) => error,
+                                    MintError::Unauthenticated(_) | MintError::Rejected(_) => {
+                                        anyhow!(
+                                            "Managed MCP standby credential renewal was rejected"
+                                        )
+                                    }
+                                })
+                        }
+                        .boxed()
+                    },
+                    |credential| Ok(credential.expires_at),
+                    move |credential| {
+                        headers
+                            .replace(HashMap::from([(
+                                header_name.clone(),
+                                credential.header_value,
+                            )]))
+                            .map_err(Into::into)
+                    },
+                    super::git_credentials::restricted::is_transient_request_error,
+                )
+                .await
+            });
+        }
+        while let Some(result) = renewals.next().await {
+            result?;
+        }
+        future::pending().await
     }
 
     /// Keeps the credentials valid for as long as the returned future is polled; it never
