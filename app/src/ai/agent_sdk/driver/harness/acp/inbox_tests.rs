@@ -153,8 +153,8 @@ async fn negotiate_session_capabilities(
     session_agent_messages: bool,
     session_lifecycle_events: bool,
 ) {
-    let _msg_flag = crate::features::FeatureFlag::SessionAgentMessages.override_enabled(true);
-    let _lc_flag = crate::features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    let _msg_flag = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
+    let _lc_flag = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     let response = serde_json::json!({
         "data": {
             "task": {

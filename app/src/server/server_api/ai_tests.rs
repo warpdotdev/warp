@@ -307,7 +307,7 @@ fn execution_bootstrap_uses_the_server_selected_message_owner() {
 
 #[test]
 fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
-    let _feature = crate::features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
         response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
