@@ -450,13 +450,15 @@ async fn answer_next(agent: &mut FakeAgent, result: Option<Value>) -> Value {
     request
 }
 
-fn system_prompt() -> Option<SystemPrompt> {
-    Some(SystemPrompt::append("system".to_owned()))
+fn system_prompt_meta() -> Option<SessionRequestMeta> {
+    Some(SessionRequestMeta::claude_system_prompt(
+        "system".to_owned(),
+    ))
 }
 
-/// [`system_prompt`] as a session request carries it.
-fn sent_system_prompt() -> Value {
-    json!({"mode": "append", "content": [{"type": "text", "text": "system"}]})
+/// [`system_prompt_meta`] as a session request carries it.
+fn sent_system_prompt_meta() -> Value {
+    json!({"systemPrompt": {"append": "system", "snapshot": false}})
 }
 
 #[test]
@@ -473,7 +475,7 @@ fn a_reopened_session_is_sent_the_system_prompt() {
                 reopen(method),
                 "/workspace".to_owned(),
                 Vec::new(),
-                system_prompt(),
+                system_prompt_meta(),
                 &clock,
             );
             let agent = async {
@@ -485,7 +487,7 @@ fn a_reopened_session_is_sent_the_system_prompt() {
                         "sessionId": "prior-session",
                         "cwd": "/workspace",
                         "mcpServers": [],
-                        "systemPrompt": sent_system_prompt(),
+                        "_meta": sent_system_prompt_meta(),
                     })
                 );
             };
@@ -506,7 +508,7 @@ fn a_new_session_is_sent_the_system_prompt() {
             SessionPlan::New,
             "/workspace".to_owned(),
             Vec::new(),
-            system_prompt(),
+            system_prompt_meta(),
             &clock,
         );
         let agent = async {
@@ -517,7 +519,7 @@ fn a_new_session_is_sent_the_system_prompt() {
                 json!({
                     "cwd": "/workspace",
                     "mcpServers": [],
-                    "systemPrompt": sent_system_prompt(),
+                    "_meta": sent_system_prompt_meta(),
                 })
             );
         };
@@ -540,13 +542,13 @@ fn the_new_session_opened_after_a_refused_reopening_is_sent_the_system_prompt() 
                 reopen(method),
                 "/workspace".to_owned(),
                 Vec::new(),
-                system_prompt(),
+                system_prompt_meta(),
                 &clock,
             );
             let agent = async {
                 let refused = answer_next(&mut agent, None).await;
                 assert_eq!(refused["method"], name);
-                assert_eq!(refused["params"]["systemPrompt"], sent_system_prompt());
+                assert_eq!(refused["params"]["_meta"], sent_system_prompt_meta());
                 let new = answer_next(&mut agent, Some(json!({"sessionId": "fresh"}))).await;
                 assert_eq!(new["method"], "session/new");
                 assert_eq!(
@@ -554,7 +556,7 @@ fn the_new_session_opened_after_a_refused_reopening_is_sent_the_system_prompt() 
                     json!({
                         "cwd": "/workspace",
                         "mcpServers": [],
-                        "systemPrompt": sent_system_prompt(),
+                        "_meta": sent_system_prompt_meta(),
                     })
                 );
             };

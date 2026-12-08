@@ -75,7 +75,7 @@ use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
     InitializeResponse, McpServer, PROTOCOL_VERSION, PermissionOptionKind, PermissionOutcome,
     ReadTextFileParams, ReadTextFileResponse, RequestPermissionParams, RequestPermissionResponse,
-    SessionCapabilities, SystemPrompt, WriteTextFileParams,
+    SessionCapabilities, SessionRequestMeta, WriteTextFileParams,
 };
 use self::resume::{
     PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
@@ -1015,11 +1015,11 @@ impl HarnessRunner for AcpHarnessRunner {
             );
             self.attachments
                 .set_prompt_capabilities(capabilities.prompt_capabilities);
-            let system_prompt = system_prompt_for_session(
+            let session_meta = session_meta_for_system_prompt(
                 self.session_system_prompt.as_deref(),
                 &capabilities.session_capabilities,
             );
-            let system_prompt_sent_with_session = system_prompt.is_some();
+            let system_prompt_sent_with_session = session_meta.is_some();
             clock.restart(HarnessSetupStage::SessionOpen, "opening its session");
             let (mut session, origin) = setup_events
                 .record_result_with_outcome(
@@ -1031,7 +1031,7 @@ impl HarnessRunner for AcpHarnessRunner {
                             plan,
                             self.harness_working_dir.display().to_string(),
                             self.mcp_servers.clone(),
-                            system_prompt,
+                            session_meta,
                             &clock,
                         )
                         .await
@@ -1757,15 +1757,15 @@ async fn write_text_file(context: &AgentRequestContext, params: Value) -> Result
     .await
 }
 
-/// `system_prompt` as the request that opens a session carries it, which only an agent that
-/// announced it takes a system prompt there is sent.
-fn system_prompt_for_session(
+/// The extension data that carries `system_prompt` on the request that opens a session, which
+/// only an agent that announced it takes a system prompt there is sent.
+fn session_meta_for_system_prompt(
     system_prompt: Option<&str>,
     capabilities: &SessionCapabilities,
-) -> Option<SystemPrompt> {
+) -> Option<SessionRequestMeta> {
     system_prompt
         .filter(|_| capabilities.supports_system_prompt())
-        .map(|system_prompt| SystemPrompt::append(system_prompt.to_owned()))
+        .map(|system_prompt| SessionRequestMeta::claude_system_prompt(system_prompt.to_owned()))
 }
 
 /// Whether the opening turn of a session opened as `origin` carries the system prompt. It does

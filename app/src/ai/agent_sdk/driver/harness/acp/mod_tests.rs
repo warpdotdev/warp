@@ -377,11 +377,13 @@ fn claude_sessions_carry_the_system_prompt_for_agents_that_take_one() {
         json!({"systemPrompt": {"mode": {"override": {}}}}),
         json!({"systemPrompt": {}}),
     ] {
-        let sent =
-            system_prompt_for_session(system_prompt.as_deref(), &announced(session_capabilities));
+        let sent = session_meta_for_system_prompt(
+            system_prompt.as_deref(),
+            &announced(session_capabilities),
+        );
         assert_eq!(
             serde_json::to_value(sent).unwrap(),
-            json!({"mode": "append", "content": [{"type": "text", "text": "system"}]})
+            json!({"systemPrompt": {"append": "system", "snapshot": false}})
         );
     }
 }
@@ -392,8 +394,10 @@ fn agents_that_announce_no_system_prompt_are_not_sent_one_with_the_session() {
     let system_prompt = harness.session_system_prompt(Some("system"));
 
     for session_capabilities in [json!({}), json!({"resume": {}})] {
-        let sent =
-            system_prompt_for_session(system_prompt.as_deref(), &announced(session_capabilities));
+        let sent = session_meta_for_system_prompt(
+            system_prompt.as_deref(),
+            &announced(session_capabilities),
+        );
         assert!(sent.is_none());
     }
 }
