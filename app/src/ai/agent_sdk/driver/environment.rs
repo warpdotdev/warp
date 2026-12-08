@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,6 +15,8 @@ use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
+use tempfile::TempPath;
+use uuid::Uuid;
 use warp_cli::agent::{
     RepositoryForge, RepositoryHeadRef, RepositoryIdentity, RepositoryPreparationOverride,
 };
@@ -98,6 +101,8 @@ pub enum PrepareEnvironmentError {
     InvalidRepositoryPreparationOverrides { reason: String },
     #[error("Failed to remove origins from environment repositories")]
     RemoveRepositoryOrigins,
+    #[error("Could not prepare the multiline PowerShell setup command")]
+    PrepareSetupCommand,
     #[error(
         "Failed to run setup command: {command}{}",
         setup_command_output_suffix(.output.as_deref())
@@ -151,6 +156,29 @@ fn setup_command_failure(command: String, output: Option<String>) -> PrepareEnvi
         })
         .filter(|output| !output.is_empty());
     PrepareEnvironmentError::SetupCommand { command, output }
+}
+
+fn prepare_setup_command(
+    command: String,
+    powershell_setup_entry_dir: Option<Result<PathBuf, ()>>,
+) -> Result<(String, Option<TempPath>), PrepareEnvironmentError> {
+    let Some(dir) = powershell_setup_entry_dir.filter(|_| command.contains(['\r', '\n'])) else {
+        return Ok((command, None));
+    };
+    let dir = dir.map_err(|()| PrepareEnvironmentError::PrepareSetupCommand)?;
+
+    let token = Uuid::new_v4().simple().to_string();
+    let mut file = tempfile::Builder::new()
+        .prefix(&token)
+        .rand_bytes(0)
+        .tempfile_in(dir)
+        .map_err(|_| PrepareEnvironmentError::PrepareSetupCommand)?;
+    file.write_all(command.as_bytes())
+        .map_err(|_| PrepareEnvironmentError::PrepareSetupCommand)?;
+    Ok((
+        format!("Warp-Read-SetupEntry {token}"),
+        Some(file.into_temp_path()),
+    ))
 }
 
 async fn await_setup_phase<T>(
@@ -782,19 +810,41 @@ async fn prepare_environment_impl(
                 for (index, command) in setup_commands.into_iter().enumerate() {
                     let command_index = index + 1;
                     let command_for_error = command.clone();
+                    let powershell_setup_entry_dir =
+                        if cfg!(windows) && !is_sandbox && command.contains(['\r', '\n']) {
+                            spawner
+                                .spawn(|driver, ctx| {
+                                    driver
+                                        .powershell_setup_entry_dir(ctx)
+                                        .map(|dir| dir.map(Path::to_owned))
+                                })
+                                .await
+                                .map_err(|_| PrepareEnvironmentError::InvalidRuntimeState)?
+                        } else {
+                            None
+                        };
+                    let (submission, script) =
+                        prepare_setup_command(command, powershell_setup_entry_dir)?;
+                    let command_for_log = if script.is_some() {
+                        "<multiline PowerShell script>"
+                    } else {
+                        &command_for_error
+                    };
                     safe_info!(
                         safe: ("Running setup command"),
-                        full: ("Running setup command: {command}")
+                        full: ("Running setup command: {command_for_log}")
                     );
 
                     let command_result = await_setup_phase(
                         command_index,
                         &command_for_error,
                         SetupCommandPhase::Execute,
-                        execute_command(command, spawner),
+                        execute_command(submission, spawner),
                         Timer::after(SETUP_COMMAND_TIMEOUT),
                     )
-                    .await?;
+                    .await;
+                    drop(script);
+                    let command_result = command_result?;
                     if command_result.exit_code != 0.into() {
                         let output =
                             fetch_block_output_plaintext(&command_result.block_id, spawner).await;
@@ -823,7 +873,7 @@ async fn prepare_environment_impl(
 
                     safe_info!(
                         safe: ("Successfully completed setup command"),
-                        full: ("Successfully completed setup command: {command_for_error}")
+                        full: ("Successfully completed setup command: {command_for_log}")
                     );
                 }
 

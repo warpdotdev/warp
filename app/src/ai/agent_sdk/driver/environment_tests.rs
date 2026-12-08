@@ -29,6 +29,49 @@ use super::{
 };
 use crate::ai::agent_sdk::driver::AgentDriverError;
 
+#[test]
+fn multiline_windows_powershell_setup_uses_a_single_line_submission() {
+    let source = "$text = @'\r\nfirst\ncafé\r\n'@\nWrite-Output $text";
+    let dir = tempfile::tempdir().unwrap();
+
+    let (submission, file) =
+        super::prepare_setup_command(source.to_owned(), Some(Ok(dir.path().to_path_buf())))
+            .unwrap();
+
+    assert!(
+        !submission.contains(['\r', '\n']),
+        "setup must be submitted to PowerShell in one line"
+    );
+    let file = file.expect("multiline setup source should be in a temporary file");
+    let token = submission.strip_prefix("Warp-Read-SetupEntry ").unwrap();
+    assert_eq!(token.len(), 32);
+    assert_eq!(file.to_path_buf(), dir.path().join(token));
+    assert_eq!(fs::read(&file).unwrap(), source.as_bytes());
+    let path = file.to_path_buf();
+    drop(file);
+    assert!(!path.exists());
+}
+
+#[test]
+fn setup_submission_remains_inline_without_an_eligible_multiline_entry() {
+    let source = "Write-Output 'first'\nWrite-Output 'second'";
+
+    let (without_local_windows_shell, file) =
+        super::prepare_setup_command(source.to_owned(), None).unwrap();
+    assert_eq!(without_local_windows_shell, source);
+    assert!(file.is_none());
+
+    let dir = tempfile::tempdir().unwrap();
+    let script_invocation = "pwsh -File setup.ps1";
+    let (inline, file) = super::prepare_setup_command(
+        script_invocation.to_owned(),
+        Some(Ok(dir.path().to_path_buf())),
+    )
+    .unwrap();
+    assert_eq!(inline, script_invocation);
+    assert!(file.is_none());
+}
+
 fn checkout_outcome(
     index: usize,
     failure: Option<CheckoutFailureKind>,
