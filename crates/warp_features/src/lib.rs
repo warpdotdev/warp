@@ -1111,7 +1111,6 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::StoredScreenshots,
     FeatureFlag::GitMirrorCache,
     FeatureFlag::AgentPromptSteering,
-    FeatureFlag::CwdScopedCloudSkills,
     FeatureFlag::SessionAgentMessages,
     FeatureFlag::SessionLifecycleEvents,
 ];

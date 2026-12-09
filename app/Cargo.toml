@@ -502,6 +502,7 @@ crash_reporting = [
 ]
 creating_shared_sessions = []
 cross_repo_context = []
+cwd_scoped_cloud_skills = []
 codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 managed_mcp_credential_refresh = []
@@ -617,6 +618,7 @@ default = [
     "global_search",
     "cloud_conversations",
     "list_skills",
+    "cwd_scoped_cloud_skills",
     "ask_user_question",
     "bundled_skills",
     "ambient_agents_rtc",

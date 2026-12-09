@@ -413,6 +413,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::AsyncFind,
         #[cfg(feature = "list_skills")]
         FeatureFlag::ListSkills,
+        #[cfg(feature = "cwd_scoped_cloud_skills")]
+        FeatureFlag::CwdScopedCloudSkills,
         #[cfg(feature = "ask_user_question")]
         FeatureFlag::AskUserQuestion,
         #[cfg(feature = "lsp_as_a_tool")]
