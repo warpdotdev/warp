@@ -130,6 +130,8 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
+#[cfg(target_os = "linux")]
+pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
 fn maybe_warn_team_api_key(ctx: &AppContext) {

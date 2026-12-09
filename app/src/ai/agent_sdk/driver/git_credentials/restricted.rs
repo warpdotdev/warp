@@ -1142,6 +1142,86 @@ fn valid_config_count(value: Option<&OsStr>) -> bool {
     value.is_none_or(|value| value.is_empty() || value == "0")
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn existing_publish_token() -> Result<String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+
+    ensure!(
+        std::env::var("WARP_GITHUB_CREDENTIAL_MODE").as_deref() == Ok("restricted_installation"),
+        "Verified publication requires a restricted hosted GitHub run"
+    );
+    let home = home_dir()?;
+    ensure!(
+        !GIT_OVERRIDE_ENV
+            .iter()
+            .chain(&[
+                "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+            ])
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            && valid_config_count(std::env::var_os("GIT_CONFIG_COUNT").as_deref())
+            && std::env::var_os("GIT_CONFIG_GLOBAL")
+                .is_none_or(|path| path == home.join(".gitconfig").as_os_str()),
+        "Verified publication does not allow Git environment overrides"
+    );
+    let store_root = home.join(".warp/github-git");
+    let gh_dir =
+        PathBuf::from(std::env::var_os("GH_CONFIG_DIR").context("No managed GitHub store")?);
+    let components = gh_dir.strip_prefix(&store_root)?.components();
+    let [
+        std::path::Component::Normal(owner),
+        std::path::Component::Normal(gh),
+    ] = components.collect::<Vec<_>>()[..]
+    else {
+        bail!("Invalid managed GitHub store");
+    };
+    validate_owner_component(
+        owner
+            .to_str()
+            .context("Invalid managed GitHub store owner")?,
+    )?;
+    ensure!(gh == "gh", "Invalid managed GitHub store");
+    let uid = nix::unistd::Uid::effective().as_raw();
+    let dir = store_root.join(owner);
+    for path in [home.join(".warp"), store_root, dir.clone()] {
+        let metadata = fs::symlink_metadata(path)?;
+        ensure!(
+            metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o022 == 0,
+            "Unsafe managed GitHub credential directory"
+        );
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(dir.join("credentials"))?;
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
+        "Unsafe managed GitHub credential file"
+    );
+    let mut contents = String::new();
+    file.take(16_385)
+        .read_to_string(&mut contents)
+        .map_err(|_| anyhow::anyhow!("Could not read managed GitHub credential file"))?;
+    ensure!(
+        contents.len() <= 16_384,
+        "Invalid managed GitHub credential"
+    );
+    let token = contents
+        .strip_prefix("https://x-access-token:")
+        .and_then(|value| value.strip_suffix("@github.com\n"))
+        .filter(|value| {
+            value.starts_with("ghs_")
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        })
+        .context("No GitHub App installation credential in the managed store")?;
+    Ok(token.to_owned())
+}
+
 pub(crate) fn validate_restricted_child_environment(
     env: &HashMap<OsString, OsString>,
 ) -> Result<()> {
