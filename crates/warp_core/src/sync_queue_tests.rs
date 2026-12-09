@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Wake, Waker};
 
 use futures::StreamExt;
 use futures::channel::oneshot;
@@ -17,12 +19,73 @@ impl IsTransientError for TestError {
     }
 }
 
+struct CancellationWake {
+    queue: SyncQueue<TestTask>,
+    woke: AtomicBool,
+}
+
+impl Wake for CancellationWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        assert!(
+            !self.queue.has_queued_task(|_| true),
+            "pending tasks must be removed before cancellation wakes the processor"
+        );
+        self.woke.store(true, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn cancel_all_removes_pending_tasks_before_waking_processor() {
+    let (sender, receiver) = mpsc::channel(DEFAULT_BUFFER_SIZE);
+    let queue = SyncQueue {
+        sender: Arc::new(sender),
+        state: Arc::new(Mutex::new(SyncQueueState {
+            task_map: HashMap::new(),
+            active_task_handle: None,
+        })),
+        mode: SyncQueueMode::PerTask,
+    };
+    let (blocker, _gate_tx) = gated_task(1);
+    let running_rx =
+        futures::executor::block_on(queue.enqueue_with_result(blocker, None, "running-task"));
+    let queued_rx = futures::executor::block_on(queue.enqueue_with_result(
+        ungated_task(2),
+        None,
+        "queued-task",
+    ));
+    let wake = Arc::new(CancellationWake {
+        queue: queue.clone(),
+        woke: AtomicBool::new(false),
+    });
+    let waker = Waker::from(wake.clone());
+    let mut ctx = Context::from_waker(&waker);
+    let mut processor = Box::pin(SyncQueue::process_queue(
+        receiver,
+        None,
+        queue.state.clone(),
+        None,
+    ));
+    assert!(processor.as_mut().poll(&mut ctx).is_pending());
+
+    queue.cancel_all();
+
+    assert!(wake.woke.load(Ordering::SeqCst));
+    assert!(processor.as_mut().poll(&mut ctx).is_pending());
+    assert!(futures::executor::block_on(running_rx).is_err());
+    assert!(futures::executor::block_on(queued_rx).is_err());
+}
+
 /// A test task that has an identifier and can optionally block on a signal
 /// before completing.
 struct TestTask {
     id: u32,
     /// If set, the task waits for this signal before returning.
     gate: Option<oneshot::Receiver<()>>,
+    started: Option<oneshot::Sender<()>>,
 }
 
 impl SyncQueueTaskTrait for TestTask {
@@ -33,7 +96,11 @@ impl SyncQueueTaskTrait for TestTask {
     fn run(&mut self) -> Self::Fut {
         let id = self.id;
         let gate = self.gate.take();
+        let started = self.started.take();
         Box::pin(async move {
+            if let Some(started) = started {
+                let _ = started.send(());
+            }
             if let Some(gate) = gate {
                 let _ = gate.await;
             }
@@ -49,12 +116,23 @@ fn create_queue() -> (SyncQueue<TestTask>, Arc<Background>) {
 }
 
 fn ungated_task(id: u32) -> TestTask {
-    TestTask { id, gate: None }
+    TestTask {
+        id,
+        gate: None,
+        started: None,
+    }
 }
 
 fn gated_task(id: u32) -> (TestTask, oneshot::Sender<()>) {
     let (tx, rx) = oneshot::channel();
-    (TestTask { id, gate: Some(rx) }, tx)
+    (
+        TestTask {
+            id,
+            gate: Some(rx),
+            started: None,
+        },
+        tx,
+    )
 }
 
 #[test]
@@ -117,8 +195,9 @@ fn cancel_all_cancels_running_and_queued_tasks() {
     let (queue, _executor) = create_queue();
 
     // Enqueue a task that blocks — this will be the "running" task.
-    // We intentionally drop gate_tx so the task will never complete on its own.
-    let (blocker, _gate_tx) = gated_task(1);
+    let (mut blocker, _gate_tx) = gated_task(1);
+    let (started_tx, started_rx) = oneshot::channel();
+    blocker.started = Some(started_tx);
     let running_rx =
         futures::executor::block_on(queue.enqueue_with_result(blocker, None, "running-task"));
 
@@ -129,8 +208,7 @@ fn cancel_all_cancels_running_and_queued_tasks() {
         "queued-task",
     ));
 
-    // Give the processor time to start executing the first task.
-    std::thread::sleep(Duration::from_millis(50));
+    futures::executor::block_on(started_rx).unwrap();
 
     // Cancel everything.
     queue.cancel_all();
@@ -145,6 +223,13 @@ fn cancel_all_cancels_running_and_queued_tasks() {
         futures::executor::block_on(queued_rx).is_err(),
         "queued task receiver should be cancelled"
     );
+
+    let next_rx = futures::executor::block_on(queue.enqueue_with_result(
+        ungated_task(3),
+        None,
+        "after-cancellation",
+    ));
+    assert_eq!(futures::executor::block_on(next_rx).unwrap().unwrap(), 3);
 }
 
 fn create_streaming_queue() -> (SyncQueue<TestTask>, Arc<Background>) {

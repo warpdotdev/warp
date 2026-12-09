@@ -145,11 +145,15 @@ impl RateLimitConfig {
 /// The global sync queue singleton, generic over the task type.
 pub struct SyncQueue<T: SyncQueueTaskTrait> {
     sender: Arc<MpscSender<TaskId>>,
-    task_map: Arc<Mutex<HashMap<TaskId, QueuedTask<T>>>>,
+    state: Arc<Mutex<SyncQueueState<T>>>,
+    mode: SyncQueueMode<T>,
+}
+
+struct SyncQueueState<T: SyncQueueTaskTrait> {
+    task_map: HashMap<TaskId, QueuedTask<T>>,
     /// Abort handle for the currently executing task. Set by the background
     /// processor before running a task and cleared after it completes.
-    active_task_handle: Arc<Mutex<Option<AbortHandle>>>,
-    mode: SyncQueueMode<T>,
+    active_task_handle: Option<AbortHandle>,
 }
 
 impl<T: SyncQueueTaskTrait> Clone for SyncQueueMode<T> {
@@ -167,8 +171,7 @@ impl<T: SyncQueueTaskTrait> Clone for SyncQueue<T> {
     fn clone(&self) -> Self {
         Self {
             sender: self.sender.clone(),
-            task_map: self.task_map.clone(),
-            active_task_handle: self.active_task_handle.clone(),
+            state: self.state.clone(),
             mode: self.mode.clone(),
         }
     }
@@ -208,22 +211,21 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
     ) -> Self {
         let (sender, receiver) = mpsc::channel(DEFAULT_BUFFER_SIZE);
         let rate_limit_config = max_rpm.map(RateLimitConfig::new);
-        let task_map: Arc<Mutex<HashMap<TaskId, QueuedTask<T>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
-        let active_task_handle: Arc<Mutex<Option<AbortHandle>>> = Arc::new(Mutex::new(None));
+        let state = Arc::new(Mutex::new(SyncQueueState {
+            task_map: HashMap::new(),
+            active_task_handle: None,
+        }));
 
         executor.spawn(Self::process_queue(
             receiver,
             rate_limit_config,
-            task_map.clone(),
-            active_task_handle.clone(),
+            state.clone(),
             broadcast_sender,
         ));
 
         Self {
             sender: Arc::new(sender),
-            task_map,
-            active_task_handle,
+            state,
             mode,
         }
     }
@@ -258,11 +260,16 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
             result_sender: None,
         };
 
-        self.task_map.lock().unwrap().insert(task_id, queued_task);
+        self.state
+            .lock()
+            .unwrap()
+            .task_map
+            .insert(task_id, queued_task);
 
         if let Err(e) = self.sender.as_ref().clone().try_send(task_id) {
             log::warn!("Failed to enqueue task because of receiver error {e}");
-            self.task_map.lock().unwrap().remove(&task_id);
+            let removed_task = self.state.lock().unwrap().task_map.remove(&task_id);
+            drop(removed_task);
         }
     }
 
@@ -290,13 +297,18 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
             result_sender: Some(tx),
         };
 
-        self.task_map.lock().unwrap().insert(task_id, queued_task);
+        self.state
+            .lock()
+            .unwrap()
+            .task_map
+            .insert(task_id, queued_task);
 
         // Ignore send error if no receiver (e.g., queue processor dropped)
         if let Err(e) = self.sender.as_ref().clone().try_send(task_id) {
             log::warn!("Failed to enqueue task because of receiver error {e}");
             // Clean up the task from the map since it will never be processed.
-            self.task_map.lock().unwrap().remove(&task_id);
+            let removed_task = self.state.lock().unwrap().task_map.remove(&task_id);
+            drop(removed_task);
         }
         rx
     }
@@ -304,9 +316,10 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
     /// Check if there is a queued task (not currently executing) that matches
     /// the given comparison function.
     pub fn has_queued_task(&self, comparison: impl Fn(&T) -> bool) -> bool {
-        self.task_map
+        self.state
             .lock()
             .unwrap()
+            .task_map
             .values()
             .any(|queued_task| comparison(&queued_task.task))
     }
@@ -317,14 +330,19 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
     /// causing receivers to resolve to `Err(Canceled)`. The currently executing task
     /// (if any) is aborted via its `AbortHandle`.
     pub fn cancel_all(&self) {
-        // Abort the currently executing task, if any.
-        if let Some(handle) = self.active_task_handle.lock().unwrap().take() {
+        let (pending_tasks, active_handle) = {
+            let mut state = self.state.lock().unwrap();
+            (
+                std::mem::take(&mut state.task_map),
+                state.active_task_handle.take(),
+            )
+        };
+
+        // Aborting and dropping tasks can wake the processor or re-enter the queue.
+        if let Some(handle) = active_handle {
             handle.abort();
         }
-
-        // Drain all pending tasks from the map. Dropping the QueuedTask entries
-        // drops their oneshot senders, signaling cancellation to receivers.
-        self.task_map.lock().unwrap().clear();
+        drop(pending_tasks);
     }
 
     async fn retry_with_backoff<Fut>(
@@ -364,14 +382,19 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
     async fn process_queue(
         mut receiver: MpscReceiver<TaskId>,
         rate_limit_config: Option<RateLimitConfig>,
-        task_map: Arc<Mutex<HashMap<TaskId, QueuedTask<T>>>>,
-        active_task_handle: Arc<Mutex<Option<AbortHandle>>>,
+        state: Arc<Mutex<SyncQueueState<T>>>,
         broadcast_sender: Option<BroadcastSender<BroadcastResult<T>>>,
     ) {
         while let Some(task_id) = receiver.next().await {
-            // Remove the task from the map. If it's missing, it was cancelled.
-            let Some(mut queued_task) = task_map.lock().unwrap().remove(&task_id) else {
-                continue;
+            // Cancellation must see each task as either pending or registered for cancellation.
+            let (mut queued_task, abort_registration) = {
+                let mut state = state.lock().unwrap();
+                let Some(queued_task) = state.task_map.remove(&task_id) else {
+                    continue;
+                };
+                let (abort_handle, abort_registration) = AbortHandle::new_pair();
+                state.active_task_handle = Some(abort_handle);
+                (queued_task, abort_registration)
             };
 
             let retry_options = queued_task.retry_options;
@@ -380,9 +403,6 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
             // Wrap the task in Abortable so cancel_all can abort it.
             // Rate limiting is inside the abortable so cancellation also
             // interrupts a task waiting for a rate-limit token.
-            let (abort_handle, abort_registration) = AbortHandle::new_pair();
-            *active_task_handle.lock().unwrap() = Some(abort_handle);
-
             let abortable_result = Abortable::new(
                 async {
                     if let Some(ref rate_limiter) = rate_limit_config {
@@ -396,7 +416,7 @@ impl<T: SyncQueueTaskTrait> SyncQueue<T> {
             .await;
 
             // Clear the active handle now that the task has finished.
-            *active_task_handle.lock().unwrap() = None;
+            state.lock().unwrap().active_task_handle = None;
 
             match abortable_result {
                 Ok(result) => {
