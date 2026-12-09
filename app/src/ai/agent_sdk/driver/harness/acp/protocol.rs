@@ -34,6 +34,8 @@ pub(super) struct InitializeParams {
 pub(super) struct ClientCapabilities {
     pub fs: FsCapabilities,
     pub terminal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -159,10 +161,13 @@ pub(super) struct LoadSessionParams {
 }
 
 /// Adapter-specific extension data on a request that opens a session.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct SessionRequestMeta {
-    system_prompt: LaunchSystemPrompt,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system_prompt: Option<LaunchSystemPrompt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude_code: Option<Value>,
 }
 
 /// claude-agent-acp's system prompt options for one launch of a session.
@@ -182,10 +187,11 @@ impl SessionRequestMeta {
     /// are sent.
     pub(super) fn claude_system_prompt(text: String) -> Self {
         Self {
-            system_prompt: LaunchSystemPrompt {
+            system_prompt: Some(LaunchSystemPrompt {
                 append: text,
                 snapshot: false,
-            },
+            }),
+            ..Default::default()
         }
     }
 }

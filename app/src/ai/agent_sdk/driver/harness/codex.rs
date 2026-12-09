@@ -23,7 +23,7 @@ use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
-use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
+use super::super::gateway::ResolvedGateway;
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::codex_transcript::{
@@ -1139,29 +1139,6 @@ fn set_codex_mcp_server_fields(
             );
         }
     }
-}
-
-pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<GatewayLaunchConfig> {
-    anyhow::ensure!(
-        matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
-        "Codex gateway requires the Responses protocol"
-    );
-    let key_env = "WARP_CODEX_GATEWAY_API_KEY";
-    let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
-    Ok(GatewayLaunchConfig {
-        model: gateway.model.clone(),
-        env: HashMap::from([
-            (OsString::from(key_env), OsString::from(gateway.api_key())),
-            (
-                OsString::from("MODEL_PROVIDER"),
-                OsString::from("warp-gateway"),
-            ),
-            (
-                OsString::from("CODEX_CONFIG"),
-                OsString::from(config.to_string()),
-            ),
-        ]),
-    })
 }
 
 #[cfg(test)]
