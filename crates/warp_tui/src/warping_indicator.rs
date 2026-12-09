@@ -83,7 +83,7 @@ pub(crate) fn render_spinner(clock: AnimationClock, style: TuiStyle) -> Box<dyn 
 pub(crate) fn render_warping_indicator_row(
     label: impl Into<String>,
     elapsed: Duration,
-    auto_approve_control: Box<dyn TuiElement>,
+    auto_approve_control: Option<Box<dyn TuiElement>>,
     app: &AppContext,
 ) -> Box<dyn TuiElement> {
     let builder = TuiUiBuilder::from_app(app);
@@ -113,23 +113,28 @@ pub(crate) fn render_warping_indicator_row(
             .finish()
     });
 
-    TuiFlex::row()
+    let mut row = TuiFlex::row()
         .child(spinner)
         .child(TuiText::new(" ").truncate().finish())
         .child(label.finish())
         .child(TuiText::new(" ").truncate().finish())
         .child(counter.finish())
-        .flex_child(TuiText::new("").truncate().finish())
-        .child(auto_approve_control)
-        .child(
-            TuiText::from_spans([
-                ("  Ctrl + C".to_owned(), builder.primary_text_style()),
-                (" to stop".to_owned(), builder.muted_text_style()),
-            ])
-            .truncate()
-            .finish(),
-        )
-        .finish()
+        .flex_child(TuiText::new("").truncate().finish());
+    let stop_prefix = if let Some(auto_approve_control) = auto_approve_control {
+        row = row.child(auto_approve_control);
+        "  Ctrl + C"
+    } else {
+        "Ctrl + C"
+    };
+    row.child(
+        TuiText::from_spans([
+            (stop_prefix.to_owned(), builder.primary_text_style()),
+            (" to stop".to_owned(), builder.muted_text_style()),
+        ])
+        .truncate()
+        .finish(),
+    )
+    .finish()
 }
 
 /// Renders the completed-response summary row shown in the indicator's slot
