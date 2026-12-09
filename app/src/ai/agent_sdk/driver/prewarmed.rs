@@ -1,8 +1,10 @@
 use clap::ValueEnum as _;
+use futures::future::RemoteHandle;
 use warp_cli::skill::SkillSpec;
 use warp_graphql::queries::execution_config::{
     AwsBedrockInferenceClientConfig, ExecutionConfiguration,
 };
+use warp_managed_secrets::TaskStartupData;
 
 use super::*;
 use crate::ai::agent_sdk::driver::agent_setup::configured_skills::resolve_configured_skills;
@@ -10,6 +12,7 @@ use crate::ai::agent_sdk::{
     AgentDriverRunner, FACTORY_ID_ENV, RepositoryContract, build_execution_task_and_options,
     factory_repository_contract,
 };
+use crate::ai::ambient_agents::task::TaskAttachment;
 use crate::ai::mcp::TemplatableMCPServerInstallation;
 use crate::server::server_api::ServerApi;
 use crate::terminal::view::load_ai_conversation::{
@@ -29,6 +32,47 @@ struct AssignmentInstallationContext {
     supports_deferred_repositories: bool,
     retained_mcp: Vec<TemplatableMCPServerInstallation>,
     runner_preparation: bool,
+    startup_data: AssignmentStartupData,
+}
+
+struct AssignmentStartupData {
+    secrets: RemoteHandle<Result<TaskStartupData, AgentDriverError>>,
+    attachments: RemoteHandle<anyhow::Result<Vec<TaskAttachment>>>,
+}
+
+async fn complete_assignment_with_prefetch<T>(
+    git: impl Future<Output = Result<(), AgentDriverError>>,
+    team: impl Future<Output = Result<(), AgentDriverError>>,
+    secrets: impl Future<Output = Result<TaskStartupData, AgentDriverError>>,
+    attachments: impl Future<Output = anyhow::Result<Vec<TaskAttachment>>>,
+    restricted_owner: Option<ManagedStoreOwner>,
+    finish: impl AsyncFnOnce(AssignmentStartupData) -> Result<T, AgentDriverError>,
+) -> Result<T, AgentDriverError> {
+    let (team, team_result) = team.remote_handle();
+    let (secrets, secrets_result) = secrets.remote_handle();
+    let (attachments, attachments_result) = attachments.remote_handle();
+    let assignment = async move {
+        git.await?;
+        let installation = async move {
+            team_result.await?;
+            finish(AssignmentStartupData {
+                secrets: secrets_result,
+                attachments: attachments_result,
+            })
+            .await
+        };
+        if let Some(owner) = restricted_owner {
+            git_credentials::restricted::with_expiry(&owner, installation)
+                .await
+                .map_err(AgentDriverError::ConfigBuildFailed)?
+        } else {
+            installation.await
+        }
+    };
+    // Keep the fetches scoped to the assignment. Consuming their results in setup order
+    // keeps the reported failure independent of which request returns first.
+    let (result, (), (), ()) = futures::join!(assignment, team, secrets, attachments);
+    result
 }
 
 fn validate_assignment(
@@ -322,56 +366,80 @@ impl AgentDriver {
                 })
                 .await??
         };
-        if assigned_mode == GitHubCredentialMode::RestrictedInstallation {
-            git_credentials::restricted::install_assignment_credentials(
-                &task_id.to_string(),
-                ai_client,
-                use_factory_repositories,
-                &repositories,
-            )
-            .await
-            .map_err(AgentDriverError::GitCredentialsFetchFailed)?;
-        } else {
-            let credentials = AgentDriverRunner::fetch_task_git_credentials(
-                task_id.to_string(),
-                ai_client.clone(),
-                use_factory_repositories,
-            )
-            .await
-            .map_err(AgentDriverError::GitCredentialsFetchFailed)?;
-            git_credentials::configure_assignment_git_credentials(&credentials, &repositories)
-                .map_err(AgentDriverError::ConfigBuildFailed)?;
-        }
-        let installation = Self::finish_assignment(
-            spawner,
-            task_id,
-            config,
-            runtime_env,
-            expires_at,
-            ai_client,
-            AssignmentInstallationContext {
-                team_scope,
-                share_requests,
-                bedrock,
-                specs,
-                setup_events,
-                server_api,
-                working_dir,
-                assigned_mode,
-                use_factory_repositories,
-                supports_deferred_repositories,
-                retained_mcp,
-                runner_preparation,
-            },
-        );
-        if assigned_mode == GitHubCredentialMode::RestrictedInstallation {
-            let owner = ManagedStoreOwner::Task(task_id.to_string());
-            git_credentials::restricted::with_expiry(&owner, installation)
+        let restricted_owner = (assigned_mode == GitHubCredentialMode::RestrictedInstallation)
+            .then(|| ManagedStoreOwner::Task(task_id.to_string()));
+        let git = async {
+            if assigned_mode == GitHubCredentialMode::RestrictedInstallation {
+                git_credentials::restricted::install_assignment_credentials(
+                    &task_id.to_string(),
+                    ai_client,
+                    use_factory_repositories,
+                    &repositories,
+                )
                 .await
-                .map_err(AgentDriverError::ConfigBuildFailed)?
-        } else {
-            installation.await
-        }
+                .map_err(AgentDriverError::GitCredentialsFetchFailed)
+            } else {
+                let credentials = AgentDriverRunner::fetch_task_git_credentials(
+                    task_id.to_string(),
+                    ai_client.clone(),
+                    use_factory_repositories,
+                )
+                .await
+                .map_err(AgentDriverError::GitCredentialsFetchFailed)?;
+                git_credentials::configure_assignment_git_credentials(&credentials, &repositories)
+                    .map_err(AgentDriverError::ConfigBuildFailed)
+            }
+        };
+        let secrets = async {
+            spawner
+                .spawn(move |_, ctx| {
+                    ManagedSecretManager::as_ref(ctx).get_task_startup_secrets(task_id.to_string())
+                })
+                .await?
+                .await
+                .map_err(AgentDriverError::SecretsFetchFailed)
+        };
+        let attachments = async {
+            if FeatureFlag::AmbientAgentsImageUpload.is_enabled() {
+                ai_client.get_task_attachments(task_id.to_string()).await
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        complete_assignment_with_prefetch(
+            git,
+            AgentDriverRunner::refresh_team_metadata(spawner, true),
+            secrets,
+            attachments,
+            restricted_owner,
+            async move |startup_data| {
+                Box::pin(Self::finish_assignment(
+                    spawner,
+                    task_id,
+                    config,
+                    runtime_env,
+                    expires_at,
+                    ai_client,
+                    AssignmentInstallationContext {
+                        team_scope,
+                        share_requests,
+                        bedrock,
+                        specs,
+                        setup_events,
+                        server_api,
+                        working_dir,
+                        assigned_mode,
+                        use_factory_repositories,
+                        supports_deferred_repositories,
+                        retained_mcp,
+                        runner_preparation,
+                        startup_data,
+                    },
+                ))
+                .await
+            },
+        )
+        .await
     }
 
     async fn finish_assignment(
@@ -396,8 +464,8 @@ impl AgentDriver {
             supports_deferred_repositories,
             retained_mcp,
             runner_preparation,
+            startup_data,
         } = installation;
-        AgentDriverRunner::refresh_team_metadata(spawner, true).await?;
         if runner_preparation {
             setup_events
                 .record_result(SetupStep::WarpDriveSync, async {
@@ -476,32 +544,20 @@ impl AgentDriver {
         // the shared resolver layers managed secrets, task variables, and harness variables
         // underneath it exactly as it does for a normal run.
         options.environment_variables = runtime_env;
-        let task_secrets = spawner
-            .spawn(move |_, ctx| {
-                ManagedSecretManager::as_ref(ctx).get_task_startup_secrets(task_id.to_string())
-            })
-            .await?
-            .await
-            .map_err(AgentDriverError::SecretsFetchFailed)?;
-        let warp_managed_secrets::TaskStartupData {
+        let TaskStartupData {
             secrets: task_secrets,
             gateway,
-        } = task_secrets;
+        } = startup_data.secrets.await?;
         options.gateway = gateway
             .map(TryInto::try_into)
             .transpose()
             .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let attachments = if FeatureFlag::AmbientAgentsImageUpload.is_enabled() {
-            ai_client.get_task_attachments(task_id.to_string()).await
-        } else {
-            Ok(Vec::new())
-        };
         AgentDriverRunner::prepare_execution_task_data(
             server_api,
             ai_client,
             task_id,
             task_secrets,
-            attachments,
+            startup_data.attachments.await,
             &mut options,
             &mut task,
         )

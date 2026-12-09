@@ -1,8 +1,10 @@
 use std::ffi::OsStr;
 use std::path::Path;
+use std::task::Poll;
 
 use chrono::TimeDelta;
 use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
+use futures::channel::oneshot;
 #[cfg(not(feature = "skip_login"))]
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
@@ -22,6 +24,96 @@ use crate::terminal::model::blocks::BlockHeightItem;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
 const TASK_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
+
+#[tokio::test]
+async fn assignment_prefetches_before_git_finishes_but_waits_for_team_metadata() {
+    let (finish_git, git_gate) = oneshot::channel();
+    let (finish_team, team_gate) = oneshot::channel();
+    let (finish_secrets, secrets_gate) = oneshot::channel();
+    let (start_team, mut team_started) = oneshot::channel();
+    let (start_secrets, mut secrets_started) = oneshot::channel();
+    let (start_attachments, mut attachments_started) = oneshot::channel();
+    let (start_setup, mut setup_started) = oneshot::channel();
+    let assignment = complete_assignment_with_prefetch(
+        async move {
+            git_gate.await.unwrap();
+            Ok(())
+        },
+        async move {
+            start_team.send(()).unwrap();
+            team_gate.await.unwrap();
+            Ok(())
+        },
+        async move {
+            start_secrets.send(()).unwrap();
+            secrets_gate.await.unwrap();
+            Ok(TaskStartupData::default())
+        },
+        async move {
+            start_attachments.send(()).unwrap();
+            Ok(Vec::new())
+        },
+        None,
+        async move |data| {
+            start_setup.send(()).unwrap();
+            data.secrets.await?;
+            Ok(data.attachments.await.unwrap().len())
+        },
+    );
+    futures::pin_mut!(assignment);
+
+    assert!(futures::poll!(&mut assignment).is_pending());
+    assert_eq!(team_started.try_recv().unwrap(), Some(()));
+    assert_eq!(secrets_started.try_recv().unwrap(), Some(()));
+    assert_eq!(attachments_started.try_recv().unwrap(), Some(()));
+    assert_eq!(setup_started.try_recv().unwrap(), None);
+
+    finish_git.send(()).unwrap();
+    assert!(futures::poll!(&mut assignment).is_pending());
+    assert_eq!(setup_started.try_recv().unwrap(), None);
+
+    finish_team.send(()).unwrap();
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        futures::join!(assignment, async move {
+            setup_started.await.unwrap();
+            finish_secrets.send(()).unwrap();
+        })
+    })
+    .await
+    .expect("setup should start without waiting for secrets");
+    assert_eq!(result.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn assignment_reports_git_failure_before_a_faster_team_failure() {
+    let (fail_git, git_gate) = oneshot::channel();
+    let (finish_attachments, attachments_gate) = oneshot::channel::<()>();
+    let assignment = complete_assignment_with_prefetch(
+        async move {
+            git_gate.await.unwrap();
+            Err(AgentDriverError::GitCredentialsFetchFailed(
+                crate::server::server_api::ai::TaskGitCredentialsError::Request(anyhow!("git")),
+            ))
+        },
+        async { Err(AgentDriverError::TeamMetadataRefreshFailed(anyhow!("team"))) },
+        async { Err(AgentDriverError::SecretsFetchFailed(anyhow!("secrets"))) },
+        async move {
+            attachments_gate.await.unwrap();
+            Ok(Vec::new())
+        },
+        None,
+        async |_| -> Result<(), AgentDriverError> { panic!("setup must not start") },
+    );
+    futures::pin_mut!(assignment);
+
+    assert!(futures::poll!(&mut assignment).is_pending());
+    fail_git.send(()).unwrap();
+    assert!(matches!(
+        futures::poll!(&mut assignment),
+        Poll::Ready(Err(AgentDriverError::GitCredentialsFetchFailed(_)))
+    ));
+    assert!(finish_attachments.is_canceled());
+}
 
 #[test]
 #[cfg(not(target_family = "wasm"))]
