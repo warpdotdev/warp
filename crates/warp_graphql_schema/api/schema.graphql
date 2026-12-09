@@ -4088,6 +4088,7 @@ type TaskGitCredential {
 input TaskGitCredentialsInput {
   localExecutionId: ID
   githubCredentialContractVersion: Int
+  githubCommitRepository: String
   """
   Refresh only these providers. Omitted or null refreshes all providers.
   Requires acceptsPartialRefresh and a nonempty list.

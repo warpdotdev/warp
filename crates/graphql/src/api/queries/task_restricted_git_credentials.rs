@@ -33,6 +33,8 @@ pub struct RestrictedTaskGitCredentialsInput {
     pub use_factory_repositories: Option<bool>,
     pub github_credential_contract_version: Option<i32>,
     #[cynic(skip_serializing_if = "Option::is_none")]
+    pub github_commit_repository: Option<String>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<TaskGitCredentialProvider>>,
 }
 

@@ -2112,6 +2112,50 @@ fn task_attachments_from_result(result: TaskResult) -> anyhow::Result<Vec<TaskAt
 }
 
 impl ServerApi {
+    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    pub(crate) async fn get_github_commit_credential(
+        &self,
+        task_id: String,
+        workload_token: String,
+        repository: String,
+    ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
+        self.request_restricted_task_git_credentials(RestrictedTaskGitCredentialsInput {
+            task_id: cynic::Id::new(task_id),
+            workload_token,
+            accepts_partial_refresh: None,
+            use_factory_repositories: None,
+            github_credential_contract_version: Some(1),
+            github_commit_repository: Some(repository),
+            providers: None,
+        })
+        .await
+    }
+
+    async fn request_restricted_task_git_credentials(
+        &self,
+        input: RestrictedTaskGitCredentialsInput,
+    ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
+        let operation =
+            RestrictedTaskGitCredentials::build(RestrictedTaskGitCredentialsVariables {
+                input,
+                request_context: get_request_context(),
+            });
+        let response = self
+            .send_graphql_request(operation, None)
+            .await
+            .map_err(TaskGitCredentialsError::Request)?;
+
+        match response.task_git_credentials {
+            RestrictedTaskGitCredentialsResult::TaskGitCredentialsOutput(output) => Ok(output),
+            RestrictedTaskGitCredentialsResult::UserFacingError(error) => {
+                Err(TaskGitCredentialsError::from_user_facing(error))
+            }
+            RestrictedTaskGitCredentialsResult::Unknown => Err(TaskGitCredentialsError::Request(
+                anyhow!("Unknown restricted taskGitCredentials response"),
+            )),
+        }
+    }
+
     #[cfg(not(target_family = "wasm"))]
     pub(crate) async fn get_execution_bootstrap(
         &self,
@@ -3622,32 +3666,16 @@ impl AIClient for ServerApi {
         use_factory_repositories: bool,
         providers: Option<Vec<TaskGitCredentialProvider>>,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
-        let variables = RestrictedTaskGitCredentialsVariables {
-            input: RestrictedTaskGitCredentialsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-                accepts_partial_refresh: Some(accepts_partial_refresh),
-                use_factory_repositories: use_factory_repositories.then_some(true),
-                github_credential_contract_version: Some(1),
-                providers,
-            },
-            request_context: get_request_context(),
-        };
-        let operation = RestrictedTaskGitCredentials::build(variables);
-        let response = self
-            .send_graphql_request(operation, None)
-            .await
-            .map_err(TaskGitCredentialsError::Request)?;
-
-        match response.task_git_credentials {
-            RestrictedTaskGitCredentialsResult::TaskGitCredentialsOutput(output) => Ok(output),
-            RestrictedTaskGitCredentialsResult::UserFacingError(error) => {
-                Err(TaskGitCredentialsError::from_user_facing(error))
-            }
-            RestrictedTaskGitCredentialsResult::Unknown => Err(TaskGitCredentialsError::Request(
-                anyhow!("Unknown restricted taskGitCredentials response"),
-            )),
-        }
+        self.request_restricted_task_git_credentials(RestrictedTaskGitCredentialsInput {
+            task_id: cynic::Id::new(task_id),
+            workload_token,
+            accepts_partial_refresh: Some(accepts_partial_refresh),
+            use_factory_repositories: use_factory_repositories.then_some(true),
+            github_credential_contract_version: Some(1),
+            github_commit_repository: None,
+            providers,
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]

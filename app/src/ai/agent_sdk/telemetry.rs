@@ -50,6 +50,7 @@ pub(super) enum CliTelemetryEvent {
     /// Executing `warp environment image list`
     EnvironmentImageList,
     EnvironmentCheckout,
+    PublishVerifiedCommit,
     /// Executing `warp mcp list`
     MCPList,
     /// Executing `warp model list`
@@ -222,6 +223,7 @@ impl TelemetryEvent for CliTelemetryEvent {
             CliTelemetryEvent::EnvironmentGet => None,
             CliTelemetryEvent::EnvironmentImageList => None,
             CliTelemetryEvent::EnvironmentCheckout => None,
+            CliTelemetryEvent::PublishVerifiedCommit => None,
             CliTelemetryEvent::MCPList => None,
             CliTelemetryEvent::ModelList => None,
             CliTelemetryEvent::MemoryStoreList => None,
@@ -332,6 +334,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             }
             CliTelemetryEventDiscriminants::EnvironmentCheckout => {
                 "CLI.Execute.EnvironmentCheckout"
+            }
+            CliTelemetryEventDiscriminants::PublishVerifiedCommit => {
+                "CLI.Execute.PublishVerifiedCommit"
             }
             CliTelemetryEventDiscriminants::MCPList => "CLI.Execute.MCP.List",
             CliTelemetryEventDiscriminants::ModelList => "CLI.Execute.Model.List",
@@ -469,6 +474,9 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             }
             CliTelemetryEventDiscriminants::EnvironmentCheckout => {
                 "Prepared structured environment checkouts"
+            }
+            CliTelemetryEventDiscriminants::PublishVerifiedCommit => {
+                "Invoked verified commit publishing from the Warp CLI"
             }
             CliTelemetryEventDiscriminants::MCPList => "Listed MCP servers from the Warp CLI",
             CliTelemetryEventDiscriminants::ModelList => "Listed models from the Warp CLI",

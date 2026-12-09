@@ -20,6 +20,7 @@ fn provider_selection_is_optional_without_changing_the_restricted_query() {
                     accepts_partial_refresh: Some(true),
                     use_factory_repositories: Some(true),
                     github_credential_contract_version: Some(1),
+                    github_commit_repository: None,
                     providers: providers.clone(),
                 },
                 request_context: RequestContext {
@@ -42,6 +43,7 @@ fn provider_selection_is_optional_without_changing_the_restricted_query() {
             assert!(variables["input"].get("providers").is_none());
         }
         assert_eq!(variables["input"]["githubCredentialContractVersion"], 1);
+        assert!(variables["input"].get("githubCommitRepository").is_none());
         assert_eq!(variables["input"]["useFactoryRepositories"], true);
         for field in [
             "failedHosts",

@@ -573,6 +573,10 @@ pub enum CliCommand {
     #[command(hide = true)]
     EnvironmentCheckout(crate::environment_checkout::EnvironmentCheckoutArgs),
 
+    /// Publish the staged index as a GitHub-Verified commit in a restricted cloud run.
+    #[command(hide = true)]
+    PublishVerifiedCommit(PublishVerifiedCommitArgs),
+
     /// Manage MCP servers.
     #[command(subcommand)]
     MCP(crate::mcp::MCPCommand),
@@ -643,6 +647,7 @@ impl CliCommand {
             CliCommand::Agent(command) => command.as_str_for_tracing(),
             CliCommand::Environment(command) => command.as_str_for_tracing(),
             CliCommand::EnvironmentCheckout(_) => "environment_checkout",
+            CliCommand::PublishVerifiedCommit(_) => "publish_verified_commit",
             CliCommand::MCP(command) => command.as_str_for_tracing(),
             CliCommand::Run(command) => command.as_str_for_tracing(),
             CliCommand::Model(command) => command.as_str_for_tracing(),
@@ -662,6 +667,16 @@ impl CliCommand {
             CliCommand::Runner(command) => command.as_str_for_tracing(),
         }
     }
+}
+
+#[derive(Debug, Clone, clap::Args)]
+pub struct PublishVerifiedCommitArgs {
+    /// File containing the exact commit message, including any required attribution trailer.
+    #[arg(short = 'F', long)]
+    pub message_file: std::path::PathBuf,
+    /// Remote branch at the local parent. Required only when creating a new branch.
+    #[arg(long)]
+    pub base: Option<String>,
 }
 
 /// A subcommand of the main Warp application. This includes all [`WorkerCommand`]s as well as app-specific debugging tools.

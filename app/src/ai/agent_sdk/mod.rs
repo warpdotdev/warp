@@ -118,6 +118,8 @@ mod oauth_flow;
 pub mod output;
 mod profiles;
 mod provider;
+#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+mod publish_verified_commit;
 pub(crate) mod retry;
 mod runner;
 mod schedule;
@@ -240,6 +242,12 @@ fn dispatch_command(
             environment::run(ctx, global_options, environment_cmd)
         }
         CliCommand::EnvironmentCheckout(args) => run_environment_checkout(&args),
+        #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+        CliCommand::PublishVerifiedCommit(args) => publish_verified_commit::run(args, ctx),
+        #[cfg(not(all(not(target_family = "wasm"), feature = "local_fs")))]
+        CliCommand::PublishVerifiedCommit(_) => Err(anyhow::anyhow!(
+            "Verified commit publishing requires native filesystem support"
+        )),
         CliCommand::MCP(mcp_cmd) => mcp::run(ctx, global_options, mcp_cmd),
         CliCommand::Run(task_cmd) => run_task(ctx, global_options, task_cmd),
         CliCommand::Model(model_cmd) => model::run(ctx, global_options, model_cmd),
@@ -2343,6 +2351,7 @@ fn command_requires_auth(command: &CliCommand) -> bool {
         },
         CliCommand::MemoryStore(_) => true,
         CliCommand::EnvironmentCheckout(_) => false,
+        CliCommand::PublishVerifiedCommit(_) => true,
         CliCommand::Memory(_) => true,
         CliCommand::Login => false,
         CliCommand::Logout => false,
@@ -2603,6 +2612,7 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
         }
         CliCommand::MCP(MCPCommand::List) => CliTelemetryEvent::MCPList,
         CliCommand::EnvironmentCheckout(_) => CliTelemetryEvent::EnvironmentCheckout,
+        CliCommand::PublishVerifiedCommit(_) => CliTelemetryEvent::PublishVerifiedCommit,
         CliCommand::Run(TaskCommand::List(_)) => CliTelemetryEvent::TaskList,
         CliCommand::Run(TaskCommand::Get(args)) => {
             if args.conversation {
