@@ -1,8 +1,10 @@
 use std::ffi::OsStr;
 use std::path::Path;
+use std::task::Poll;
 
 use chrono::TimeDelta;
 use cloud_object_models::{AwsProviderConfig, GcpProviderConfig, ProvidersConfig};
+use futures::channel::oneshot;
 #[cfg(not(feature = "skip_login"))]
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
@@ -22,6 +24,96 @@ use crate::terminal::model::blocks::BlockHeightItem;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
 const TASK_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
+
+#[tokio::test]
+async fn assignment_prefetches_before_git_finishes_but_waits_for_team_metadata() {
+    let (finish_git, git_gate) = oneshot::channel();
+    let (finish_team, team_gate) = oneshot::channel();
+    let (finish_secrets, secrets_gate) = oneshot::channel();
+    let (start_team, mut team_started) = oneshot::channel();
+    let (start_secrets, mut secrets_started) = oneshot::channel();
+    let (start_attachments, mut attachments_started) = oneshot::channel();
+    let (start_setup, mut setup_started) = oneshot::channel();
+    let assignment = complete_assignment_with_prefetch(
+        async move {
+            git_gate.await.unwrap();
+            Ok(())
+        },
+        async move {
+            start_team.send(()).unwrap();
+            team_gate.await.unwrap();
+            Ok(())
+        },
+        async move {
+            start_secrets.send(()).unwrap();
+            secrets_gate.await.unwrap();
+            Ok(TaskStartupData::default())
+        },
+        async move {
+            start_attachments.send(()).unwrap();
+            Ok(Vec::new())
+        },
+        None,
+        async move |data| {
+            start_setup.send(()).unwrap();
+            data.secrets.await?;
+            Ok(data.attachments.await.unwrap().len())
+        },
+    );
+    futures::pin_mut!(assignment);
+
+    assert!(futures::poll!(&mut assignment).is_pending());
+    assert_eq!(team_started.try_recv().unwrap(), Some(()));
+    assert_eq!(secrets_started.try_recv().unwrap(), Some(()));
+    assert_eq!(attachments_started.try_recv().unwrap(), Some(()));
+    assert_eq!(setup_started.try_recv().unwrap(), None);
+
+    finish_git.send(()).unwrap();
+    assert!(futures::poll!(&mut assignment).is_pending());
+    assert_eq!(setup_started.try_recv().unwrap(), None);
+
+    finish_team.send(()).unwrap();
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        futures::join!(assignment, async move {
+            setup_started.await.unwrap();
+            finish_secrets.send(()).unwrap();
+        })
+    })
+    .await
+    .expect("setup should start without waiting for secrets");
+    assert_eq!(result.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn assignment_reports_git_failure_before_a_faster_team_failure() {
+    let (fail_git, git_gate) = oneshot::channel();
+    let (finish_attachments, attachments_gate) = oneshot::channel::<()>();
+    let assignment = complete_assignment_with_prefetch(
+        async move {
+            git_gate.await.unwrap();
+            Err(AgentDriverError::GitCredentialsFetchFailed(
+                crate::server::server_api::ai::TaskGitCredentialsError::Request(anyhow!("git")),
+            ))
+        },
+        async { Err(AgentDriverError::TeamMetadataRefreshFailed(anyhow!("team"))) },
+        async { Err(AgentDriverError::SecretsFetchFailed(anyhow!("secrets"))) },
+        async move {
+            attachments_gate.await.unwrap();
+            Ok(Vec::new())
+        },
+        None,
+        async |_| -> Result<(), AgentDriverError> { panic!("setup must not start") },
+    );
+    futures::pin_mut!(assignment);
+
+    assert!(futures::poll!(&mut assignment).is_pending());
+    fail_git.send(()).unwrap();
+    assert!(matches!(
+        futures::poll!(&mut assignment),
+        Poll::Ready(Err(AgentDriverError::GitCredentialsFetchFailed(_)))
+    ));
+    assert!(finish_attachments.is_canceled());
+}
 
 #[test]
 #[cfg(not(target_family = "wasm"))]
@@ -792,6 +884,59 @@ fn a_standby_loads_hooks_only_after_it_claims_a_task() {
 }
 
 #[test]
+fn prepared_workspace_keeps_incoming_assignment_commands() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let root = tempfile::tempdir().unwrap();
+        let terminal = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| terminal::TerminalDriver::create_from_existing_view(terminal, ctx));
+        let driver = app
+            .add_model(|ctx| AgentDriver::new_for_test(root.path().into(), terminal_driver, ctx));
+        let mut configuration = config();
+        configuration.assignment_commands = Some(vec!["configure-assigned-worker".into()]);
+        let (mut options, ..) = app.update(|ctx| {
+            build_execution_task_and_options(
+                None,
+                HarnessTransport::Pty,
+                configuration,
+                RepositoryContract {
+                    supports_deferred_repositories: true,
+                    use_factory_repositories: false,
+                },
+                root.path().into(),
+                None,
+                Vec::new(),
+                ctx,
+            )
+            .unwrap()
+        });
+        options.team_scope = Some(HeadlessTeamScope::Personal);
+        let mut prepared_configuration = options.workspace.clone();
+        prepared_configuration.assignment_commands = vec!["previous-worker".into()];
+        let (_, run_config) = split_run_options(options).unwrap();
+
+        driver.update(&mut app, |driver, ctx| {
+            driver.workspace = Some(WorkspaceState::Prepared(StandbyWorkspace {
+                harness: Harness::Oz,
+                configuration: prepared_configuration,
+                repositories: Vec::new(),
+                skills: Default::default(),
+            }));
+            driver.apply_run_configuration(run_config, ctx);
+
+            let Some(WorkspaceState::Prepared(prepared)) = &driver.workspace else {
+                panic!("expected prepared workspace");
+            };
+            assert_eq!(
+                prepared.configuration.assignment_commands,
+                ["configure-assigned-worker"]
+            );
+        });
+    });
+}
+
+#[test]
 fn prewarmed_workspace_reuse_checks_setup_and_checkouts() {
     let first = environment::WorkspaceConfiguration::from_resolved(
         Vec::new(),
@@ -800,6 +945,8 @@ fn prewarmed_workspace_reuse_checks_setup_and_checkouts() {
     )
     .unwrap();
     let mut second = first.clone();
+    second.assignment_commands = vec!["configure-other-worker".into()];
+    assert!(first.same_preparation(&second));
     second.factory_skill_dirs = Some(vec!["new-skills".into()]);
     assert!(first.same_preparation(&second));
     second.setup_commands.push("different-setup".into());

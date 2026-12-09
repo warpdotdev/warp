@@ -57,6 +57,135 @@ pub enum SetupCommandPhase {
     ResetWorkingDirectory,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ShellCommandKind {
+    Setup,
+    Assignment,
+}
+
+impl ShellCommandKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Assignment => "assignment",
+        }
+    }
+
+    fn classify_error(self, error: PrepareEnvironmentError) -> PrepareEnvironmentError {
+        match (self, error) {
+            (Self::Assignment, PrepareEnvironmentError::SetupCommand { command, output }) => {
+                PrepareEnvironmentError::AssignmentCommand { command, output }
+            }
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::SetupCommandTimedOut {
+                    command_index,
+                    command,
+                    phase,
+                    timeout_seconds,
+                },
+            ) => PrepareEnvironmentError::AssignmentCommandTimedOut {
+                command_index,
+                command,
+                phase,
+                timeout_seconds,
+            },
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::TerminalDriver {
+                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                },
+            ) => {
+                redact_secrets_in_string(&mut command);
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+            }
+            (_, error) => error,
+        }
+    }
+}
+
+pub(super) async fn run_shell_commands(
+    spawner: &ModelSpawner<TerminalDriver>,
+    working_dir: &Path,
+    commands: Vec<String>,
+    kind: ShellCommandKind,
+    setup_events: &SetupClientEventReporter,
+) -> Result<(), PrepareEnvironmentError> {
+    if commands.is_empty() {
+        return Ok(());
+    }
+    let step = match kind {
+        ShellCommandKind::Setup => SetupStep::EnvironmentSetupCommands,
+        ShellCommandKind::Assignment => SetupStep::AssignmentCommands,
+    };
+    setup_events
+        .record_result(step, async {
+            let result = async {
+                let name = kind.name();
+                let working_dir_string = working_dir.to_string_lossy().to_string();
+                let initial_directory = await_setup_phase(
+                    1,
+                    &commands[0],
+                    SetupCommandPhase::ResetWorkingDirectory,
+                    cd_in_terminal(working_dir_string, spawner),
+                    Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                )
+                .await?;
+                if initial_directory != 0.into() {
+                    return Err(PrepareEnvironmentError::ChangeDirectory {
+                        repo_name: working_dir.display().to_string(),
+                    });
+                }
+                // Many installers recognize CI and avoid interactive prompts.
+                execute_command("export CI=true".to_string(), spawner).await?;
+                for (index, command) in commands.into_iter().enumerate() {
+                    let command_index = index + 1;
+                    let mut command_for_error = command.clone();
+                    redact_secrets_in_string(&mut command_for_error);
+                    log::info!("Running {name} command #{command_index}");
+                    let command_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::Execute,
+                        execute_command(command, spawner),
+                        Timer::after(SETUP_COMMAND_TIMEOUT),
+                    )
+                    .await?;
+                    if command_result.exit_code != 0.into() {
+                        let output =
+                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
+                        return Err(setup_command_failure(command_for_error, output));
+                    }
+                    let reset_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::ResetWorkingDirectory,
+                        cd_in_terminal(working_dir.to_string_lossy().to_string(), spawner),
+                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                    )
+                    .await;
+                    if matches!(
+                        &reset_result,
+                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
+                    ) {
+                        reset_result?;
+                    } else if let Err(error) = reset_result {
+                        log::warn!(
+                            "Failed to reset working directory after {name} command: {error}"
+                        );
+                    }
+                    log::info!("Successfully completed {name} command #{command_index}");
+                }
+                // Keep the harness out of CI mode while retaining other shell exports.
+                execute_command("unset CI".to_string(), spawner).await?;
+                Ok(())
+            }
+            .await;
+            result.map_err(|error| kind.classify_error(error))
+        })
+        .await
+}
+
 impl SetupCommandPhase {
     fn timeout(self) -> Duration {
         match self {
@@ -115,6 +244,27 @@ pub enum PrepareEnvironmentError {
         phase: SetupCommandPhase,
         timeout_seconds: u64,
     },
+    #[error(
+        "Failed to run assignment command: {command}{}",
+        setup_command_output_suffix(.output.as_deref())
+    )]
+    AssignmentCommand {
+        command: String,
+        output: Option<String>,
+    },
+    #[error(
+        "Assignment command #{command_index} timed out after {timeout_seconds}s while {phase}: `{command}`"
+    )]
+    AssignmentCommandTimedOut {
+        command_index: usize,
+        command: String,
+        phase: SetupCommandPhase,
+        timeout_seconds: u64,
+    },
+    #[error(
+        "The shell exited during assignment command `{command}`, so the run could not continue."
+    )]
+    AssignmentCommandExitedShell { command: String },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -144,7 +294,8 @@ fn setup_command_output_suffix(output: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-fn setup_command_failure(command: String, output: Option<String>) -> PrepareEnvironmentError {
+fn setup_command_failure(mut command: String, output: Option<String>) -> PrepareEnvironmentError {
+    redact_secrets_in_string(&mut command);
     let output = output
         .map(|output| {
             failure_output::prepare_failure_output(&output, SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER)
@@ -248,6 +399,7 @@ pub(crate) struct WorkspaceConfiguration {
     pub source_repos: Vec<SourceRepo>,
     pub deferred_repos: Vec<ResolvedRepository>,
     pub setup_commands: Vec<String>,
+    pub assignment_commands: Vec<String>,
     /// Overrides `WARP_SKILL_DIRS` when present, including an empty list.
     pub factory_skill_dirs: Option<Vec<PathBuf>>,
     /// The server-provided Factory definition folders within `factory_skill_dirs`, before
@@ -392,6 +544,7 @@ impl WorkspaceConfiguration {
             source_repos,
             deferred_repos: Vec::new(),
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
@@ -416,6 +569,7 @@ impl WorkspaceConfiguration {
                 .collect(),
             deferred_repos,
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
@@ -505,6 +659,7 @@ pub(crate) fn prepare_environment(
         let WorkspaceConfiguration {
             source_repos,
             setup_commands,
+            assignment_commands: _,
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
@@ -772,67 +927,14 @@ async fn prepare_environment_impl(
 
     let has_setup_commands = !setup_commands.is_empty();
     let setup_result = if has_setup_commands {
-        setup_events
-            .record_result(SetupStep::EnvironmentSetupCommands, async {
-                // Set CI=true so setup commands run in a CI-like environment. This should help us run
-                // non-interactive versions of setup commands, as many command line tools recognize the CI
-                // environment variable.
-                execute_command("export CI=true".to_string(), spawner).await?;
-
-                for (index, command) in setup_commands.into_iter().enumerate() {
-                    let command_index = index + 1;
-                    let command_for_error = command.clone();
-                    safe_info!(
-                        safe: ("Running setup command"),
-                        full: ("Running setup command: {command}")
-                    );
-
-                    let command_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::Execute,
-                        execute_command(command, spawner),
-                        Timer::after(SETUP_COMMAND_TIMEOUT),
-                    )
-                    .await?;
-                    if command_result.exit_code != 0.into() {
-                        let output =
-                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
-                        return Err(setup_command_failure(command_for_error, output));
-                    }
-
-                    let working_dir_string = working_dir.to_string_lossy().to_string();
-                    let reset_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::ResetWorkingDirectory,
-                        cd_in_terminal(working_dir_string, spawner),
-                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
-                    )
-                    .await;
-                    if matches!(
-                        &reset_result,
-                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
-                    ) {
-                        reset_result?;
-                    } else if let Err(error) = reset_result {
-                        log::warn!(
-                            "Failed to reset working directory after setup command: {error}"
-                        );
-                    }
-
-                    safe_info!(
-                        safe: ("Successfully completed setup command"),
-                        full: ("Successfully completed setup command: {command_for_error}")
-                    );
-                }
-
-                // Unset CI after setup commands complete so the agent session
-                // does not run with CI=true.
-                execute_command("unset CI".to_string(), spawner).await?;
-                Ok::<(), PrepareEnvironmentError>(())
-            })
-            .await
+        run_shell_commands(
+            spawner,
+            working_dir,
+            setup_commands,
+            ShellCommandKind::Setup,
+            &setup_events,
+        )
+        .await
     } else if should_index_codebase && source_repos.is_empty() {
         let _ = spawner
             .spawn(|_, ctx| {

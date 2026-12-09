@@ -1143,3 +1143,7 @@ impl TerminalDriver {
 #[cfg(test)]
 #[path = "terminal_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "assignment_commands_tests.rs"]
+mod assignment_commands_tests;

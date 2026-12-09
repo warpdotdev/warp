@@ -821,6 +821,10 @@ pub fn run() -> Result<()> {
         }
         match command {
             warp_cli::Command::Worker(worker) => return run_worker_command(worker),
+            #[cfg(target_os = "linux")]
+            warp_cli::Command::PublishVerifiedCommit { message_file, base } => {
+                return ai::agent_sdk::verified_commit::run(message_file, base.as_deref());
+            }
             warp_cli::Command::Completions { shell } => {
                 return warp_cli::completions::generate_to_stdout(*shell);
             }

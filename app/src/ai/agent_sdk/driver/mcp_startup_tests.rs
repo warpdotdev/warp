@@ -546,7 +546,7 @@ fn managed_resolver_leases_the_expiring_credential_of_a_url_server() {
 }
 
 #[test]
-fn managed_resolver_leases_nothing_while_credential_refresh_is_disabled() {
+fn managed_resolver_retains_leases_while_run_credential_refresh_is_disabled() {
     let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(false);
     let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
     let expires_at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
@@ -557,7 +557,7 @@ fn managed_resolver_leases_nothing_while_credential_refresh_is_disabled() {
     );
 
     assert_eq!(resolved.ephemeral_installations.len(), 1);
-    assert!(resolved.leases.is_empty());
+    assert_eq!(resolved.leases.len(), 1);
 }
 
 #[test]
@@ -1789,7 +1789,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         });
 
         let mut executed_commands = Vec::new();
-        for _ in 0..4 {
+        loop {
             let deadline = Instant::now() + SETUP_TIMEOUT;
             // Pending commands can auto-execute before the test observes the input buffer.
             let executed_command = loop {
@@ -1811,8 +1811,13 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
                 model.finish_block();
             });
             executed_commands.push(executed_command);
+            if executed_commands
+                .last()
+                .is_some_and(|command| command == "unset CI")
+            {
+                break;
+            }
         }
-        assert_eq!(executed_commands[0], "export CI=true");
         assert!(
             executed_commands
                 .iter()

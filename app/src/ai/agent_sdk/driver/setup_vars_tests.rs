@@ -167,12 +167,33 @@ fn cold_setup_metadata_precedes_setup_and_file_values_reach_mcp_processes() {
         );
         writeln!(
             open_vars_file(&path).unwrap(),
-            "CUSTOM_VALUE=from-cold-setup\nHOME=setup-home"
+            "CUSTOM_VALUE=from-cold-setup\nHOME=setup-home\nPATH=/setup/bin:/shared/bin"
         )
         .unwrap();
         AgentDriver::read_setup_vars(&foreground, false, true)
             .await
             .unwrap();
+
+        writeln!(
+            open_vars_file(&path).unwrap(),
+            "CUSTOM_VALUE=from-assignment\nHOME=assignment-home\nPATH=/assignment/bin:/shared/bin"
+        )
+        .unwrap();
+        AgentDriver::read_setup_vars(&foreground, false, true)
+            .await
+            .unwrap();
+        driver.read(&app, |driver, _| {
+            assert_eq!(
+                std::env::split_paths(&driver.resolved_env_vars[OsStr::new("PATH")])
+                    .take(3)
+                    .collect::<Vec<_>>(),
+                [
+                    PathBuf::from("/assignment/bin"),
+                    PathBuf::from("/shared/bin"),
+                    PathBuf::from("/setup/bin"),
+                ]
+            );
+        });
 
         let output_path = root.path().join("mcp-environment");
         let json = serde_json::json!({
@@ -197,7 +218,7 @@ fn cold_setup_metadata_precedes_setup_and_file_values_reach_mcp_processes() {
             manager.spawn_cli_ephemeral_server(installation, None, ctx);
         });
         let deadline = instant::Instant::now() + Duration::from_secs(5);
-        let expected = format!("from-cold-setup\n{}\nsetup-home", path.display());
+        let expected = format!("from-assignment\n{}\nassignment-home", path.display());
         loop {
             if std::fs::read_to_string(&output_path).ok().as_ref() == Some(&expected) {
                 break;

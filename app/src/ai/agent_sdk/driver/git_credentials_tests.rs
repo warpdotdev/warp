@@ -270,7 +270,11 @@ fn assignment_without_github_removes_standby_authentication() -> Result<()> {
                 std::fs::read_to_string(home.join(".git-credentials"))?,
                 "https://oauth2:gitlab-token@gitlab.com\n"
             );
-            assert!(!gh_config_dir(home).join(GH_HOSTS_FILENAME).exists());
+            let hosts = read_cli_configuration(&gh_config_dir(home).join(GH_HOSTS_FILENAME))?;
+            let github = hosts[&serde_yaml::Value::String("github.com".into())]
+                .as_mapping()
+                .unwrap();
+            assert!(!github.contains_key(&serde_yaml::Value::String("oauth_token".into())));
             Ok(())
         },
     )
@@ -287,7 +291,11 @@ fn assignment_without_credentials_removes_standby_authentication() -> Result<()>
             configure_assignment_git_credentials(&[], &[])?;
 
             assert!(!home.join(".git-credentials").exists());
-            assert!(!gh_config_dir(home).join(GH_HOSTS_FILENAME).exists());
+            let hosts = read_cli_configuration(&gh_config_dir(home).join(GH_HOSTS_FILENAME))?;
+            let github = hosts[&serde_yaml::Value::String("github.com".into())]
+                .as_mapping()
+                .unwrap();
+            assert!(!github.contains_key(&serde_yaml::Value::String("oauth_token".into())));
             Ok(())
         },
     )
@@ -644,9 +652,9 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
 
     let hosts = std::fs::read_to_string(hosts_path)?;
     assert!(hosts.contains("github.com:"));
-    assert!(hosts.contains("    oauth_token: token"));
-    assert!(hosts.contains("    git_protocol: https"));
-    assert!(hosts.contains("    user: octocat"));
+    assert!(hosts.contains("oauth_token: token"));
+    assert!(hosts.contains("git_protocol: https"));
+    assert!(hosts.contains("user: octocat"));
 
     Ok(())
 }
@@ -1201,10 +1209,10 @@ fn write_glab_config_uses_glab_cli_filename() -> Result<()> {
 
     let config = std::fs::read_to_string(config_path)?;
     assert!(config.contains("hosts:"));
-    assert!(config.contains("    gitlab.com:"));
-    assert!(config.contains("        token: gitlab-token"));
-    assert!(config.contains("        git_protocol: https"));
-    assert!(config.contains("        api_protocol: https"));
+    assert!(config.contains("gitlab.com:"));
+    assert!(config.contains("token: gitlab-token"));
+    assert!(config.contains("git_protocol: https"));
+    assert!(config.contains("api_protocol: https"));
 
     Ok(())
 }

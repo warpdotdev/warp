@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fmt, io};
@@ -37,6 +37,9 @@ const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
 const OUTPUT_TRUNCATION_MARKER: &str = "\n… git output truncated …\n";
 const MIRRORS_DIRECTORY: &str = "git-mirrors";
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const MIRRORS_VERSION: &str = "v2";
+const MIRROR_PACK_LIMIT: usize = 20;
 const IDENTITY_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const HEAD_CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -346,13 +349,19 @@ fn optional_mirror_root() -> Option<PathBuf> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let cache_root = cache_setup::enabled_cache_root()?;
-        let root = cache_root.join(MIRRORS_DIRECTORY);
-        if std::fs::symlink_metadata(&root).is_ok_and(|metadata| !metadata.is_dir()) {
-            log::warn!("Git mirror cache unavailable: mirror root is not a directory");
-            return None;
-        }
         let prepare = || -> io::Result<PathBuf> {
-            std::fs::create_dir_all(&root)?;
+            let mut root = cache_root;
+            for directory in [MIRRORS_DIRECTORY, MIRRORS_VERSION] {
+                root.push(directory);
+                match std::fs::create_dir(&root) {
+                    Ok(()) => (),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                    Err(error) => return Err(error),
+                }
+                if !std::fs::symlink_metadata(&root)?.is_dir() {
+                    return Err(io::Error::other("mirror root is not a directory"));
+                }
+            }
             let _writability_probe = tempfile::NamedTempFile::new_in(&root)?;
             std::fs::canonicalize(&root)
         };
@@ -655,6 +664,7 @@ fn validate_strict_deferred_hooks(
 #[derive(Default)]
 struct Git {
     diagnostics: String,
+    filter_ignored: bool,
 }
 
 impl Git {
@@ -710,6 +720,11 @@ impl Git {
                 self.record_error(&format!("could not wait for Git {operation}"), error)
             });
             if let Ok((stderr, stderr_truncated)) = &stderr {
+                if operation == "clone" {
+                    self.filter_ignored = stderr.lines().any(|line| {
+                        line == "warning: filtering not recognized by server, ignoring"
+                    });
+                }
                 if *stderr_truncated {
                     self.record(OUTPUT_TRUNCATION_MARKER);
                 }
@@ -793,6 +808,7 @@ async fn capture(mut reader: impl AsyncRead + Unpin) -> io::Result<(String, bool
     tags.cloud_agent = true,
     existing = tracing::field::Empty,
     cache_hit = tracing::field::Empty,
+    cache_path = tracing::field::Empty,
 ))]
 async fn checkout(
     request: &CheckoutRequest,
@@ -803,6 +819,7 @@ async fn checkout(
 ) -> Result<(), CheckoutFailureKind> {
     let mut existing_field = false;
     let mut cache_hit = false;
+    let mut cache_path = "direct";
     let result = async {
         let target = working_dir.join(&request.checkout_name);
         let metadata = fs::symlink_metadata(&target).await;
@@ -827,19 +844,22 @@ async fn checkout(
         if existing {
             return checkout_existing(request, &url, &target, git).await;
         }
-        if let Some(root) = mirror_root.filter(|_| request.expected_sha.is_none()) {
-            let mirror = root.join(mirror_key(request).as_str());
-            if attempt_cached_checkout(request, &url, &target, &mirror, git).await?
+        let mirror = mirror_root
+            .filter(|_| request.expected_sha.is_none() && !request.fetch_branch_only)
+            .map(|root| root.join(mirror_key(request).as_str()));
+        if let Some(mirror) = &mirror {
+            cache_path = "cold_direct";
+            if attempt_cached_checkout(request, &url, &target, mirror, git).await?
                 == CachedCheckout::Built
             {
                 cache_hit = true;
+                cache_path = "warm_mirror";
                 return Ok(());
             }
-            let label = repository_label(request);
-            log::info!("Repository {label}: unable to use cache, falling back to direct clone");
             if !git.diagnostics.is_empty() {
                 log::info!(
-                    "Repository {label}: cache failure diagnostics:\n{}",
+                    "Repository {}: cache failure diagnostics:\n{}",
+                    repository_label(request),
                     git.diagnostics
                 );
             }
@@ -860,11 +880,25 @@ async fn checkout(
                 return Err(CheckoutFailureKind::RemoveTarget);
             }
         }
+        if result.is_ok()
+            && let Some(mirror) = &mirror
+            // A direct SHA checkout only fetches that commit, not the upstream branch/tag refs.
+            && !matches!(request.head, Some(RepositoryHeadRef::CommitSha(_)))
+        {
+            let mut seed_git = Git::default();
+            if seed_mirror(mirror, &url, &target, !git.filter_ignored, &mut seed_git)
+                .await
+                .is_err()
+            {
+                log::warn!("Could not seed Git mirror: {}", seed_git.diagnostics);
+            }
+        }
         result
     }
     .await;
     tracing::Span::current().record("existing", existing_field);
     tracing::Span::current().record("cache_hit", cache_hit);
+    tracing::Span::current().record("cache_path", cache_path);
     result
 }
 
@@ -888,15 +922,14 @@ async fn attempt_cached_checkout(
     git: &mut Git,
 ) -> Result<CachedCheckout, CheckoutFailureKind> {
     let result = async {
-        let label = repository_label(request);
-        let Ok(default) = refresh_mirror(mirror, url, &label, git).await else {
+        let Ok(partial) = refresh_mirror(mirror, url, git).await else {
             return Ok(CachedCheckout::Failed);
         };
         if let Err(error) = fs::create_dir(target).await {
             git.record_error("could not create cached checkout target", error);
             return Ok(CachedCheckout::Failed);
         }
-        if checkout_cached(request, url, target, mirror, &default, git)
+        if clone_from_mirror(request.head.as_ref(), url, target, mirror, partial, git)
             .await
             .is_ok()
         {
@@ -913,239 +946,239 @@ async fn attempt_cached_checkout(
     result
 }
 
-/// Ensures `mirror` is a valid, up-to-date bare copy of `url`, rebuilding it if it is not or if it
-/// cannot be refreshed. Returns the remote's default branch, which the mirror's `HEAD` follows.
-///
-/// The mirror holds the remote's branches and tags. Other refs, such as pull request refs, are left
-/// out: most commits will be included via branches, and any missing commits are fetched from the remote
-/// on checkout. On busy repositories, those refs carry a large share of the history that every checkout
-/// would otherwise copy.
-///
-/// The mirror configuration configuration is rewritten on every use so that nothing left over from
-/// earlier runs, such as a URL carrying credentials or unrelated settings, is trusted.
-#[tracing::instrument(skip_all, fields(
-    tags.cloud_agent = true,
-    cache_hit = tracing::field::Empty,
-    rebuilt = tracing::field::Empty,
-    result_ok = tracing::field::Empty,
-))]
-async fn refresh_mirror(
-    mirror: &Path,
-    url: &str,
-    label: &str,
-    git: &mut Git,
-) -> Result<String, ()> {
-    let mut cache_hit = false;
-    let mut rebuilt = false;
+async fn checked_mirror_mode(mirror: &Path, url: &str, git: &mut Git) -> Result<bool, ()> {
+    match fs::symlink_metadata(mirror).await {
+        Ok(metadata) if metadata.is_dir() => (),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(()),
+        _ => {
+            git.record("cache mirror is not a directory");
+            return Err(());
+        }
+    }
+    let path = mirror.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        for entry in walkdir::WalkDir::new(&path).follow_links(false) {
+            let entry = entry?;
+            let kind = entry.file_type();
+            if !(kind.is_file() || kind.is_dir()) {
+                return Err(io::Error::other(
+                    "cache mirror contains a non-regular entry",
+                ));
+            }
+        }
+        for file in [
+            ".git",
+            "objects/info/alternates",
+            "objects/info/http-alternates",
+            "commondir",
+            "shallow",
+        ] {
+            if path.join(file).try_exists()? {
+                return Err(io::Error::other(
+                    "cache mirror has an unsupported repository layout",
+                ));
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| git.record_error("could not inspect cache mirror", error))?
+    .map_err(|error| git.record_error("invalid cache mirror", error))?;
+
+    let config_path = mirror.join("config");
+    let config_path_str = config_path
+        .to_str()
+        .ok_or_else(|| git.record("cache mirror config path is not valid UTF-8"))?;
+    // Never attach diagnostics from arbitrary cached config, even on a parse error.
+    let config = Git::default()
+        .run("cache mirror config read", mirror.parent().ok_or(())?, &[
+            "config", "--file", config_path_str, "--no-includes", "--get-regexp",
+            r"^(core\.repositoryformatversion|extensions\..*|remote\..*\.(promisor|partialclonefilter))$",
+        ])
+        .await
+        .map_err(|()| git.record("could not read cache mirror configuration"))?;
+    let keys = config.lines().collect::<HashSet<_>>();
+    let partial = if keys.len() == config.lines().count()
+        && keys
+            == HashSet::from([
+                "core.repositoryformatversion 1",
+                "extensions.partialclone origin",
+                "remote.origin.promisor true",
+                "remote.origin.partialclonefilter blob:none",
+            ]) {
+        true
+    } else if config.trim_end() == "core.repositoryformatversion 0" {
+        false
+    } else {
+        git.record("unsupported cache mirror configuration");
+        return Err(());
+    };
+
+    let path = mirror.to_path_buf();
+    let config = canonical_mirror_config(url, partial);
+    tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let mut staged = tempfile::NamedTempFile::new_in(path)?;
+        std::io::Write::write_all(&mut staged, config.as_bytes())?;
+        staged.persist(config_path)?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| git.record_error("could not rewrite cache mirror configuration", error))?
+    .map_err(|error| git.record_error("could not rewrite cache mirror configuration", error))?;
+    if git
+        .run(
+            "cache mirror bare check",
+            mirror,
+            &["--git-dir=.", "rev-parse", "--is-bare-repository"],
+        )
+        .await?
+        .trim()
+        != "true"
+    {
+        git.record("cache mirror is not a bare repository");
+        return Err(());
+    }
+    Ok(partial)
+}
+
+#[tracing::instrument(skip_all, fields(tags.cloud_agent = true, cache_hit = tracing::field::Empty, result_ok = tracing::field::Empty))]
+async fn refresh_mirror(mirror: &Path, url: &str, git: &mut Git) -> Result<bool, ()> {
     let result = async {
-        let parent = mirror
-            .parent()
-            .ok_or_else(|| git.record("cache mirror has no parent directory"))?;
-        // The default branch lookup queries the remote directly, so it does not need to wait for the mirror refresh.
+        let partial = checked_mirror_mode(mirror, url, git).await?;
+        tracing::Span::current().record("cache_hit", true);
         let mut head_git = Git::default();
-        let (synced, head) = tokio::join!(
-            sync_mirror(mirror, parent, url, label, git),
-            remote_default_branch(parent, url, &mut head_git),
+        let (fetched, head) = tokio::join!(
+            fetch_mirror(mirror, partial, git),
+            remote_default_branch(mirror, "origin", &mut head_git),
         );
         if !head_git.diagnostics.is_empty() {
             git.record(&head_git.diagnostics);
         }
-        cache_hit = synced.cache_hit;
-        rebuilt = synced.rebuilt;
-        synced.result?;
-        let head = head?;
-        // Fetching never moves the mirror's `HEAD`, so follow the remote's default branch explicitly.
+        fetched?;
+        // Fetch does not follow a moved default branch.
         git.run(
             "cache mirror HEAD update",
             mirror,
-            &["symbolic-ref", "HEAD", &format!("refs/heads/{head}")],
+            &[
+                "--git-dir=.",
+                "symbolic-ref",
+                "HEAD",
+                &format!("refs/heads/{}", head?),
+            ],
         )
         .await?;
-        Ok(head)
+        Ok(partial)
     }
     .await;
-    tracing::Span::current().record("cache_hit", cache_hit);
-    tracing::Span::current().record("rebuilt", rebuilt);
     tracing::Span::current().record("result_ok", result.is_ok());
     result
 }
 
-struct MirrorSyncOutcome {
-    result: Result<(), ()>,
-    cache_hit: bool,
-    rebuilt: bool,
+async fn fetch_mirror(mirror: &Path, partial: bool, git: &mut Git) -> Result<String, ()> {
+    let mut args = vec![
+        "--git-dir=.",
+        "-c",
+        "protocol.version=2",
+        "fetch",
+        "--no-auto-maintenance",
+        "--no-recurse-submodules",
+        "--prune",
+        "--prune-tags",
+    ];
+    if partial {
+        args.push("--filter=blob:none");
+    }
+    args.push("origin");
+    git.run("cache mirror fetch", mirror, &args).await
 }
 
-/// Brings `mirror` up to date with `url`, validating and refreshing an existing mirror or
-/// rebuilding it when it is invalid or cannot be refreshed.
-///
-/// Note that this is not a true Git mirror (i.e. `--mirror` is not used), so that we can
-/// control which refs are included.
-async fn sync_mirror(
-    mirror: &Path,
-    parent: &Path,
-    url: &str,
-    label: &str,
-    git: &mut Git,
-) -> MirrorSyncOutcome {
-    let mut cache_hit = false;
-    let mut rebuilt = false;
-    let result = async {
-        let existing = fs::symlink_metadata(mirror).await;
-        let config_path = mirror.join("config");
-        let config_path_str = config_path
-            .to_str()
-            .ok_or_else(|| git.record("cache mirror config path is not valid UTF-8"))?;
-        // Removing partial-clone config does not make a normal fetch backfill missing objects.
-        // Hydrating it needs a full --refetch, so rebuild instead of borrowing incomplete objects.
-        let mut valid = existing.as_ref().is_ok_and(|metadata| metadata.is_dir())
-            && git
-                .run(
-                    "cache mirror config read",
-                    parent,
-                    &[
-                        "config",
-                        "--file",
-                        config_path_str,
-                        "--no-includes",
-                        "--list",
-                    ],
-                )
-                .await
-                .is_ok_and(|config| {
-                    config.lines().all(|line| {
-                        let name = line
-                            .split('=')
-                            .next()
-                            .unwrap_or_default()
-                            .to_ascii_lowercase();
-                        !name.ends_with(".promisor")
-                            && !name.ends_with(".partialclonefilter")
-                            && name != "extensions.partialclone"
-                    })
-                });
-        if valid {
-            fs::write(&config_path, canonical_mirror_config(url))
-                .await
-                .map_err(|error| git.record_error("could not write cache mirror config", error))?;
-            valid = git
-                .run(
-                    "cache mirror bare check",
-                    mirror,
-                    &["rev-parse", "--is-bare-repository"],
-                )
-                .await
-                .is_ok_and(|value| value.trim() == "true");
-        }
-        let mut cloned = false;
-        if valid {
-            cache_hit = true;
-            log::info!("Repository {label}: found valid cache");
-        } else {
-            match &existing {
-                Ok(_) => log::info!("Repository {label}: invalid cache; rebuilding"),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    log::info!("Repository {label}: preparing cache");
-                }
-                Err(error) => {
-                    git.record_error("could not inspect cache mirror", error);
-                    return Err(());
-                }
-            }
-            install_mirror(mirror, url, git).await?;
-            rebuilt = true;
-            cloned = true;
-        }
-        if !cloned {
-            // `--prune` and `--prune-tags` drop refs deleted upstream so removed history is not
-            // served from the mirror. Protocol v2 keeps the ref advertisement small for repositories
-            // with many refs, and submodules are irrelevant to a bare mirror.
-            let refreshed = git
-                .run(
-                    "cache mirror fetch",
-                    mirror,
-                    &[
-                        "-c",
-                        "protocol.version=2",
-                        "fetch",
-                        "--no-recurse-submodules",
-                        "--prune",
-                        "--prune-tags",
-                        "origin",
-                    ],
-                )
-                .await
-                .is_ok();
-            if !refreshed {
-                // A fetch can fail where a fresh clone succeeds, such as on stale lock files left by
-                // an interrupted run, or on branches that differ only in case on a case-insensitive
-                // filesystem.
-                log::info!("Repository {label}: cache refresh failed; rebuilding");
-                install_mirror(mirror, url, git).await?;
-                rebuilt = true;
-            }
-        }
-        Ok(())
-    }
-    .await;
-    MirrorSyncOutcome {
-        result,
-        cache_hit,
-        rebuilt,
-    }
-}
-
-/// Returns the mirror configuration:
-/// * A bare repository with `url` as the single `origin` remote
-/// * On fetch, all branches and tags are updated or pruned
-fn canonical_mirror_config(url: &str) -> String {
+fn canonical_mirror_config(url: &str, partial: bool) -> String {
+    let version = u8::from(partial);
+    let extension = if partial {
+        "[extensions]\n\tpartialClone = origin\n"
+    } else {
+        ""
+    };
+    let promisor = if partial {
+        "\tpromisor = true\n\tpartialCloneFilter = blob:none\n"
+    } else {
+        ""
+    };
     format!(
-        "[core]\n\trepositoryformatversion = 0\n\tbare = true\n\
-         [remote \"origin\"]\n\turl = {url}\n\
-         \tfetch = +refs/heads/*:refs/heads/*\n\tfetch = +refs/tags/*:refs/tags/*\n"
+        "[core]\n\trepositoryformatversion = {version}\n\tbare = true\n\thooksPath = /dev/null\n\
+         {extension}[remote \"origin\"]\n\turl = {url}\n\
+         \tfetch = +refs/heads/*:refs/heads/*\n\tfetch = +refs/tags/*:refs/tags/*\n{promisor}"
     )
 }
 
-/// Puts a fresh bare clone of `url` at `mirror`, replacing whatever is there. The clone is made
-/// beside the mirror and moved into place only once it is complete, so a failure or an interrupted
-/// run never leaves a partial mirror at `mirror`, and an existing mirror stays in place until the
-/// replacement is ready.
-///
-/// The clone is *like* a Git mirror, but does not use `--mirror` so we can control the included refs.
 #[tracing::instrument(skip_all, fields(tags.cloud_agent = true, result_ok = tracing::field::Empty))]
-async fn install_mirror(mirror: &Path, url: &str, git: &mut Git) -> Result<(), ()> {
+async fn seed_mirror(
+    mirror: &Path,
+    url: &str,
+    target: &Path,
+    partial: bool,
+    git: &mut Git,
+) -> Result<(), ()> {
     let result = async {
-        let parent = mirror
-            .parent()
-            .ok_or_else(|| git.record("cache mirror has no parent directory"))?;
-        let mut staging_name = mirror
-            .file_name()
-            .ok_or_else(|| git.record("cache mirror has no name"))?
-            .to_owned();
-        staging_name.push(".staging");
-        let staging = parent.join(staging_name);
-        let staging_path = staging
-            .to_str()
-            .ok_or_else(|| git.record("cache mirror staging path is not valid UTF-8"))?;
-        // Anything here is left over from an interrupted run.
-        let _ = fs::remove_dir_all(&staging).await;
-        let cloned = git
+        let parent = mirror.parent().ok_or(())?;
+        let default_ref = git
             .run(
-                "cache mirror clone",
-                parent,
-                &["clone", "--bare", "--quiet", "--", url, staging_path],
+                "checkout default branch",
+                target,
+                &["symbolic-ref", "refs/remotes/origin/HEAD"],
             )
-            .await;
-        let configured = match cloned {
-            Ok(_) => fs::write(staging.join("config"), canonical_mirror_config(url))
-                .await
-                .map_err(|error| git.record_error("could not write cache mirror config", error)),
-            Err(()) => Err(()),
-        };
-        if configured.is_err() {
-            let _ = fs::remove_dir_all(&staging).await;
-            return Err(());
-        }
+            .await?;
+        let default = default_ref
+            .trim_end()
+            .strip_prefix("refs/remotes/origin/")
+            .ok_or_else(|| git.record("checkout has no origin default branch"))?;
+        let staging = tempfile::Builder::new()
+            .prefix(".mirror-")
+            .suffix(".staging")
+            .tempdir_in(parent)
+            .map_err(|error| {
+                git.record_error("could not prepare mirror staging directory", error)
+            })?;
+        let source = target
+            .to_str()
+            .ok_or_else(|| git.record("checkout path is not valid UTF-8"))?;
+        let staging_path = staging
+            .path()
+            .to_str()
+            .ok_or_else(|| git.record("mirror staging path is not valid UTF-8"))?;
+        git.run_with_env(
+            "cache mirror local clone",
+            parent,
+            &[
+                "clone",
+                "--local",
+                "--mirror",
+                "--no-hardlinks",
+                "--quiet",
+                "--template=",
+                "--",
+                source,
+                staging_path,
+            ],
+            &[("GIT_ALLOW_PROTOCOL", OsStr::new("file"))],
+        )
+        .await?;
+        fs::write(
+            staging.path().join("config"),
+            canonical_mirror_config(url, partial),
+        )
+        .await
+        .map_err(|error| git.record_error("could not configure mirror staging directory", error))?;
+        let packed_refs = staging.path().join("packed-refs");
+        seed_mirror_refs(&packed_refs)
+            .await
+            .map_err(|error| git.record_error("could not map cached branch and tag refs", error))?;
+        git.run(
+            "cache mirror HEAD update",
+            staging.path(),
+            &["symbolic-ref", "HEAD", &format!("refs/heads/{default}")],
+        )
+        .await?;
         match fs::symlink_metadata(mirror).await {
             Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(mirror).await,
             Ok(_) => fs::remove_file(mirror).await,
@@ -1153,13 +1186,43 @@ async fn install_mirror(mirror: &Path, url: &str, git: &mut Git) -> Result<(), (
             Err(error) => Err(error),
         }
         .map_err(|error| git.record_error("could not remove stale cache mirror", error))?;
-        fs::rename(&staging, mirror)
+        fs::rename(staging.path(), mirror)
             .await
-            .map_err(|error| git.record_error("could not move cache mirror into place", error))
+            .map_err(|error| git.record_error("could not publish cache mirror", error))
     }
     .await;
     tracing::Span::current().record("result_ok", result.is_ok());
     result
+}
+
+async fn seed_mirror_refs(path: &Path) -> io::Result<()> {
+    // Keep the refs packed: branches that differ only by case cannot coexist as loose files on
+    // a case-insensitive filesystem. The clone emits sorted refs, and the mapping preserves order.
+    let original = fs::read(path).await?;
+    let mut mapped = Vec::with_capacity(original.len());
+    let mut keep_tag = false;
+    for line in original.split_inclusive(|byte| *byte == b'\n') {
+        if line.starts_with(b"#") || (keep_tag && line.starts_with(b"^")) {
+            mapped.extend_from_slice(line);
+            continue;
+        }
+        keep_tag = false;
+        let Some(split) = line.iter().position(|byte| *byte == b' ') else {
+            continue;
+        };
+        let (object, name) = line.split_at(split);
+        if name.starts_with(b" refs/tags/") {
+            mapped.extend_from_slice(line);
+            keep_tag = true;
+        } else if let Some(branch) = name.strip_prefix(b" refs/remotes/origin/")
+            && branch != b"HEAD\n"
+        {
+            mapped.extend_from_slice(object);
+            mapped.extend_from_slice(b" refs/heads/");
+            mapped.extend_from_slice(branch);
+        }
+    }
+    fs::write(path, mapped).await
 }
 
 /// Returns the validated name of the branch that `remote`'s `HEAD` points to. `remote` is a
@@ -1271,43 +1334,7 @@ async fn checkout_direct(
     result
 }
 
-/// Creates a self-contained checkout of `request` that reuses the objects already in the local
-/// mirror instead of downloading them again. The result does not depend on the mirror afterwards.
-///
-/// A branch-only request fetches just that branch from the remote, and every other request is
-/// cloned from the mirror.
-#[tracing::instrument(skip_all, fields(tags.cloud_agent = true, result_ok = tracing::field::Empty))]
-async fn checkout_cached(
-    request: &CheckoutRequest,
-    url: &str,
-    target: &Path,
-    mirror: &Path,
-    default: &str,
-    git: &mut Git,
-) -> Result<(), CheckoutFailureKind> {
-    let result = match (&request.head, request.fetch_branch_only) {
-        (Some(RepositoryHeadRef::Branch(branch)), true) => {
-            fetch_branch_from_mirror(branch, url, target, mirror, default, git).await
-        }
-        (Some(RepositoryHeadRef::CommitSha(_)) | None, true) => {
-            git.record("branch-only checkout requires a branch");
-            Err(CheckoutFailureKind::Checkout)
-        }
-        (head, false) => clone_from_mirror(head.as_ref(), url, target, mirror, git).await,
-    };
-    tracing::Span::current().record("result_ok", result.is_ok());
-    result
-}
-
-/// Builds the checkout for a request that tracks every branch and tag by cloning the mirror and
-/// then pointing `origin` at the remote. Unpinned requests end on a local branch of the default
-/// branch, which is the mirror's `HEAD`; pinned requests are detached so `HEAD` is exactly the
-/// requested head.
-///
-/// A clone records the remote-tracking refs it creates in `packed-refs` in one step. Fetching
-/// the same refs writes a loose file for each, which fails for branches that differ only in case
-/// on a case-insensitive filesystem. The clone hardlinks the mirror's objects, or copies them
-/// when the mirror is on another filesystem, so the checkout does not depend on the mirror.
+/// Clones without persistent alternates; a partial workspace gets missing blobs from the forge.
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     head_kind = head_kind(head),
@@ -1318,6 +1345,7 @@ async fn clone_from_mirror(
     url: &str,
     target: &Path,
     mirror: &Path,
+    partial: bool,
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
     let result = async {
@@ -1335,14 +1363,20 @@ async fn clone_from_mirror(
             git.record("checkout target path is not valid UTF-8");
             clone_error
         })?;
-        let mut args = vec!["-c", "checkout.workers=0", "clone", "--quiet"];
-        if head.is_some() {
-            args.push("--no-checkout");
-        }
-        args.extend(["--", source, destination]);
-        git.run("cached clone", parent, &args)
-            .await
-            .map_err(|_| clone_error)?;
+        git.run(
+            "cached clone",
+            parent,
+            &[
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--",
+                source,
+                destination,
+            ],
+        )
+        .await
+        .map_err(|_| clone_error)?;
         git.run(
             "origin remote update",
             target,
@@ -1350,59 +1384,201 @@ async fn clone_from_mirror(
         )
         .await
         .map_err(|_| clone_error)?;
-        let result = match head {
-            Some(RepositoryHeadRef::Branch(branch)) => {
-                let branch_ref = format!("refs/remotes/origin/{branch}");
-                match git
-                    .run(
-                        "requested head checkout",
-                        target,
-                        &[
-                            "-c",
-                            "checkout.workers=0",
-                            "checkout",
-                            "--detach",
-                            &branch_ref,
-                        ],
-                    )
-                    .await
-                {
-                    Ok(output) => Ok(output),
-                    Err(()) => checkout_tag_without_branch(branch, &branch_ref, target, git).await,
-                }
-            }
-            Some(RepositoryHeadRef::CommitSha(sha)) => {
-                // No branch or tag necessarily reaches a pinned commit, so the mirror may lack it.
-                if git
-                    .run("requested head fetch", target, &["fetch", "origin", sha])
-                    .await
-                    .is_err()
-                {
-                    return Err(checkout_error);
-                }
+        if partial {
+            for (key, value) in [
+                ("core.repositoryformatversion", "1"),
+                ("extensions.partialClone", "origin"),
+                ("remote.origin.promisor", "true"),
+                ("remote.origin.partialCloneFilter", "blob:none"),
+            ] {
                 git.run(
-                    "requested head checkout",
+                    "checkout promisor configuration",
                     target,
-                    &["-c", "checkout.workers=0", "checkout", "--detach", sha],
+                    &["config", "--local", key, value],
                 )
                 .await
+                .map_err(|_| clone_error)?;
             }
-            // A clone of a mirror whose default branch is missing succeeds without checking anything
-            // out, which would otherwise go unnoticed.
-            None => {
-                git.run(
-                    "cached HEAD verification",
-                    target,
-                    &["rev-parse", "--verify", "HEAD"],
-                )
-                .await
+        }
+        let baseline = if partial {
+            match pack_indexes(&target.join(".git/objects/pack")).await {
+                Ok(packs) => Some(packs),
+                Err(error) => {
+                    log::warn!(
+                        "{}",
+                        sanitized_error("could not inspect initial checkout packs", error)
+                    );
+                    None
+                }
             }
+        } else {
+            None
         };
-        result.map(|_| ()).map_err(|_| checkout_error)
+        materialize_cached_head(head, target, partial, git)
+            .await
+            .map_err(|_| checkout_error)?;
+        if let Some(baseline) = baseline {
+            let mut cache_git = Git::default();
+            if writeback_mirror_packs(target, mirror, &baseline, &mut cache_git)
+                .await
+                .is_err()
+            {
+                log::warn!(
+                    "Could not update Git mirror packs: {}",
+                    cache_git.diagnostics
+                );
+            }
+        }
+        Ok(())
     }
     .await;
     tracing::Span::current().record("result_ok", result.is_ok());
     result
+}
+
+#[tracing::instrument(skip_all, fields(tags.cloud_agent = true))]
+async fn materialize_cached_head(
+    head: Option<&RepositoryHeadRef>,
+    target: &Path,
+    partial: bool,
+    git: &mut Git,
+) -> Result<String, ()> {
+    match head {
+        Some(RepositoryHeadRef::Branch(branch)) => {
+            let branch_ref = format!("refs/remotes/origin/{branch}");
+            match git
+                .run(
+                    "requested head checkout",
+                    target,
+                    &[
+                        "-c",
+                        "checkout.workers=0",
+                        "checkout",
+                        "--detach",
+                        &branch_ref,
+                    ],
+                )
+                .await
+            {
+                Ok(output) => Ok(output),
+                Err(()) => checkout_tag_without_branch(branch, &branch_ref, target, git).await,
+            }
+        }
+        Some(RepositoryHeadRef::CommitSha(sha)) => {
+            // No branch or tag necessarily reaches a pinned commit, so the mirror may lack it.
+            let mut args = vec!["fetch", "--no-auto-maintenance", "--keep"];
+            if partial {
+                args.push("--filter=blob:none");
+            }
+            args.extend(["origin", sha]);
+            git.run("requested head fetch", target, &args).await?;
+            git.run(
+                "requested head checkout",
+                target,
+                &["-c", "checkout.workers=0", "checkout", "--detach", sha],
+            )
+            .await
+        }
+        None => {
+            git.run(
+                "cached default checkout",
+                target,
+                &["-c", "checkout.workers=0", "checkout", "HEAD"],
+            )
+            .await
+        }
+    }
+}
+
+async fn pack_indexes(directory: &Path) -> io::Result<HashSet<OsString>> {
+    let mut entries = fs::read_dir(directory).await?;
+    let mut names = HashSet::new();
+    while let Some(entry) = entries.next_entry().await? {
+        let name = entry.file_name();
+        if Path::new(&name).extension() == Some(OsStr::new("idx"))
+            && entry.file_type().await?.is_file()
+        {
+            names.insert(name);
+        }
+    }
+    Ok(names)
+}
+
+#[tracing::instrument(skip_all, fields(tags.cloud_agent = true, packs_added = tracing::field::Empty))]
+async fn writeback_mirror_packs(
+    target: &Path,
+    mirror: &Path,
+    baseline: &HashSet<OsString>,
+    git: &mut Git,
+) -> Result<(), ()> {
+    let source = target.join(".git/objects/pack");
+    let destination = mirror.join("objects/pack");
+    for path in [mirror, &mirror.join("objects"), &destination] {
+        if !fs::symlink_metadata(path)
+            .await
+            .is_ok_and(|metadata| metadata.is_dir())
+        {
+            git.record("invalid mirror pack directory");
+            return Err(());
+        }
+    }
+    let after = pack_indexes(&source)
+        .await
+        .map_err(|error| git.record_error("could not inspect checkout packs", error))?;
+    let new_packs = after.difference(baseline).collect::<Vec<_>>();
+    tracing::Span::current().record("packs_added", new_packs.len());
+    for index in new_packs {
+        let pack = source.join(index);
+        // Git discovers packs via their index, so publish it only after its data and marker.
+        for (extension, optional) in [
+            ("pack", false),
+            ("promisor", true),
+            ("rev", true),
+            ("idx", false),
+        ] {
+            let path = pack.with_extension(extension);
+            match fs::symlink_metadata(&path).await {
+                Ok(metadata) if metadata.is_file() => (),
+                Err(error) if error.kind() == io::ErrorKind::NotFound && optional => continue,
+                _ => {
+                    git.record("checkout pack contains an invalid file");
+                    return Err(());
+                }
+            }
+            publish_pack_file(&path, &destination)
+                .await
+                .map_err(|error| git.record_error("could not publish checkout pack", error))?;
+        }
+    }
+    let count = pack_indexes(&destination)
+        .await
+        .map_err(|error| git.record_error("could not count mirror packs", error))?
+        .len();
+    if count > MIRROR_PACK_LIMIT {
+        git.run_with_env(
+            "cache mirror repack",
+            mirror,
+            &["--git-dir=.", "repack", "-a", "-d"],
+            &[("GIT_ALLOW_PROTOCOL", OsStr::new(""))],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn publish_pack_file(source: &Path, directory: &Path) -> io::Result<()> {
+    let destination = directory.join(
+        source
+            .file_name()
+            .ok_or_else(|| io::Error::other("invalid pack path"))?,
+    );
+    let temporary = tempfile::NamedTempFile::new_in(directory)?.into_temp_path();
+    fs::copy(source, &temporary).await?;
+    match temporary.persist_noclobber(destination) {
+        Ok(()) => Ok(()),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error.error),
+    }
 }
 
 /// Checks out the tag `name` in a clone of the mirror after its branch checkout failed. Tags ride
@@ -1433,89 +1609,6 @@ async fn checkout_tag_without_branch(
     .await
 }
 
-/// Builds the checkout for a branch-only request by fetching just that branch from the remote
-/// and storing it under the default branch's tracking ref.
-///
-/// The mirror's objects are borrowed through `GIT_ALTERNATE_OBJECT_DIRECTORIES`, an environment
-/// variable so that no `objects/info/alternates` file is left behind, and `repack` then copies
-/// them into the checkout.
-#[tracing::instrument(skip_all, fields(tags.cloud_agent = true, result_ok = tracing::field::Empty))]
-async fn fetch_branch_from_mirror(
-    branch: &str,
-    url: &str,
-    target: &Path,
-    mirror: &Path,
-    default: &str,
-    git: &mut Git,
-) -> Result<(), CheckoutFailureKind> {
-    let result = async {
-        let clone_error = CheckoutFailureKind::Clone;
-        let checkout_error = CheckoutFailureKind::Checkout;
-        git.run(
-            "cached checkout initialization",
-            target,
-            &["init", "--quiet"],
-        )
-        .await
-        .map_err(|_| clone_error)?;
-        git.run(
-            "origin remote creation",
-            target,
-            &["remote", "add", "origin", url],
-        )
-        .await
-        .map_err(|_| clone_error)?;
-
-        let default_ref = format!("refs/remotes/origin/{default}");
-        let refspec = format!("+refs/heads/{branch}:{default_ref}");
-        git.run(
-            "branch refspec configuration",
-            target,
-            &["config", "--replace-all", "remote.origin.fetch", &refspec],
-        )
-        .await
-        .map_err(|_| checkout_error)?;
-        let objects = mirror.join("objects");
-        let alternates = [("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects.as_os_str())];
-        git.run_with_env(
-            "cached fetch",
-            target,
-            &["fetch", "--no-tags", "origin"],
-            &alternates,
-        )
-        .await
-        .map_err(|_| checkout_error)?;
-        git.run_with_env(
-            "cached checkout",
-            target,
-            &["checkout", "--detach", &default_ref],
-            &alternates,
-        )
-        .await
-        .map_err(|_| checkout_error)?;
-        // Fetching never sets `origin/HEAD`, which tools use to find the default branch.
-        git.run(
-            "origin HEAD update",
-            target,
-            &["symbolic-ref", "refs/remotes/origin/HEAD", &default_ref],
-        )
-        .await
-        .map_err(|_| checkout_error)?;
-        git.run_with_env(
-            "cached object repack",
-            target,
-            &["repack", "-a", "-d"],
-            &alternates,
-        )
-        .await
-        .map_err(|_| clone_error)?;
-        Ok(())
-    }
-    .await;
-    tracing::Span::current().record("result_ok", result.is_ok());
-    result
-}
-
 /// Clones the remote into `target`, deferring file contents until needed. When a head is
 /// requested the working tree is left for the caller to move to it, and `fetch_branch_only`
 /// limits the clone to that branch.
@@ -1531,7 +1624,7 @@ async fn clone_repository(
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
     let result = async {
-        let mut args = vec!["clone", "--filter=blob:none"];
+        let mut args = vec!["clone", "--quiet", "--filter=blob:none"];
         if request.head.is_some() {
             args.push("--no-checkout");
         }
@@ -1563,7 +1656,7 @@ async fn clone_repository(
             git.record("checkout target has no parent directory");
             CheckoutFailureKind::Clone
         })?;
-        git.run("clone", parent, &args)
+        git.run_with_env("clone", parent, &args, &[("LC_ALL", OsStr::new("C"))])
             .await
             .map_err(|_| CheckoutFailureKind::Clone)?;
         Ok(())

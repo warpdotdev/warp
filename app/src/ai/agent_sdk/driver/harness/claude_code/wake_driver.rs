@@ -211,6 +211,7 @@ impl ClaudeHarness {
             &ai::skills::parse_skills_dirs_env(),
             false,
             HarnessSupportSkills::Plugin,
+            None,
         )
         .context("Failed to prepare Claude environment for wake")?;
 

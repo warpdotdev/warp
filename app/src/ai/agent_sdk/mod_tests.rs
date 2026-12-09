@@ -572,7 +572,7 @@ fn deferred_capability_bootstrap_subprocess() {
                 "task": {"__typename": "TaskOutput", "task": {
                     "executionConfig": config, "attachments": []
                 }},
-                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": []}
+                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": [], "gateway": null}
             }})
             .to_string(),
         )
@@ -854,10 +854,8 @@ fn team(uid: i64, name: &str) -> Team {
         uid: ServerId::from(uid),
         name: name.to_string(),
         color: None,
-        invite_link: None,
         members: vec![],
         pending_email_invites: vec![],
-        invite_link_domain_restrictions: vec![],
         billing_metadata: Default::default(),
         stripe_customer_id: None,
         settings: Default::default(),
@@ -889,6 +887,7 @@ fn initialize_team_scope_test_app(app: &mut App, teams: Vec<Team>) {
 pub(crate) fn agent_driver_options() -> AgentDriverOptions {
     AgentDriverOptions {
         working_dir: std::env::current_dir().unwrap(),
+        gateway: None,
         task_id: None,
         execution_id: None,
         use_factory_repositories: false,

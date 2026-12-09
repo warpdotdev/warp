@@ -502,6 +502,7 @@ crash_reporting = [
 ]
 creating_shared_sessions = []
 cross_repo_context = []
+cwd_scoped_cloud_skills = []
 codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 managed_mcp_credential_refresh = []
@@ -596,6 +597,7 @@ default = [
     "code_review_find",
     "async_find",
     "shared_session_long_running_commands",
+    "lrc_activity_signal",
     "mcp_grouped_server_context",
     "fork_from_command",
     "context_window_usage_v2",
@@ -616,6 +618,7 @@ default = [
     "global_search",
     "cloud_conversations",
     "list_skills",
+    "cwd_scoped_cloud_skills",
     "ask_user_question",
     "bundled_skills",
     "ambient_agents_rtc",
@@ -885,6 +888,7 @@ ai_rules = []
 am_workflows = []
 shell_selector = []
 shared_session_long_running_commands = []
+lrc_activity_signal = []
 blocklist_markdown_table_rendering = []
 blocklist_markdown_images = []
 minimalist_ui = []

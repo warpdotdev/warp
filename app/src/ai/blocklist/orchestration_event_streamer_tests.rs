@@ -4134,6 +4134,7 @@ async fn negotiate_session_lifecycle_events(server_api: &ServerApi, task_id: &st
             },
             "taskSecrets": {
                 "__typename": "TaskSecretsOutput",
+                "gateway": null,
                 "secrets": []
             }
         }

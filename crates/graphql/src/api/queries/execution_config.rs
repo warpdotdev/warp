@@ -9,6 +9,7 @@ use crate::request_context::RequestContext;
 #[derive(cynic::QueryVariables, Debug)]
 pub struct ExecutionBootstrapVariables {
     pub execution_id: cynic::Id,
+    pub supports_assignment_commands: bool,
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
     pub supports_session_lifecycle_events: bool,
@@ -31,10 +32,14 @@ impl ExecutionBootstrap {
         variables: ExecutionBootstrapVariables,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
+        let supports_assignment_commands = variables.supports_assignment_commands;
         let supports_deferred_repositories = variables.supports_deferred_repositories;
         let supports_session_agent_messages = variables.supports_session_agent_messages;
         let supports_session_lifecycle_events = variables.supports_session_lifecycle_events;
         let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        if supports_assignment_commands {
+            builder = builder.with_feature_enabled("assignment_commands");
+        }
         if supports_deferred_repositories {
             builder = builder.with_feature_enabled("deferred_repositories");
         }
@@ -70,7 +75,7 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
-    #[arguments(executionId: $execution_id, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
     pub execution_config: ExecutionConfiguration,
     pub attachments: Vec<TaskAttachment>,
 }
@@ -101,6 +106,8 @@ pub struct ExecutionConfiguration {
     #[cynic(feature = "deferred_repositories")]
     pub deferred_repositories: Option<Vec<ExecutionRepository>>,
     pub setup_commands: Vec<String>,
+    #[cynic(feature = "assignment_commands")]
+    pub assignment_commands: Option<Vec<String>>,
     pub providers: Option<CloudProviderClientConfigs>,
     pub session_sharing_acls: Vec<SessionSharingAclSpec>,
     pub skip_initial_turn: bool,

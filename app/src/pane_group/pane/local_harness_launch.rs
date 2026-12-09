@@ -217,6 +217,7 @@ pub(super) async fn prepare_local_harness_child_launch(
                 &ai::skills::parse_skills_dirs_env(),
                 false,
                 HarnessSupportSkills::Plugin,
+                None,
             )
             .map_err(|error| error.to_string())?;
             if let Some(manager) = plugin_manager_for(third_party_harness.cli_agent()) {

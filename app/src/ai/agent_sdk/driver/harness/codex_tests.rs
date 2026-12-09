@@ -26,6 +26,42 @@ fn prepare_codex_auth_writes_fresh_file_with_api_key_mode() {
 }
 
 #[test]
+fn codex_command_reads_initial_powershell_prompt_as_raw_utf8() {
+    let cmd = codex_command(
+        "codex",
+        &[],
+        None,
+        r"C:\Users\O'Brien\[工作]\prompt.txt",
+        ShellType::PowerShell,
+    );
+
+    assert_eq!(
+        cmd,
+        "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust \
+         \"$(Get-Content -LiteralPath 'C:\\Users\\O''Brien\\[工作]\\prompt.txt' -Raw -Encoding UTF8)\""
+    );
+}
+
+#[test]
+fn codex_command_reads_resumed_powershell_prompt_as_raw_utf8() {
+    let session_id = Uuid::nil();
+    let cmd = codex_command(
+        "codex",
+        &[],
+        Some(&session_id),
+        r"C:\Users\O'Brien\[工作]\prompt.txt",
+        ShellType::PowerShell,
+    );
+
+    assert_eq!(
+        cmd,
+        "codex resume --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust \
+         00000000-0000-0000-0000-000000000000 \
+         \"$(Get-Content -LiteralPath 'C:\\Users\\O''Brien\\[工作]\\prompt.txt' -Raw -Encoding UTF8)\""
+    );
+}
+
+#[test]
 fn prepare_codex_auth_preserves_unrelated_fields() {
     let tmp = TempDir::new().unwrap();
     let auth_path = tmp.path().join("auth.json");
@@ -204,6 +240,7 @@ fn prepare_codex_environment_config_honors_codex_home() {
         &HashMap::new(),
         &ResolvedMCPServers::default(),
         Some(&model_config),
+        None,
     );
 
     match prev_codex_home {
@@ -887,7 +924,13 @@ fn find_child_git_repos_returns_empty_when_dir_missing() {
 #[test]
 fn codex_command_with_session_id_invokes_resume_subcommand() {
     let uuid = Uuid::new_v4();
-    let cmd = codex_command("codex", &[], Some(&uuid), "/tmp/prompt.txt");
+    let cmd = codex_command(
+        "codex",
+        &[],
+        Some(&uuid),
+        "/tmp/prompt.txt",
+        ShellType::Bash,
+    );
     assert!(
         cmd.contains(&format!(
             "resume --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust {uuid}"
@@ -902,7 +945,7 @@ fn codex_command_with_session_id_invokes_resume_subcommand() {
 
 #[test]
 fn codex_command_without_session_id_bypasses_hook_trust() {
-    let cmd = codex_command("codex", &[], None, "/tmp/prompt.txt");
+    let cmd = codex_command("codex", &[], None, "/tmp/prompt.txt", ShellType::Bash);
     assert!(
         cmd.contains("--dangerously-bypass-approvals-and-sandbox"),
         "command should bypass approvals and sandbox: {cmd}"
@@ -1104,6 +1147,7 @@ fn codex_command_passes_config_overrides_to_new_and_resumed_sessions() {
             std::slice::from_ref(&config_override),
             session_id,
             "/tmp/prompt.txt",
+            ShellType::Bash,
         );
         let words = shell_words::split(&cmd).unwrap();
         let flag = words

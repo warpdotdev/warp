@@ -55,6 +55,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::AgentMode,
         #[cfg(feature = "shared_session_long_running_commands")]
         FeatureFlag::SharedSessionWriteToLongRunningCommands,
+        #[cfg(feature = "lrc_activity_signal")]
+        FeatureFlag::LrcActivitySignal,
         #[cfg(feature = "resize_fix")]
         FeatureFlag::ResizeFix,
         #[cfg(feature = "richtext_multiselect")]
@@ -411,6 +413,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::AsyncFind,
         #[cfg(feature = "list_skills")]
         FeatureFlag::ListSkills,
+        #[cfg(feature = "cwd_scoped_cloud_skills")]
+        FeatureFlag::CwdScopedCloudSkills,
         #[cfg(feature = "ask_user_question")]
         FeatureFlag::AskUserQuestion,
         #[cfg(feature = "lsp_as_a_tool")]

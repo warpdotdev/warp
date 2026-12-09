@@ -6,14 +6,17 @@ use crate::request_context::{ClientContext, OsContext, RequestContext};
 #[test]
 fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
+        let supports_assignment_commands = !supports_deferred_repositories;
         for supports_session_lifecycle_events in [false, true] {
             let operation =
                 ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
+                    supports_assignment_commands,
                     supports_deferred_repositories,
                     supports_session_agent_messages: supports_deferred_repositories,
                     supports_session_lifecycle_events,
                     secrets_input: TaskSecretsInput {
+                        include_gateway: Some(true),
                         task_id: "task".into(),
                         workload_token: "token".to_owned(),
                     },
@@ -34,10 +37,18 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             let query = operation.query;
             assert_eq!(query.matches("executionConfig(").count(), 1);
             assert!(query.contains("supportsDeferredRepositories: $supportsDeferredRepositories"));
+            assert!(query.contains("supportsAssignmentCommands: $supportsAssignmentCommands"));
+            assert_eq!(
+                query
+                    .lines()
+                    .any(|line| line.trim() == "assignmentCommands"),
+                supports_assignment_commands
+            );
             assert!(
                 query.contains("supportsSessionLifecycleEvents: $supportsSessionLifecycleEvents")
             );
             assert_eq!(query.matches("taskSecrets(").count(), 1);
+            assert!(query.contains("gateway {"));
             assert_eq!(query.matches("task(").count(), 1);
             for field in [
                 "mcpServersJson",
@@ -84,6 +95,10 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             let variables = serde_json::to_value(&operation.variables).unwrap();
             assert_eq!(variables["executionId"], "execution");
             assert_eq!(
+                variables["supportsAssignmentCommands"],
+                supports_assignment_commands
+            );
+            assert_eq!(
                 variables["supportsDeferredRepositories"],
                 supports_deferred_repositories
             );
@@ -92,11 +107,31 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                 supports_session_lifecycle_events
             );
             assert_eq!(variables["secretsInput"]["taskId"], "task");
+            assert_eq!(variables["secretsInput"]["includeGateway"], true);
             assert_eq!(variables["secretsInput"]["workloadToken"], "token");
             assert_eq!(variables["taskInput"]["taskId"], "task");
             assert!(!query.contains("executionConfig(input:"));
         }
     }
+}
+
+#[test]
+fn assignment_commands_are_optional_for_older_servers() {
+    let config: super::ExecutionConfiguration =
+        serde_json::from_value(configuration_json()).unwrap();
+    assert_eq!(config.assignment_commands, None);
+}
+
+#[test]
+fn assignment_commands_decode_in_declared_order() {
+    let mut json = configuration_json();
+    json["assignmentCommands"] = serde_json::json!(["configure-worker", "configure-run"]);
+
+    let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        config.assignment_commands,
+        Some(vec!["configure-worker".into(), "configure-run".into()])
+    );
 }
 
 fn configuration_json() -> serde_json::Value {

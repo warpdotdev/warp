@@ -356,6 +356,7 @@ pub(crate) enum SetupStep {
     EnvironmentRepoClone,
     CacheSetup,
     EnvironmentSetupCommands,
+    AssignmentCommands,
     EnvironmentCodebaseIndexing,
     FileBasedMcpDiscovery,
     FileBasedMcpReadiness,
@@ -432,6 +433,7 @@ impl SetupStep {
             // git credentials through task-keyed APIs even though the server resolves both
             // from agent-scoped inputs. `AgentCredentialsFetch` is the pre-warmed equivalent.
             Self::TaskDataFetch
+            | Self::AssignmentCommands
             // Session ACLs name the requester, who is unknown before a claim.
             | Self::SharedSessionEstablishment
             | Self::ConversationResumeLoading
@@ -508,6 +510,9 @@ impl SetupStep {
             }
             Self::EnvironmentSetupCommands => {
                 span_and_name!("setup_environment_setup_commands")
+            }
+            Self::AssignmentCommands => {
+                span_and_name!("setup_assignment_commands")
             }
             Self::EnvironmentCodebaseIndexing => {
                 span_and_name!("setup_environment_codebase_indexing")

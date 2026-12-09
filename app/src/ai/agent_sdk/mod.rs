@@ -130,6 +130,8 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
+#[cfg(target_os = "linux")]
+pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
 fn maybe_warn_team_api_key(ctx: &AppContext) {
@@ -743,6 +745,7 @@ fn build_execution_task_and_options(
         idle_on_complete,
         idle_on_fail,
         secrets: Default::default(),
+        gateway: None,
         environment_variables: HashMap::new(),
         resume: None,
         cloud_providers: Vec::new(),
@@ -762,6 +765,7 @@ fn build_execution_task_and_options(
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
             workspace.factory_definition_sha = factory_definition_sha;
+            workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },
         computer_use_config: harness_takes_computer_use_config(selected_harness).then(|| {
@@ -897,6 +901,7 @@ struct ExecutionTaskData {
     config: ExecutionConfiguration,
     repository_contract: RepositoryContract,
     secrets: HashMap<String, ManagedSecretValue>,
+    gateway: Option<driver::gateway::ResolvedGateway>,
     attachments: anyhow::Result<Vec<TaskAttachment>>,
 }
 
@@ -1036,6 +1041,7 @@ impl AgentDriverRunner {
                     execution_data,
                 )
                 .await?;
+
 
             // Update the effective task ID so errors are reported correctly.
             // This only matters if we created a task ID locally.
@@ -1261,11 +1267,19 @@ impl AgentDriverRunner {
         )
         .await
         .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let secrets = if no_isolation {
-            HashMap::new()
+        let (secrets, gateway) = if no_isolation {
+            (HashMap::new(), None)
         } else {
-            convert_task_secrets(data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?)
-                .map_err(AgentDriverError::SecretsFetchFailed)?
+            let data = data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?;
+            let gateway = data
+                .gateway
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+            (
+                convert_task_secrets(data.secrets).map_err(AgentDriverError::SecretsFetchFailed)?,
+                gateway,
+            )
         };
         Ok(ExecutionTaskData {
             server_api: api,
@@ -1275,6 +1289,7 @@ impl AgentDriverRunner {
                 use_factory_repositories,
             },
             secrets,
+            gateway,
             attachments: data.attachments,
         })
     }
@@ -1541,6 +1556,7 @@ impl AgentDriverRunner {
             config,
             repository_contract,
             secrets,
+            gateway,
             attachments,
         }) = execution_data
         {
@@ -1579,6 +1595,7 @@ impl AgentDriverRunner {
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
             options.github_credential_mode = github_credential_mode;
             options.team_scope = agent_driver_team_scope;
+            options.gateway = gateway;
             let task_id = options
                 .task_id
                 .ok_or(AgentDriverError::InvalidRuntimeState)?;
@@ -1652,6 +1669,7 @@ impl AgentDriverRunner {
                     idle_on_complete: args.idle_on_complete.map(|d| d.into()),
                     idle_on_fail: args.effective_idle_on_fail().map(|d| d.into()),
                     secrets: Default::default(),
+                    gateway: None,
                     environment_variables: HashMap::new(),
                     resume: None,
                     cloud_providers: Vec::new(),
@@ -1893,7 +1911,7 @@ impl AgentDriverRunner {
                 move |_, ctx| {
                     let task_secrets = ManagedSecretManager::handle(ctx)
                         .as_ref(ctx)
-                        .get_task_secrets(task_id_str);
+                        .get_task_startup_secrets(task_id_str);
                     let server_api = ServerApiProvider::handle(ctx).as_ref(ctx).get();
                     (task_secrets, server_api)
                 }
@@ -1981,7 +1999,7 @@ impl AgentDriverRunner {
             }
         }
 
-        let secrets = match secrets_result {
+        let warp_managed_secrets::TaskStartupData { secrets, gateway } = match secrets_result {
             Ok(secrets) => secrets,
             Err(err) => {
                 // Ignore errors due to running in a non-isolated environment.
@@ -2060,6 +2078,10 @@ impl AgentDriverRunner {
         driver_options.task_id = parsed_task_id;
         driver_options.parent_run_id = parent_run_id;
         driver_options.experimental = experimental;
+        driver_options.gateway = gateway
+            .map(TryInto::try_into)
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
         driver_options.secrets = secrets;
         // The server-reported task scope is authoritative for the headless window this run
         // creates; it supersedes whatever scope was resolved from CLI args before the task was
