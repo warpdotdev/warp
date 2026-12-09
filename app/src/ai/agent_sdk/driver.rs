@@ -1870,7 +1870,10 @@ impl AgentDriver {
         // A standby sandbox already prepared its workspace, and an assignment is accepted only
         // after `same_preparation` confirms it matches, so those results stand.
         self.workspace = match self.workspace.take() {
-            prepared @ Some(WorkspaceState::Prepared(_)) => prepared,
+            Some(WorkspaceState::Prepared(mut prepared)) => {
+                prepared.configuration.assignment_commands = workspace.assignment_commands;
+                Some(WorkspaceState::Prepared(prepared))
+            }
             Some(WorkspaceState::RunnerPrepared(_)) => {
                 Some(WorkspaceState::PendingRunner(workspace))
             }

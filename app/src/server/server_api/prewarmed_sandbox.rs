@@ -532,6 +532,7 @@ impl PrewarmedSandboxClient for ServerApi {
                         sandbox_id: sandbox_id.into(),
                         github_credential_contract_version: Some(1),
                         runner_preparation_contract_version: Some(1),
+                        supports_assignment_commands: Some(true),
                         supports_deferred_repositories: Some(supports_deferred_repositories),
                         supports_agent_hooks: Some(true),
                         supports_deferred_agent_hooks: Some(supports_deferred_repositories),

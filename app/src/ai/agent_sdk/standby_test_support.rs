@@ -254,6 +254,7 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
         repositories: Vec::new(),
         deferred_repositories: Some(Vec::new()),
         setup_commands: Vec::new(),
+        assignment_commands: None,
         providers: None,
         session_sharing_acls: Vec::new(),
         skip_initial_turn: false,

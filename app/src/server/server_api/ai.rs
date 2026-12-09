@@ -2122,6 +2122,7 @@ impl ServerApi {
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
             execution_id: execution_id.to_string().into(),
+            supports_assignment_commands: true,
             supports_deferred_repositories,
             supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
             supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
