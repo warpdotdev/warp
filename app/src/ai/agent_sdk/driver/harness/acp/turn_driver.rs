@@ -33,8 +33,7 @@ use warp_multi_agent_api::ClientAction;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warpui::r#async::Timer;
 
-use super::super::SavePoint;
-use super::super::pi;
+use super::super::{SavePoint, pi};
 use super::attachments::AttachmentResolver;
 use super::connection::{AcpConnection, Arrival, InboundNotification, Notifications, RpcError};
 use super::mapping::{AcpTurnMapper, TurnEvent};
