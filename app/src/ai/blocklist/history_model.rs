@@ -332,6 +332,10 @@ pub struct BlocklistAIHistoryModel {
     /// Conversations with a server metadata request in progress.
     in_flight_server_metadata_fetches: HashSet<AIConversationId>,
 
+    /// Turns whose collapsible "Worked for" work section is currently expanded, keyed by the
+    /// turn's first exchange ID.
+    expanded_turn_work: HashSet<AIAgentExchangeId>,
+
     #[cfg(feature = "local_fs")]
     db_connection: Option<Arc<Mutex<SqliteConnection>>>,
 }
@@ -3352,6 +3356,13 @@ pub enum BlocklistAIHistoryEvent {
         conversation_id: AIConversationId,
         session_id: session_sharing_protocol::common::SessionId,
     },
+
+    /// Emitted when the user expands or collapses a turn's "Worked for" section.
+    ToggledTurnWorkExpanded {
+        conversation_id: AIConversationId,
+        turn_root_exchange_id: AIAgentExchangeId,
+        is_expanded: bool,
+    },
 }
 
 impl BlocklistAIHistoryEvent {
@@ -3457,6 +3468,7 @@ impl BlocklistAIHistoryEvent {
             BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. } => None,
             // Conversation-scoped; subscribers resolve the owning view via conversation_id.
             BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => None,
+            BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => None,
         }
     }
 }
@@ -3473,6 +3485,30 @@ impl BlocklistAIHistoryModel {
             request_id,
             conversation_id,
         });
+    }
+
+    pub fn is_turn_work_expanded(&self, turn_root_exchange_id: AIAgentExchangeId) -> bool {
+        self.expanded_turn_work.contains(&turn_root_exchange_id)
+    }
+
+    pub fn toggle_turn_work_expanded(
+        &mut self,
+        conversation_id: AIConversationId,
+        turn_root_exchange_id: AIAgentExchangeId,
+        ctx: &mut ModelContext<Self>,
+    ) -> bool {
+        let is_expanded = if self.expanded_turn_work.remove(&turn_root_exchange_id) {
+            false
+        } else {
+            self.expanded_turn_work.insert(turn_root_exchange_id);
+            true
+        };
+        ctx.emit(BlocklistAIHistoryEvent::ToggledTurnWorkExpanded {
+            conversation_id,
+            turn_root_exchange_id,
+            is_expanded,
+        });
+        is_expanded
     }
 }
 

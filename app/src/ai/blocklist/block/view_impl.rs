@@ -28,6 +28,7 @@ mod orchestration;
 pub mod output;
 pub mod query;
 mod todos;
+pub(super) mod turn_work;
 
 use std::collections::{HashMap, HashSet};
 
@@ -67,9 +68,7 @@ use super::{
 use crate::ai::agent::AIAgentInput;
 use crate::ai::blocklist::block::DetectedLinksState;
 use crate::ai::blocklist::block::view_impl::comments::address_comment_chips;
-use crate::ai::blocklist::block::view_impl::header::{
-    OVERFLOW_BUTTON_SIZE, render_overflow_menu_button,
-};
+use crate::ai::blocklist::block::view_impl::header::render_overflow_menu_button;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
 use crate::ai::blocklist::model::AIBlockModelHelper;
@@ -1026,15 +1025,18 @@ impl View for AIBlock {
                 if did_render_header {
                     contents.add_child(rendered_query.with_content_item_spacing().finish());
                 } else {
-                    // The query element is designed to be exactly icon_size() height.
-                    let rendered_query_height = icon_size(app);
-                    let margin_bottom = (CONTENT_ITEM_VERTICAL_MARGIN
-                        - (OVERFLOW_BUTTON_SIZE - rendered_query_height).max(0.))
-                    .max(0.);
                     contents.add_child(
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                            .with_child(Expanded::new(1., rendered_query).finish())
+                            .with_child(
+                                Expanded::new(
+                                    1.,
+                                    Container::new(rendered_query)
+                                        .with_margin_bottom(CONTENT_ITEM_VERTICAL_MARGIN)
+                                        .finish(),
+                                )
+                                .finish(),
+                            )
                             .with_child(render_overflow_menu_button(
                                 self.state_handles.overflow_menu_handle.clone(),
                                 self.view_id,
@@ -1045,7 +1047,7 @@ impl View for AIBlock {
                             ))
                             .finish()
                             .with_content_item_spacing()
-                            .with_margin_bottom(margin_bottom)
+                            .with_margin_bottom(0.)
                             .finish(),
                     );
                 }
@@ -1076,7 +1078,7 @@ impl View for AIBlock {
                 .as_ref()
                 .is_some_and(|model| model.as_ref(app).is_ambient_agent());
 
-        contents.add_child(output::render(
+        let rendered_output = output::render(
             output::Props {
                 model: self.model.as_ref(),
                 state_handles: &self.state_handles,
@@ -1097,6 +1099,7 @@ impl View for AIBlock {
                 unit_test_suggestions: &self.unit_tests_suggestions,
                 todo_list_states: &self.todo_list_states,
                 collapsible_block_states: &self.collapsible_block_states,
+                turn_work_toggle_mouse_state: &self.turn_work_toggle_mouse_state,
                 is_selecting_text: self.state_handles.selection_handle.is_selecting(),
                 is_ai_input_enabled: self
                     .context_model
@@ -1156,7 +1159,18 @@ impl View for AIBlock {
                 is_cloud_agent_pre_first_exchange,
             },
             app,
-        ));
+        );
+
+        if !query_and_index_is_some
+            && !rendered_output.has_children
+            && AISettings::as_ref(app)
+                .thinking_display_mode
+                .should_collapse_turn_work()
+        {
+            return Empty::new().finish();
+        }
+
+        contents.add_child(rendered_output.element);
 
         let should_use_transparent_overlay = InputSettings::as_ref(app)
             .is_universal_developer_input_enabled(app)
@@ -1232,8 +1246,9 @@ impl View for AIBlock {
                 }
             });
         let should_add_top_padding = contains_user_query_and_is_not_pin_to_top
-            || renders_below_requested_command_view
-            || (!is_previous_blocklist_item_ai_block && !self.is_passive_conversation());
+            || (!rendered_output.is_collapsed_turn_work_continuation
+                && (renders_below_requested_command_view
+                    || (!is_previous_blocklist_item_ai_block && !self.is_passive_conversation())));
 
         if should_add_top_padding {
             content = content.with_padding_top(CONTENT_VERTICAL_PADDING);

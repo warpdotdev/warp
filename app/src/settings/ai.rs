@@ -560,6 +560,8 @@ pub enum ThinkingDisplayMode {
     AlwaysShow,
     /// Never show reasoning blocks.
     NeverShow,
+    /// Collapse intermediate tool calls and thinking between turns into a single "Worked for" block.
+    CollapseTurnWork,
 }
 
 settings::macros::implement_setting_for_enum!(
@@ -580,6 +582,7 @@ impl ThinkingDisplayMode {
             ThinkingDisplayMode::ShowAndCollapse => "Show & collapse",
             ThinkingDisplayMode::AlwaysShow => "Always show",
             ThinkingDisplayMode::NeverShow => "Never show",
+            ThinkingDisplayMode::CollapseTurnWork => "Collapse work",
         }
     }
 
@@ -588,6 +591,7 @@ impl ThinkingDisplayMode {
             ThinkingDisplayMode::ShowAndCollapse => "Set agent thinking display: show & collapse",
             ThinkingDisplayMode::AlwaysShow => "Set agent thinking display: always show",
             ThinkingDisplayMode::NeverShow => "Set agent thinking display: never show",
+            ThinkingDisplayMode::CollapseTurnWork => "Set agent thinking display: collapse work",
         }
     }
 
@@ -597,6 +601,10 @@ impl ThinkingDisplayMode {
 
     pub fn should_keep_expanded(&self) -> bool {
         matches!(self, ThinkingDisplayMode::AlwaysShow)
+    }
+
+    pub fn should_collapse_turn_work(&self) -> bool {
+        matches!(self, ThinkingDisplayMode::CollapseTurnWork)
     }
 }
 

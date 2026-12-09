@@ -6207,11 +6207,13 @@ impl TerminalView {
     ) -> Vec<ViewHandle<AIBlock>> {
         match event {
             BlocklistAIHistoryEvent::AppendedExchange {
-                conversation_id, ..
+                conversation_id,
+                exchange_id,
+                ..
             } => {
                 // The pane's latest block and the conversation's latest block may each lose
                 // latest-only controls when a new exchange starts.
-                let mut targets = Vec::with_capacity(2);
+                let mut targets = Vec::with_capacity(3);
                 if let Some(handle) =
                     self.rich_content_views
                         .iter()
@@ -6236,6 +6238,17 @@ impl TerminalView {
                     && targets.iter().all(|target| target.id() != handle.id())
                 {
                     targets.push(handle);
+                }
+                if AISettings::as_ref(ctx)
+                    .thinking_display_mode
+                    .should_collapse_turn_work()
+                    && let Some(turn_root_id) = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(conversation_id)
+                        .and_then(|c| c.turn_exchange_ids(*exchange_id).into_iter().next())
+                    && let Some(handle) = self.ai_block_for_exchange(&turn_root_id)
+                    && targets.iter().all(|target| target.id() != handle.id())
+                {
+                    targets.push(handle.clone());
                 }
                 targets
             }
@@ -6300,6 +6313,42 @@ impl TerminalView {
                     })
                     .collect()
             }
+            BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                conversation_id, ..
+            } if AISettings::as_ref(ctx)
+                .thinking_display_mode
+                .should_collapse_turn_work() =>
+            {
+                self.rich_content_views
+                    .iter()
+                    .filter_map(|rich_content| {
+                        let metadata = rich_content.ai_block_metadata()?;
+                        (metadata.conversation_id == *conversation_id)
+                            .then(|| metadata.ai_block_handle.clone())
+                    })
+                    .collect()
+            }
+            BlocklistAIHistoryEvent::ToggledTurnWorkExpanded {
+                conversation_id,
+                turn_root_exchange_id,
+                ..
+            } => {
+                let turn_ids: HashSet<_> = BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(conversation_id)
+                    .map(|c| c.turn_exchange_ids(*turn_root_exchange_id))
+                    .unwrap_or_else(|| vec![*turn_root_exchange_id])
+                    .into_iter()
+                    .collect();
+                self.rich_content_views
+                    .iter()
+                    .filter_map(|rich_content| {
+                        let metadata = rich_content.ai_block_metadata()?;
+                        (metadata.conversation_id == *conversation_id
+                            && turn_ids.contains(&metadata.exchange_id))
+                        .then(|| metadata.ai_block_handle.clone())
+                    })
+                    .collect()
+            }
             BlocklistAIHistoryEvent::StartedNewConversation { .. }
             | BlocklistAIHistoryEvent::CreatedSubtask { .. }
             | BlocklistAIHistoryEvent::UpgradedTask { .. }
@@ -6330,13 +6379,22 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         for ai_block in self.ai_block_targets_for_history_event(event, ctx) {
-            ai_block.update(ctx, |block, ctx| {
-                if matches!(
-                    event,
-                    BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. }
-                ) {
+            ai_block.update(ctx, |block, ctx| match event {
+                BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. } => {
                     block.handle_history_output_update(ctx);
-                } else {
+                }
+                BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { is_expanded, .. } => {
+                    block.on_turn_work_toggled(*is_expanded, ctx);
+                }
+                BlocklistAIHistoryEvent::UpdatedConversationStatus { .. }
+                | BlocklistAIHistoryEvent::AppendedExchange { .. }
+                    if AISettings::as_ref(ctx)
+                        .thinking_display_mode
+                        .should_collapse_turn_work() =>
+                {
+                    block.on_turn_work_status_changed(ctx);
+                }
+                _ => {
                     ctx.notify();
                 }
             });
@@ -6387,7 +6445,8 @@ impl TerminalView {
             | BlocklistAIHistoryEvent::NewConversationRequestComplete { .. }
             | BlocklistAIHistoryEvent::OrchestrationConfigUpdated { .. }
             | BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. }
-            | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => None,
+            | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. }
+            | BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => None,
         }
     }
 
@@ -6948,7 +7007,8 @@ impl TerminalView {
             | BlocklistAIHistoryEvent::NewConversationRequestComplete { .. }
             | BlocklistAIHistoryEvent::OrchestrationConfigUpdated { .. }
             | BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. }
-            | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => {}
+            | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. }
+            | BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => {}
         }
         ctx.notify();
     }
