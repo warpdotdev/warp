@@ -67,6 +67,13 @@ pub(super) fn startup_message(session_meta: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether an agent message chunk is a Pi extension's UI notification rather than model output.
+/// pi-acp has no other channel for `ctx.ui.notify` calls, such as pi-mcp-adapter's connection
+/// status lines, so it streams them as agent message chunks tagged with `_meta.piAcp.notify`.
+pub(super) fn is_notification(chunk_meta: &Value) -> bool {
+    chunk_meta.pointer("/piAcp/notify").is_some()
+}
+
 /// Writes Pi's per-run configuration into its agent directory and returns that directory.
 pub(super) fn prepare_pi_environment_config(
     harness_working_dir: &Path,

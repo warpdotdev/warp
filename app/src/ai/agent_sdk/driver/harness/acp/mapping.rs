@@ -426,6 +426,7 @@ impl AcpTurnMapper {
             SessionUpdate::AgentMessageChunk {
                 content,
                 message_id,
+                ..
             } => actions(self.chunk(StreamKind::Output, content.as_text(), message_id)),
             SessionUpdate::AgentThoughtChunk {
                 content,

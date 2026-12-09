@@ -454,6 +454,9 @@ pub(super) enum SessionUpdate {
         content: ContentBlock,
         #[serde(default)]
         message_id: Option<String>,
+        /// Adapter-specific extension data.
+        #[serde(rename = "_meta", default)]
+        meta: Value,
     },
     #[serde(rename_all = "camelCase")]
     AgentThoughtChunk {
