@@ -471,11 +471,12 @@ impl Github {
             commit.verification.verified && commit.verification.reason == "valid",
             "GitHub did not verify the commit; the branch was not moved"
         );
+        // GitHub's commit creation response can omit trailing newlines from the message.
         ensure!(
             commit.tree.sha == tree
                 && commit.parents.len() == 1
                 && commit.parents[0].sha == before
-                && commit.message == message,
+                && commit.message.trim_end_matches('\n') == message.trim_end_matches('\n'),
             "GitHub commit does not match the requested tree, parent, and message"
         );
         let oid = Oid::from_str(&commit.sha).context("Invalid created commit ID")?;
