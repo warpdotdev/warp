@@ -478,8 +478,11 @@ impl Github {
                 && commit.message == message,
             "GitHub commit does not match the requested tree, parent, and message"
         );
-        let oid = Oid::from_str(&commit.sha)?;
-        ensure!(!oid.is_zero(), "Invalid created commit ID");
+        let oid = Oid::from_str(&commit.sha).context("Invalid created commit ID")?;
+        ensure!(
+            !oid.is_zero() && oid.to_string() == commit.sha,
+            "Invalid created commit ID"
+        );
         git.ensure_unchanged(repo)?;
         self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
             .await

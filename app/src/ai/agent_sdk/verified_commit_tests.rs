@@ -127,13 +127,18 @@ impl Staged {
         calls
     }
 
-    async fn expect_commit(&self, server: &mut ServerGuard, verified: bool) -> mockito::Mock {
+    async fn expect_commit(
+        &self,
+        server: &mut ServerGuard,
+        created: &str,
+        verified: bool,
+    ) -> mockito::Mock {
         let sha = self.git.tree.to_string();
         let parent = self.git.parent.to_string();
         server.mock("POST", format!("{ROOT}/commits").as_str())
             .match_body(Matcher::Json(json!({"tree":sha,"parents":[parent],"message":MESSAGE})))
             .with_body(json!({
-                "sha":CREATED,"tree":{"sha":sha},"parents":[{"sha":parent}],"message":MESSAGE,
+                "sha":created,"tree":{"sha":sha},"parents":[{"sha":parent}],"message":MESSAGE,
                 "verification":{"verified":verified,"reason":if verified {"valid"} else {"unsigned"}}
             }).to_string())
             .create_async().await
@@ -146,7 +151,7 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
     let mut server = mockito::Server::new_async().await;
     let snapshot = staged.expect_snapshot(&mut server, false).await;
     let objects = staged.expect_objects(&mut server).await;
-    let commit = staged.expect_commit(&mut server, true).await;
+    let commit = staged.expect_commit(&mut server, CREATED, true).await;
     let advance = server.mock("POST", "/graphql")
         .match_body(Matcher::PartialJson(json!({"variables":{"input":{
             "repositoryId":"repo","clientMutationId":CREATED,"refUpdates":[{
@@ -174,7 +179,7 @@ async fn rejects_an_unverified_commit_without_moving_the_branch() {
     let mut server = mockito::Server::new_async().await;
     let _snapshot = staged.expect_snapshot(&mut server, false).await;
     let _objects = staged.expect_objects(&mut server).await;
-    let commit = staged.expect_commit(&mut server, false).await;
+    let commit = staged.expect_commit(&mut server, CREATED, false).await;
     let mutation = server
         .mock("POST", "/graphql")
         .match_body(Matcher::Regex("updateRefs".to_string()))
@@ -189,12 +194,30 @@ async fn rejects_an_unverified_commit_without_moving_the_branch() {
 }
 
 #[tokio::test]
+async fn rejects_an_abbreviated_commit_oid_before_moving_the_branch() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = staged.expect_snapshot(&mut server, false).await;
+    let _objects = staged.expect_objects(&mut server).await;
+    let _commit = staged.expect_commit(&mut server, "1234567", true).await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".to_string()))
+        .expect(0)
+        .create_async()
+        .await;
+    let error = staged.publish(&server, None).await.unwrap_err();
+    assert!(error.to_string().contains("Invalid created commit ID"));
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
 async fn creates_a_new_branch_only_at_the_verified_commit() {
     let staged = Staged::new();
     let mut server = mockito::Server::new_async().await;
     let _snapshot = staged.expect_snapshot(&mut server, true).await;
     let _objects = staged.expect_objects(&mut server).await;
-    let _commit = staged.expect_commit(&mut server, true).await;
+    let _commit = staged.expect_commit(&mut server, CREATED, true).await;
     let create = server
         .mock("POST", "/graphql")
         .match_body(Matcher::PartialJson(json!({"variables":{"input":{
