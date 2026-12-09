@@ -57,7 +57,7 @@ impl From<ParsedSkill> for SkillDescriptor {
             name: skill.name,
             description: skill.description,
             icon_override: None,
-            referenced_source: None,
+            referenced_source: skill.referenced_source.map(|source| *source),
         }
     }
 }

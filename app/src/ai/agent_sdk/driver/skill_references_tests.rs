@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ai::skills::SkillReference;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
@@ -207,7 +208,7 @@ fn skill_sources_use_the_assigned_factory_forge() {
 }
 
 #[test]
-fn skill_catalog_advertises_resolved_reference_and_keeps_local_override() {
+fn skill_catalog_keeps_reference_provenance_after_another_run_loads_skills() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         let fixture = Fixture::new(&[(
@@ -215,7 +216,6 @@ fn skill_catalog_advertises_resolved_reference_and_keeps_local_override() {
             "source: acme/shared\ninclude: [shared/skills/slack, shared/skills/linear]\n",
         )]);
         let local_path = fixture.root.join(AGENT_SKILLS).join("linear");
-        write_skill(&local_path);
         let (dirs, _, sources) = fixture.resolve_with_sources(
             GITHUB,
             &[(
@@ -223,6 +223,7 @@ fn skill_catalog_advertises_resolved_reference_and_keeps_local_override() {
                 Source::Skills(&["shared/skills/slack", "shared/skills/linear"]),
             )],
         );
+        write_skill(&local_path);
         let runtime_path = fixture.generated(1).join("slack/SKILL.md");
         let checkout = fs::canonicalize(runtime_path.parent().unwrap()).unwrap();
         let sha = git2::Repository::discover(checkout)
@@ -248,10 +249,28 @@ fn skill_catalog_advertises_resolved_reference_and_keeps_local_override() {
         });
         super::super::agent_setup::load_skills_dirs(&foreground).await;
 
+        let second_fixture = Fixture::new(&[]);
+        write_skill(&second_fixture.root.join(FACTORY_SKILLS).join("deploy"));
+        let terminal_driver = driver.read(&app, |driver, _| driver.terminal_driver.clone());
+        let second_driver = app.add_model(|ctx| {
+            let mut driver =
+                AgentDriver::new_for_test(second_fixture.root.clone(), terminal_driver, ctx);
+            driver.skill_dirs = vec![FACTORY_SKILLS.into()];
+            driver
+        });
+        let second_foreground = second_driver.update(&mut app, |_, ctx| ctx.spawner());
+        super::super::agent_setup::load_skills_dirs(&second_foreground).await;
+
         let skills = SkillManager::handle(&app).read(&app, |manager, ctx| {
             manager
                 .get_skills_for_working_directory(None, ctx)
                 .into_iter()
+                .filter(|skill| {
+                    matches!(&skill.reference, SkillReference::Path(path)
+                    if path.to_local_path().is_some_and(|path| {
+                        path.starts_with(&fixture.root) || path.starts_with(&second_fixture.root)
+                    }))
+                })
                 .map(api::SkillDescriptor::from)
                 .collect::<Vec<_>>()
         });
@@ -290,6 +309,7 @@ fn skill_catalog_advertises_resolved_reference_and_keeps_local_override() {
             ))
         );
         assert!(linear.referenced_source.is_none());
+        assert!(advertised("deploy").referenced_source.is_none());
     });
 }
 

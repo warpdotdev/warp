@@ -80,6 +80,7 @@ fn parsed_skill_api_conversion_emits_plain_path_reference() {
         StandardizedPath::try_new("/repo/.agents/skills/deploy/SKILL.md").unwrap(),
     ));
     let api_skill: api::Skill = ParsedSkill {
+        referenced_source: None,
         path: skill_path.clone(),
         name: "deploy".to_string(),
         description: "Deploy the service".to_string(),

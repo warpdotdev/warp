@@ -280,6 +280,7 @@ impl ParsedSkill {
             line_range: line_range.cloned(),
             scope,
             provider,
+            referenced_source: None,
         })
     }
 }
