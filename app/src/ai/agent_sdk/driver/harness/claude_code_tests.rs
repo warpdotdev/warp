@@ -18,6 +18,21 @@ use crate::ai::agent_sdk::test_support::EnvVarGuard;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, MockAIClient, ReadAgentMessageResponse};
 
+#[test]
+fn claude_gateway_metadata_offers_custom_deployment_for_model_selection() {
+    let meta = acp_gateway_session_meta("custom-deployment", None);
+    assert_eq!(
+        serde_json::to_value(meta).unwrap(),
+        json!({"claudeCode": {"options": {
+            "model": "custom-deployment",
+            "settings": {
+                "model": "custom-deployment",
+                "availableModels": ["custom-deployment"],
+            },
+        }}})
+    );
+}
+
 fn sample_parent_bridge_message(
     sequence: i64,
     message_id: &str,

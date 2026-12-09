@@ -32,16 +32,14 @@ fn initialize(protocol: &str) -> InitializeResponse {
 
 #[test]
 fn gateway_authentication_sends_protocol_specific_headers_over_acp() {
-    for (harness, protocol, advertised, expected_url, expected_headers) in [
+    for (protocol, advertised, expected_url, expected_headers) in [
         (
-            Harness::Claude,
             GatewayProtocol::AnthropicMessages,
             "anthropic",
             "https://gateway.example/proxy",
             json!({"x-api-key": "private-test-key"}),
         ),
         (
-            Harness::Codex,
             GatewayProtocol::OpenAiResponses,
             "openai",
             "https://gateway.example/proxy/v1",
@@ -52,7 +50,7 @@ fn gateway_authentication_sends_protocol_specific_headers_over_acp() {
         block_on(async {
             let gateway = gateway(protocol);
             let initialized = initialize(advertised);
-            let authenticate = authenticate(&connection, &initialized, harness, &gateway);
+            let authenticate = authenticate(&connection, &initialized, &gateway);
             let adapter = async {
                 let request = agent.next_message().await;
                 assert_eq!(request["method"], "authenticate");
@@ -80,13 +78,7 @@ fn gateway_authentication_sends_protocol_specific_headers_over_acp() {
 fn gateway_authentication_requires_an_advertised_compatible_method() {
     let (connection, _notifications, _agent) = connect(rejecting_handler());
     let gateway = gateway(GatewayProtocol::AnthropicMessages);
-    let error = block_on(authenticate(
-        &connection,
-        &initialize("openai"),
-        Harness::Claude,
-        &gateway,
-    ))
-    .unwrap_err();
+    let error = block_on(authenticate(&connection, &initialize("openai"), &gateway)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "ACP adapter does not advertise compatible gateway authentication"
@@ -99,7 +91,7 @@ fn gateway_authentication_errors_do_not_expose_adapter_echoed_credentials() {
     block_on(async {
         let gateway = gateway(GatewayProtocol::OpenAiResponses);
         let initialized = initialize("openai");
-        let authenticate = authenticate(&connection, &initialized, Harness::Codex, &gateway);
+        let authenticate = authenticate(&connection, &initialized, &gateway);
         let adapter = async {
             let request = agent.next_message().await;
             agent
@@ -120,32 +112,4 @@ fn gateway_authentication_errors_do_not_expose_adapter_echoed_credentials() {
             "ACP gateway authentication failed"
         );
     });
-}
-
-#[test]
-fn claude_gateway_metadata_offers_custom_deployment_for_model_selection() {
-    let meta = session_meta(
-        Harness::Claude,
-        Some(&gateway(GatewayProtocol::AnthropicMessages)),
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(meta).unwrap(),
-        json!({"claudeCode": {"options": {
-            "model": "custom-deployment",
-            "settings": {
-                "model": "custom-deployment",
-                "availableModels": ["custom-deployment"],
-            },
-        }}})
-    );
-    assert!(
-        session_meta(
-            Harness::Codex,
-            Some(&gateway(GatewayProtocol::OpenAiResponses)),
-            None
-        )
-        .is_none()
-    );
 }

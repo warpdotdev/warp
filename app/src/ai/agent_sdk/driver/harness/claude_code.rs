@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ai_types::AmbientAgentTaskId;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use async_trait::async_trait;
 use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
@@ -20,9 +20,10 @@ use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner};
 
-use super::super::gateway::ResolvedGateway;
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
+use super::acp::SessionRequestMeta;
 use super::claude_transcript::{
     ClaudeResumeInfo, ClaudeTranscriptEnvelope, claude_config_dir, home_dir_for_claude_config,
     rehydrate_claude_transcript,
@@ -72,6 +73,36 @@ use warp_errors::report_error;
 use super::super::OZ_MESSAGE_LISTENER_STATE_ROOT_ENV;
 
 pub(crate) struct ClaudeHarness;
+
+pub(super) fn acp_gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
+    ensure!(
+        matches!(gateway.protocol, GatewayProtocol::AnthropicMessages),
+        "Gateway protocol is incompatible with the ACP harness"
+    );
+    gateway.base_url()?;
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        env: HashMap::new(),
+    })
+}
+
+pub(super) fn acp_gateway_session_meta(
+    model: &str,
+    meta: Option<SessionRequestMeta>,
+) -> SessionRequestMeta {
+    let mut meta = meta.unwrap_or_default();
+    meta.claude_code = Some(json!({
+        "options": {
+            "model": model,
+            "settings": {
+                "model": model,
+                "availableModels": [model],
+            }
+        }
+    }));
+    meta
+}
+
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 impl ThirdPartyHarness for ClaudeHarness {

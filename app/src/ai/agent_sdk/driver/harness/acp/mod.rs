@@ -74,11 +74,12 @@ use self::mapping::AcpTurnMapper;
 use self::mcp_projection::KnownMcpServers;
 use self::model_config::configure_model_and_thinking_through_acp;
 use self::policy::{PolicyDecision, PolicyRequest};
+pub(super) use self::protocol::SessionRequestMeta;
 use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
     InitializeResponse, McpServer, PROTOCOL_VERSION, PermissionOptionKind, PermissionOutcome,
     ReadTextFileParams, ReadTextFileResponse, RequestPermissionParams, RequestPermissionResponse,
-    SessionCapabilities, SessionRequestMeta, WriteTextFileParams,
+    SessionCapabilities, WriteTextFileParams,
 };
 use self::resume::{
     PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
@@ -91,9 +92,9 @@ use self::turn_driver::{
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage};
 use super::claude_code::{
-    default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
+    self, default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
-use super::codex::{prepare_codex_environment_config, publish_skills_for_codex};
+use super::codex::{self, prepare_codex_environment_config, publish_skills_for_codex};
 use super::gemini::{prepare_gemini_environment_config, publish_skills_for_gemini};
 use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_conversation_data,
@@ -380,7 +381,8 @@ impl ThirdPartyHarness for AcpHarness {
         gateway: &ResolvedGateway,
     ) -> Result<GatewayLaunchConfig, AgentDriverError> {
         match self.harness {
-            Harness::Claude | Harness::Codex => gateway::launch_config(self.harness, gateway),
+            Harness::Claude => claude_code::acp_gateway_config(gateway),
+            Harness::Codex => codex::acp_gateway_config(gateway),
             Harness::Pi => super::pi::gateway_config(gateway),
             _ => Err(anyhow::anyhow!(
                 "Harness does not support gateway configuration"
@@ -1056,13 +1058,20 @@ impl HarnessRunner for AcpHarnessRunner {
                 &capabilities.session_capabilities,
             );
             let system_prompt_sent_with_session = session_meta.is_some();
+            let session_meta = if self.harness == Harness::Claude
+                && let Some(gateway) = &self.gateway
+            {
+                Some(claude_code::acp_gateway_session_meta(&gateway.model, session_meta))
+            } else {
+                session_meta
+            };
             clock.restart(HarnessSetupStage::SessionOpen, "opening its session");
             let (mut session, origin) = setup_events
                 .record_result_with_outcome(
                     SetupStep::AcpSessionOpen,
                     async {
                         if let Some(gateway) = &self.gateway {
-                            gateway::authenticate(&connection, &initialize, self.harness, gateway).await?;
+                            gateway::authenticate(&connection, &initialize, gateway).await?;
                         }
                         let plan = plan_session(rehydration, capabilities).await?;
                         open_session(
@@ -1070,7 +1079,7 @@ impl HarnessRunner for AcpHarnessRunner {
                             plan,
                             self.harness_working_dir.display().to_string(),
                             self.mcp_servers.clone(),
-                            gateway::session_meta(self.harness, self.gateway.as_ref(), session_meta),
+                            session_meta,
                             &clock,
                         )
                         .await

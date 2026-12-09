@@ -81,14 +81,15 @@ fn config(harness: Harness, gateway: &ResolvedGateway) -> Result<GatewayLaunchCo
 
 #[test]
 fn incompatible_gateway_fails_instead_of_using_default_provider() {
-    let gateway = gateway(GatewayProtocol::AnthropicMessages);
-    assert!(config(Harness::Codex, &gateway).is_err());
+    let anthropic_gateway = gateway(GatewayProtocol::AnthropicMessages);
+    assert!(config(Harness::Codex, &anthropic_gateway).is_err());
+    assert!(config(Harness::Claude, &gateway(GatewayProtocol::OpenAiResponses)).is_err());
     let HarnessKind::ThirdParty(codex) =
         harness_kind(Harness::Codex, HarnessTransport::Pty).unwrap()
     else {
         panic!("expected Codex")
     };
-    assert!(codex.gateway_config(&gateway).is_err());
+    assert!(codex.gateway_config(&anthropic_gateway).is_err());
 }
 
 #[test]

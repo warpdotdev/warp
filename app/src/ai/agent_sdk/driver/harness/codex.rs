@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use ai_types::AmbientAgentTaskId;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use async_trait::async_trait;
 use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -23,7 +23,7 @@ use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
-use super::super::gateway::ResolvedGateway;
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::codex_transcript::{
@@ -52,6 +52,21 @@ use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 
 pub(crate) struct CodexHarness;
+
+pub(super) fn acp_gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
+    ensure!(
+        matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
+        "Gateway protocol is incompatible with the ACP harness"
+    );
+    gateway.base_url()?;
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        env: HashMap::from([(
+            "CODEX_CONFIG".into(),
+            json!({"model": gateway.model}).to_string().into(),
+        )]),
+    })
+}
 
 /// Format slug sent to the server when creating a Codex conversation.
 const CODEX_CLI_FORMAT: &str = "codex_cli";

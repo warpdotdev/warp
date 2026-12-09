@@ -163,7 +163,7 @@ pub(super) struct LoadSessionParams {
 /// Adapter-specific extension data on a request that opens a session.
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SessionRequestMeta {
+pub(in crate::ai::agent_sdk::driver::harness) struct SessionRequestMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
     system_prompt: Option<LaunchSystemPrompt>,
     #[serde(skip_serializing_if = "Option::is_none")]
