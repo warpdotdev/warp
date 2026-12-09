@@ -485,10 +485,57 @@ impl Github {
             "Invalid created commit ID"
         );
         git.ensure_unchanged(repo)?;
-        self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
+        let mutation = self
+            .move_branch(&target.id, &git.branch, &before, &commit.sha, create)
+            .await;
+        let observed = self
+            .branch_head(&target.id, &git.branch)
             .await
-            .with_context(|| format!("Could not confirm publication of {oid}; inspect the remote branch before retrying"))?;
-        Ok(oid)
+            .with_context(|| {
+                format!("Could not read the remote branch after attempting to publish {oid}; inspect it before retrying")
+            })?;
+        if observed == Some(oid) {
+            return Ok(oid);
+        }
+        let state = observed.map_or_else(|| "absent".to_owned(), |head| head.to_string());
+        let detail =
+            format!("Remote branch is at {state}, not candidate {oid}; inspect it before retrying");
+        match mutation {
+            Ok(()) => bail!("{detail}"),
+            Err(error) => Err(error.context(detail)),
+        }
+    }
+
+    async fn branch_head(&self, repo_id: &str, branch: &str) -> Result<Option<Oid>> {
+        #[derive(Deserialize)]
+        struct Response {
+            node: Option<Node>,
+        }
+        #[derive(Deserialize)]
+        struct Node {
+            #[serde(rename = "ref")]
+            reference: Option<RefInfo>,
+        }
+        let response: Response = self
+            .graphql(
+                "query($id:ID!,$branch:String!){node(id:$id){... on Repository{ref(qualifiedName:$branch){target{oid}}}}}",
+                json!({"id":repo_id,"branch":branch}),
+            )
+            .await?;
+        response
+            .node
+            .context("GitHub repository unavailable")?
+            .reference
+            .map(|reference| {
+                let value = reference.target.oid;
+                let oid = Oid::from_str(&value).context("Invalid remote branch head")?;
+                ensure!(
+                    !oid.is_zero() && oid.to_string() == value,
+                    "Invalid remote branch head"
+                );
+                Ok(oid)
+            })
+            .transpose()
     }
 
     async fn move_branch(

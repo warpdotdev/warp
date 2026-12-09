@@ -146,6 +146,17 @@ impl Staged {
     }
 }
 
+async fn mock_observed_head(server: &mut ServerGuard, head: Oid) -> mockito::Mock {
+    server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({
+            "variables": {"id":"repo","branch":"refs/heads/topic"}
+        })))
+        .with_body(json!({"data":{"node":{"ref":{"target":{"oid":head.to_string()}}}}}).to_string())
+        .create_async()
+        .await
+}
+
 #[tokio::test]
 async fn publishes_only_staged_content_and_guards_the_existing_ref() {
     let staged = Staged::new();
@@ -168,6 +179,7 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
         }}})))
         .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
         .create_async().await;
+    let _observed = mock_observed_head(&mut server, Oid::from_str(CREATED).unwrap()).await;
 
     assert_eq!(
         staged.publish(&server, None).await.unwrap().to_string(),
@@ -179,6 +191,58 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
     }
     commit.assert_async().await;
     advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn recovers_a_lost_ref_write_response_when_the_candidate_is_current() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = staged.expect_snapshot(&mut server, false).await;
+    let _objects = staged.expect_objects(&mut server).await;
+    let _commit = staged
+        .expect_commit(&mut server, CREATED, true, MESSAGE)
+        .await;
+    let write = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".to_owned()))
+        .with_status(503)
+        .expect(1)
+        .create_async()
+        .await;
+    let candidate = Oid::from_str(CREATED).unwrap();
+    let _observed = mock_observed_head(&mut server, candidate).await;
+
+    assert_eq!(staged.publish(&server, None).await.unwrap(), candidate);
+    write.assert_async().await;
+}
+
+#[tokio::test]
+async fn does_not_report_success_when_the_acknowledged_candidate_is_not_current() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = staged.expect_snapshot(&mut server, false).await;
+    let _objects = staged.expect_objects(&mut server).await;
+    let _commit = staged
+        .expect_commit(&mut server, CREATED, true, MESSAGE)
+        .await;
+    let write = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".to_owned()))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let _observed = mock_observed_head(&mut server, staged.git.parent).await;
+
+    let error = staged.publish(&server, None).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "Remote branch is at {}, not candidate {CREATED}; inspect it before retrying",
+            staged.git.parent
+        ),
+    );
+    write.assert_async().await;
 }
 
 #[tokio::test]
@@ -265,6 +329,7 @@ async fn creates_a_new_branch_only_at_the_verified_commit() {
         .with_body(json!({"data":{"createRef":{"ref":{"target":{"oid":CREATED}}}}}).to_string())
         .create_async()
         .await;
+    let _observed = mock_observed_head(&mut server, Oid::from_str(CREATED).unwrap()).await;
     assert_eq!(
         staged
             .publish(&server, Some("refs/heads/main"))
