@@ -15,6 +15,7 @@
 //! Local testing: `oz agent run --harness codex --harness-transport acp --share team:view
 //! --idle-on-complete 15m --prompt "..."`. For a scripted agent, put a `codex-acp` shim on
 //! `PATH` that runs `node app/src/ai/agent_sdk/driver/harness/acp/testdata/fake_agent.mjs`.
+use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 mod attachments;
 mod bridge;
 mod cli_transcript;
@@ -214,6 +215,7 @@ impl AcpHarness {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<()> {
         match self.harness {
             Harness::Claude => {
@@ -224,6 +226,7 @@ impl AcpHarness {
                     skill_dirs,
                     factory_repository_contract,
                     HarnessSupportSkills::Bundled,
+                    gateway,
                 )?;
                 default_claude_sessions_to_manual_permission_mode()
             }
@@ -237,6 +240,7 @@ impl AcpHarness {
                     resolved_secrets,
                     &ResolvedMCPServers::default(),
                     None,
+                    gateway,
                 )?;
                 publish_skills_for_codex(
                     workspace_root,
@@ -268,6 +272,7 @@ impl AcpHarness {
                     resolved_mcp_servers,
                     resolved_secrets,
                     third_party_harness_model_config,
+                    gateway,
                 )?;
                 publish_skills_for_pi(
                     workspace_root,
@@ -368,6 +373,21 @@ impl ThirdPartyHarness for AcpHarness {
         self.initial_attachments = downloaded;
     }
 
+    fn gateway_config(
+        &self,
+        gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        match self.harness {
+            Harness::Claude => super::claude_code::gateway_config(gateway),
+            Harness::Codex => super::codex::gateway_config(gateway),
+            Harness::Pi => super::pi::gateway_config(gateway),
+            _ => Err(anyhow::anyhow!(
+                "Harness does not support gateway configuration"
+            )),
+        }
+        .map_err(AgentDriverError::ConfigBuildFailed)
+    }
+
     fn build_runner(
         &self,
         prompt: &str,
@@ -388,6 +408,7 @@ impl ThirdPartyHarness for AcpHarness {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         self.prepare_harness_environment(
             system_prompt,
@@ -399,6 +420,7 @@ impl ThirdPartyHarness for AcpHarness {
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,
+            gateway,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.harness.to_string(),

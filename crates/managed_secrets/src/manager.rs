@@ -261,6 +261,24 @@ where
         inner(self.client.clone(), task_id)
     }
 
+    pub fn get_task_startup_secrets(
+        &self,
+        task_id: String,
+    ) -> impl Future<Output = anyhow::Result<TaskStartupData>> + use<RequestScope> {
+        let client = self.client.clone();
+        async move {
+            let token =
+                warp_isolation_platform::issue_workload_token(Some(Duration::from_mins(5))).await?;
+            let data = client
+                .get_task_startup_secrets(task_id, token.token)
+                .await?;
+            Ok(TaskStartupData {
+                secrets: convert_task_secrets(data.secrets)?,
+                gateway: data.gateway,
+            })
+        }
+    }
+
     /// Issue a short-lived OIDC identity token for the current task.
     pub fn issue_task_identity_token(
         &self,
@@ -344,4 +362,10 @@ where
 impl<RequestScope> SingletonEntity for ManagedSecretManager<RequestScope> where
     RequestScope: Send + Sync + 'static
 {
+}
+
+#[derive(Default)]
+pub struct TaskStartupData {
+    pub secrets: HashMap<String, ManagedSecretValue>,
+    pub gateway: Option<warp_graphql::queries::task_secrets::TaskGatewayConfiguration>,
 }

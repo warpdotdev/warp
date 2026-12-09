@@ -143,6 +143,7 @@ fn execution_bootstrap_response() -> Value {
             },
             "taskSecrets": {
                 "__typename": "TaskSecretsOutput",
+                "gateway": null,
                 "secrets": [{
                     "name": "API_KEY",
                     "value": {"__typename": "ManagedSecretRawValue", "value": "secret"}
@@ -238,6 +239,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
                 .unwrap()
                 .remove("deferredRepositories");
         }
+        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}});
         let request =
             mock_execution_bootstrap(response, "token-success", supports_deferred_repositories);
         let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
@@ -281,7 +283,13 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             assert!(data.config.repositories[0].preserve_origin);
             assert!(data.config.repositories[0].expected_sha.is_none());
         }
-        assert!(data.secrets.unwrap().contains_key("API_KEY"));
+        let startup = data.secrets.unwrap();
+        assert!(startup.secrets.contains_key("API_KEY"));
+        let gateway =
+            crate::server::server_api::gateway::ResolvedGateway::try_from(startup.gateway.unwrap())
+                .unwrap();
+        assert_eq!(gateway.model, "deployment");
+        assert_eq!(gateway.api_key(), "gateway-test-key");
         assert_eq!(data.attachments.unwrap()[0].filename, "file-one_test.txt");
         request.assert();
     }

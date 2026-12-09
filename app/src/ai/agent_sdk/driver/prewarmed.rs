@@ -478,11 +478,19 @@ impl AgentDriver {
         options.environment_variables = runtime_env;
         let task_secrets = spawner
             .spawn(move |_, ctx| {
-                ManagedSecretManager::as_ref(ctx).get_task_secrets(task_id.to_string())
+                ManagedSecretManager::as_ref(ctx).get_task_startup_secrets(task_id.to_string())
             })
             .await?
             .await
             .map_err(AgentDriverError::SecretsFetchFailed)?;
+        let warp_managed_secrets::TaskStartupData {
+            secrets: task_secrets,
+            gateway,
+        } = task_secrets;
+        options.gateway = gateway
+            .map(TryInto::try_into)
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
         let attachments = if FeatureFlag::AmbientAgentsImageUpload.is_enabled() {
             ai_client.get_task_attachments(task_id.to_string()).await
         } else {

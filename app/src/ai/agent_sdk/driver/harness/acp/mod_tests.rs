@@ -185,6 +185,7 @@ fn initial_files_reach_the_acp_runner_without_changing_the_pty_prompt() {
                 &HashMap::new(),
                 &ResolvedMCPServers::default(),
                 None,
+                None,
             );
             match old_codex_home {
                 Some(home) => unsafe { std::env::set_var("CODEX_HOME", home) },

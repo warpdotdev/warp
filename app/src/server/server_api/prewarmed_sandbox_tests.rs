@@ -584,6 +584,7 @@ fn fresh_assignment_fixture_decodes_nullable_control_fields() {
         runtime_env,
         api_key,
         expires_at,
+        ..
     } = event
     else {
         panic!("expected assignment event");

@@ -352,6 +352,7 @@ impl fmt::Debug for PrewarmedSandboxControlEvent {
                 runtime_env,
                 api_key: _,
                 expires_at,
+                ..
             } => f
                 .debug_struct("Assignment")
                 .field("generation", generation)
