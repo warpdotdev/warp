@@ -81,10 +81,7 @@ fn startup_accepts_only_the_advertised_execution() {
 
     assert_eq!(
         prompt.harness_usage,
-        Some(HarnessUsageCapability {
-            execution_id: 41,
-            session_origin: false
-        })
+        Some(HarnessUsageCapability { execution_id: 41 })
     );
     assert_eq!(prompt.resumption_prompt.as_deref(), Some("continue"));
     assert_eq!(prompt.user_query_b64.as_deref(), Some("CgA="));
@@ -244,17 +241,14 @@ fn request_preparation_errors_are_retryable_without_retaining_diagnostics() {
 }
 
 #[test]
-fn startup_accepts_session_origin_capability() {
+fn startup_accepts_execution_context_without_session_origin_capability() {
     let prompt: ResolvedHarnessPrompt = serde_json::from_value(json!({
         "prompt": "test",
-        "harness_usage": {"execution_id": 41, "session_origin": true}
+        "harness_usage": {"execution_id": 41}
     }))
     .unwrap();
     assert_eq!(
         prompt.harness_usage,
-        Some(HarnessUsageCapability {
-            execution_id: 41,
-            session_origin: true,
-        })
+        Some(HarnessUsageCapability { execution_id: 41 })
     );
 }

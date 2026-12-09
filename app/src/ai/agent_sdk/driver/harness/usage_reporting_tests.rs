@@ -26,10 +26,7 @@ fn reporter(client: Arc<ServerApi>) -> UsageReporter {
     reporter.initialize(
         client,
         Some(task_id()),
-        Some(HarnessUsageCapability {
-            execution_id: 41,
-            session_origin: false,
-        }),
+        Some(HarnessUsageCapability { execution_id: 41 }),
     );
     reporter
 }
@@ -152,10 +149,7 @@ fn capture_allocation_preserves_pending_and_cannot_change_execution() {
     reporter.initialize(
         client,
         Some(task_id()),
-        Some(HarnessUsageCapability {
-            execution_id: 42,
-            session_origin: false,
-        }),
+        Some(HarnessUsageCapability { execution_id: 42 }),
     );
 
     assert_eq!((identity.execution_id, identity.sequence), (41, 2));
@@ -224,26 +218,18 @@ fn interrupted_drain_cancels_active_and_pending_publication() {
 }
 
 #[test]
-fn session_origin_requires_capability_and_stays_fixed_after_first_capture() {
-    for supported in [false, true] {
-        let server = ServerApiProvider::new_for_test().get();
-        let reporter = UsageReporter::default();
-        reporter.initialize(
-            server,
-            Some(task_id()),
-            Some(HarnessUsageCapability {
-                execution_id: 41,
-                session_origin: supported,
-            }),
-        );
-        reporter.set_session_origin(HarnessSessionOrigin::Resumed);
-        let first = reporter.begin_capture().unwrap();
-        assert_eq!(
-            first.session_origin,
-            supported.then_some(HarnessSessionOrigin::Resumed)
-        );
-        reporter.set_session_origin(HarnessSessionOrigin::Fresh);
-        let second = reporter.begin_capture().unwrap();
-        assert_eq!(second.session_origin, first.session_origin);
-    }
+fn session_origin_is_sent_and_stays_fixed_after_first_capture() {
+    let server = ServerApiProvider::new_for_test().get();
+    let reporter = UsageReporter::default();
+    reporter.initialize(
+        server,
+        Some(task_id()),
+        Some(HarnessUsageCapability { execution_id: 41 }),
+    );
+    reporter.set_session_origin(HarnessSessionOrigin::Resumed);
+    let first = reporter.begin_capture().unwrap();
+    assert_eq!(first.session_origin, Some(HarnessSessionOrigin::Resumed));
+    reporter.set_session_origin(HarnessSessionOrigin::Fresh);
+    let second = reporter.begin_capture().unwrap();
+    assert_eq!(second.session_origin, first.session_origin);
 }

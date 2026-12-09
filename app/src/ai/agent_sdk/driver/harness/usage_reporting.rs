@@ -27,7 +27,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 struct ReportingContext {
     task_id: AmbientAgentTaskId,
     execution_id: i64,
-    supports_session_origin: bool,
     client: Arc<ServerApi>,
 }
 
@@ -125,7 +124,6 @@ impl UsageReporter {
             ReportingLifecycle::Active(ReportingContext {
                 task_id,
                 execution_id: capability.execution_id,
-                supports_session_origin: capability.session_origin,
                 client,
             })
         });
@@ -151,10 +149,8 @@ impl UsageReporter {
 
     pub(super) fn begin_capture(&self) -> Option<CaptureIdentity> {
         let mut state = self.state.lock();
-        let (execution_id, supports_session_origin) = match &state.lifecycle {
-            ReportingLifecycle::Active(context) if !state.closing => {
-                (context.execution_id, context.supports_session_origin)
-            }
+        let execution_id = match &state.lifecycle {
+            ReportingLifecycle::Active(context) if !state.closing => context.execution_id,
             ReportingLifecycle::Uninitialized
             | ReportingLifecycle::Disabled
             | ReportingLifecycle::Active(_) => return None,
@@ -169,7 +165,8 @@ impl UsageReporter {
         Some(CaptureIdentity {
             execution_id,
             sequence: next,
-            session_origin: state.session_origin.filter(|_| supports_session_origin),
+            // Server support must be deployed before clients send session origin.
+            session_origin: state.session_origin,
         })
     }
 
