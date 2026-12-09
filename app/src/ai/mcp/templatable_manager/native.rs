@@ -61,7 +61,7 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::{
     MCPServerModel, MCPServerTelemetryTransportType, MCPTemplateCreationSource, TelemetryEvent,
 };
-use crate::settings::AISettings;
+use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -106,6 +106,10 @@ enum LegacyToTemplatableMCPConversionError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpIntegration {
     Figma,
+}
+
+fn is_mcp_enabled(ctx: &AppContext) -> bool {
+    !ctx.has_singleton_model::<AISettings>() || AISettings::as_ref(ctx).is_mcp_enabled()
 }
 
 impl TemplatableMCPServerManager {
@@ -387,6 +391,28 @@ impl TemplatableMCPServerManager {
             _ => {}
         });
 
+        if ctx.has_singleton_model::<AISettings>() {
+            ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
+                if matches!(event, AISettingsChangedEvent::McpEnabled { .. }) {
+                    if !is_mcp_enabled(ctx) {
+                        let uuids: HashSet<_> = me
+                            .active_servers
+                            .keys()
+                            .chain(me.spawned_servers.keys())
+                            .copied()
+                            .filter(|uuid| !me.cli_spawned_server_uuids.contains(uuid))
+                            .collect();
+                        for uuid in uuids {
+                            me.shutdown_server(uuid, ctx);
+                        }
+                    }
+                    if !cfg!(test) {
+                        me.sync_builtin_servers(false, ctx);
+                    }
+                }
+            });
+        }
+
         // Built-in Warp-hosted MCP servers follow the user's auth lifecycle:
         // attach after login, re-attach with fresh credentials when the
         // access token rotates, and detach on logout. Skipped in tests, which
@@ -469,7 +495,7 @@ impl TemplatableMCPServerManager {
             }
         }
 
-        if AppExecutionMode::as_ref(ctx).can_autostart_mcp_servers() {
+        if AppExecutionMode::as_ref(ctx).can_autostart_mcp_servers() && is_mcp_enabled(ctx) {
             for installation_uuid in running_server_uuids {
                 me.spawn_server(installation_uuid, ctx)
             }
@@ -830,6 +856,7 @@ impl TemplatableMCPServerManager {
         // Built-ins attach only in interactive clients (GUI and TUI); CLI
         // agent runs manage their MCP servers explicitly.
         let eligible = FeatureFlag::FactoryMcp.is_enabled()
+            && is_mcp_enabled(ctx)
             && AppExecutionMode::as_ref(ctx).can_autostart_mcp_servers()
             && !auth_state.is_anonymous_or_logged_out();
         let is_active = self.is_server_active_or_pending(installation_uuid);
@@ -2007,6 +2034,9 @@ impl TemplatableMCPServerManager {
         installations: &[TemplatableMCPServerInstallation],
         ctx: &mut ModelContext<Self>,
     ) {
+        if !is_mcp_enabled(ctx) {
+            return;
+        }
         // First, check if the servers are already spawned.
         let mut new_installations = Vec::new();
         for installation in installations {

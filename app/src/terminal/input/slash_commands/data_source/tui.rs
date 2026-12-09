@@ -17,7 +17,6 @@ use crate::ai::blocklist::block::cli_controller::CLISubagentController;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
 use crate::search::slash_command_menu::static_commands::commands::{COMMAND_REGISTRY, VOICE};
 use crate::search::slash_command_menu::static_commands::{Availability, SlashCommandKind};
-#[cfg(feature = "voice_input")]
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::TerminalModel;
 use crate::terminal::input::slash_commands::AcceptSlashCommandOrSavedPrompt;
@@ -58,13 +57,20 @@ impl TuiSlashCommandDataSource {
             ctx,
         );
 
-        #[cfg(feature = "voice_input")]
-        {
+        if ctx.has_singleton_model::<AISettings>() {
             ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
-                if matches!(event, AISettingsChangedEvent::VoiceInputEnabled { .. }) {
+                let should_recompute = matches!(event, AISettingsChangedEvent::McpEnabled { .. });
+                #[cfg(feature = "voice_input")]
+                let should_recompute = should_recompute
+                    || matches!(event, AISettingsChangedEvent::VoiceInputEnabled { .. });
+                if should_recompute {
                     me.recompute_active_commands(ctx);
                 }
             });
+        }
+
+        #[cfg(feature = "voice_input")]
+        {
             ctx.subscribe_to_model(&AIRequestUsageModel::handle(ctx), |me, _, event, ctx| {
                 if matches!(event, AIRequestUsageModelEvent::RequestUsageUpdated) {
                     me.recompute_active_commands(ctx);
@@ -118,12 +124,15 @@ impl TuiSlashCommandDataSource {
             && self.local_skills_available(ctx);
         #[cfg(not(feature = "voice_input"))]
         let voice_command_is_available = false;
+        let mcp_enabled =
+            !ctx.has_singleton_model::<AISettings>() || AISettings::as_ref(ctx).is_mcp_enabled();
         let commands = HashMap::from_iter(
             COMMAND_REGISTRY
                 .all_commands_by_id()
                 .filter(|(_, command)| {
                     command.supports_tui()
                         && (command.name != VOICE.name || voice_command_is_available)
+                        && (command.kind != SlashCommandKind::Mcp || mcp_enabled)
                         && (command.kind != SlashCommandKind::ManageBilling
                             || self.manage_billing_url(ctx).is_some())
                         && self.command_passes_common_gates(command, availability, &gates)
