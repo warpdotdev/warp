@@ -39,6 +39,7 @@ const EXPECTED: &[(SetupStep, SetupScope)] = &[
     (SetupStep::SkillsDirsLoading, SetupScope::Agent),
     (SetupStep::HarnessLaunchFileWarmup, SetupScope::Agent),
     (SetupStep::TaskDataFetch, SetupScope::Run),
+    (SetupStep::AssignmentCommands, SetupScope::Run),
     (SetupStep::SharedSessionEstablishment, SetupScope::Run),
     (SetupStep::ConversationResumeLoading, SetupScope::Run),
     (SetupStep::SkillRegistration, SetupScope::Run),

@@ -24,6 +24,9 @@ pub(super) struct SetupVars {
     path: PathBuf,
     values: HashMap<String, String>,
     metadata: HashMap<String, String>,
+    // File-derived values may change between setup and assignment; only the launch environment
+    // protects keys from subsequent file reads.
+    protected_environment: Option<Arc<HashMap<OsString, OsString>>>,
 }
 
 fn extend_environment(
@@ -176,6 +179,7 @@ impl SetupVars {
             path: path.to_owned(),
             metadata,
             values: HashMap::new(),
+            protected_environment: None,
         })
     }
 
@@ -374,7 +378,6 @@ impl AgentDriver {
     ) -> Result<(), AgentDriverError> {
         let (values, mcp_environment) = foreground
             .spawn(move |me, ctx| {
-                let protected = &me.resolved_env_vars;
                 let mut environment: HashMap<_, _> = std::env::vars_os().collect();
                 extend_environment(
                     &mut environment,
@@ -390,10 +393,21 @@ impl AgentDriver {
                 let Some(vars) = me.setup_vars.as_mut() else {
                     return (HashMap::new(), HashMap::new());
                 };
+                let protected = vars
+                    .protected_environment
+                    .get_or_insert_with(|| me.resolved_env_vars.clone())
+                    .clone();
+                let previous_values = vars.values.clone();
                 vars.read();
-                let applied = merge(&vars.values, protected, &mut environment);
+                let mut changed_values = vars.values.clone();
+                changed_values.retain(|key, value| previous_values.get(key) != Some(value));
+                let applied = merge(&changed_values, &protected, &mut environment);
                 let mut mcp: HashMap<_, _> = std::env::vars_os().collect();
-                let mcp_applied = merge(&vars.values, protected, &mut mcp);
+                let mcp_applied = if applied.is_empty() {
+                    HashMap::new()
+                } else {
+                    merge(&vars.values, &protected, &mut mcp)
+                };
                 let mut mcp_environment: HashMap<_, _> = mcp_applied
                     .into_iter()
                     .filter_map(|(key, value)| {
@@ -424,10 +438,11 @@ impl AgentDriver {
         &mut self,
         mcp_environment: &mut HashMap<String, String>,
     ) {
-        let Some(vars) = self.setup_vars.as_ref() else {
+        let Some(vars) = self.setup_vars.as_mut() else {
             return;
         };
         let protected = self.resolved_env_vars.clone();
+        vars.protected_environment = Some(protected.clone());
         let mut environment: HashMap<_, _> = std::env::vars_os().collect();
         extend_environment(
             &mut environment,

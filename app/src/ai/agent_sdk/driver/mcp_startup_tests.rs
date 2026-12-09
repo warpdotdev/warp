@@ -1789,7 +1789,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         });
 
         let mut executed_commands = Vec::new();
-        for _ in 0..4 {
+        loop {
             let deadline = Instant::now() + SETUP_TIMEOUT;
             // Pending commands can auto-execute before the test observes the input buffer.
             let executed_command = loop {
@@ -1811,8 +1811,13 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
                 model.finish_block();
             });
             executed_commands.push(executed_command);
+            if executed_commands
+                .last()
+                .is_some_and(|command| command == "unset CI")
+            {
+                break;
+            }
         }
-        assert_eq!(executed_commands[0], "export CI=true");
         assert!(
             executed_commands
                 .iter()

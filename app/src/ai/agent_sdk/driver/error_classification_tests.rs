@@ -24,6 +24,51 @@ fn assert_state_and_code(
 }
 
 #[test]
+fn assignment_failure_status_names_assignment_commands() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::AssignmentCommand {
+        command: "./configure".into(),
+        output: Some("permission denied".into()),
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("Failed to run assignment command"));
+    let messages = &update.platform_error.unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "Failed to run assignment command `./configure`:\n\n    permission denied\n\nCheck your assignment commands."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
+    );
+}
+
+#[test]
+fn assignment_timeout_and_shell_exit_are_configuration_failures() {
+    assert_state_and_code(
+        AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandTimedOut {
+            command_index: 1,
+            command: "./configure".into(),
+            phase: SetupCommandPhase::Execute,
+            timeout_seconds: 1800,
+        }),
+        AgentTaskState::Failed,
+        Some(PlatformErrorCode::EnvironmentSetupFailed),
+    );
+    assert_state_and_code(
+        AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
+            command: "./configure".into(),
+        }),
+        AgentTaskState::Failed,
+        Some(PlatformErrorCode::EnvironmentSetupFailed),
+    );
+}
+
+#[test]
 fn setup_timeout_reports_failed_with_command_and_duration() {
     for (phase, timeout_seconds) in [
         (SetupCommandPhase::Execute, 1800),
