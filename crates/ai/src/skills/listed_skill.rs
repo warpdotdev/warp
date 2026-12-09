@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use warp_cli::agent::RepositoryIdentity;
 use warp_core::ui::icons::Icon;
 
 use super::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
@@ -17,6 +18,15 @@ pub struct SkillDescriptor {
     /// instead of deriving the icon from the provider.
     #[serde(skip)]
     pub icon_override: Option<Icon>,
+    #[serde(skip)]
+    pub referenced_source: Option<ReferencedSkillSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ReferencedSkillSource {
+    pub repository: RepositoryIdentity,
+    pub path: String,
+    pub resolved_sha: String,
 }
 
 impl SkillDescriptor {
@@ -33,6 +43,7 @@ impl SkillDescriptor {
             name: skill.name,
             description: skill.description,
             icon_override: Some(icon),
+            referenced_source: None,
         }
     }
 }
@@ -46,6 +57,7 @@ impl From<ParsedSkill> for SkillDescriptor {
             name: skill.name,
             description: skill.description,
             icon_override: None,
+            referenced_source: None,
         }
     }
 }

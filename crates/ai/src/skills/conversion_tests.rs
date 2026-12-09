@@ -24,6 +24,7 @@ fn api_project_skill(path: &str) -> api::Skill {
             provider: Some(api::skill_descriptor::Provider {
                 r#type: Some(api::skill_descriptor::provider::Type::Agents(())),
             }),
+            referenced_source: None,
         }),
         content: Some(api::FileContent {
             file_path: path.to_string(),

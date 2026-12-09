@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ai::skills::{
-    ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference, SkillScope, provider_rank,
+    ParsedSkill, ReferencedSkillSource, SkillPathOrigin, SkillProvider, SkillReference, SkillScope,
+    provider_rank,
 };
 pub use file_watchers::{
     SkillWatcher, SkillWatcherEvent, extract_skill_parent_directory, read_skills_from_directories,
@@ -37,6 +38,7 @@ pub struct SkillManager {
     /// - Key: `/repo/frontend/.agents/skills`
     directory_skills: HashMap<LocalOrRemotePath, HashSet<LocalOrRemotePath>>,
     skills_by_path: HashMap<LocalOrRemotePath, ParsedSkill>,
+    referenced_skill_sources: HashMap<PathBuf, ReferencedSkillSource>,
     /// Reverse lookup: skill name → set of paths with that name.
     /// This allows efficient lookup by skill name without scanning all paths.
     skills_by_name: HashMap<String, HashSet<LocalOrRemotePath>>,
@@ -78,6 +80,7 @@ impl SkillManager {
         Self {
             directory_skills: HashMap::new(),
             skills_by_path: HashMap::new(),
+            referenced_skill_sources: HashMap::new(),
             skills_by_name: HashMap::new(),
             bundled_skills: BundledSkills::default(),
             remote_home_directories: HashMap::new(),
@@ -193,6 +196,9 @@ impl SkillManager {
 
         // Apply icon overrides for well-known skill names (e.g. partner integrations).
         for skill in &mut skills {
+            if let SkillReference::Path(LocalOrRemotePath::Local(path)) = &skill.reference {
+                skill.referenced_source = self.referenced_skill_sources.get(path).cloned();
+            }
             if skill.icon_override.is_none() {
                 skill.icon_override =
                     crate::ai::skills::skill_utils::icon_override_for_skill_name(&skill.name);
@@ -641,6 +647,13 @@ impl SkillManager {
                 .insert(skill.path.clone());
             self.skills_by_path.insert(skill.path.clone(), skill);
         }
+    }
+
+    pub(crate) fn set_referenced_skill_sources(
+        &mut self,
+        sources: HashMap<PathBuf, ReferencedSkillSource>,
+    ) {
+        self.referenced_skill_sources = sources;
     }
 
     fn handle_skills_deleted(&mut self, paths: Vec<LocalOrRemotePath>) {

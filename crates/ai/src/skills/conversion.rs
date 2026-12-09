@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use thiserror::Error;
+use warp_cli::agent::RepositoryForge;
 use warp_multi_agent_api as api;
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -8,7 +9,7 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 
 use crate::agent::action_result::{AnyFileContent, FileContext};
-use crate::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
+use crate::skills::{ParsedSkill, SkillDescriptor, SkillProvider, SkillReference, SkillScope};
 
 #[derive(Error, Debug)]
 pub enum SkillConversionError {
@@ -138,6 +139,32 @@ pub fn skill_reference_from_read_skill_ref(
         }
     }
 }
+impl From<SkillDescriptor> for api::SkillDescriptor {
+    fn from(skill: SkillDescriptor) -> Self {
+        Self {
+            skill_reference: Some(skill.reference.into()),
+            name: skill.name,
+            description: skill.description,
+            provider: Some(skill.provider.into()),
+            scope: Some(skill.scope.into()),
+            referenced_source: skill
+                .referenced_source
+                .map(|source| api::ReferencedSkillSource {
+                    code_forge: match source.repository.code_forge {
+                        RepositoryForge::GitHub => "GITHUB",
+                        RepositoryForge::GitLab => "GITLAB",
+                        RepositoryForge::AzureDevOps => "AZURE_DEVOPS",
+                    }
+                    .into(),
+                    owner: source.repository.repo_owner,
+                    repo: source.repository.repo_name,
+                    path: source.path,
+                    resolved_sha: source.resolved_sha,
+                }),
+        }
+    }
+}
+
 impl From<ParsedSkill> for api::Skill {
     fn from(skill: ParsedSkill) -> Self {
         api::Skill {
@@ -149,6 +176,7 @@ impl From<ParsedSkill> for api::Skill {
                 description: skill.description,
                 scope: Some(skill.scope.into()),
                 provider: Some(skill.provider.into()),
+                referenced_source: None,
             }),
             content: Some(api::FileContent {
                 file_path: skill.path.display_path(),

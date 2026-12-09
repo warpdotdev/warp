@@ -723,6 +723,8 @@ pub(crate) async fn load_skills_dirs(foreground: &ModelSpawner<AgentDriver>) {
                 log::info!("WARP_SKILL_DIRS: loaded {} skill(s)", skills.len());
             }
             SkillManager::handle(ctx).update(ctx, |manager, _| {
+                manager
+                    .set_referenced_skill_sources(std::mem::take(&mut me.referenced_skill_sources));
                 manager.add_home_tier_skills(skills);
             });
         })

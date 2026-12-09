@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
 use ai::llm_id::LLMId;
-use ai::skills::{ParsedSkill, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
+use ai::skills::{ParsedSkill, ReferencedSkillSource, WARP_SKILL_DIRS_ENV, parse_skills_dirs_env};
 use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, anyhow};
 use chrono::{DateTime, Utc};
@@ -1207,6 +1207,7 @@ pub struct AgentDriver {
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
+    referenced_skill_sources: HashMap<PathBuf, ReferencedSkillSource>,
     hooks: hooks::RunHooks,
     factory_repository_contract: bool,
     computer_use_configured: bool,
@@ -1792,6 +1793,7 @@ impl AgentDriver {
             skill_dirs: parse_skills_dirs_env(),
             skill_reference_dirs: Vec::new(),
             skill_dirs_first_name_wins: false,
+            referenced_skill_sources: HashMap::new(),
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
             computer_use_configured: false,
@@ -1910,6 +1912,7 @@ impl AgentDriver {
         self.skill_dirs = skill_dirs;
         self.skill_reference_dirs = skill_reference_dirs;
         self.skill_dirs_first_name_wins = false;
+        self.referenced_skill_sources.clear();
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;
         self.team_scope = team_scope;
