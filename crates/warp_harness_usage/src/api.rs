@@ -9,8 +9,18 @@ pub struct HarnessUsageRequest {
     pub execution_id: i64,
     pub capture_sequence: i64,
     pub captured_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_origin: Option<HarnessSessionOrigin>,
     #[serde(flatten)]
     pub snapshot: HarnessUsageSnapshot,
+}
+
+/// Whether a capture continues previously persisted native harness history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessSessionOrigin {
+    Fresh,
+    Resumed,
 }
 
 /// Cumulative Pi token and tool observations.
@@ -70,6 +80,7 @@ impl HarnessUsageRequest {
             execution_id,
             capture_sequence,
             captured_at,
+            session_origin: None,
             snapshot,
         }
     }

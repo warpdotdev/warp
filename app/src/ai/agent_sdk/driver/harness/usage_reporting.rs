@@ -9,7 +9,7 @@ use futures::future::{AbortHandle, Abortable, Shared};
 use instant::Instant;
 use parking_lot::Mutex;
 use warp_harness_usage::ExtractionOutcome;
-use warp_harness_usage::api::HarnessUsageRequest;
+use warp_harness_usage::api::{HarnessSessionOrigin, HarnessUsageRequest};
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::duration_with_jitter;
@@ -27,6 +27,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 struct ReportingContext {
     task_id: AmbientAgentTaskId,
     execution_id: i64,
+    supports_session_origin: bool,
     client: Arc<ServerApi>,
 }
 
@@ -64,12 +65,14 @@ struct ReportingState {
     pending: Option<HarnessUsageRequest>,
     active: Option<ActivePublisher>,
     closing: bool,
+    session_origin: Option<HarnessSessionOrigin>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct CaptureIdentity {
     execution_id: i64,
     sequence: i64,
+    session_origin: Option<HarnessSessionOrigin>,
 }
 
 impl CaptureIdentity {
@@ -86,12 +89,14 @@ impl CaptureIdentity {
                         extracted.diagnostics.reasons
                     );
                 }
-                Some(HarnessUsageRequest::new(
+                let mut request = HarnessUsageRequest::new(
                     self.execution_id,
                     self.sequence,
                     captured_at,
                     extracted.snapshot,
-                ))
+                );
+                request.session_origin = self.session_origin;
+                Some(request)
             }
             ExtractionOutcome::Unavailable(diagnostics) => {
                 log::debug!(
@@ -120,6 +125,7 @@ impl UsageReporter {
             ReportingLifecycle::Active(ReportingContext {
                 task_id,
                 execution_id: capability.execution_id,
+                supports_session_origin: capability.session_origin,
                 client,
             })
         });
@@ -132,14 +138,23 @@ impl UsageReporter {
         }
     }
 
+    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+        let mut state = self.state.lock();
+        if state.sequence == 0 {
+            state.session_origin = Some(origin);
+        }
+    }
+
     pub(super) fn is_enabled(&self) -> bool {
         matches!(&self.state.lock().lifecycle, ReportingLifecycle::Active(_))
     }
 
     pub(super) fn begin_capture(&self) -> Option<CaptureIdentity> {
         let mut state = self.state.lock();
-        let execution_id = match &state.lifecycle {
-            ReportingLifecycle::Active(context) if !state.closing => context.execution_id,
+        let (execution_id, supports_session_origin) = match &state.lifecycle {
+            ReportingLifecycle::Active(context) if !state.closing => {
+                (context.execution_id, context.supports_session_origin)
+            }
             ReportingLifecycle::Uninitialized
             | ReportingLifecycle::Disabled
             | ReportingLifecycle::Active(_) => return None,
@@ -154,6 +169,7 @@ impl UsageReporter {
         Some(CaptureIdentity {
             execution_id,
             sequence: next,
+            session_origin: state.session_origin.filter(|_| supports_session_origin),
         })
     }
 

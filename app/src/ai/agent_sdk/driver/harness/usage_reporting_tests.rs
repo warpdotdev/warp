@@ -26,7 +26,10 @@ fn reporter(client: Arc<ServerApi>) -> UsageReporter {
     reporter.initialize(
         client,
         Some(task_id()),
-        Some(HarnessUsageCapability { execution_id: 41 }),
+        Some(HarnessUsageCapability {
+            execution_id: 41,
+            session_origin: false,
+        }),
     );
     reporter
 }
@@ -45,6 +48,7 @@ fn pi_parser_limits_do_not_block_raw_capture() {
             Some(CaptureIdentity {
                 execution_id: 41,
                 sequence: 1,
+                session_origin: None,
             }),
         ] {
             let capture =
@@ -60,6 +64,7 @@ fn request(sequence: i64) -> HarnessUsageRequest {
     CaptureIdentity {
         execution_id: 41,
         sequence,
+        session_origin: None,
     }
     .build_usage_request(
         Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 0).unwrap(),
@@ -147,7 +152,10 @@ fn capture_allocation_preserves_pending_and_cannot_change_execution() {
     reporter.initialize(
         client,
         Some(task_id()),
-        Some(HarnessUsageCapability { execution_id: 42 }),
+        Some(HarnessUsageCapability {
+            execution_id: 42,
+            session_origin: false,
+        }),
     );
 
     assert_eq!((identity.execution_id, identity.sequence), (41, 2));
@@ -213,4 +221,29 @@ fn interrupted_drain_cancels_active_and_pending_publication() {
     let state = reporter.state.lock();
     assert!(state.active.is_none());
     assert!(state.pending.is_none());
+}
+
+#[test]
+fn session_origin_requires_capability_and_stays_fixed_after_first_capture() {
+    for supported in [false, true] {
+        let server = ServerApiProvider::new_for_test().get();
+        let reporter = UsageReporter::default();
+        reporter.initialize(
+            server,
+            Some(task_id()),
+            Some(HarnessUsageCapability {
+                execution_id: 41,
+                session_origin: supported,
+            }),
+        );
+        reporter.set_session_origin(HarnessSessionOrigin::Resumed);
+        let first = reporter.begin_capture().unwrap();
+        assert_eq!(
+            first.session_origin,
+            supported.then_some(HarnessSessionOrigin::Resumed)
+        );
+        reporter.set_session_origin(HarnessSessionOrigin::Fresh);
+        let second = reporter.begin_capture().unwrap();
+        assert_eq!(second.session_origin, first.session_origin);
+    }
 }

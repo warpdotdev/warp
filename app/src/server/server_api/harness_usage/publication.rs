@@ -37,6 +37,7 @@ pub(super) fn encode_request(request: &HarnessUsageRequest) -> Result<Vec<u8>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HarnessUsageCapability {
     pub execution_id: i64,
+    pub session_origin: bool,
 }
 
 pub(super) fn deserialize_harness_usage_capability<'de, D>(
@@ -52,6 +53,7 @@ where
         .filter(|capability| capability.execution_id > 0)
         .map(|capability| HarnessUsageCapability {
             execution_id: capability.execution_id,
+            session_origin: capability.session_origin,
         }))
 }
 

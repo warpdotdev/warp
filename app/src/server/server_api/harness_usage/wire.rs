@@ -5,6 +5,8 @@ use super::HarnessUsagePublicationStatus;
 #[derive(Deserialize)]
 pub(super) struct StartupCapability {
     pub execution_id: i64,
+    #[serde(default)]
+    pub session_origin: bool,
 }
 
 #[derive(Deserialize)]
