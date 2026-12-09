@@ -1181,3 +1181,222 @@ impl CommandExecutor for RecordingCommandExecutor {
         false
     }
 }
+
+/// A prompt showing only the Kubernetes chip over a local session whose command list comes
+/// from `executor`'s first response.
+#[cfg(feature = "local_fs")]
+async fn local_kubernetes_prompt(
+    app: &mut App,
+    executor: Arc<RecordingCommandExecutor>,
+) -> (warpui::ModelHandle<CurrentPrompt>, SessionId) {
+    use warp_terminal::model::session::get_local_hostname;
+
+    use crate::context_chips::kube_context::KubeContextModel;
+    use crate::terminal::model::session::BootstrapSessionType;
+
+    let session_id = SessionId::from(654);
+    app.add_singleton_model(|_| {
+        Prompt::mock_with(
+            [ContextChipKind::KubernetesContext],
+            false,
+            WarpPromptSeparator::None,
+        )
+    });
+    app.add_singleton_model(SessionSettings::new_with_defaults);
+    app.add_singleton_model(|_| History::new(vec![]));
+    app.add_singleton_model(|_ctx| {
+        settings::PublicPreferences::new(
+            Box::<user_preferences::in_memory::InMemoryPreferences>::default(),
+        )
+    });
+    app.add_singleton_model(|_| {
+        settings::PrivatePreferences::new(
+            Box::<user_preferences::in_memory::InMemoryPreferences>::default(),
+        )
+    });
+    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+    app.add_singleton_model(|_| AuthStateProvider::new_for_test());
+    app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
+    app.add_singleton_model(AuthManager::new_for_test);
+    app.add_singleton_model(|_| ::settings::manager::SettingsManager::default());
+    crate::settings::InputSettings::register(app);
+    app.update(crate::settings::AISettings::register_and_subscribe_to_events);
+    app.add_singleton_model(crate::workspaces::user_workspaces::UserWorkspaces::default_mock);
+    app.add_singleton_model(KubeContextModel::new_for_test);
+    // Windows sessions check for Kaspersky through `SystemInfo` while bootstrapping.
+    #[cfg(windows)]
+    app.add_singleton_model(SystemInfo::new);
+
+    let home = dirs::home_dir().expect("home dir");
+    let sessions = app.add_model(|ctx| {
+        let mut sessions = Sessions::new_for_test().with_command_executor(executor.clone());
+        sessions.initialize_bootstrapped_session(
+            SessionInfo::new_for_test()
+                .with_id(session_id)
+                .with_session_type(BootstrapSessionType::Local)
+                .with_hostname(get_local_hostname().expect("local hostname"))
+                .with_home_dir(home.to_string_lossy().into_owned()),
+            "test command".to_string(),
+            vec![],
+            None,
+            ctx,
+        );
+        sessions
+    });
+    let sessions_for_prompt = sessions.clone();
+    let current_prompt =
+        app.add_model(move |ctx| CurrentPrompt::new(sessions_for_prompt.clone(), ctx));
+    let session = app
+        .read(|ctx| sessions.as_ref(ctx).get(session_id))
+        .expect("session should exist");
+    session.load_external_commands().await;
+    executor.clear();
+    (current_prompt, session_id)
+}
+
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_local_kubernetes_chip_without_kubectl_launches_nothing() {
+    App::test((), |mut app| async move {
+        // A local session whose command list has no `kubectl`.
+        let executor = Arc::new(RecordingCommandExecutor::default());
+        let (current_prompt, session_id) =
+            local_kubernetes_prompt(&mut app, executor.clone()).await;
+
+        current_prompt.update(&mut app, |current_prompt, ctx| {
+            current_prompt.latest_context = Some(PromptContext {
+                active_block_metadata: BlockMetadata::new(Some(session_id), None),
+                environment: Environment::default(),
+            });
+            current_prompt.update_states_with_new_context(ctx);
+
+            let state = current_prompt
+                .states
+                .get(&ContextChipKind::KubernetesContext)
+                .expect("expected kubernetes state");
+            assert_eq!(
+                state.availability,
+                ChipAvailability::Disabled(ChipDisabledReason::RequiresExecutable {
+                    command: "kubectl".to_string(),
+                })
+            );
+            assert!(current_prompt.kube_model.is_none());
+            // The session qualifies for the shared value, so this exercised the local path.
+            assert!(current_prompt.local_kubeconfig(ctx).is_some());
+        });
+        assert!(executor.commands.lock().is_empty());
+    });
+}
+
+/// A local Kubernetes prompt that already holds the shared model; the executor answers the
+/// shell generator with `shell_context`.
+#[cfg(feature = "local_fs")]
+async fn shared_kubernetes_prompt(
+    app: &mut App,
+    shell_context: &'static str,
+) -> (
+    warpui::ModelHandle<CurrentPrompt>,
+    warpui::ModelHandle<crate::context_chips::kube_context::KubeconfigModel>,
+    Arc<RecordingCommandExecutor>,
+) {
+    let executor = Arc::new(RecordingCommandExecutor::with_success_responses([
+        "kubectl",
+        shell_context,
+    ]));
+    let (current_prompt, session_id) = local_kubernetes_prompt(app, executor.clone()).await;
+    let model = current_prompt.update(app, |current_prompt, ctx| {
+        current_prompt.latest_context = Some(PromptContext {
+            active_block_metadata: BlockMetadata::new(Some(session_id), None),
+            environment: Environment::default(),
+        });
+        current_prompt.update_states_with_new_context(ctx);
+        current_prompt
+            .kube_model
+            .clone()
+            .expect("a local session with kubectl uses the shared value")
+    });
+    assert!(executor.commands.lock().is_empty());
+    (current_prompt, model, executor)
+}
+
+#[cfg(feature = "local_fs")]
+fn kubernetes_chip_value(
+    app: &App,
+    current_prompt: &warpui::ModelHandle<CurrentPrompt>,
+) -> Option<crate::context_chips::ChipValue> {
+    current_prompt.read(app, |current_prompt, _| {
+        current_prompt
+            .latest_chip_value(&ContextChipKind::KubernetesContext)
+            .cloned()
+    })
+}
+
+#[cfg(feature = "local_fs")]
+async fn await_chip_generators(app: &mut App, current_prompt: &warpui::ModelHandle<CurrentPrompt>) {
+    current_prompt
+        .update(app, |current_prompt, ctx| {
+            assert!(current_prompt.are_any_generators_running());
+            current_prompt.await_generators(ctx)
+        })
+        .await;
+}
+
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_failed_shared_kubectl_hands_the_chip_to_the_shell() {
+    App::test((), |mut app| async move {
+        let (current_prompt, model, executor) =
+            shared_kubernetes_prompt(&mut app, "from-shell").await;
+        let text = |value: &str| Some(crate::context_chips::ChipValue::Text(value.to_owned()));
+
+        model.update(&mut app, |model, ctx| {
+            model.finish_fetch_for_test(Ok(Some("dev".to_owned())), ctx)
+        });
+        assert_eq!(kubernetes_chip_value(&app, &current_prompt), text("dev"));
+
+        // The failure runs the shell generator right away, not on the next prompt.
+        model.update(&mut app, |model, ctx| {
+            model.finish_fetch_for_test(Err(()), ctx)
+        });
+        await_chip_generators(&mut app, &current_prompt).await;
+        let commands = executor.commands.lock().clone();
+        assert_eq!(commands.len(), 1, "{commands:?}");
+        assert!(commands[0].contains("kubectl"), "{commands:?}");
+        assert_eq!(
+            kubernetes_chip_value(&app, &current_prompt),
+            text("from-shell")
+        );
+
+        model.update(&mut app, |model, ctx| {
+            model.finish_fetch_for_test(Ok(Some("prod".to_owned())), ctx)
+        });
+        assert_eq!(kubernetes_chip_value(&app, &current_prompt), text("prod"));
+
+        // Removing the chip from the prompt releases the shared model.
+        current_prompt.update(&mut app, |current_prompt, ctx| {
+            current_prompt.run_chips(vec![], ctx);
+            assert!(current_prompt.kube_model.is_none());
+        });
+    });
+}
+
+#[cfg(feature = "local_fs")]
+#[test]
+fn test_shell_result_arriving_after_the_shared_value_recovered_is_dropped() {
+    App::test((), |mut app| async move {
+        let (current_prompt, model, _executor) =
+            shared_kubernetes_prompt(&mut app, "stale-from-shell").await;
+        model.update(&mut app, |model, ctx| {
+            model.finish_fetch_for_test(Err(()), ctx)
+        });
+        // The shell run is in flight when the shared value recovers.
+        model.update(&mut app, |model, ctx| {
+            model.finish_fetch_for_test(Ok(Some("prod".to_owned())), ctx)
+        });
+        await_chip_generators(&mut app, &current_prompt).await;
+        assert_eq!(
+            kubernetes_chip_value(&app, &current_prompt),
+            Some(crate::context_chips::ChipValue::Text("prod".to_owned()))
+        );
+    });
+}
