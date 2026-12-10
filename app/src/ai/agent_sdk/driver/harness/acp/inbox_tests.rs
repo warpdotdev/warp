@@ -194,6 +194,7 @@ async fn negotiate_session_capabilities(
             },
             "taskSecrets": {
                 "__typename": "TaskSecretsOutput",
+                "gateway": null,
                 "secrets": []
             }
         }
