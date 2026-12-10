@@ -1006,11 +1006,14 @@ fn split_run_options(
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+        git_credentials::validate_restricted_child_environment(&env_vars)
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+    }
+    git_credentials::protect_managed_auth_environment(&mut env_vars);
+    if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
         let owner = credential_store_owner
             .as_ref()
             .ok_or(AgentDriverError::InvalidRuntimeState)?;
-        git_credentials::validate_restricted_child_environment(&env_vars)
-            .map_err(AgentDriverError::ConfigBuildFailed)?;
         env_vars.extend(
             git_credentials::restricted_child_environment(owner)
                 .map_err(AgentDriverError::ConfigBuildFailed)?,

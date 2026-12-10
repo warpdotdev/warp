@@ -15,6 +15,20 @@ pub struct TaskGitCredentials {
     pub task_git_credentials: TaskGitCredentialsResult,
 }
 
+impl TaskGitCredentials {
+    pub fn build_with_capabilities(
+        variables: TaskGitCredentialsVariables,
+    ) -> Result<cynic::Operation<Self, TaskGitCredentialsVariables>, cynic::OperationBuildError>
+    {
+        let enabled = variables.input.supports_code_forge_instances == Some(true);
+        let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        if enabled {
+            builder = builder.with_feature_enabled("code_forge_instances");
+        }
+        builder.build()
+    }
+}
+
 crate::client::define_operation! {
     task_git_credentials(TaskGitCredentialsVariables) -> TaskGitCredentials;
 }
@@ -33,6 +47,8 @@ pub struct TaskGitCredentialsInput {
     pub accepts_partial_refresh: Option<bool>,
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub use_factory_repositories: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub supports_code_forge_instances: Option<bool>,
 }
 
 #[derive(cynic::InlineFragments, Debug)]
@@ -47,6 +63,8 @@ pub enum TaskGitCredentialsResult {
 pub struct TaskGitCredentialsOutput {
     pub credentials: Vec<TaskGitCredential>,
     pub failed_hosts: Vec<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub removed_hosts: Option<Vec<String>>,
 }
 
 /// Pre-#16215 operation: omits `acceptsPartialRefresh` and `failedHosts` so a
@@ -54,7 +72,6 @@ pub struct TaskGitCredentialsOutput {
 pub mod legacy {
     use warp_graphql_schema::schema;
 
-    use super::TaskGitCredential;
     use crate::error::UserFacingError;
     use crate::request_context::RequestContext;
 
@@ -97,7 +114,16 @@ pub mod legacy {
     #[derive(cynic::QueryFragment, Debug)]
     #[cynic(graphql_type = "TaskGitCredentialsOutput")]
     pub struct TaskGitCredentialsLegacyOutput {
-        pub credentials: Vec<TaskGitCredential>,
+        pub credentials: Vec<TaskGitCredentialLegacy>,
+    }
+
+    #[derive(cynic::QueryFragment, Debug)]
+    #[cynic(graphql_type = "TaskGitCredential")]
+    pub struct TaskGitCredentialLegacy {
+        pub token: String,
+        pub username: Option<String>,
+        pub email: Option<String>,
+        pub host: String,
     }
 }
 
@@ -108,6 +134,8 @@ pub use legacy::{
 
 #[derive(cynic::QueryFragment, Debug)]
 pub struct TaskGitCredential {
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge: Option<super::execution_config::CodeForge>,
     pub token: String,
     pub username: Option<String>,
     pub email: Option<String>,

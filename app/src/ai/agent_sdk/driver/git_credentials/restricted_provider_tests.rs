@@ -8,6 +8,7 @@ fn other_response(host: &str) -> RestrictedTaskGitCredentialsOutput {
     RestrictedTaskGitCredentialsOutput {
         github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
         credentials: vec![RestrictedTaskGitCredential {
+            code_forge: None,
             host: host.into(),
             token: "other-test-token".into(),
             username: None,
@@ -69,6 +70,7 @@ fn code_storage_refresh_rotates_token_without_touching_github() -> Result<()> {
             })?;
             let github = fs::read(directory.join("credentials"))?;
             write_git_credentials(&[GitCredential {
+                code_forge: None,
                 host: "warp-staging.code.storage".into(),
                 token: "old-token".into(),
                 username: None,

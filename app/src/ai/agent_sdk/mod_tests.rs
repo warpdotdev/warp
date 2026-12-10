@@ -570,7 +570,7 @@ fn deferred_capability_bootstrap_subprocess() {
         .with_body(
             json!({"data": {
                 "task": {"__typename": "TaskOutput", "task": {
-                    "executionConfig": config, "attachments": []
+                    "qualified_execution_config": config, "attachments": []
                 }},
                 "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": [], "gateway": null}
             }})
@@ -580,7 +580,7 @@ fn deferred_capability_bootstrap_subprocess() {
         .create();
     let mut credentials_input = json!({
         "taskId": TASK_ID, "workloadToken": "test-workload-token",
-        "acceptsPartialRefresh": false
+        "acceptsPartialRefresh": false, "supportsCodeForgeInstances": true
     });
     if use_factory_repositories {
         credentials_input["useFactoryRepositories"] = json!(true);
@@ -812,11 +812,15 @@ fn driver_validation_uses_live_repository_membership() {
         "added-after-dispatch".to_string(),
     )];
     let repository_preparation_overrides = vec![RepositoryPreparationOverride {
+        git_host: None,
+        code_forge_instance_uid: None,
         code_forge: RepositoryForge::GitHub,
         repo_owner: "WarpDotDev".to_string(),
         repo_name: "Warp".to_string(),
         head: RepositoryHeadRef::CommitSha("0123456789abcdef0123456789abcdef01234567".to_string()),
         clone_from: Some(warp_cli::agent::RepositoryIdentity {
+            git_host: None,
+            code_forge_instance_uid: None,
             code_forge: RepositoryForge::GitHub,
             repo_owner: "warpdotdev".to_string(),
             repo_name: "warp-for-benchmarks".to_string(),

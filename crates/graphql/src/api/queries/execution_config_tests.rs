@@ -15,6 +15,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     supports_deferred_repositories,
                     supports_session_agent_messages: supports_deferred_repositories,
                     supports_session_lifecycle_events,
+                    supports_code_forge_instances: false,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: "task".into(),

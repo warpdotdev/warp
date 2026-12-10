@@ -340,10 +340,7 @@ impl AgentDriver {
                 .map(|repo| {
                     (
                         working_dir.join(&repo.source.repo),
-                        repo.source
-                            .code_forge
-                            .map(|forge| forge.host())
-                            .unwrap_or(""),
+                        repo.source.host().to_owned(),
                     )
                 })
                 .collect()
@@ -356,16 +353,15 @@ impl AgentDriver {
                     Ok(prepared
                         .repositories
                         .iter()
-                        .map(|repo| {
-                            (
-                                me.working_dir.join(&repo.repo),
-                                repo.code_forge.map(|forge| forge.host()).unwrap_or(""),
-                            )
-                        })
+                        .map(|repo| (me.working_dir.join(&repo.repo), repo.host().to_owned()))
                         .collect::<Vec<_>>())
                 })
                 .await??
         };
+        let repositories = repositories
+            .iter()
+            .map(|(path, host)| (path.clone(), host.as_str()))
+            .collect::<Vec<_>>();
         let restricted_owner = (assigned_mode == GitHubCredentialMode::RestrictedInstallation)
             .then(|| ManagedStoreOwner::Task(task_id.to_string()));
         let git = async {

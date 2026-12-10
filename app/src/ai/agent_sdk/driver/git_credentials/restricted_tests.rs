@@ -7,7 +7,7 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_graphql::queries::task_restricted_git_credentials::RestrictedTaskGitCredential;
 
 use super::*;
-use crate::ai::agent_sdk::driver::git_credentials::gh_config_dir;
+use crate::ai::agent_sdk::driver::git_credentials::{READ_ONLY_CREDENTIAL_HELPER, gh_config_dir};
 use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, split_run_options};
 use crate::server::server_api::ai::MockAIClient;
 
@@ -69,6 +69,7 @@ pub(super) fn response() -> RestrictedTaskGitCredentialsOutput {
         github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
         failed_hosts: Vec::new(),
         credentials: vec![RestrictedTaskGitCredential {
+            code_forge: None,
             host: "github.com".into(),
             token: "installation-test-token".into(),
             username: Some("test-bot[bot]".into()),
@@ -85,6 +86,7 @@ pub(super) fn validated_response() -> Result<ValidatedCredentials> {
 
 fn other_forge_credential(host: &str) -> RestrictedTaskGitCredential {
     RestrictedTaskGitCredential {
+        code_forge: None,
         host: host.into(),
         token: "other-forge-test-token".into(),
         username: None,
@@ -397,6 +399,7 @@ fn github_refresh_failure_preserves_other_forge_store() -> Result<()> {
             prepare("task")?;
             let mut credentials = validated_response()?;
             credentials.credentials.push(GitCredential {
+                code_forge: None,
                 host: "gitlab.com".into(),
                 token: "gitlab-test-token".into(),
                 username: Some("oauth2".into()),

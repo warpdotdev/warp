@@ -177,6 +177,8 @@ fn repository_identity(repo: &SourceRepo) -> Option<warp_cli::agent::RepositoryI
     };
     Some(warp_cli::agent::RepositoryIdentity {
         code_forge,
+        git_host: repo.git_host.clone(),
+        code_forge_instance_uid: repo.code_forge_instance_uid.clone(),
         repo_owner: repo.owner.clone(),
         repo_name: repo.repo.clone(),
     })
@@ -211,10 +213,10 @@ fn hook_directory(
     }
 }
 
-/// Repository identity as environment preparation compares it: the forge, and the owner and name
-/// without regard to case.
 fn same_repository(a: &SourceRepo, b: &SourceRepo) -> bool {
     a.code_forge == b.code_forge
+        && a.host() == b.host()
+        && a.code_forge_instance_uid == b.code_forge_instance_uid
         && a.owner.eq_ignore_ascii_case(&b.owner)
         && a.repo.eq_ignore_ascii_case(&b.repo)
 }
