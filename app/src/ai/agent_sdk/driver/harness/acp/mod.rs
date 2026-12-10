@@ -230,8 +230,8 @@ impl AcpHarness {
                 )?;
                 default_claude_sessions_to_manual_permission_mode()
             }
-            // MCP servers are handed to the agent in `session/new` and the model is selected
-            // through the session's config options, so neither is written into `config.toml`.
+            // MCP servers are handed to the agent in `session/new`. The model must be pinned
+            // before resume because Codex checks the rollout model before ACP config options apply.
             Harness::Codex => {
                 prepare_codex_environment_config(
                     harness_working_dir,
@@ -239,8 +239,9 @@ impl AcpHarness {
                     resolved_env_vars,
                     resolved_secrets,
                     &ResolvedMCPServers::default(),
-                    None,
+                    third_party_harness_model_config,
                     gateway,
+                    HarnessTransport::Acp,
                 )?;
                 publish_skills_for_codex(
                     workspace_root,
