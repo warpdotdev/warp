@@ -319,15 +319,12 @@ fn codex_gateway_preserves_session_metadata_without_claude_options() {
             api_key: "test-key".to_owned(),
         },
     };
-    let meta = AcpHarness::new(Harness::Codex)
-        .unwrap()
-        .config
-        .gateway_session_meta(
-            &gateway,
-            Some(SessionRequestMeta::claude_system_prompt(
-                "system".to_owned(),
-            )),
-        );
+    let meta = Harness::Codex.gateway_session_meta(
+        &gateway,
+        Some(SessionRequestMeta::claude_system_prompt(
+            "system".to_owned(),
+        )),
+    );
     assert_eq!(
         serde_json::to_value(meta).unwrap(),
         json!({"systemPrompt": {"append": "system", "snapshot": false}})

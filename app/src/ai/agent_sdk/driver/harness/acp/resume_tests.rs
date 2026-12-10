@@ -13,7 +13,7 @@ use warp_cli::agent::Harness;
 use super::super::super::claude_transcript::{
     ClaudeTranscriptEnvelope, claude_config_dir, session_transcript_path,
 };
-use super::super::AcpHarness;
+use super::super::HarnessAcpExt;
 use super::super::connection::InboundNotification;
 use super::super::connection::tests::{FakeAgent, connect, rejecting_handler};
 use super::super::protocol::InitializeResponse;
@@ -464,15 +464,12 @@ fn system_prompt_meta() -> Option<SessionRequestMeta> {
             api_key: "test-key".to_owned(),
         },
     };
-    AcpHarness::new(Harness::Claude)
-        .unwrap()
-        .config
-        .gateway_session_meta(
-            &gateway,
-            Some(SessionRequestMeta::claude_system_prompt(
-                "system".to_owned(),
-            )),
-        )
+    Harness::Claude.gateway_session_meta(
+        &gateway,
+        Some(SessionRequestMeta::claude_system_prompt(
+            "system".to_owned(),
+        )),
+    )
 }
 
 /// [`system_prompt_meta`] as a session request carries it.

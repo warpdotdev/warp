@@ -23,7 +23,7 @@ use warpui::{ModelHandle, ModelSpawner};
 use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
-use super::acp::{AcpHarnessConfig, SessionRequestMeta};
+use super::acp::SessionRequestMeta;
 use super::claude_transcript::{
     ClaudeResumeInfo, ClaudeTranscriptEnvelope, claude_config_dir, home_dir_for_claude_config,
     rehydrate_claude_transcript,
@@ -86,25 +86,22 @@ pub(super) fn acp_gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLau
     })
 }
 
-impl AcpHarnessConfig for ClaudeHarness {
-    fn gateway_session_meta(
-        &self,
-        gateway: &ResolvedGateway,
-        session_meta: Option<SessionRequestMeta>,
-    ) -> Option<SessionRequestMeta> {
-        let model = &gateway.model;
-        let mut meta = session_meta.unwrap_or_default();
-        meta.claude_code = Some(json!({
-            "options": {
+pub(super) fn acp_gateway_session_meta(
+    gateway: &ResolvedGateway,
+    session_meta: Option<SessionRequestMeta>,
+) -> SessionRequestMeta {
+    let model = &gateway.model;
+    let mut meta = session_meta.unwrap_or_default();
+    meta.claude_code = Some(json!({
+        "options": {
+            "model": model,
+            "settings": {
                 "model": model,
-                "settings": {
-                    "model": model,
-                    "availableModels": [model],
-                }
+                "availableModels": [model],
             }
-        }));
-        Some(meta)
-    }
+        }
+    }));
+    meta
 }
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]

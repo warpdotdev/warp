@@ -31,7 +31,7 @@ fn claude_gateway_metadata_offers_custom_deployment_for_model_selection() {
             api_key: "test-key".to_owned(),
         },
     };
-    let meta = ClaudeHarness.gateway_session_meta(&gateway, None);
+    let meta = acp_gateway_session_meta(&gateway, None);
     assert_eq!(
         serde_json::to_value(meta).unwrap(),
         json!({"claudeCode": {"options": {

@@ -132,19 +132,31 @@ const MAA_FORMAT: &str = "maa";
 /// a refused reopening), each counted from the phase's start.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
-pub(super) trait AcpHarnessConfig: Send + Sync {
+trait HarnessAcpExt {
     fn gateway_session_meta(
         &self,
-        _: &ResolvedGateway,
+        gateway: &ResolvedGateway,
         session_meta: Option<SessionRequestMeta>,
-    ) -> Option<SessionRequestMeta> {
-        session_meta
-    }
+    ) -> Option<SessionRequestMeta>;
 }
 
-struct DefaultAcpHarnessConfig;
-
-impl AcpHarnessConfig for DefaultAcpHarnessConfig {}
+impl HarnessAcpExt for Harness {
+    fn gateway_session_meta(
+        &self,
+        gateway: &ResolvedGateway,
+        session_meta: Option<SessionRequestMeta>,
+    ) -> Option<SessionRequestMeta> {
+        match self {
+            Harness::Claude => Some(claude_code::acp_gateway_session_meta(gateway, session_meta)),
+            Harness::Codex
+            | Harness::Gemini
+            | Harness::Pi
+            | Harness::Oz
+            | Harness::OpenCode
+            | Harness::Unknown => session_meta,
+        }
+    }
+}
 
 /// [`ThirdPartyHarness::launch_file_roots`] for the sidecar mounted for `harness`, for callers
 /// that run before the harness itself is built. Empty when no sidecar manifest is present.
@@ -157,7 +169,6 @@ pub(crate) fn sidecar_launch_file_roots(harness: Harness) -> Vec<PathBuf> {
 /// A third-party harness driven over ACP with manifest-defined launch and setup metadata.
 pub(super) struct AcpHarness {
     harness: Harness,
-    config: &'static dyn AcpHarnessConfig,
     manifest: HarnessManifest,
     initial_attachments: Vec<DownloadedAttachment>,
 }
@@ -166,15 +177,6 @@ impl AcpHarness {
     pub(super) fn new(harness: Harness) -> Result<Self, AgentDriverError> {
         Ok(Self {
             harness,
-            config: match harness {
-                Harness::Claude => &claude_code::ClaudeHarness,
-                Harness::Codex
-                | Harness::Gemini
-                | Harness::Pi
-                | Harness::Oz
-                | Harness::OpenCode
-                | Harness::Unknown => &DefaultAcpHarnessConfig,
-            },
             manifest: manifest::resolve(harness)?,
             initial_attachments: Vec::new(),
         })
@@ -506,7 +508,6 @@ impl ThirdPartyHarness for AcpHarness {
         });
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
-            config: self.config,
             launch: self.manifest.launch.clone(),
             program_candidates: self.manifest.program_candidates(),
             user_prompt: prompt.to_owned(),
@@ -615,7 +616,6 @@ struct CliSession {
 
 pub(crate) struct AcpHarnessRunner {
     harness: Harness,
-    config: &'static dyn AcpHarnessConfig,
     launch: AcpLaunchSpec,
     /// Names the bridge may launch `launch.program` under, preferred first.
     program_candidates: Vec<String>,
@@ -1085,7 +1085,7 @@ impl HarnessRunner for AcpHarnessRunner {
             );
             let system_prompt_sent_with_session = session_meta.is_some();
             let session_meta = if let Some(gateway) = &self.gateway {
-                self.config.gateway_session_meta(gateway, session_meta)
+                self.harness.gateway_session_meta(gateway, session_meta)
             } else {
                 session_meta
             };
