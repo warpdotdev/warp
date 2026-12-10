@@ -8,15 +8,17 @@ use futures::{FutureExt, join, pin_mut, select};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
+use warp_cli::agent::Harness;
 
-use super::super::super::claude_code::acp_gateway_session_meta;
 use super::super::super::claude_transcript::{
     ClaudeTranscriptEnvelope, claude_config_dir, session_transcript_path,
 };
+use super::super::AcpHarness;
 use super::super::connection::InboundNotification;
 use super::super::connection::tests::{FakeAgent, connect, rejecting_handler};
 use super::super::protocol::InitializeResponse;
 use super::*;
+use crate::ai::agent_sdk::driver::gateway::{GatewayCredential, GatewayProtocol, ResolvedGateway};
 use crate::ai::agent_sdk::test_support::EnvVarGuard;
 use crate::server::server_api::harness_support::MockHarnessSupportClient;
 
@@ -452,12 +454,25 @@ async fn answer_next(agent: &mut FakeAgent, result: Option<Value>) -> Value {
 }
 
 fn system_prompt_meta() -> Option<SessionRequestMeta> {
-    Some(acp_gateway_session_meta(
-        "deployment",
-        Some(SessionRequestMeta::claude_system_prompt(
-            "system".to_owned(),
-        )),
-    ))
+    let gateway = ResolvedGateway {
+        version: 1,
+        model_id: Uuid::nil(),
+        protocol: GatewayProtocol::AnthropicMessages,
+        base_url: "https://gateway.example".to_owned(),
+        model: "deployment".to_owned(),
+        credential: GatewayCredential::ApiKey {
+            api_key: "test-key".to_owned(),
+        },
+    };
+    AcpHarness::new(Harness::Claude)
+        .unwrap()
+        .config
+        .gateway_session_meta(
+            &gateway,
+            Some(SessionRequestMeta::claude_system_prompt(
+                "system".to_owned(),
+            )),
+        )
 }
 
 /// [`system_prompt_meta`] as a session request carries it.

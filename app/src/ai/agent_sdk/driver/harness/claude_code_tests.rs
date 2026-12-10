@@ -11,6 +11,7 @@ use warp_cli::{OZ_HARNESS_ENV, OZ_PARENT_RUN_ID_ENV, OZ_RUN_ID_ENV};
 use super::*;
 use crate::ai::agent_events::{AgentMessageEventMetadata, MessageHydrator};
 use crate::ai::agent_sdk::driver::OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV;
+use crate::ai::agent_sdk::driver::gateway::GatewayCredential;
 use crate::ai::agent_sdk::driver::harness::claude_transcript::{
     encode_cwd, read_envelope_with_diagnostics, write_session_index_entry,
 };
@@ -20,7 +21,17 @@ use crate::server::server_api::ai::{AIClient, MockAIClient, ReadAgentMessageResp
 
 #[test]
 fn claude_gateway_metadata_offers_custom_deployment_for_model_selection() {
-    let meta = acp_gateway_session_meta("custom-deployment", None);
+    let gateway = ResolvedGateway {
+        version: 1,
+        model_id: Uuid::nil(),
+        protocol: GatewayProtocol::AnthropicMessages,
+        base_url: "https://gateway.example".to_owned(),
+        model: "custom-deployment".to_owned(),
+        credential: GatewayCredential::ApiKey {
+            api_key: "test-key".to_owned(),
+        },
+    };
+    let meta = ClaudeHarness.gateway_session_meta(&gateway, None);
     assert_eq!(
         serde_json::to_value(meta).unwrap(),
         json!({"claudeCode": {"options": {

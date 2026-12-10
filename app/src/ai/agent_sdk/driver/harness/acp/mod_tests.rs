@@ -17,6 +17,7 @@ use super::attachments::ResolvedFile;
 use super::protocol::{ContentBlock, EnvVariable, HttpHeader, PromptCapabilities};
 use super::resume::{ReopenMethod, ResumeMiss};
 use super::*;
+use crate::ai::agent_sdk::driver::gateway::{GatewayCredential, GatewayProtocol};
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, HarnessMcpSettings, harness_kind};
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::History;
@@ -304,6 +305,33 @@ fn initial_prompt_links_files_after_server_composed_text() {
         notes
     );
     assert!(image_uri.contains("image%20%23%E9%9B%AA%25.png"));
+}
+
+#[test]
+fn codex_gateway_preserves_session_metadata_without_claude_options() {
+    let gateway = ResolvedGateway {
+        version: 1,
+        model_id: Uuid::nil(),
+        protocol: GatewayProtocol::OpenAiResponses,
+        base_url: "https://gateway.example".to_owned(),
+        model: "custom-deployment".to_owned(),
+        credential: GatewayCredential::ApiKey {
+            api_key: "test-key".to_owned(),
+        },
+    };
+    let meta = AcpHarness::new(Harness::Codex)
+        .unwrap()
+        .config
+        .gateway_session_meta(
+            &gateway,
+            Some(SessionRequestMeta::claude_system_prompt(
+                "system".to_owned(),
+            )),
+        );
+    assert_eq!(
+        serde_json::to_value(meta).unwrap(),
+        json!({"systemPrompt": {"append": "system", "snapshot": false}})
+    );
 }
 
 #[test]
