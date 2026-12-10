@@ -196,7 +196,8 @@ fn provider_credential(secret: &ManagedSecretValue) -> Option<(&str, &str, Optio
         | ManagedSecretValue::AnthropicBedrockApiKey { .. }
         | ManagedSecretValue::DockerRegistry { .. }
         | ManagedSecretValue::AwsEcrCredential { .. }
-        | ManagedSecretValue::HttpBearer { .. } => None,
+        | ManagedSecretValue::HttpBearer { .. }
+        | ManagedSecretValue::HttpBearerVault { .. } => None,
     }
 }
 

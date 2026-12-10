@@ -1,4 +1,6 @@
-use crate::secret_value::ManagedSecretValue;
+use warp_graphql::managed_secrets::ManagedSecretType;
+
+use crate::secret_value::{ManagedSecretValue, VaultSecretReference};
 
 #[test]
 fn llm_provider_task_secret_wire_value_converts_without_exposing_credentials() {
@@ -437,6 +439,49 @@ fn test_serialize_http_bearer_and_redact_debug() {
     );
     assert_eq!(format!("{secret:?}"), "ManagedSecret::HttpBearer { .. }");
     assert!(secret.validate_field_sizes("GITHUB").is_ok());
+}
+
+fn vault_reference(namespace: Option<&str>) -> VaultSecretReference {
+    VaultSecretReference {
+        address: "https://vault.example.com:8200".to_owned(),
+        namespace: namespace.map(str::to_owned),
+        auth_mount: "jwt".to_owned(),
+        role: "oz-agent".to_owned(),
+        secret_path: "secret/data/github".to_owned(),
+        field: "token".to_owned(),
+    }
+}
+
+#[test]
+fn test_serialize_http_bearer_vault_and_redact_debug() {
+    let secret = ManagedSecretValue::http_bearer_vault(
+        "api.github.com",
+        vec!["GET".to_owned()],
+        vec!["/user".to_owned()],
+        vault_reference(None),
+    );
+    assert_eq!(
+        serde_json::to_string(&secret).expect("failed to serialize"),
+        r#"{"host":"api.github.com","allowed_methods":["GET"],"path_prefixes":["/user"],"vault":{"address":"https://vault.example.com:8200","auth_mount":"jwt","role":"oz-agent","secret_path":"secret/data/github","field":"token"}}"#
+    );
+    assert_eq!(
+        format!("{secret:?}"),
+        "ManagedSecret::HttpBearerVault { .. }"
+    );
+    assert_eq!(secret.secret_type(), ManagedSecretType::HttpBearer);
+    assert!(secret.validate_field_sizes("GITHUB").is_ok());
+}
+
+#[test]
+fn test_serialize_http_bearer_vault_namespace() {
+    let secret = ManagedSecretValue::http_bearer_vault(
+        "api.github.com",
+        vec!["GET".to_owned()],
+        vec!["/".to_owned()],
+        vault_reference(Some("admin")),
+    );
+    let json = serde_json::to_value(&secret).expect("failed to serialize");
+    assert_eq!(json["vault"]["namespace"], "admin");
 }
 
 /// An AWS ECR credential is never injected as an environment variable, so it has no

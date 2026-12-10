@@ -71,6 +71,33 @@ pub enum ManagedSecretValue {
         path_prefixes: Vec<String>,
         bearer_token: String,
     },
+    /// An HTTP bearer credential that the execution's credential proxy reads from the customer's
+    /// HashiCorp Vault. Warp stores only the reference, never the value.
+    HttpBearerVault {
+        host: String,
+        allowed_methods: Vec<String>,
+        path_prefixes: Vec<String>,
+        vault: VaultSecretReference,
+    },
+}
+
+/// The location of a secret in a HashiCorp Vault that the credential proxy logs in to with the
+/// run's Warp-signed identity token.
+#[derive(Clone, Debug, Serialize)]
+pub struct VaultSecretReference {
+    /// The Vault origin, for example `https://vault.example.com:8200`.
+    pub address: String,
+    /// The Vault Enterprise or HCP Vault namespace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// The mount path of the JWT auth method.
+    pub auth_mount: String,
+    /// The JWT auth role.
+    pub role: String,
+    /// The API path after `/v1/`, for example `secret/data/github`.
+    pub secret_path: String,
+    /// The key of the bearer value in the secret's data.
+    pub field: String,
 }
 
 impl ManagedSecretValue {
@@ -168,6 +195,21 @@ impl ManagedSecretValue {
         }
     }
 
+    /// Construct a proxy-only HTTP bearer credential whose value the proxy reads from Vault.
+    pub fn http_bearer_vault(
+        host: impl Into<String>,
+        allowed_methods: Vec<String>,
+        path_prefixes: Vec<String>,
+        vault: VaultSecretReference,
+    ) -> Self {
+        Self::HttpBearerVault {
+            host: host.into(),
+            allowed_methods,
+            path_prefixes,
+            vault,
+        }
+    }
+
     /// Returns an error if any env var produced by this secret would exceed [`MAX_SECRET_FIELD_BYTES`] bytes.
     pub fn validate_field_sizes(&self, name: &str) -> anyhow::Result<()> {
         let check = |env_key: &str, value: &str| -> anyhow::Result<()> {
@@ -242,7 +284,9 @@ impl ManagedSecretValue {
                 Ok(())
             }
             // Only the execution's credential proxy receives this value; the server validates it.
-            ManagedSecretValue::HttpBearer { .. } => Ok(()),
+            ManagedSecretValue::HttpBearer { .. } | ManagedSecretValue::HttpBearerVault { .. } => {
+                Ok(())
+            }
         }
     }
 
@@ -260,7 +304,9 @@ impl ManagedSecretValue {
             ManagedSecretValue::LlmProviderApiKey { .. } => ManagedSecretType::LlmProviderApiKey,
             ManagedSecretValue::DockerRegistry { .. } => ManagedSecretType::DockerRegistry,
             ManagedSecretValue::AwsEcrCredential { .. } => ManagedSecretType::AwsEcrCredential,
-            ManagedSecretValue::HttpBearer { .. } => ManagedSecretType::HttpBearer,
+            ManagedSecretValue::HttpBearer { .. } | ManagedSecretValue::HttpBearerVault { .. } => {
+                ManagedSecretType::HttpBearer
+            }
         }
     }
 }
@@ -294,6 +340,9 @@ impl fmt::Debug for ManagedSecretValue {
                 .finish_non_exhaustive(),
             ManagedSecretValue::HttpBearer { .. } => f
                 .debug_struct("ManagedSecret::HttpBearer")
+                .finish_non_exhaustive(),
+            ManagedSecretValue::HttpBearerVault { .. } => f
+                .debug_struct("ManagedSecret::HttpBearerVault")
                 .finish_non_exhaustive(),
         }
     }

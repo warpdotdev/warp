@@ -1,5 +1,5 @@
 use serde::Serialize;
-use warp_managed_secrets::{ManagedSecretValue, UploadKey, init_envelope};
+use warp_managed_secrets::{ManagedSecretValue, UploadKey, VaultSecretReference, init_envelope};
 use wasm_bindgen::prelude::*;
 
 /// Called once when the WASM module is instantiated.
@@ -186,6 +186,39 @@ pub fn encrypt_http_bearer_secret(
         actor_uid,
         secret_name,
         &ManagedSecretValue::http_bearer(host, allowed_methods, path_prefixes, bearer_token),
+    )
+}
+
+/// Encrypt a proxy-only HTTP bearer credential that references a secret in HashiCorp Vault.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn encrypt_http_bearer_vault_secret(
+    public_key_base64: &str,
+    actor_uid: &str,
+    secret_name: &str,
+    host: &str,
+    allowed_methods: Vec<String>,
+    path_prefixes: Vec<String>,
+    vault_address: &str,
+    vault_namespace: Option<String>,
+    vault_auth_mount: &str,
+    vault_role: &str,
+    vault_secret_path: &str,
+    vault_field: &str,
+) -> Result<String, JsValue> {
+    let vault = VaultSecretReference {
+        address: vault_address.to_owned(),
+        namespace: vault_namespace,
+        auth_mount: vault_auth_mount.to_owned(),
+        role: vault_role.to_owned(),
+        secret_path: vault_secret_path.to_owned(),
+        field: vault_field.to_owned(),
+    };
+    do_encrypt(
+        public_key_base64,
+        actor_uid,
+        secret_name,
+        &ManagedSecretValue::http_bearer_vault(host, allowed_methods, path_prefixes, vault),
     )
 }
 

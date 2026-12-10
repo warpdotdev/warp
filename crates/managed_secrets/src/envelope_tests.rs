@@ -5,7 +5,7 @@ use tink_proto::KeysetInfo;
 use tink_proto::keyset_info::KeyInfo;
 
 use super::UploadKey;
-use crate::ManagedSecretValue;
+use crate::{ManagedSecretValue, VaultSecretReference};
 
 #[test]
 fn llm_provider_ciphertext_is_bound_to_its_envelope_type() {
@@ -260,6 +260,49 @@ fn test_encrypt_decrypt_http_bearer_context_and_payload() {
         decrypt
             .decrypt(&ciphertext, b"1:user123:GITHUB:raw_value")
             .is_err()
+    );
+}
+
+/// Pins the context and payload of a Vault-backed `http_bearer` secret that warp-server decrypts.
+#[test]
+fn test_encrypt_decrypt_http_bearer_vault_context_and_payload() {
+    super::init();
+
+    let private_key = read_keyset_json(TEST_PRIVATE_KEY);
+    let public_key = read_keyset_json(TEST_PUBLIC_KEY);
+    let upload_key = UploadKey {
+        encrypt: tink_hybrid::new_encrypt(&public_key).expect("failed to create encrypt primitive"),
+        public_key,
+    };
+    let secret = ManagedSecretValue::http_bearer_vault(
+        "api.github.com",
+        vec!["GET".to_owned()],
+        vec!["/user".to_owned()],
+        VaultSecretReference {
+            address: "https://vault.example.com".to_owned(),
+            namespace: None,
+            auth_mount: "jwt".to_owned(),
+            role: "oz-agent".to_owned(),
+            secret_path: "secret/data/github".to_owned(),
+            field: "token".to_owned(),
+        },
+    );
+
+    let encrypted = upload_key
+        .encrypt_secret("user123", "GITHUB", &secret)
+        .expect("failed to encrypt secret");
+    let ciphertext = base64::prelude::BASE64_STANDARD
+        .decode(&encrypted)
+        .expect("ciphertext is not valid base64");
+    let decrypt =
+        tink_hybrid::new_decrypt(&private_key).expect("failed to create decrypt primitive");
+
+    let decrypted = decrypt
+        .decrypt(&ciphertext, b"1:user123:GITHUB:http_bearer")
+        .expect("failed to decrypt with the expected context");
+    assert_eq!(
+        decrypted,
+        br#"{"host":"api.github.com","allowed_methods":["GET"],"path_prefixes":["/user"],"vault":{"address":"https://vault.example.com","auth_mount":"jwt","role":"oz-agent","secret_path":"secret/data/github","field":"token"}}"#
     );
 }
 
