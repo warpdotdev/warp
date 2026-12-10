@@ -59,8 +59,6 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::LrcActivitySignal,
         #[cfg(feature = "resize_fix")]
         FeatureFlag::ResizeFix,
-        #[cfg(feature = "richtext_multiselect")]
-        FeatureFlag::RichTextMultiselect,
         #[cfg(feature = "default_waterfall_mode")]
         FeatureFlag::DefaultWaterfallMode,
         #[cfg(feature = "settings_file")]
