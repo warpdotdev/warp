@@ -169,10 +169,22 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
         .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
         .create_async().await;
 
-    assert_eq!(
-        staged.publish(&server, None).await.unwrap().to_string(),
-        CREATED
-    );
+    let windows_message =
+        "Publish staged files\r\n\r\nCo-authored-by: Test User <test@example.com>\r\n";
+    let oid = Github::new(server.url().parse().unwrap(), "mock-token")
+        .unwrap()
+        .publish(
+            &staged.repo,
+            &staged.git,
+            "warp",
+            "example",
+            None,
+            windows_message,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(oid.to_string(), CREATED);
     snapshot.assert_async().await;
     for call in objects {
         call.assert_async().await;

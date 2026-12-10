@@ -60,6 +60,45 @@ pub(super) fn with_home(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn publisher_uses_the_driver_managed_github_store() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut response = validated_response()?;
+    response.credentials[0].token = "ghs_test-installation".into();
+    let expected = response.credentials[0].token.clone();
+    let mut store = ManagedStore {
+        owner: ManagedStoreOwner::Task("test".into()),
+        directory: directory.path().to_owned(),
+        refresh_at: None,
+        provider_refresh_at: HashMap::new(),
+        expires_at: None,
+    };
+    apply_github(&mut store, &response)?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    assert_eq!(read_publish_token(&path)?, expected);
+
+    clear_store(&mut store)?;
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn publisher_refuses_a_symlink_to_a_credential_file() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let target = tempfile::tempdir()?;
+    write_store(
+        target.path(),
+        "https://x-access-token:ghs_test-installation@github.com\n",
+    )?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    std::os::unix::fs::symlink(target.path().join(GITHUB_CREDENTIAL_FILE), &path)?;
+
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
 fn now() -> DateTime<Utc> {
     DateTime::from_timestamp(1_800_000_000, 0).unwrap()
 }

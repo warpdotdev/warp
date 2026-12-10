@@ -61,7 +61,7 @@ fn verified_origin(workdir: &Path) -> Result<(String, String)> {
     let push = git_output(workdir, &["remote", "get-url", "--push", "--all", "origin"])?;
     let parse = |url: &str| {
         let path = url
-            .trim_end_matches('\n')
+            .trim_end_matches(['\r', '\n'])
             .strip_prefix("https://github.com/")
             .context("Origin must use the managed GitHub HTTPS transport")?;
         let path = path.strip_suffix(".git").unwrap_or(path);
@@ -459,6 +459,7 @@ impl Github {
         let prefix = format!("/repositories/{}/git", target.database_id);
         self.write_objects(repo, &prefix, objects).await?;
         let tree = git.tree.to_string();
+        let message = message.replace("\r\n", "\n");
         let commit: CreatedCommit = self
             .post(
                 &format!("{prefix}/commits"),
