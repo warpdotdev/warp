@@ -69,13 +69,16 @@ sha256_of() {
     fi
 }
 
-# bsdtar reads zip archives, which is what keeps unzip optional on macOS and
-# Windows. GNU tar cannot, but Linux downloads a .tgz.
+# macOS bsdtar reads ZIP archives. Git for Windows may resolve tar to GNU tar,
+# so Windows needs its native ZIP extractor when unzip is unavailable.
 extract() {
     case "$1" in
         *.zip)
             if [ -n "$(command -v unzip || true)" ]; then
                 unzip -o "$1"
+            elif [ "${OS-}" = "Windows_NT" ]; then
+                WARP_BINSTALL_ARCHIVE="$1" powershell.exe -NoProfile -NonInteractive -Command \
+                    "Expand-Archive -LiteralPath \$env:WARP_BINSTALL_ARCHIVE -DestinationPath . -Force"
             else
                 tar -xf "$1"
             fi
