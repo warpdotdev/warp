@@ -9,6 +9,7 @@ use regex::Regex;
 use thiserror::Error;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
+use super::listed_skill::ReferencedSkillSource;
 use super::parser::parse_markdown_content;
 use super::skill_provider::{SkillProvider, SkillScope, get_provider_for_path, get_scope_for_path};
 
@@ -62,6 +63,7 @@ pub fn parse_skill_content_at_location(
         line_range: parsed.line_range,
         provider,
         scope,
+        referenced_source: None,
     })
 }
 
@@ -88,6 +90,8 @@ pub struct ParsedSkill {
     pub provider: SkillProvider,
     /// The scope of the skill (home directory vs project directory).
     pub scope: SkillScope,
+    /// Checkout identity assigned by the reference loader, not by the skill's front matter.
+    pub referenced_source: Option<Box<ReferencedSkillSource>>,
 }
 
 impl ParsedSkill {

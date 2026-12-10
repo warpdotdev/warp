@@ -24,6 +24,7 @@ fn api_project_skill(path: &str) -> api::Skill {
             provider: Some(api::skill_descriptor::Provider {
                 r#type: Some(api::skill_descriptor::provider::Type::Agents(())),
             }),
+            referenced_source: None,
         }),
         content: Some(api::FileContent {
             file_path: path.to_string(),
@@ -79,6 +80,7 @@ fn parsed_skill_api_conversion_emits_plain_path_reference() {
         StandardizedPath::try_new("/repo/.agents/skills/deploy/SKILL.md").unwrap(),
     ));
     let api_skill: api::Skill = ParsedSkill {
+        referenced_source: None,
         path: skill_path.clone(),
         name: "deploy".to_string(),
         description: "Deploy the service".to_string(),

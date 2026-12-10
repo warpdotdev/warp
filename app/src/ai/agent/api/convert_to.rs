@@ -909,16 +909,7 @@ fn convert_context(context: &[AIAgentContext]) -> api::InputContext {
             }
             AIAgentContext::Skills { skills } => {
                 api_context.updated_skills_context = Some(api::input_context::SkillsContext {
-                    available_skills: skills
-                        .into_iter()
-                        .map(|skill| api::SkillDescriptor {
-                            skill_reference: Some(skill.reference.into()),
-                            name: skill.name,
-                            description: skill.description,
-                            provider: Some(skill.provider.into()),
-                            scope: Some(skill.scope.into()),
-                        })
-                        .collect(),
+                    available_skills: skills.into_iter().map(Into::into).collect(),
                 });
             }
         }

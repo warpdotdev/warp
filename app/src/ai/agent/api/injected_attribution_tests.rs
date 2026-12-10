@@ -125,6 +125,7 @@ fn cli_subagent_query_retains_the_original_author() {
 
 fn skill() -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(PathBuf::from("/tmp/skill/SKILL.md")),
         name: "skill".into(),
         description: "Test skill".into(),

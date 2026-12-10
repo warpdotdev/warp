@@ -53,6 +53,7 @@ fn add_test_read_skill_executor(app: &mut App) -> ModelHandle<ReadSkillExecutor>
 
 fn bundled_skill(name: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: name.to_string(),
         description: format!("{name} bundled skill"),
         path: LocalOrRemotePath::Local(PathBuf::from(format!("/bundled/skills/{name}/SKILL.md"))),
@@ -201,6 +202,7 @@ fn remote_session_reads_remote_bundled_skill_catalog() {
         let _bundled_skills = FeatureFlag::BundledSkills.override_enabled(true);
         let host_id = HostId::new("remote-host".to_string());
         let remote_skill = ParsedSkill {
+            referenced_source: None,
             name: "host-specific".to_string(),
             description: "remote bundled skill".to_string(),
             path: LocalOrRemotePath::Remote(RemotePath::new(
