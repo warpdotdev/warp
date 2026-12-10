@@ -16,6 +16,7 @@ pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
 pub(crate) mod orchestration_launch_modal;
 pub(crate) mod right_panel;
+mod ssh_hosts;
 mod startup_directory;
 mod tab_grouping;
 #[cfg(test)]
@@ -294,7 +295,9 @@ use crate::editor::{
 };
 use crate::env_vars::manager::{EnvVarCollectionManager, EnvVarCollectionSource};
 use crate::experiments::{BlockOnboarding, Experiment};
-use crate::launch_configs::launch_config::WindowTemplate;
+use crate::launch_configs::launch_config::{
+    CommandTemplate, PaneMode, PaneTemplateType, WindowTemplate,
+};
 use crate::launch_configs::save_modal::{LaunchConfigModalEvent, LaunchConfigSaveModal};
 use crate::menu::{
     Event as MenuEvent, MENU_VERTICAL_PADDING, Menu, MenuItem, MenuItemFields, MenuSelectionSource,
@@ -541,6 +544,7 @@ use crate::workspace::view::orchestration_launch_modal::{
     OrchestrationLaunchModal, OrchestrationLaunchModalEvent,
 };
 use crate::workspace::view::right_panel::{RightPanelEvent, RightPanelView};
+use crate::workspace::view::ssh_hosts::SshHost;
 use crate::workspace::{ForkFromExchange, ForkedConversationDestination};
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::{ResolvedTeamScope, UserWorkspaces};
@@ -4389,6 +4393,7 @@ impl Workspace {
                 },
                 LeftPanelDisplayedTab::WarpDrive => ToolPanelView::WarpDrive,
                 LeftPanelDisplayedTab::ConversationListView => ToolPanelView::ConversationListView,
+                LeftPanelDisplayedTab::SshHosts => ToolPanelView::SshHosts,
             };
             lp.restore_active_view_from_snapshot(active_view, ctx);
             lp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
@@ -6796,7 +6801,28 @@ impl Workspace {
                     modal.start_sign_in(ctx);
                 });
             }
+            LeftPanelEvent::ConnectSsh(host) => self.open_ssh_tab(host, ctx),
         }
+    }
+
+    /// Opens a new tab that runs `ssh` against a host from the user's SSH config.
+    fn open_ssh_tab(&mut self, host: &SshHost, ctx: &mut ViewContext<Self>) {
+        let cwd = dirs::home_dir().unwrap_or_default();
+        self.add_tab_with_pane_layout(
+            PanesLayout::Template(PaneTemplateType::PaneTemplate {
+                cwd,
+                commands: vec![CommandTemplate {
+                    exec: host.ssh_command(),
+                }],
+                is_focused: Some(true),
+                pane_mode: PaneMode::Terminal,
+                shell: None,
+            }),
+            Arc::new(HashMap::new()),
+            Some(host.alias.clone()),
+            ctx,
+        );
+        ctx.notify();
     }
 
     fn handle_right_panel_event(&mut self, event: RightPanelEvent, ctx: &mut ViewContext<Self>) {
@@ -20813,6 +20839,7 @@ impl Workspace {
                         ToolPanelView::GlobalSearch { .. } => "Global search",
                         ToolPanelView::WarpDrive => "Warp Drive",
                         ToolPanelView::ConversationListView => "Agent conversations",
+                        ToolPanelView::SshHosts => "SSH hosts",
                     }
                 } else {
                     "Tools panel"
@@ -20867,6 +20894,7 @@ impl Workspace {
                 ToolPanelView::GlobalSearch { .. } => "Global search",
                 ToolPanelView::WarpDrive => "Warp Drive",
                 ToolPanelView::ConversationListView => "Agent conversations",
+                ToolPanelView::SshHosts => "SSH hosts",
             }
         } else {
             "Tools panel"
@@ -24080,6 +24108,9 @@ impl Workspace {
         }
         if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
             views.push(ToolPanelView::WarpDrive);
+        }
+        if cfg!(feature = "local_fs") {
+            views.push(ToolPanelView::SshHosts);
         }
         views
     }
