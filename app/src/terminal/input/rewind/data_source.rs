@@ -2,17 +2,16 @@
 
 use std::collections::HashSet;
 
-use ai::agent::action_result::RequestFileEditsResult;
+use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
+use ai_types::AIConversationId;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionResultType, AIAgentExchangeId, AIAgentInput};
+use crate::ai::agent::{AIAgentExchangeId, AIAgentInput};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::terminal::input::rewind::search_item::RewindSearchItem;
 
 /// Action emitted when a rewind point is selected.

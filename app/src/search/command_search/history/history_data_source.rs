@@ -3,19 +3,20 @@ use std::sync::Arc;
 use chrono::Local;
 use futures_lite::future::yield_now;
 use ordered_float::OrderedFloat;
-use warp_core::features::FeatureFlag;
+use warp_core::SessionId;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::DataSourceRunErrorWrapper;
 use warpui::{AppContext, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
 
 use super::HistorySearchItem;
 use super::rank::{self, RankInputs};
 use crate::search::async_snapshot_data_source::AsyncSnapshotDataSource;
 use crate::search::command_search::searcher::CommandSearchItemAction;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::{BoxFuture, DataSourceRunErrorWrapper};
 use crate::settings::AISettings;
 use crate::terminal;
 use crate::terminal::HistoryEntry;
-use crate::terminal::model::session::SessionId;
 
 const CHUNK_SIZE: usize = 512;
 

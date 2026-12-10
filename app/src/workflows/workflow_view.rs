@@ -1,20 +1,31 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ::settings::Setting;
 use alias_bar::{AliasBar, AliasBarEvent};
 use argument_editor::{ArgumentEditorRow, DEFAULT_ARGUMENT_PREFIX};
+use cloud_object_models::{Argument, CloudWorkflow, Workflow};
+use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, ObjectType, Owner, Revision};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::drive::sharing::SharingAccessLevel;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use env_var_selector::{EnvVarSelector, EnvVarSelectorEvent};
 use itertools::Itertools;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use secret_redaction::find_secrets_in_text;
 use string_offset::CharOffset;
 use syntax_highlightable::SyntaxHighlightable;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
-use warp_core::settings::Setting;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_editor::editor::NavigationKey;
 use warp_errors::report_error;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+use warp_server_auth::user_uid::UserUid;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ClippedScrollable,
@@ -37,20 +48,14 @@ use super::aliases::WorkflowAliases;
 use super::command_parser::WorkflowCommandDisplayData;
 use super::{CloudWorkflowModel, WorkflowSource, WorkflowType, WorkflowViewMode};
 use crate::ai::AIRequestUsageModel;
-use crate::ai::blocklist::secret_redaction::find_secrets_in_text;
-use crate::appearance::Appearance;
-use crate::auth::auth_state::AuthState;
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::breadcrumbs::ContainingObject;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    CloudObject, CloudObjectEventEntrypoint, ObjectType, Owner, Revision, Space,
-};
+use crate::cloud_object::{CloudObject, Space};
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::drive::drive_helpers::has_feature_gated_anonymous_user_reached_workflow_limit;
 use crate::drive::items::WarpDriveItemId;
-use crate::drive::sharing::{ContentEditability, ShareableObject, SharingAccessLevel};
+use crate::drive::sharing::{ContentEditability, ShareableObject};
 use crate::drive::workflows::ai_assist::GeneratedCommandMetadataError;
 use crate::drive::workflows::arguments::ArgumentsState;
 use crate::drive::workflows::enum_creation_dialog::{
@@ -60,7 +65,7 @@ use crate::drive::workflows::workflow_arg_selector::{
     WorkflowArgSelector, WorkflowArgSelectorEvent,
 };
 use crate::drive::workflows::workflow_arg_type_helpers::{self, ArgumentEditorRowIndex};
-use crate::drive::{CloudObjectTypeAndId, DriveObjectType, OpenWarpDriveObjectSettings};
+use crate::drive::{DriveObjectType, OpenWarpDriveObjectSettings};
 use crate::editor::{
     EditorOptions, EditorView, EnterAction, EnterSettings, Event as EditorEvent, InteractionState,
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
@@ -75,7 +80,6 @@ use crate::server::cloud_objects::update_manager::{
     FetchSingleObjectOption, ObjectOperation, OperationSuccessType, UpdateManager,
     UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::server::telemetry::{
@@ -89,15 +93,12 @@ use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::{accent_icon_button, icon_button};
 use crate::ui_components::dialog::{Dialog, dialog_styles};
-use crate::ui_components::icons::Icon;
 #[cfg(target_family = "wasm")]
 use crate::uri::web_intent_parser::open_url_on_desktop;
 use crate::util::bindings::CustomAction;
 use crate::view_components::{DismissibleToast, ToastLink, ToastType};
-use crate::workflows::CloudWorkflow;
-use crate::workflows::workflow::{Argument, Workflow};
 use crate::workspace::{ToastStack, WorkspaceAction};
-use crate::{FeatureFlag, UserWorkspaces, send_telemetry_from_ctx};
+use crate::{FeatureFlag, UserWorkspaces};
 
 mod alias_argument_selector;
 mod alias_bar;
@@ -927,12 +928,8 @@ impl WorkflowView {
     }
 
     fn can_save_new(&self, app: &AppContext) -> bool {
-        if matches!(self.workflow_view_mode, WorkflowViewMode::Create)
+        matches!(self.workflow_view_mode, WorkflowViewMode::Create)
             && !self.content_editor.as_ref(app).is_empty(app)
-        {
-            return true;
-        }
-        false
     }
 
     fn is_dirty(&self, app: &AppContext) -> bool {

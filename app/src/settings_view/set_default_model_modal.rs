@@ -1,3 +1,5 @@
+use ai::llm_id::LLMId;
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, DispatchEventResult, Element, EventHandler, Flex,
     MainAxisAlignment, MainAxisSize, ParentElement, Text,
@@ -7,8 +9,6 @@ use warpui::{
     WeakViewHandle,
 };
 
-use crate::ai::llms::LLMId;
-use crate::appearance::Appearance;
 use crate::view_components::action_button::{ActionButton, NakedTheme, PrimaryTheme};
 use crate::view_components::{DropdownItem, FilterableDropdown, FilterableDropdownEvent};
 

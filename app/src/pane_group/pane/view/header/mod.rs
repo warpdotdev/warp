@@ -1,11 +1,13 @@
 use std::fmt::Debug;
 
+use ::settings::Setting;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use sharing::SharedPaneContent;
-use warp_core::features::FeatureFlag;
-use warp_core::settings::Setting;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     AcceptedByDropTarget, Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Dismiss, Draggable, DraggableState, Empty, Flex, Hoverable,
@@ -21,7 +23,6 @@ use warpui::{
 
 use super::PaneDropTargetData;
 use super::header_content::{HeaderContent, HeaderRenderContext, StandardHeaderOptions};
-use crate::appearance::Appearance;
 use crate::menu::{Menu, MenuItem};
 use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
 use crate::pane_group::pane::view::StandardHeader;
@@ -32,7 +33,6 @@ use crate::pane_group::pane::{
 use crate::pane_group::{
     BackingView, Direction, PaneDragDropLocation, PaneId, TabBarAxis, TabBarHoverIndex,
 };
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::{SharingDialogSource, TelemetryEvent};
 use crate::settings::CodeSettings;
 use crate::tab::tab_position_id;
@@ -439,7 +439,7 @@ impl<P: BackingView> PaneHeader<P> {
         // Check if tooltip has been dismissed already.
         // We should only trigger this if we are in a git repository,
         // but the pane header will only render if we are already in one.
-        let auth_state = crate::auth::AuthStateProvider::as_ref(app).get();
+        let auth_state = warp_server_auth::auth_state::AuthStateProvider::as_ref(app).get();
         let should_show_tooltip = FeatureFlag::CodeLaunchModal.is_enabled()
             && !auth_state.is_onboarded().unwrap_or_default() // We only want to show the tooltip for new users.
             && !*CodeSettings::as_ref(app)

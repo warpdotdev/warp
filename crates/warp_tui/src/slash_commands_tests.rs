@@ -1,5 +1,5 @@
+use ::settings::Setting as _;
 use ai::skills::SkillReference;
-use warp::appearance::Appearance;
 use warp::editor::CodeEditorModel;
 use warp::settings::{AISettings, TuiTheme, TuiThemeSettings};
 use warp::tui_export::{
@@ -7,7 +7,7 @@ use warp::tui_export::{
     ParsedSlashCommandInput, SlashCommandId, SlashCommandMixer,
     register_tui_session_view_test_singletons, slash_commands,
 };
-use warp_core::settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_search_core::inline_menu::InlineMenuSelection;
 use warpui::SingletonEntity;
 use warpui_core::elements::tui::{

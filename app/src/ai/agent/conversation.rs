@@ -2,24 +2,33 @@ use std::collections::{HashMap, HashSet};
 
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::document::AIDocumentId;
-use ai::skills::SkillPathOrigin;
+use ai::skills::{SkillDescriptor, SkillPathOrigin};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
+use cloud_object_models::{NotebookId, UserProfileWithUID};
+use cloud_objects::ids::ServerId;
 use indexmap::IndexMap;
 use itertools::Itertools as _;
+use persistence::model::{
+    AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
+    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
+};
 use vec1::{Size0Error, Vec1};
 use warp_cli::agent::Harness;
 use warp_core::command::ExitCode;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::response_event::stream_finished;
 use warp_multi_agent_api::response_event::stream_finished::TokenUsage;
 use warp_multi_agent_api::{self as api};
+use warp_terminal::model::BlockId;
 use warpui::color::ColorU;
 use warpui::{AppContext, EntityId, ModelContext, SingletonEntity};
 
@@ -28,16 +37,16 @@ pub use super::conversation_driver::ConversationDriver;
 use super::task::helper::*;
 use super::task::transaction::{SavedTask, Transaction};
 use super::task::{
-    ExtractMessagesError, Task, TaskId, TaskMessageContext, UpdateTaskError,
-    UpgradeOptimisticTaskError, derive_todo_lists_from_root_task,
+    ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError, UpgradeOptimisticTaskError,
+    derive_todo_lists_from_root_task,
 };
 use super::task_store::TaskStore;
 use super::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentContext,
-    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
-    AIAgentTodo, AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo,
-    RenderableAIError, RequestCost, ServerOutputId, Shared, StartRecordingResult,
-    StopRecordingResult, SuggestedLoggingId, Suggestions,
+    AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentContext, AIAgentExchange,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, AIAgentTodo,
+    AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo, RenderableAIError,
+    RequestCost, ServerOutputId, Shared, StartRecordingResult, StopRecordingResult,
+    SuggestedLoggingId, Suggestions,
 };
 use crate::ai::agent::api::convert_conversation::{
     ConvertToExchanges, compute_time_to_first_token_ms_from_messages,
@@ -57,30 +66,19 @@ use crate::ai::agent::{
     AIAgentOutputMessage, AIAgentOutputMessageType, AIIdentifiers, CancellationOutcome,
     CancellationReason, MessageToAIAgentOutputMessageError, SummarizationType,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, ConversationStatusUpdate, RequestInput, ResponseStreamId,
     SerializedBlockListItem,
 };
 use crate::ai::llms::LLMPreferences;
-use crate::ai::skills::SkillDescriptor;
 use crate::code_review::CodeReviewTelemetryEvent;
-use crate::notebooks::NotebookId;
 use crate::persistence::ModelEvent;
-use crate::persistence::model::{
-    AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
-    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
-};
-use crate::server::ids::ServerId;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::model::block::{
-    AgentInteractionMetadata, AgentViewVisibility, BlockId, SerializedAIMetadata, SerializedBlock,
+    AgentInteractionMetadata, AgentViewVisibility, SerializedAIMetadata, SerializedBlock,
 };
-use crate::ui_components::icons::Icon;
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
-
 /// How a conversation's status should synchronize to the server `ai_tasks` row via
 /// `LocalAgentTaskSyncModel` (REMOTE-2661).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -440,10 +438,23 @@ pub struct AIConversation {
     /// only matters for the live process that bootstrapped the conversation, and a restored
     /// conversation resumes ordinary synchronization.
     task_sync_mode: TaskSyncMode,
+    local_child_restoration_status: Option<LocalChildRestorationStatus>,
+    local_subtree_startup_pending: bool,
 
     /// Whether the user chose Warp-funded inference for this conversation after a ChatGPT
     /// token-sharing failure. Sticky for the rest of the conversation and inherited by forks.
     use_warp_credits_instead_of_chatgpt: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocalChildRestorationStatus {
+    /// Waits for a message or pane open; history is not fetched in the background.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    Pending,
+    Restoring,
+    /// History is installed; local-subtree startup may still block execution.
+    Restored,
+    Error,
 }
 
 pub(crate) fn artifact_from_fork_proto(
@@ -508,6 +519,8 @@ impl AIConversation {
             pinned: false,
             remote_run_updated_at: None,
             task_sync_mode: TaskSyncMode::default(),
+            local_child_restoration_status: None,
+            local_subtree_startup_pending: false,
             use_warp_credits_instead_of_chatgpt: false,
         }
     }
@@ -767,12 +780,52 @@ impl AIConversation {
             pinned,
             remote_run_updated_at: None,
             task_sync_mode: TaskSyncMode::default(),
+            local_child_restoration_status: None,
             use_warp_credits_instead_of_chatgpt,
+            local_subtree_startup_pending: false,
         })
     }
 
     pub fn id(&self) -> AIConversationId {
         self.id
+    }
+
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn new_local_child_for_restoration(id: AIConversationId) -> Self {
+        let mut conversation = Self::new(false, false);
+        conversation.id = id;
+        conversation.status = ConversationStatus::Success;
+        conversation.autoexecute_override = AIConversationAutoexecuteMode::RunToCompletion;
+        conversation.local_child_restoration_status = Some(LocalChildRestorationStatus::Pending);
+        conversation.local_subtree_startup_pending = true;
+        conversation
+    }
+
+    pub(crate) fn local_child_restoration_status(&self) -> Option<LocalChildRestorationStatus> {
+        self.local_child_restoration_status
+    }
+
+    pub(crate) fn set_local_child_restoration_status(
+        &mut self,
+        state: LocalChildRestorationStatus,
+    ) {
+        self.local_child_restoration_status = Some(state);
+    }
+
+    pub(crate) fn is_local_child_execution_ready(&self) -> bool {
+        !self.local_subtree_startup_pending
+            && self
+                .local_child_restoration_status
+                .is_none_or(|state| state == LocalChildRestorationStatus::Restored)
+    }
+
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn release_local_subtree_startup(&mut self) {
+        self.local_subtree_startup_pending = false;
+    }
+
+    pub(crate) fn preserve_local_subtree_startup(&mut self, current: &Self) {
+        self.local_subtree_startup_pending = current.local_subtree_startup_pending;
     }
 
     /// Assigns fresh exchange IDs to all exchanges in this conversation.
@@ -2479,12 +2532,14 @@ impl AIConversation {
         Ok(())
     }
 
+    /// Marks the stream's exchanges as finished without updating the conversation status.
+    /// Returns `true` when the exchanges queued no actions, so the turn ended with them.
     pub fn mark_request_completed(
         &mut self,
         stream_id: &ResponseStreamId,
         terminal_surface_id: EntityId,
         ctx: &mut ModelContext<BlocklistAIHistoryModel>,
-    ) -> Result<(), UpdateConversationError> {
+    ) -> Result<bool, UpdateConversationError> {
         let Some(new_exchanges) = self.added_exchanges_by_response.get(stream_id).cloned() else {
             report_error!("No pending request info for completed request.");
             return Err(UpdateConversationError::NoPendingRequest);
@@ -2525,13 +2580,7 @@ impl AIConversation {
             });
         }
         self.write_updated_conversation_state(ctx);
-
-        if !has_new_actions {
-            // Update conversation-level status to success if the output has no actions.
-            self.update_status(ConversationStatus::Success, terminal_surface_id, ctx);
-        }
-
-        Ok(())
+        Ok(!has_new_actions)
     }
 
     pub fn mark_completed_after_successful_split(
@@ -4908,8 +4957,6 @@ pub enum UpdateConversationError {
     NoPendingRequest,
 }
 
-pub use ai_types::AIConversationId;
-
 /// The harness that produced an agent conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AIAgentHarness {
@@ -4953,15 +5000,15 @@ pub struct ServerAIConversationMetadata {
     pub usage: ConversationUsageMetadata,
 
     /// Server metadata (revision, timestamps, creator info, etc.).
-    pub metadata: crate::cloud_object::ServerMetadata,
+    pub metadata: cloud_objects::cloud_object::ServerMetadata,
     /// Public profile for the conversation's creator, when available.
     pub creator: Option<UserProfileWithUID>,
 
     /// Permissions for this conversation (space, guests, link sharing).
-    pub permissions: crate::cloud_object::ServerPermissions,
+    pub permissions: cloud_objects::cloud_object::ServerPermissions,
 
     /// The ID of the associated ambient agent task, if any.
-    pub ambient_agent_task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+    pub ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
 
     /// The server conversation token used to identify this conversation on the server.
     pub server_conversation_token: ServerConversationToken,

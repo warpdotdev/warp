@@ -1,14 +1,17 @@
 use pathfinder_color::ColorU;
+use warp_graphql::billing::{
+    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
+    AiCreditsUsageSource,
+};
+use warp_server_auth::user_uid::UserUid;
 
 use super::{
     DISABLED_MEMBER_TOOLTIP_TEXT, MemberUsageRow, SourceFilter, dimmed_row_text_color,
     disabled_member_tooltip_text,
 };
-use crate::auth::UserUid;
 use crate::workspaces::team::MembershipRole;
 use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    AiCreditsUsageSource, BillingCycleUsageEntry, WorkspaceMember, WorkspaceMemberUsageInfo,
+    BillingCycleUsageEntry, WorkspaceMember, WorkspaceMemberUsageInfo,
 };
 
 const VIEWER_UID: &str = "viewer-uid";
@@ -38,7 +41,6 @@ fn per_member_rows_sort_by_fractional_usage_without_rounding() {
     assert_eq!(rows[0].subject_uid.as_deref(), Some(OTHER_UID));
     assert_eq!(rows[0].total_credits, 0.3);
     assert_eq!(rows[1].total_credits, 0.2);
-    assert_eq!(rows[1].total_cost_cents, 0.1);
 }
 
 #[test]
@@ -60,7 +62,6 @@ fn member_rows_preserve_fractional_cost_without_credits() {
     );
 
     assert_eq!(rows[0].total_credits, 0.0);
-    assert_eq!(rows[0].total_cost_cents, 1.2);
     assert_eq!(rows[0].segments.len(), 1);
     assert_eq!(rows[0].segments[0].cost_cents, 1.2);
 }
@@ -112,7 +113,6 @@ fn build_own_usage_row_drops_team_subject_entries() {
         SourceFilter::All,
     );
     assert_eq!(row.total_credits, 10.0);
-    assert_eq!(row.total_cost_cents, 5.0);
 }
 
 #[test]
@@ -140,7 +140,6 @@ fn build_own_usage_row_drops_other_users_entries() {
         SourceFilter::All,
     );
     assert_eq!(row.total_credits, 10.0);
-    assert_eq!(row.total_cost_cents, 0.0);
 }
 
 #[test]

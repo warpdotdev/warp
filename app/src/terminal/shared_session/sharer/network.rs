@@ -41,20 +41,20 @@ use session_sharing_protocol::sharer::{
     SessionTerminatedReason, TeamAccessLevelUpdateResponse, UpdatePendingUserRoleResponse,
     UpstreamMessage,
 };
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
-use warp_server_client::iap::IapManager;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
 use warpui::r#async::{FutureExt as _, Spawnable, SpawnableOutput, Timer};
 use warpui::{Entity, ModelContext, RetryOption, SingletonEntity};
 use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
 
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::editor::{CrdtOperation, ReplicaId};
 use crate::server::server_api::ServerApiProvider;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::server::telemetry::telemetry_context;
 use crate::terminal::TerminalModel;
-use crate::terminal::model::block::BlockId;
 #[cfg(not(any(test, feature = "integration_tests")))]
 use crate::terminal::shared_session::SharedSessionScrollbackType;
 use crate::terminal::shared_session::{
@@ -258,7 +258,7 @@ struct StartupConfig {
     universal_developer_input_context: UniversalDeveloperInputContext,
     lifetime: Lifetime,
     selected_model_id: String,
-    share_with_team_uid: Option<crate::server::ids::ServerId>,
+    share_with_team_uid: Option<cloud_objects::ids::ServerId>,
 }
 
 #[derive(Debug)]
@@ -499,7 +499,7 @@ impl Network {
         selection: Selection,
         input_replica_id: ReplicaId,
         terminal_view_id: warpui::EntityId,
-        team_uid: Option<crate::server::ids::ServerId>,
+        team_uid: Option<cloud_objects::ids::ServerId>,
         universal_developer_input_context: UniversalDeveloperInputContext,
         lifetime: Lifetime,
         source: SharedSessionSource,
@@ -923,11 +923,6 @@ impl Network {
 
         let auth_client = ServerApiProvider::as_ref(ctx).get_auth_client();
         let anonymous_id = AuthStateProvider::as_ref(ctx).get().anonymous_id();
-        let iap_headers: Vec<(&str, String)> = IapManager::as_ref(ctx)
-            .iap_state()
-            .and_then(|state| state.proxy_auth_header())
-            .into_iter()
-            .collect();
         let connect_handle = ctx.spawn(
             async move {
                 let Some(create_endpoint) = connect_endpoint("/sessions/create".to_owned()) else {
@@ -942,9 +937,7 @@ impl Network {
                         .and_then(|token| token.bearer_token()),
                 };
                 log::info!("Connecting to session sharing server");
-                let socket =
-                    WebSocket::connect_with_headers(&create_endpoint, None::<&str>, iap_headers)
-                        .await?;
+                let socket = WebSocket::connect(&create_endpoint, None::<&str>).await?;
                 log::info!("Connected to session sharing server; preparing initialization");
                 anyhow::Ok((socket.split().await, user_id))
             },
@@ -1004,9 +997,6 @@ impl Network {
                         return;
                     }
                     network.clear_startup_transport_handle(attempt);
-                    IapManager::handle(ctx).update(ctx, |manager, ctx| {
-                        manager.check_ws_connect_error(&e, ctx);
-                    });
                     let cause = Arc::new(e.context("Failed to create shared session"));
                     network.handle_startup_failure_with_cause(
                         StartupFailure::Transport,
@@ -1213,7 +1203,6 @@ impl Network {
 
         let auth_client = ServerApiProvider::as_ref(ctx).get_auth_client();
         let auth_state = AuthStateProvider::as_ref(ctx).get().clone();
-        let iap_state = IapManager::as_ref(ctx).iap_state();
         let spawner = ctx.spawner();
         self.start_reconnect_task(
             move || {
@@ -1223,36 +1212,10 @@ impl Network {
                 let reconnect_endpoint = reconnect_endpoint.clone();
                 let auth_state = auth_state.clone();
                 let auth_client = auth_client.clone();
-                let iap_state = iap_state.clone();
                 let reconnect_token = reconnect_token.clone();
                 let spawner = spawner.clone();
                 async move {
-                    // Re-read the IAP header each attempt so a refresh that
-                    // landed since the last try is picked up (staging only).
-                    let iap_headers: Vec<(&str, String)> = iap_state
-                        .as_ref()
-                        .and_then(|state| state.proxy_auth_header())
-                        .into_iter()
-                        .collect();
-                    let socket = match WebSocket::connect_with_headers(
-                        &reconnect_endpoint,
-                        None::<&str>,
-                        iap_headers,
-                    )
-                    .await
-                    {
-                        Ok(socket) => socket,
-                        Err(error) => {
-                            return Err(spawner
-                                .spawn(move |_, ctx| {
-                                    IapManager::handle(ctx).update(ctx, |manager, ctx| {
-                                        manager.check_ws_connect_error(&error, ctx);
-                                    });
-                                    error
-                                })
-                                .await?);
-                        }
-                    };
+                    let socket = WebSocket::connect(&reconnect_endpoint, None::<&str>).await?;
                     let user_id = UserID {
                         anonymous_id: auth_state.anonymous_id(),
                         access_token: auth_client

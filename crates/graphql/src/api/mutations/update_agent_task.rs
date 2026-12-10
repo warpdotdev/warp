@@ -1,3 +1,5 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::{AgentTaskState, PlatformErrorCode};
 use crate::error::UserFacingError;
 pub use crate::platform_error::{
@@ -5,7 +7,6 @@ pub use crate::platform_error::{
 };
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct UpdateAgentTaskVariables {
@@ -23,6 +24,8 @@ pub struct UpdateAgentTaskInput {
     pub task_state: Option<AgentTaskState>,
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<cynic::Id>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub session_started_at: Option<crate::scalars::Time>,
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<cynic::Id>,
     #[cynic(skip_serializing_if = "Option::is_none")]
@@ -70,3 +73,7 @@ pub enum UpdateAgentTaskResult {
 pub struct UpdateAgentTaskOutput {
     pub response_context: ResponseContext,
 }
+
+#[cfg(test)]
+#[path = "update_agent_task_tests.rs"]
+mod tests;

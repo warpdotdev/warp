@@ -1,8 +1,9 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::AICreditAvailability;
 use crate::billing::{ChargeUnit, PricingInfo, PurchaseAddOnCreditsPolicy};
 use crate::experiment::Experiment;
 use crate::request_context::RequestContext;
-use crate::schema;
 use crate::user::DiscoverableTeamData;
 use crate::workspace::Workspace;
 
@@ -41,7 +42,6 @@ query GetWorkspacesMetadataForUser($requestContext: RequestContext!) {
           teams {
             uid
             name
-            inviteLink
             members {
               uid
               email
@@ -140,7 +140,6 @@ query GetWorkspacesMetadataForUser($requestContext: RequestContext!) {
           }
           settings {
             isDiscoverable
-            isInviteLinkEnabled
             llmSettings {
               enabled
             }
@@ -184,10 +183,6 @@ query GetWorkspacesMetadataForUser($requestContext: RequestContext!) {
             expired
             teamUid
           }
-          inviteLinkDomainRestrictions {
-            uid
-            domain
-          }
           stripeCustomerId
           isEligibleForDiscovery
         }
@@ -221,6 +216,7 @@ query GetWorkspacesMetadataForUser($requestContext: RequestContext!) {
     }
   }
 }
+
 */
 
 #[derive(cynic::QueryVariables, Debug)]

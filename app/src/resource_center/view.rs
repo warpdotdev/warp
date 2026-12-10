@@ -1,6 +1,8 @@
 use vec1::{Vec1, vec1};
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::AnimatedButtonOptions;
+use warp_core::ui::icons;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Icon,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, SavePosition, Shrinkable,
@@ -22,10 +24,8 @@ use super::section_views::{
     SECTION_SPACING,
 };
 use super::{KeybindingsView, ResourceCenterMainEvent, ResourceCenterMainView, TipsCompleted};
-use crate::appearance::Appearance;
 use crate::changelog_model::ChangelogModel;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons;
 use crate::ui_components::window_focus_dimming::WindowFocusDimming;
 use crate::util::links;
 use crate::workspace::{PANEL_HEADER_HEIGHT, WorkspaceAction};
@@ -266,7 +266,7 @@ impl ResourceCenterView {
     fn render_back_button(&self, appearance: &Appearance) -> Box<dyn Element> {
         icon_button(
             appearance,
-            crate::ui_components::icons::Icon::ChevronLeft,
+            warp_core::ui::icons::Icon::ChevronLeft,
             false,
             self.button_mouse_states.navigate_back.clone(),
         )
@@ -310,7 +310,7 @@ impl ResourceCenterView {
         SavePosition::new(
             icon_button(
                 appearance,
-                crate::ui_components::icons::Icon::X,
+                warp_core::ui::icons::Icon::X,
                 false,
                 self.button_mouse_states.close.clone(),
             )

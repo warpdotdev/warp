@@ -1,3 +1,6 @@
+use cloud_objects::ids::SyncId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, Clipped, Container, CornerRadius, Dismiss, Empty, Flex, MainAxisSize, MouseStateHandle,
     ParentElement, Radius, Shrinkable, Text,
@@ -11,11 +14,8 @@ use warpui::{AppContext, Element, ViewHandle};
 
 use super::DriveObjectType;
 use super::index::DriveIndexAction;
-use crate::appearance::Appearance;
 use crate::cloud_object::Space;
 use crate::editor::EditorView;
-use crate::server::ids::SyncId;
-use crate::ui_components::blended_colors;
 
 const DIALOG_PADDING: f32 = 24.;
 const INPUT_MARGIN_TOP: f32 = 16.;
@@ -217,8 +217,8 @@ impl CloudObjectNamingDialog {
         };
 
         let primary_hovered_and_clicked_styles = UiComponentStyles {
-            background: Some(blended_colors::accent_hover(appearance.theme()).into()),
-            border_color: Some(blended_colors::accent_hover(appearance.theme()).into()),
+            background: Some(internal_colors::accent_hover(appearance.theme()).into()),
+            border_color: Some(internal_colors::accent_hover(appearance.theme()).into()),
             ..primary_button_styles
         };
 

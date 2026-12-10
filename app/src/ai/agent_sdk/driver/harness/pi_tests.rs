@@ -2,18 +2,18 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
 use serde_json::{Value, json};
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_managed_secrets::ManagedSecretValue;
 
-use super::super::harness_env_vars;
+use super::super::{HarnessMcpSettings, ResolvedMCPServers, harness_env_vars};
 use super::{
     PI_CODING_AGENT_DIR_ENV, pi_mcp_config, prepare_pi_environment_config, prepare_pi_settings,
     prepare_pi_system_prompt, publish_skills_for_pi,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::JSONMCPServer;
 
 struct EnvVarGuard {
     key: &'static str,
@@ -42,6 +42,10 @@ impl Drop for EnvVarGuard {
             }
         }
     }
+}
+
+fn no_servers() -> ResolvedMCPServers {
+    ResolvedMCPServers::default()
 }
 
 #[test]
@@ -75,7 +79,8 @@ fn worker_env_overrides_legacy_credentials_without_their_endpoint() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None, None)
+        .unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -110,9 +115,10 @@ fn provider_credentials_are_private_literal_values_with_endpoint_overrides() {
         dir.path(),
         None,
         &env,
-        &HashMap::new(),
+        &no_servers(),
         &secrets,
         Some(&model),
+        None,
     )
     .unwrap();
 
@@ -170,9 +176,10 @@ fn default_model_keeps_pi_model_selection_implicit() {
         dir.path(),
         None,
         &env,
-        &HashMap::new(),
+        &no_servers(),
         &HashMap::new(),
         Some(&model),
+        None,
     )
     .unwrap();
 
@@ -198,7 +205,8 @@ fn generic_provider_binding_wins_over_legacy_auth_for_the_same_provider() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None, None)
+        .unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -238,7 +246,8 @@ fn legacy_auth_uses_only_the_resolved_key_and_its_endpoint() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None, None)
+        .unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -273,7 +282,7 @@ fn conflicting_provider_credentials_fail_without_exposing_keys() {
     ]);
 
     let error =
-        prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None)
+        prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None, None)
             .unwrap_err();
 
     assert_eq!(
@@ -298,7 +307,8 @@ fn identical_provider_credentials_coalesce() {
         ),
     ]);
 
-    prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None).unwrap();
+    prepare_pi_environment_config(dir.path(), None, &env, &no_servers(), &secrets, None, None)
+        .unwrap();
 
     let auth: Value =
         serde_json::from_slice(&fs::read(dir.path().join("auth.json")).unwrap()).unwrap();
@@ -315,9 +325,16 @@ fn invalid_provider_credentials_never_write_auth() {
             ManagedSecretValue::llm_provider_api_key(provider, key, None),
         )]);
 
-        let error =
-            prepare_pi_environment_config(dir.path(), None, &env, &HashMap::new(), &secrets, None)
-                .unwrap_err();
+        let error = prepare_pi_environment_config(
+            dir.path(),
+            None,
+            &env,
+            &no_servers(),
+            &secrets,
+            None,
+            None,
+        )
+        .unwrap_err();
 
         assert_eq!(error.to_string(), "Invalid LLM provider API key credential");
         assert!(!dir.path().join("auth.json").exists());
@@ -445,4 +462,125 @@ fn mcp_adapter_configuration_preserves_stdio_and_remote_fields() {
             "remote": {"url": "https://example.test/mcp", "headers": {"X-Test": "literal"}}
         }})
     );
+}
+
+/// A run's MCP servers: `computer`, a stateful server with harness settings, and `docs`, a
+/// server with none.
+fn servers_with_a_stateful_server() -> ResolvedMCPServers {
+    let configs = serde_json::from_value(json!({
+        "computer": {"command": "oz", "args": ["computer-use-mcp"], "env": {"DISPLAY": ":99"}},
+        "docs": {"url": "https://example.test/mcp", "headers": {}}
+    }))
+    .unwrap();
+    let settings = HarnessMcpSettings {
+        forwarded_env_vars: vec!["WARP_API_KEY".to_owned()],
+        tool_timeout: Some(Duration::from_secs(600)),
+        run_scoped: true,
+        stateful: true,
+    };
+    ResolvedMCPServers {
+        configs,
+        harness_settings: HashMap::from([("computer".to_owned(), settings)]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_stateful_server_gets_adapter_overrides_beside_an_unchanged_mcp_config() {
+    let (env, guard) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+    let dir = guard.unwrap();
+    let mcp = servers_with_a_stateful_server();
+
+    prepare_pi_environment_config(dir.path(), None, &env, &mcp, &HashMap::new(), None, None)
+        .unwrap();
+
+    let config: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("mcp.json")).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({"mcpServers": {
+            "computer": {"command": "oz", "args": ["computer-use-mcp"], "env": {"DISPLAY": ":99"}},
+            "docs": {"url": "https://example.test/mcp", "headers": {}}
+        }})
+    );
+    let overrides: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("mcp-adapter.json")).unwrap()).unwrap();
+    assert_eq!(
+        overrides,
+        json!({"mcpServers": {"computer": {
+            "approveTools": false,
+            "requestTimeoutMs": 600000,
+            "lifecycle": "keep-alive",
+            "idleTimeout": 0,
+            "directTools": true
+        }}})
+    );
+}
+
+#[test]
+fn no_adapter_overrides_are_written_when_no_server_has_harness_settings() {
+    let (env, guard) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+    let dir = guard.unwrap();
+    let mut mcp = servers_with_a_stateful_server();
+    mcp.harness_settings.clear();
+
+    prepare_pi_environment_config(dir.path(), None, &env, &mcp, &HashMap::new(), None, None)
+        .unwrap();
+
+    assert!(dir.path().join("mcp.json").exists());
+    assert!(!dir.path().join("mcp-adapter.json").exists());
+}
+
+#[test]
+fn gateway_registers_and_selects_model_without_internal_environment_carriers() {
+    use crate::ai::agent_sdk::driver::gateway::ResolvedGateway;
+    for (protocol, api) in [
+        ("ANTHROPIC_MESSAGES", "anthropic-messages"),
+        ("OPENAI_RESPONSES", "openai-responses"),
+        ("OPENAI_CHAT_COMPLETIONS", "openai-completions"),
+    ] {
+        let gateway: ResolvedGateway = serde_json::from_value(json!({
+            "version":1, "configId":uuid::Uuid::new_v4(), "modelId":uuid::Uuid::new_v4(),
+            "protocol":protocol, "baseUrl":"https://gateway.example/v1", "model":"deployment",
+            "credential":{"type":"api_key", "apiKey":"private-test-key"}
+        }))
+        .unwrap();
+        let config = super::gateway_config(&gateway).unwrap();
+        assert_eq!(config.model, "warp-gateway/deployment");
+        assert_eq!(config.env.len(), 1);
+        let (env, _dir) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let model = HarnessModelConfig {
+            model_id: config.model,
+            reasoning_level: None,
+        };
+        let agent_dir = prepare_pi_environment_config(
+            root.path(),
+            None,
+            &env,
+            &no_servers(),
+            &HashMap::new(),
+            Some(&model),
+            Some(&gateway),
+        )
+        .unwrap();
+        let text = fs::read_to_string(agent_dir.join("models.json")).unwrap();
+        assert!(!text.contains("private-test-key"));
+        let models: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(models["providers"]["warp-gateway"]["api"], api);
+        assert_eq!(
+            models["providers"]["warp-gateway"]["apiKey"],
+            "$WARP_PI_GATEWAY_API_KEY"
+        );
+        assert_eq!(
+            models["providers"]["warp-gateway"]["models"][0]["id"],
+            "deployment"
+        );
+        assert_eq!(
+            fs::read_to_string(agent_dir.join("auth.json"))
+                .unwrap()
+                .trim(),
+            "{}"
+        );
+    }
 }

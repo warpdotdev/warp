@@ -9,7 +9,7 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use chrono::Utc;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AmbientAgentEnvironment, CodeForge, SourceRepo};
 use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
@@ -20,6 +20,8 @@ use warp_cli::agent::{
 use warp_completer::completer::CommandExitStatus;
 use warp_core::command::ExitCode;
 use warp_core::{safe_info, safe_warn};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::r#async::{FutureExt, Timer};
 use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 
@@ -37,23 +39,151 @@ use crate::ai::agent_sdk::environment_snapshot::{
     EnvironmentSnapshot, EnvironmentSnapshotReporter, RepositoryRevision,
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
-use crate::terminal::model::BlockId;
-use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
-use crate::terminal::shell::ShellType;
 
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
+const CLONE_RETRY_DELAY: Duration = Duration::from_secs(3);
 const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str = "\n… setup command output truncated …\n";
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_mins(30);
 const SETUP_COMMAND_CWD_RESET_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKOUT_HELPER_TIMEOUT: Duration = Duration::from_mins(30);
+/// Skill sources are optional, so a run waits much less for them.
+const SKILL_SOURCE_CHECKOUT_TIMEOUT: Duration = Duration::from_mins(5);
 
 #[derive(Clone, Copy, Debug)]
 pub enum SetupCommandPhase {
     Execute,
     ResetWorkingDirectory,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ShellCommandKind {
+    Setup,
+    Assignment,
+}
+
+impl ShellCommandKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Assignment => "assignment",
+        }
+    }
+
+    fn classify_error(self, error: PrepareEnvironmentError) -> PrepareEnvironmentError {
+        match (self, error) {
+            (Self::Assignment, PrepareEnvironmentError::SetupCommand { command, output }) => {
+                PrepareEnvironmentError::AssignmentCommand { command, output }
+            }
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::SetupCommandTimedOut {
+                    command_index,
+                    command,
+                    phase,
+                    timeout_seconds,
+                },
+            ) => PrepareEnvironmentError::AssignmentCommandTimedOut {
+                command_index,
+                command,
+                phase,
+                timeout_seconds,
+            },
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::TerminalDriver {
+                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                },
+            ) => {
+                redact_secrets_in_string(&mut command);
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+            }
+            (_, error) => error,
+        }
+    }
+}
+
+pub(super) async fn run_shell_commands(
+    spawner: &ModelSpawner<TerminalDriver>,
+    working_dir: &Path,
+    commands: Vec<String>,
+    kind: ShellCommandKind,
+    setup_events: &SetupClientEventReporter,
+) -> Result<(), PrepareEnvironmentError> {
+    if commands.is_empty() {
+        return Ok(());
+    }
+    let step = match kind {
+        ShellCommandKind::Setup => SetupStep::EnvironmentSetupCommands,
+        ShellCommandKind::Assignment => SetupStep::AssignmentCommands,
+    };
+    setup_events
+        .record_result(step, async {
+            let result = async {
+                let name = kind.name();
+                let working_dir_string = working_dir.to_string_lossy().to_string();
+                let initial_directory = await_setup_phase(
+                    1,
+                    &commands[0],
+                    SetupCommandPhase::ResetWorkingDirectory,
+                    cd_in_terminal(working_dir_string, spawner),
+                    Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                )
+                .await?;
+                if initial_directory != 0.into() {
+                    return Err(PrepareEnvironmentError::ChangeDirectory {
+                        repo_name: working_dir.display().to_string(),
+                    });
+                }
+                // Many installers recognize CI and avoid interactive prompts.
+                execute_command("export CI=true".to_string(), spawner).await?;
+                for (index, command) in commands.into_iter().enumerate() {
+                    let command_index = index + 1;
+                    let mut command_for_error = command.clone();
+                    redact_secrets_in_string(&mut command_for_error);
+                    log::info!("Running {name} command #{command_index}");
+                    let command_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::Execute,
+                        execute_command(command, spawner),
+                        Timer::after(SETUP_COMMAND_TIMEOUT),
+                    )
+                    .await?;
+                    if command_result.exit_code != 0.into() {
+                        let output =
+                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
+                        return Err(setup_command_failure(command_for_error, output));
+                    }
+                    let reset_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::ResetWorkingDirectory,
+                        cd_in_terminal(working_dir.to_string_lossy().to_string(), spawner),
+                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                    )
+                    .await;
+                    if matches!(
+                        &reset_result,
+                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
+                    ) {
+                        reset_result?;
+                    } else if let Err(error) = reset_result {
+                        log::warn!(
+                            "Failed to reset working directory after {name} command: {error}"
+                        );
+                    }
+                    log::info!("Successfully completed {name} command #{command_index}");
+                }
+                // Keep the harness out of CI mode while retaining other shell exports.
+                execute_command("unset CI".to_string(), spawner).await?;
+                Ok(())
+            }
+            .await;
+            result.map_err(|error| kind.classify_error(error))
+        })
+        .await
 }
 
 impl SetupCommandPhase {
@@ -114,6 +244,27 @@ pub enum PrepareEnvironmentError {
         phase: SetupCommandPhase,
         timeout_seconds: u64,
     },
+    #[error(
+        "Failed to run assignment command: {command}{}",
+        setup_command_output_suffix(.output.as_deref())
+    )]
+    AssignmentCommand {
+        command: String,
+        output: Option<String>,
+    },
+    #[error(
+        "Assignment command #{command_index} timed out after {timeout_seconds}s while {phase}: `{command}`"
+    )]
+    AssignmentCommandTimedOut {
+        command_index: usize,
+        command: String,
+        phase: SetupCommandPhase,
+        timeout_seconds: u64,
+    },
+    #[error(
+        "The shell exited during assignment command `{command}`, so the run could not continue."
+    )]
+    AssignmentCommandExitedShell { command: String },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -143,7 +294,8 @@ fn setup_command_output_suffix(output: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-fn setup_command_failure(command: String, output: Option<String>) -> PrepareEnvironmentError {
+fn setup_command_failure(mut command: String, output: Option<String>) -> PrepareEnvironmentError {
+    redact_secrets_in_string(&mut command);
     let output = output
         .map(|output| {
             failure_output::prepare_failure_output(&output, SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER)
@@ -247,8 +399,15 @@ pub(crate) struct WorkspaceConfiguration {
     pub source_repos: Vec<SourceRepo>,
     pub deferred_repos: Vec<ResolvedRepository>,
     pub setup_commands: Vec<String>,
+    pub assignment_commands: Vec<String>,
     /// Overrides `WARP_SKILL_DIRS` when present, including an empty list.
     pub factory_skill_dirs: Option<Vec<PathBuf>>,
+    /// The server-provided Factory definition folders within `factory_skill_dirs`, before
+    /// configured-skill folders are merged in. Only these are scanned for skill reference files.
+    pub definition_skill_dirs: Option<Vec<PathBuf>>,
+    /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
+    /// the clone on the definition repository's default branch.
+    pub factory_definition_sha: Option<String>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -272,6 +431,7 @@ impl WorkspaceConfiguration {
         execution_id: String,
         working_dir: PathBuf,
         supports_deferred_repositories: bool,
+        hooks: &[super::hooks::ConfiguredHookSource],
     ) -> anyhow::Result<()> {
         let records = |repos: &[ResolvedRepository]| -> anyhow::Result<Vec<PreparationRepository>> {
             repos
@@ -297,13 +457,52 @@ impl WorkspaceConfiguration {
                 })
                 .collect()
         };
+        let eager = records(&self.resolved_repos)?;
+        let deferred = records(&self.deferred_repos)?;
+        let eager_identities = eager
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let deferred_identities = deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let mut deferred_hooks = Vec::new();
+        for source in hooks {
+            if !source.allow_deferred {
+                continue;
+            }
+            if let super::hooks::ConfiguredHookLocation::Repository { repo, path } =
+                &source.location
+            {
+                let Some(code_forge) = repository_forge_for_repo(repo) else {
+                    continue;
+                };
+                let identity = RepositoryIdentity {
+                    code_forge,
+                    repo_owner: repo.owner.clone(),
+                    repo_name: repo.repo.clone(),
+                };
+                if !eager_identities.contains(&identity.identity())
+                    && deferred_identities.contains(&identity.identity())
+                {
+                    deferred_hooks.push(super::environment_preparation::DeferredHookSpec {
+                        repo: identity,
+                        path: path.clone(),
+                        format: source.format,
+                        strict: source.policy.strict,
+                    });
+                }
+            }
+        }
         let policy = PreparationPolicy {
             task_id,
             execution_id,
             working_dir: working_dir.clone(),
             supports_deferred_repositories,
-            eager: records(&self.resolved_repos)?,
-            deferred: records(&self.deferred_repos)?,
+            eager,
+            deferred,
+            deferred_hooks,
         };
         policy.validate()?;
         self.preparation_policy = Some(policy);
@@ -316,6 +515,7 @@ impl WorkspaceConfiguration {
         self.source_repos == other.source_repos
             && self.setup_commands == other.setup_commands
             && self.clone_requests == other.clone_requests
+            && self.factory_definition_sha == other.factory_definition_sha
     }
 
     /// Reports whether the workspace requires setup before harness startup.
@@ -344,7 +544,10 @@ impl WorkspaceConfiguration {
             source_repos,
             deferred_repos: Vec::new(),
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
+            definition_skill_dirs: None,
+            factory_definition_sha: None,
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -366,7 +569,10 @@ impl WorkspaceConfiguration {
                 .collect(),
             deferred_repos,
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
+            definition_skill_dirs: None,
+            factory_definition_sha: None,
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -453,7 +659,10 @@ pub(crate) fn prepare_environment(
         let WorkspaceConfiguration {
             source_repos,
             setup_commands,
+            assignment_commands: _,
             factory_skill_dirs: _,
+            definition_skill_dirs: _,
+            factory_definition_sha: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -542,9 +751,11 @@ pub(crate) const FACTORY_REPO_DIR_ENV_VAR: &str = "WARP_FACTORY_REPO_DIR";
 
 /// Prepends the setup command that clones a Factory's definition repository
 /// when the dispatch attached the clone variables to this run, so the checkout
-/// exists before user-declared setup commands run.
+/// exists before user-declared setup commands run. `checkout_sha` additionally
+/// moves the clone to that commit.
 pub(super) fn prepend_factory_definition_clone(
     setup_commands: &mut Vec<String>,
+    checkout_sha: Option<&str>,
     shell_type: Option<ShellType>,
 ) {
     let clone_url = std::env::var(FACTORY_REPO_CLONE_URL_ENV_VAR).unwrap_or_default();
@@ -552,15 +763,18 @@ pub(super) fn prepend_factory_definition_clone(
     prepend_factory_definition_clone_for_values(
         &clone_url,
         &clone_dir,
+        checkout_sha,
         shell_type.unwrap_or(ShellType::Bash),
         setup_commands,
     );
 }
 
-/// Adds the Factory clone command from supplied variables without reading process state.
+/// Adds the Factory clone command, and a checkout of `checkout_sha` directly after it, from
+/// supplied variables without reading process state.
 pub(crate) fn prepend_factory_definition_clone_for_values(
     clone_url: &str,
     clone_dir: &str,
+    checkout_sha: Option<&str>,
     shell_type: ShellType,
     setup_commands: &mut Vec<String>,
 ) {
@@ -569,32 +783,52 @@ pub(crate) fn prepend_factory_definition_clone_for_values(
     }
     // Environments provisioned before run-scoped cloning still persist their
     // own copy of the clone command; leave that copy in charge rather than
-    // attempting the checkout twice.
-    if setup_commands
+    // cloning twice.
+    let checkout_position = match setup_commands
         .iter()
-        .any(|command| command.contains(FACTORY_REPO_CLONE_URL_ENV_VAR))
+        .position(|command| command.contains(FACTORY_REPO_CLONE_URL_ENV_VAR))
     {
-        return;
+        Some(persisted_clone) => persisted_clone + 1,
+        None => {
+            // The command expands the variables in the session shell instead of
+            // inlining their values so the credential-bearing URL never appears in
+            // command text. There is deliberately no existence guard: a bare clone
+            // into an already-present target directory fails, which is treated as a
+            // fatal setup-command error upstream.
+            setup_commands.insert(0, factory_definition_clone_command(shell_type));
+            1
+        }
+    };
+    if let Some(sha) = checkout_sha {
+        setup_commands.insert(
+            checkout_position,
+            factory_definition_checkout_command(shell_type, sha),
+        );
     }
-    // The command expands the variables in the session shell instead of
-    // inlining their values so the credential-bearing URL never appears in
-    // command text. There is deliberately no existence guard: a bare clone
-    // into an already-present target directory fails, which is treated as a
-    // fatal setup-command error upstream.
-    setup_commands.insert(0, factory_definition_clone_command(shell_type));
+}
+
+fn shell_env_var_reference(shell_type: ShellType, name: &str) -> String {
+    // PowerShell reads environment variables through the `env:` drive; a bare `$NAME` there is
+    // an unset PowerShell variable that expands to an empty string.
+    match shell_type {
+        ShellType::PowerShell => format!("$env:{name}"),
+        ShellType::Zsh | ShellType::Bash | ShellType::Fish => format!("${name}"),
+    }
 }
 
 fn factory_definition_clone_command(shell_type: ShellType) -> String {
-    // PowerShell reads environment variables through the `env:` drive; a bare `$NAME` there is
-    // an unset PowerShell variable that expands to an empty string.
-    let env_var_reference = |name: &str| match shell_type {
-        ShellType::PowerShell => format!("$env:{name}"),
-        ShellType::Zsh | ShellType::Bash | ShellType::Fish => format!("${name}"),
-    };
     format!(
         "git clone \"{}\" \"{}\"",
-        env_var_reference(FACTORY_REPO_CLONE_URL_ENV_VAR),
-        env_var_reference(FACTORY_REPO_DIR_ENV_VAR)
+        shell_env_var_reference(shell_type, FACTORY_REPO_CLONE_URL_ENV_VAR),
+        shell_env_var_reference(shell_type, FACTORY_REPO_DIR_ENV_VAR)
+    )
+}
+
+/// A missing commit fails setup rather than leaving the run on the default branch's definition.
+fn factory_definition_checkout_command(shell_type: ShellType, sha: &str) -> String {
+    format!(
+        "git -C \"{}\" -c advice.detachedHead=false checkout --quiet --detach {sha}",
+        shell_env_var_reference(shell_type, FACTORY_REPO_DIR_ENV_VAR)
     )
 }
 
@@ -637,7 +871,8 @@ async fn prepare_environment_impl(
     } else {
         setup_events
             .record_result(SetupStep::EnvironmentRepoClone, async {
-                clone_checkout_requests(&repository_clone_requests, working_dir, spawner).await
+                clone_checkout_requests(&repository_clone_requests, working_dir, spawner, true)
+                    .await
             })
             .await?
     };
@@ -692,67 +927,14 @@ async fn prepare_environment_impl(
 
     let has_setup_commands = !setup_commands.is_empty();
     let setup_result = if has_setup_commands {
-        setup_events
-            .record_result(SetupStep::EnvironmentSetupCommands, async {
-                // Set CI=true so setup commands run in a CI-like environment. This should help us run
-                // non-interactive versions of setup commands, as many command line tools recognize the CI
-                // environment variable.
-                execute_command("export CI=true".to_string(), spawner).await?;
-
-                for (index, command) in setup_commands.into_iter().enumerate() {
-                    let command_index = index + 1;
-                    let command_for_error = command.clone();
-                    safe_info!(
-                        safe: ("Running setup command"),
-                        full: ("Running setup command: {command}")
-                    );
-
-                    let command_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::Execute,
-                        execute_command(command, spawner),
-                        Timer::after(SETUP_COMMAND_TIMEOUT),
-                    )
-                    .await?;
-                    if command_result.exit_code != 0.into() {
-                        let output =
-                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
-                        return Err(setup_command_failure(command_for_error, output));
-                    }
-
-                    let working_dir_string = working_dir.to_string_lossy().to_string();
-                    let reset_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::ResetWorkingDirectory,
-                        cd_in_terminal(working_dir_string, spawner),
-                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
-                    )
-                    .await;
-                    if matches!(
-                        &reset_result,
-                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
-                    ) {
-                        reset_result?;
-                    } else if let Err(error) = reset_result {
-                        log::warn!(
-                            "Failed to reset working directory after setup command: {error}"
-                        );
-                    }
-
-                    safe_info!(
-                        safe: ("Successfully completed setup command"),
-                        full: ("Successfully completed setup command: {command_for_error}")
-                    );
-                }
-
-                // Unset CI after setup commands complete so the agent session
-                // does not run with CI=true.
-                execute_command("unset CI".to_string(), spawner).await?;
-                Ok::<(), PrepareEnvironmentError>(())
-            })
-            .await
+        run_shell_commands(
+            spawner,
+            working_dir,
+            setup_commands,
+            ShellCommandKind::Setup,
+            &setup_events,
+        )
+        .await
     } else if should_index_codebase && source_repos.is_empty() {
         let _ = spawner
             .spawn(|_, ctx| {
@@ -1025,7 +1207,7 @@ async fn remove_repository_origins_from_repos(
         .cloned()
         .collect::<Vec<_>>();
     let batch = checkout_requests_batch(&selected, working_dir)?;
-    let result = execute_checkout_helper(&batch, true, spawner)
+    let result = execute_checkout_helper(&batch, true, false, spawner)
         .await
         .map_err(|error| match error {
             error @ PrepareEnvironmentError::CheckoutHelperTimedOut { .. } => error,
@@ -1049,6 +1231,7 @@ pub(super) async fn clone_repos(
         &repository_clone_requests(repos, &[], false)?,
         working_dir,
         spawner,
+        false,
     )
     .await
     .map(|_| ())
@@ -1060,6 +1243,7 @@ fn build_checkout_helper_command(
     requests_file: &Path,
     report_file: &Path,
     remove_origins_only: bool,
+    legacy_preparation: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1068,18 +1252,26 @@ fn build_checkout_helper_command(
             shell_escape_single_quotes(&path.to_string_lossy(), shell_type)
         )
     };
-    let prefix = if shell_type == ShellType::PowerShell {
-        "& "
+    // The release Windows CLI is a GUI-subsystem binary, and PowerShell only waits for one when
+    // its output is consumed by the pipeline. Without the trailing `| Out-Host` the block ends as
+    // soon as the helper is spawned and the driver reads the report file before it is written.
+    let (prefix, suffix) = if shell_type == ShellType::PowerShell {
+        ("& ", " | Out-Host")
     } else {
-        ""
+        ("", "")
     };
     let operation = if remove_origins_only {
         " --remove-origins-only"
     } else {
         ""
     };
+    let preparation = if legacy_preparation {
+        " --legacy-preparation"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1229,6 +1421,7 @@ async fn await_checkout_helper<T>(
 async fn execute_checkout_helper(
     batch: &CheckoutBatch,
     remove_origins_only: bool,
+    legacy_preparation: bool,
     spawner: &ModelSpawner<TerminalDriver>,
 ) -> Result<CheckoutHelperResult, PrepareEnvironmentError> {
     #[cfg(unix)]
@@ -1262,6 +1455,7 @@ async fn execute_checkout_helper(
         &requests_file,
         &report_file,
         remove_origins_only,
+        legacy_preparation,
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1281,11 +1475,184 @@ async fn execute_checkout_helper(
     })
 }
 
+async fn checkout_with_clone_retry<Execute, Execution>(
+    batch: &CheckoutBatch,
+    mut execute: Execute,
+    delay: impl Future<Output = ()>,
+) -> Result<CheckoutHelperResult, PrepareEnvironmentError>
+where
+    Execute: FnMut(CheckoutBatch) -> Execution,
+    Execution: Future<Output = Result<CheckoutHelperResult, PrepareEnvironmentError>>,
+{
+    let mut result = execute(batch.clone()).await?;
+    if result.command_result.exit_code == 0.into() {
+        return Ok(result);
+    }
+    let Some(report) = &mut result.report else {
+        return Ok(result);
+    };
+    let first_report_complete = report.outcomes.len() == batch.repositories.len();
+    let indexes = report
+        .failures()
+        .filter(|failure| failure.failure == Some(CheckoutFailureKind::Clone))
+        .map(|failure| failure.request_index)
+        .collect::<Vec<_>>();
+    if indexes.is_empty() {
+        return Ok(result);
+    }
+    let retry_batch = CheckoutBatch {
+        working_dir: batch.working_dir.clone(),
+        repositories: indexes
+            .iter()
+            .map(|&index| batch.repositories[index].clone())
+            .collect(),
+    };
+    let names = retry_batch
+        .repositories
+        .iter()
+        .map(|request| request.checkout_name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    safe_info!(
+        safe: ("Retrying {} environment clones once: reason=clone_failure", indexes.len()),
+        full: ("Retrying environment clones once: repos={names} reason=clone_failure")
+    );
+    delay.await;
+    let retry = execute(retry_batch).await;
+    let retry_ok = retry
+        .as_ref()
+        .is_ok_and(|retry| retry.command_result.exit_code == 0.into());
+    safe_info!(
+        safe: ("Environment clone retry finished: result_ok={retry_ok}"),
+        full: ("Environment clone retry finished: repos={names} result_ok={retry_ok}")
+    );
+    let retry_report_complete = merge_checkout_retry_report(report, retry?.report, &indexes);
+    annotate_clone_retry_failures(report, batch, &indexes, retry_report_complete);
+    if retry_ok
+        && retry_report_complete
+        && first_report_complete
+        && report.failures().next().is_none()
+    {
+        result.command_result.exit_code = 0.into();
+    }
+    Ok(result)
+}
+
+fn merge_checkout_retry_report(
+    report: &mut CheckoutReport,
+    retry_report: Option<CheckoutReport>,
+    indexes: &[usize],
+) -> bool {
+    let Some(retry_report) = retry_report.filter(|report| report.outcomes.len() == indexes.len())
+    else {
+        return false;
+    };
+    merge_clone_failure_identity(
+        &mut report.identity_diagnostics,
+        retry_report.identity_diagnostics,
+    );
+    report
+        .outcomes
+        .retain(|outcome| !indexes.contains(&outcome.request_index));
+    for mut outcome in retry_report.outcomes {
+        outcome.request_index = indexes[outcome.request_index];
+        report.outcomes.push(outcome);
+    }
+    true
+}
+
+fn merge_clone_failure_identity(
+    current: &mut Option<CloneFailureIdentityDiagnostics>,
+    latest: Option<CloneFailureIdentityDiagnostics>,
+) {
+    let Some(mut latest) = latest else {
+        return;
+    };
+    if let Some(previous) = current.take() {
+        latest.author = latest.author.or(previous.author);
+        for credential in previous.credentials {
+            if let Some(updated) = latest
+                .credentials
+                .iter_mut()
+                .find(|updated| updated.host == credential.host)
+            {
+                if updated.username.is_none() {
+                    updated.username = credential.username;
+                }
+            } else {
+                latest.credentials.push(credential);
+            }
+        }
+    }
+    *current = Some(latest);
+}
+
+fn annotate_clone_retry_failures(
+    report: &mut CheckoutReport,
+    batch: &CheckoutBatch,
+    indexes: &[usize],
+    retry_report_complete: bool,
+) {
+    let reason = if retry_report_complete {
+        "still failed"
+    } else {
+        "failed without a complete checkout report"
+    };
+    for outcome in &mut report.outcomes {
+        if indexes.contains(&outcome.request_index) && outcome.failure.is_some() {
+            outcome.diagnostics = format!(
+                "{}\n{}: clone was retried once and {reason}.",
+                outcome.diagnostics, batch.repositories[outcome.request_index].checkout_name
+            );
+        }
+    }
+}
+
+/// Runs `batch` through the checkout helper, returning its report, or `None` when the helper
+/// produced none. Per-request failures are left in the report. A helper still running at the
+/// deadline is interrupted, so the session is free for the run.
+pub(super) fn checkout_skill_sources(
+    batch: CheckoutBatch,
+    ctx: &mut ModelContext<TerminalDriver>,
+) -> impl Future<Output = Option<CheckoutReport>> + use<> {
+    let spawner = ctx.spawner();
+    // The execution preparation policy covers only the run's own repositories, so skill sources
+    // check out under legacy preparation instead. Credentials are unchanged.
+    let legacy_preparation = true;
+    async move {
+        let checkout = Box::pin(execute_checkout_helper(
+            &batch,
+            false,
+            legacy_preparation,
+            &spawner,
+        ));
+        let deadline = Box::pin(Timer::after(SKILL_SOURCE_CHECKOUT_TIMEOUT));
+        let result = match select(checkout, deadline).await {
+            Either::Left((result, _)) => result,
+            Either::Right((_, checkout)) => {
+                log::warn!("Skill source checkout timed out; interrupting it");
+                let _ = spawner
+                    .spawn(|driver, ctx| driver.send_interrupt_to_pty(ctx))
+                    .await;
+                checkout.await
+            }
+        };
+        match result {
+            Ok(result) => result.report,
+            Err(error) => {
+                log::warn!("Skill source checkout did not run: {error}");
+                None
+            }
+        }
+    }
+}
+
 #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
 async fn clone_checkout_requests(
     repos: &[RepositoryCloneRequest],
     working_dir: &Path,
     spawner: &ModelSpawner<TerminalDriver>,
+    retry_clone_failures: bool,
 ) -> Result<EnvironmentSnapshot, PrepareEnvironmentError> {
     if repos.is_empty() {
         return Ok(EnvironmentSnapshot::empty());
@@ -1294,7 +1661,45 @@ async fn clone_checkout_requests(
     let CheckoutHelperResult {
         command_result,
         mut report,
-    } = execute_checkout_helper(&batch, false, spawner).await?;
+    } = if retry_clone_failures {
+        checkout_with_clone_retry(
+            &batch,
+            |batch| async move { execute_checkout_helper(&batch, false, false, spawner).await },
+            async {
+                Timer::after(CLONE_RETRY_DELAY).await;
+            },
+        )
+        .await?
+    } else {
+        execute_checkout_helper(&batch, false, false, spawner).await?
+    };
+    if command_result.exit_code != 0.into() {
+        let fallback_output = if report
+            .as_ref()
+            .is_some_and(|report| report.failures().next().is_some())
+        {
+            None
+        } else {
+            fetch_clone_failure_output(&command_result.block_id, spawner).await
+        };
+        return Err(checkout_failure_error(
+            repos,
+            report.take(),
+            fallback_output,
+        ));
+    }
+    let resolved_heads = report
+        .as_ref()
+        .map(|report| reported_resolved_heads(report, &batch))
+        .unwrap_or_default();
+    Ok(environment_snapshot(repos, working_dir, &resolved_heads))
+}
+
+fn checkout_failure_error(
+    repos: &[RepositoryCloneRequest],
+    mut report: Option<CheckoutReport>,
+    fallback_output: Option<String>,
+) -> PrepareEnvironmentError {
     let identity_diagnostics = report
         .as_mut()
         .and_then(|report| report.identity_diagnostics.take())
@@ -1303,57 +1708,50 @@ async fn clone_checkout_requests(
         .as_ref()
         .map(|report| report.failures().collect::<Vec<_>>())
         .filter(|failures| !failures.is_empty());
-    if command_result.exit_code != 0.into() {
-        let failed_requests = match &failures {
-            Some(failures) => failures
-                .iter()
-                .map(|failure| &repos[failure.request_index])
-                .collect(),
-            None => repos.iter().collect::<Vec<_>>(),
-        };
-        let repo_name = failed_requests
+    let failed_requests = match &failures {
+        Some(failures) => failures
             .iter()
-            .map(|request| request.remote.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if let Some(failures) = &failures
-            && failures
-                .iter()
-                .all(|failure| failure.failure == Some(CheckoutFailureKind::Checkout))
-        {
-            return Err(PrepareEnvironmentError::CheckoutFailed {
-                repo_name,
-                checkout_ref: failed_requests
-                    .iter()
-                    .filter_map(|request| request.checkout.as_ref())
-                    .map(RepositoryHeadRef::value)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                identity_diagnostics,
-            });
-        }
-        let output = match failures {
-            Some(failures) => Some(failure_output::prepare_failure_output(
-                &failures
-                    .iter()
-                    .map(|failure| failure.diagnostics.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
-            )),
-            None => fetch_clone_failure_output(&command_result.block_id, spawner).await,
-        };
-        return Err(PrepareEnvironmentError::CloneRepo {
+            .map(|failure| &repos[failure.request_index])
+            .collect(),
+        None => repos.iter().collect::<Vec<_>>(),
+    };
+    let repo_name = failed_requests
+        .iter()
+        .map(|request| request.remote.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if let Some(failures) = &failures
+        && failures
+            .iter()
+            .all(|failure| failure.failure == Some(CheckoutFailureKind::Checkout))
+    {
+        return PrepareEnvironmentError::CheckoutFailed {
             repo_name,
-            output,
+            checkout_ref: failed_requests
+                .iter()
+                .filter_map(|request| request.checkout.as_ref())
+                .map(RepositoryHeadRef::value)
+                .collect::<Vec<_>>()
+                .join(", "),
             identity_diagnostics,
-        });
+        };
     }
-    let resolved_heads = report
-        .as_ref()
-        .map(|report| reported_resolved_heads(report, &batch))
-        .unwrap_or_default();
-    Ok(environment_snapshot(repos, working_dir, &resolved_heads))
+    let output = match failures {
+        Some(failures) => Some(failure_output::prepare_failure_output(
+            &failures
+                .iter()
+                .map(|failure| failure.diagnostics.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+        )),
+        None => fallback_output,
+    };
+    PrepareEnvironmentError::CloneRepo {
+        repo_name,
+        output,
+        identity_diagnostics,
+    }
 }
 
 /// Register a cloned source repository with `DetectedRepositories` so that the

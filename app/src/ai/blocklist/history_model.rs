@@ -5,21 +5,25 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use ai::skills::SkillPathOrigin;
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use anyhow::anyhow;
 use chrono::{DateTime, Local, NaiveDateTime};
 #[cfg(feature = "local_fs")]
 use diesel::SqliteConnection;
 use itertools::Itertools as _;
+use persistence::model::{AgentConversation, AgentConversationData};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::RequestCharges;
 use warp_multi_agent_api::client_action::{Action, StartNewConversation};
 use warp_multi_agent_api::message::tool_call::Tool;
 use warp_multi_agent_api::response_event::stream_finished::{
     ConversationUsageMetadata, TokenUsage,
 };
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity};
 
 use super::RequestInput;
@@ -28,29 +32,25 @@ use super::persistence::{PersistedAIInput, PersistedAIInputType};
 use crate::GlobalResourceHandlesProvider;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationDriver, ConversationStatus,
-    ServerAIConversationMetadata, TodoStatus, UpdateConversationError,
+    AIConversation, ConversationDriver, ConversationStatus, ServerAIConversationMetadata,
+    TodoStatus, UpdateConversationError,
 };
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::task::helper::{MessageExt, ToolCallExt};
 use crate::ai::agent::todos::AIAgentTodoList;
 use crate::ai::agent::{
-    AIAgentActionId, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus,
-    AIAgentTodoId, CancellationReason, FinishedAIAgentOutput, MessageId, RenderableAIError,
-    RequestCost, Suggestions,
+    AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTodoId,
+    CancellationReason, FinishedAIAgentOutput, MessageId, RenderableAIError, RequestCost,
+    Suggestions,
 };
 use crate::ai::ambient_agents::AmbientAgentTask;
 use crate::ai::artifacts::Artifact;
 use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::input_suggestions::HistoryOrder;
 use crate::persistence::ModelEvent;
-use crate::persistence::model::{AgentConversation, AgentConversationData};
 #[cfg(feature = "local_fs")]
 use crate::persistence::{database_file_path_for_current_scope, establish_ro_connection};
 use crate::server::server_api::ServerApiProvider;
-use crate::terminal::model::block::BlockId;
 use crate::terminal::view::blocklist_filter;
-use crate::ui_components::icons::Icon;
 
 mod conversation_loader;
 pub use conversation_loader::{
@@ -606,7 +606,7 @@ impl BlocklistAIHistoryModel {
         terminal_surface_id: EntityId,
         parent_conversation_id: AIConversationId,
         run_id: String,
-        task_id: crate::ai::ambient_agents::AmbientAgentTaskId,
+        task_id: ai_types::AmbientAgentTaskId,
         name: String,
         fallback_title: String,
         orchestration_harness: Option<Harness>,
@@ -621,7 +621,11 @@ impl BlocklistAIHistoryModel {
                 .conversations_by_id
                 .get(&conversation_id)
                 .and_then(|c| c.parent_conversation_id());
-            if current_parent != Some(parent_conversation_id) {
+            if current_parent != Some(parent_conversation_id)
+                && self
+                    .conversation(&conversation_id)
+                    .is_some_and(AIConversation::is_remote_child)
+            {
                 self.set_parent_for_conversation(conversation_id, parent_conversation_id);
             }
             return conversation_id;
@@ -659,9 +663,14 @@ impl BlocklistAIHistoryModel {
         task: &AmbientAgentTask,
         ctx: &mut ModelContext<Self>,
     ) {
-        if let Some(conversation) = self.conversations_by_id.get_mut(&conversation_id) {
-            conversation.set_remote_run_updated_at(task.updated_at.with_timezone(&Local));
-        }
+        let Some(conversation) = self
+            .conversations_by_id
+            .get_mut(&conversation_id)
+            .filter(|conversation| conversation.is_remote_child())
+        else {
+            return;
+        };
+        conversation.set_remote_run_updated_at(task.updated_at.with_timezone(&Local));
         self.update_conversation_status(
             terminal_surface_id,
             conversation_id,
@@ -1568,7 +1577,7 @@ impl BlocklistAIHistoryModel {
         &mut self,
         conversation_id: AIConversationId,
         run_id: String,
-        task_id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
+        task_id: Option<ai_types::AmbientAgentTaskId>,
         terminal_surface_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) {
@@ -2133,19 +2142,26 @@ impl BlocklistAIHistoryModel {
         }
     }
 
+    /// Marks the stream's exchanges as finished without updating the conversation status.
+    /// Returns `true` when the stream's output queued no actions, so the turn ended with it.
     pub fn mark_response_stream_completed_successfully(
         &mut self,
         stream_id: &ResponseStreamId,
         conversation_id: AIConversationId,
         terminal_surface_id: EntityId,
         ctx: &mut ModelContext<Self>,
-    ) {
+    ) -> bool {
         let Some(conversation) = self.conversations_by_id.get_mut(&conversation_id) else {
-            return;
+            return false;
         };
-        if let Err(e) = conversation.mark_request_completed(stream_id, terminal_surface_id, ctx) {
-            log::warn!("Failed to mark exchange as completed: {e}");
-        }
+        let turn_ended =
+            match conversation.mark_request_completed(stream_id, terminal_surface_id, ctx) {
+                Ok(turn_ended) => turn_ended,
+                Err(e) => {
+                    log::warn!("Failed to mark exchange as completed: {e}");
+                    false
+                }
+            };
 
         // If this conversation doesn't have server metadata yet, and it has a server conversation token,
         // fetch the metadata from the server.
@@ -2163,7 +2179,7 @@ impl BlocklistAIHistoryModel {
                 .in_flight_server_metadata_fetches
                 .insert(conversation_id)
             {
-                return;
+                return turn_ended;
             }
 
             let server_api = ServerApiProvider::as_ref(ctx).get_ai_client();
@@ -2199,6 +2215,7 @@ impl BlocklistAIHistoryModel {
                 },
             );
         }
+        turn_ended
     }
 
     pub fn set_exchange_time_to_first_token(

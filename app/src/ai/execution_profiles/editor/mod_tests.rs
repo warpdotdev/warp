@@ -1,21 +1,22 @@
 use std::collections::HashMap;
 
-use warp_core::features::FeatureFlag;
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::AIExecutionProfile;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 
 use super::ui_helpers::context_window_snap_values;
 use crate::LaunchMode;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
-    AIExecutionProfile, AIExecutionProfileAppExt as _, has_configurable_context_window,
+    AIExecutionProfileAppExt as _, has_configurable_context_window,
     should_show_long_context_pricing_warning,
 };
 use crate::ai::llms::{
-    AvailableLLMs, LLMContextWindow, LLMInfo, LLMPreferences, LLMProvider, LLMUsageMetadata,
-    ModelsByFeature,
+    AvailableLLMs, LLMContextWindow, LLMInfo, LLMPreferences, LLMUsageMetadata, ModelsByFeature,
 };
 use crate::ai::mcp::TemplatableMCPServerManager;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;

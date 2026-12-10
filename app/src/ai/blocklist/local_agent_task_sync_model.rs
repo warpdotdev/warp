@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use futures::channel::oneshot;
 use session_sharing_protocol::common::SessionId;
 use update_queue::LocalTaskUpdateQueue;
@@ -13,9 +14,10 @@ use warpui::{Entity, EntityId, ModelContext, SingletonEntity};
 use super::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
-use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::{
+    AIConversation, ConversationStatus, LocalChildRestorationStatus,
+};
 use crate::ai::agent::{AIAgentOutputStatus, FinishedAIAgentOutput, RenderableAIError};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskStatusUpdate};
 use crate::terminal::cli_agent_sessions::{
@@ -54,6 +56,7 @@ pub struct LocalAgentTaskSyncModel {
     /// acknowledged. Used by the agent driver to decide whether a terminal
     /// state still needs to be reported before the process exits.
     confirmed_terminal_states: HashMap<AmbientAgentTaskId, AgentTaskState>,
+    latest_delivered_task_states: HashMap<AmbientAgentTaskId, AgentTaskState>,
 }
 
 pub enum LocalAgentTaskSyncModelEvent {}
@@ -108,7 +111,26 @@ impl LocalAgentTaskSyncModel {
             update_queue: LocalTaskUpdateQueue::default(),
             idle_waiters: HashMap::new(),
             confirmed_terminal_states: HashMap::new(),
+            latest_delivered_task_states: HashMap::new(),
         }
+    }
+
+    /// Enqueues a progress update for new input, even when progress was previously reported.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn on_prompt_submitted(
+        &mut self,
+        task_id: AmbientAgentTaskId,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.enqueue_update(
+            task_id,
+            LocalTaskUpdate {
+                task_state: Some(AgentTaskState::InProgress),
+                force_task_state: true,
+                ..LocalTaskUpdate::default()
+            },
+            ctx,
+        );
     }
 
     /// Resolves once the task has no pending or in-flight `update_agent_task`
@@ -141,6 +163,15 @@ impl LocalAgentTaskSyncModel {
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     pub fn confirmed_terminal_state(&self, task_id: &AmbientAgentTaskId) -> Option<AgentTaskState> {
         self.confirmed_terminal_states.get(task_id).copied()
+    }
+
+    /// The latest task state successfully delivered through this model, including nonterminal states.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub fn latest_delivered_task_state(
+        &self,
+        task_id: &AmbientAgentTaskId,
+    ) -> Option<AgentTaskState> {
+        self.latest_delivered_task_states.get(task_id).copied()
     }
 
     fn notify_idle_waiters(&mut self, task_id: &AmbientAgentTaskId) {
@@ -242,12 +273,10 @@ impl LocalAgentTaskSyncModel {
         match event {
             BlocklistAIHistoryEvent::UpdatedConversationStatus {
                 conversation_id,
-                update,
+                update: ConversationStatusUpdate::Changed { prev_status },
                 ..
             } => {
-                if matches!(update, ConversationStatusUpdate::Changed { .. }) {
-                    self.on_conversation_status_updated(*conversation_id, ctx);
-                }
+                self.on_conversation_status_updated(*conversation_id, Some(prev_status), ctx);
             }
             // When the server token (and thus task_id) is first assigned to a
             // conversation, report its current status. This handles the race
@@ -256,7 +285,7 @@ impl LocalAgentTaskSyncModel {
             BlocklistAIHistoryEvent::ConversationServerTokenAssigned {
                 conversation_id, ..
             } => {
-                self.on_conversation_status_updated(*conversation_id, ctx);
+                self.on_conversation_status_updated(*conversation_id, None, ctx);
             }
             BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
                 conversation_id,
@@ -303,10 +332,17 @@ impl LocalAgentTaskSyncModel {
     fn on_conversation_status_updated(
         &mut self,
         conversation_id: AIConversationId,
+        prev_status: Option<&ConversationStatus>,
         ctx: &mut ModelContext<Self>,
     ) {
         let Some((task_id, Some(update))) =
             with_local_conversation(conversation_id, ctx, |conversation| {
+                if conversation
+                    .local_child_restoration_status()
+                    .is_some_and(|state| state != LocalChildRestorationStatus::Restored)
+                {
+                    return None;
+                }
                 // When the conversation transitions to Error but the last exchange is
                 // still streaming, the stream hasn't finished processing the error yet.
                 // Skip this update — `mark_request_completed_with_error` will fire
@@ -336,6 +372,16 @@ impl LocalAgentTaskSyncModel {
                 };
                 Some(LocalTaskUpdate {
                     task_state,
+                    // Server-side wait registration makes the cached InProgress stale.
+                    force_task_state: matches!(
+                        prev_status,
+                        Some(ConversationStatus::WaitingForEvents)
+                    ) && matches!(
+                        conversation.status(),
+                        ConversationStatus::InProgress
+                    ) && conversation.driver().owns_turn_lifecycle()
+                        && conversation.is_local_child_execution_ready()
+                        && task_state == Some(AgentTaskState::InProgress),
                     server_conversation_token: conversation
                         .server_conversation_token()
                         .map(|token| token.as_str().to_string()),
@@ -427,6 +473,7 @@ impl LocalAgentTaskSyncModel {
                         task_id,
                         task_state,
                         session_id,
+                        None,
                         server_conversation_token.clone(),
                         status_message,
                         None,
@@ -445,9 +492,11 @@ impl LocalAgentTaskSyncModel {
             move |me, result, ctx| {
                 if result.is_ok()
                     && let Some(state) = task_state
-                    && is_terminal_task_state(state)
                 {
-                    me.confirmed_terminal_states.insert(task_id, state);
+                    me.latest_delivered_task_states.insert(task_id, state);
+                    if is_terminal_task_state(state) {
+                        me.confirmed_terminal_states.insert(task_id, state);
+                    }
                 }
                 if let Some(update) = me.update_queue.record_result(task_id, result.is_ok()) {
                     me.send_update(task_id, update, ctx);

@@ -54,9 +54,9 @@ use std::path::{Path, PathBuf};
 
 use ai::skills::resolve_skills_dirs;
 use anyhow::{Context, Result};
-use warp_core::features::FeatureFlag;
 use warp_core::paths::bundled_resources_dir;
 use warp_core::safe_warn;
+use warp_features::FeatureFlag;
 
 use crate::ai::skills::{
     FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
@@ -577,12 +577,12 @@ fn reserve_conflict_backup_path(target: &Path) -> Result<PathBuf> {
 }
 
 #[cfg(unix)]
-fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(source, target)
 }
 
 #[cfg(windows)]
-fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(source, target)
 }
 

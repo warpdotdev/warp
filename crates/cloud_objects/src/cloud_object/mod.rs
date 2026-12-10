@@ -7,12 +7,13 @@ use chrono::{DateTime, Utc};
 use derivative::Derivative;
 use pathfinder_geometry::vector::vec2f;
 use serde::{Deserialize, Serialize};
-use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user_uid::UserUid;
 use warpui_core::Element;
 use warpui_core::elements::{
     Align, ChildAnchor, ConstrainedBox, Hoverable, MouseStateHandle, OffsetPositioning,
@@ -20,7 +21,6 @@ use warpui_core::elements::{
 };
 use warpui_core::ui_components::components::UiComponent;
 
-use crate::auth::UserUid;
 use crate::drive::sharing::{SharingAccessLevel, Subject, TeamKind, UserKind};
 use crate::ids::{FolderId, ServerId, SyncId};
 
@@ -329,7 +329,7 @@ impl Owner {
     /// A mock [`Owner`] ID for testing.
     #[cfg(any(test, feature = "test-util"))]
     pub fn mock_current_user() -> Owner {
-        use crate::auth::TEST_USER_UID;
+        use warp_server_auth::user_uid::TEST_USER_UID;
 
         Owner::User {
             user_uid: UserUid::new(TEST_USER_UID),

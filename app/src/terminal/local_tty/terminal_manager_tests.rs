@@ -4,8 +4,8 @@ use super::*;
 #[cfg(unix)]
 #[test]
 fn planned_environment_becomes_the_next_recovery_baseline() {
-    use crate::terminal::local_tty::shell::DirectShellStarter;
-    use crate::terminal::shell::ShellType;
+    use warp_terminal::local_tty::shell::DirectShellStarter;
+    use warp_terminal::shell::ShellType;
 
     warpui::App::test((), |mut app| async move {
         let init = app.update(TerminalSurfaceInit::new_for_test);

@@ -13,17 +13,16 @@ use session_sharing_protocol::common::{
     InputReplicaId, ParticipantId, ParticipantInfo, ParticipantList, ParticipantPresenceUpdate,
     PresenceUpdate, ProfileData, Role, RoleRequestId, Selection,
 };
+use warp_core::ui::color::coloru_with_opacity;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warpui::assets::asset_cache::{AssetCache, AssetState};
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::image_cache::ImageType;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::auth::UserUid;
 use crate::editor::{CursorColors, PeerSelectionData};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::terminal_model::BlockIndex;
-use crate::util::color::coloru_with_opacity;
 
 /// Selections have 25% opacity.
 pub fn text_selection_color(participant_color: ColorU) -> ColorU {
@@ -647,11 +646,8 @@ impl PresenceManager {
     /// Refreshes the block ID to participants selected cache to be consistent with the current participant data stored.
     fn refresh_block_id_to_participants_selected(&mut self) {
         self.block_id_to_participants_selected.clear();
-        let participants = if self.sharer.is_some() {
-            Either::Left(
-                iter::once(self.sharer.as_ref().expect("sharer should exist"))
-                    .chain(self.present_viewers.values()),
-            )
+        let participants = if let Some(sharer) = self.sharer.as_ref() {
+            Either::Left(iter::once(sharer).chain(self.present_viewers.values()))
         } else {
             Either::Right(self.present_viewers.values())
         };

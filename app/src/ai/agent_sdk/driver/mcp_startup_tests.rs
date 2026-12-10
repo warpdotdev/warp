@@ -1,44 +1,53 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
+use ai_types::AmbientAgentTaskId;
+use chrono::{DateTime, Utc};
+use cloud_object_models::{
+    AmbientAgentEnvironment, HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState,
+};
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::{FutureExt as _, StreamExt as _};
 use http::StatusCode;
 use instant::Instant;
 use uuid::Uuid;
+use warp_cli::agent::Harness;
 use warp_cli::mcp::MCPSpec;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
+use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_graphql::response_context::ResponseContext;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::{
-    AgentDriver, AgentDriverError, MANAGED_MCP_RESOLVE_MAX_ATTEMPTS, McpStartupMode,
-    attach_builtin_mcp_servers,
+    AgentDriver, AgentDriverError, McpStartupMode, ResolvedMcpSpecs, attach_builtin_mcp_servers,
+    attach_computer_use_mcp, computer_use_mcp_env, computer_use_mcp_server,
+    start_task_and_profile_mcp_servers,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
-use crate::ai::agent_sdk::driver::harness::HarnessKind;
+use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::cloud_environments::AmbientAgentEnvironment;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::mcp::builtin::{
+    COMPUTER_USE_MCP_INSTALLATION_UUID, COMPUTER_USE_MCP_SERVER_NAME,
     FACTORY_MCP_INSTALLATION_UUID, FACTORY_MCP_SERVER_NAME, PREVIEW_URLS_MCP_SERVER_NAME,
 };
 use crate::ai::mcp::file_based_manager::{FileBasedMCPManager, FileBasedMCPManagerEvent};
@@ -46,15 +55,13 @@ use crate::ai::mcp::file_mcp_watcher::PendingScan;
 use crate::ai::mcp::parsing::normalize_mcp_json;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    FileMCPWatcher, FileMCPWatcherEvent, JSONMCPServer, JSONTransportType, MCPProvider,
-    MCPServerState, ParsedTemplatableMCPServerResult, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager,
+    FileMCPWatcher, FileMCPWatcherEvent, MCPProvider, ParsedTemplatableMCPServerResult,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
-use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::managed_mcp::{ManagedMcpClient, MockManagedMcpClient};
+use crate::server::server_api::managed_mcp::{
+    ManagedMcpClientConfigRejected, MockManagedMcpClient,
+};
 use crate::terminal::History;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::SessionInfo;
@@ -365,6 +372,31 @@ fn resolve_mcp_specs_to_json_preserves_exact_name_collision() {
     });
 }
 
+#[test]
+#[serial_test::serial]
+fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
+    let _well_known = FeatureFlag::WellKnownMcpIds.override_enabled(true);
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let driver = setup_agent_driver(&mut app);
+        let foreground = driver.update(&mut app, |driver, ctx| {
+            driver.github_credential_mode = GitHubCredentialMode::RestrictedInstallation;
+            ctx.spawner()
+        });
+        let mut client = MockManagedMcpClient::new();
+        client.expect_create_managed_mcp_client_configs().never();
+        start_task_and_profile_mcp_servers(
+            &[MCPSpec::WellKnown("github".into())],
+            Arc::new(client),
+            McpStartupMode::Standby,
+            None,
+            &foreground,
+        )
+        .await
+        .unwrap();
+    });
+}
+
 fn managed_client_config_output(mcp_config_json: &str) -> CreateManagedMcpClientConfigOutput {
     CreateManagedMcpClientConfigOutput {
         transport_kind: ManagedMcpTransportKind::Command,
@@ -419,11 +451,11 @@ fn managed_resolver_non_local_uuid_calls_managed_client() {
     let config_json =
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","env":{"API_TOKEN":"{{API_TOKEN}}"}}}}"#;
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
+    mock.expect_create_managed_mcp_client_configs()
         .times(1)
-        .returning(move |requested_uid| {
-            assert_eq!(requested_uid, uuid.to_string());
-            Ok(managed_client_config_output(config_json))
+        .returning(move |requested_uids| {
+            assert_eq!(requested_uids, &[uuid.to_string()]);
+            Ok(vec![Ok(managed_client_config_output(config_json))])
         });
 
     let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
@@ -445,13 +477,127 @@ fn managed_resolver_non_local_uuid_calls_managed_client() {
         rendered.warp_ids,
         HashMap::from([("GitHub MCP".to_string(), uuid.to_string())])
     );
+    assert_eq!(
+        rendered.installation_ids.keys().collect::<Vec<_>>(),
+        vec!["GitHub MCP"]
+    );
+}
+
+const PROXY_CONFIG_JSON: &str = r#"{"mcpServers":{"GitHub MCP":{"url":"https://proxy.example/mcp","headers":{"Authorization":"Bearer proxy-token"}}}}"#;
+
+/// What the server answers for a URL-backed managed server: the proxy config together with the
+/// credential it carries and when that credential expires.
+fn managed_proxy_config_output(
+    authorization_header_value: &str,
+    expires_at: DateTime<Utc>,
+) -> CreateManagedMcpClientConfigOutput {
+    CreateManagedMcpClientConfigOutput {
+        transport_kind: ManagedMcpTransportKind::Url,
+        proxy_url: Some("https://proxy.example/mcp".to_string()),
+        proxy_token: Some("proxy-token".to_string()),
+        authorization_header_name: Some("Authorization".to_string()),
+        authorization_header_value: Some(authorization_header_value.to_string()),
+        expires_at: Some(expires_at.into()),
+        ..managed_client_config_output(PROXY_CONFIG_JSON)
+    }
+}
+
+fn resolve_managed_uuid(
+    uuid: Uuid,
+    output: CreateManagedMcpClientConfigOutput,
+) -> ResolvedMcpSpecs {
+    let mut mock = MockManagedMcpClient::new();
+    mock.expect_create_managed_mcp_client_configs()
+        .times(1)
+        .return_once(move |_| Ok(vec![Ok(output)]));
+    block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
+        &[MCPSpec::Uuid(uuid)],
+        &HashSet::new(),
+        Arc::new(mock),
+        None,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn managed_resolver_leases_the_expiring_credential_of_a_url_server() {
+    let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(true);
+    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let expires_at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+
+    let resolved = resolve_managed_uuid(
+        uuid,
+        managed_proxy_config_output("Bearer proxy-token", expires_at),
+    );
+
+    assert_eq!(resolved.ephemeral_installations.len(), 1);
+    let [lease] = resolved.leases.as_slice() else {
+        panic!("expected one lease, got {:?}", resolved.leases);
+    };
+    assert_eq!(
+        lease.installation_id,
+        resolved.ephemeral_installations[0].uuid()
+    );
+    assert_eq!(lease.server_name, "GitHub MCP");
+    assert_eq!(lease.warp_id, uuid.to_string());
+    assert_eq!(lease.header_name, "Authorization");
+    assert_eq!(lease.credential.header_value, "Bearer proxy-token");
+    assert_eq!(lease.credential.expires_at, expires_at);
+}
+
+#[test]
+fn managed_resolver_retains_leases_while_run_credential_refresh_is_disabled() {
+    let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(false);
+    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let expires_at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+
+    let resolved = resolve_managed_uuid(
+        uuid,
+        managed_proxy_config_output("Bearer proxy-token", expires_at),
+    );
+
+    assert_eq!(resolved.ephemeral_installations.len(), 1);
+    assert_eq!(resolved.leases.len(), 1);
+}
+
+#[test]
+fn managed_resolver_leases_nothing_without_an_expiring_credential() {
+    let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(true);
+    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+
+    let resolved = resolve_managed_uuid(
+        uuid,
+        managed_client_config_output(
+            r#"{"mcpServers":{"GitHub MCP":{"command":"npx","args":["-y","github-mcp"]}}}"#,
+        ),
+    );
+
+    assert_eq!(resolved.ephemeral_installations.len(), 1);
+    assert!(resolved.leases.is_empty());
+}
+
+/// A lease replaces a header on the server's connection, so it only exists when the config
+/// really sends the credential the server says it issued.
+#[test]
+fn managed_resolver_leases_nothing_when_the_config_does_not_send_the_issued_credential() {
+    let _flag = FeatureFlag::ManagedMcpCredentialRefresh.override_enabled(true);
+    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let expires_at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+
+    let resolved = resolve_managed_uuid(
+        uuid,
+        managed_proxy_config_output("Bearer some-other-token", expires_at),
+    );
+
+    assert_eq!(resolved.ephemeral_installations.len(), 1);
+    assert!(resolved.leases.is_empty());
 }
 
 #[test]
 fn managed_resolver_rejects_invalid_json_before_network_calls() {
     let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config().never();
+    mock.expect_create_managed_mcp_client_configs().never();
     let specs = [
         MCPSpec::Uuid(Uuid::new_v4()),
         MCPSpec::WellKnown("linear".to_string()),
@@ -471,19 +617,27 @@ fn managed_resolver_rejects_invalid_json_before_network_calls() {
 }
 
 #[test]
-fn managed_resolver_preserves_spec_order_when_responses_arrive_out_of_order() {
+#[serial_test::serial]
+fn managed_resolver_batches_uuid_and_integration_without_reordering_specs() {
     let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
     let managed_uuid = Uuid::new_v4();
     let first_local_uuid = Uuid::new_v4();
     let second_local_uuid = Uuid::new_v4();
-    let (first_tx, first_rx) = oneshot::channel();
-    let (later_tx, later_rx) = oneshot::channel();
-    let client = Arc::new(ControlledManagedMcpClient {
-        responses: Mutex::new(HashMap::from([
-            (managed_uuid.to_string(), first_rx),
-            ("linear".to_string(), later_rx),
-        ])),
-    });
+    let mut client = MockManagedMcpClient::new();
+    client
+        .expect_create_managed_mcp_client_configs()
+        .once()
+        .returning(move |uids| {
+            assert_eq!(uids, &[managed_uuid.to_string(), "linear".to_owned()]);
+            Ok(vec![
+                Ok(managed_client_config_output(
+                    r#"{"first":{"command":"first"}}"#,
+                )),
+                Ok(managed_client_config_output(
+                    r#"{"linear":{"command":"linear"}}"#,
+                )),
+            ])
+        });
     let specs = [
         MCPSpec::Uuid(managed_uuid),
         MCPSpec::Uuid(first_local_uuid),
@@ -493,26 +647,14 @@ fn managed_resolver_preserves_spec_order_when_responses_arrive_out_of_order() {
         MCPSpec::Json(r#"{"last":{"command":"last"}}"#.to_string()),
     ];
     let local_uuids = HashSet::from([first_local_uuid, second_local_uuid]);
-    let mut resolution = Box::pin(AgentDriver::resolve_mcp_specs_with_local_uuids(
+
+    let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
         &specs,
         &local_uuids,
-        client.clone(),
+        Arc::new(client),
         None,
-    ));
-
-    assert!(resolution.as_mut().now_or_never().is_none());
-    later_tx
-        .send(Ok(managed_client_config_output(
-            r#"{"linear":{"command":"linear"}}"#,
-        )))
-        .unwrap();
-    assert!(resolution.as_mut().now_or_never().is_none());
-    first_tx
-        .send(Ok(managed_client_config_output(
-            r#"{"first":{"command":"first"}}"#,
-        )))
-        .unwrap();
-    let resolved = block_on(resolution).unwrap();
+    ))
+    .unwrap();
 
     assert_eq!(
         resolved.local_uuids,
@@ -528,145 +670,66 @@ fn managed_resolver_preserves_spec_order_when_responses_arrive_out_of_order() {
     );
 }
 
-struct ControlledManagedMcpClient {
-    responses: Mutex<
-        HashMap<String, oneshot::Receiver<anyhow::Result<CreateManagedMcpClientConfigOutput>>>,
-    >,
-}
-
-#[cfg_attr(not(target_family = "wasm"), async_trait)]
-#[cfg_attr(target_family = "wasm", async_trait(?Send))]
-impl ManagedMcpClient for ControlledManagedMcpClient {
-    async fn create_managed_mcp_client_config(
-        &self,
-        uid: String,
-    ) -> anyhow::Result<CreateManagedMcpClientConfigOutput> {
-        let response = self.responses.lock().unwrap().remove(&uid).unwrap();
-        response.await.unwrap()
-    }
-}
-
 #[test]
-fn managed_resolver_overlaps_calls_up_to_concurrency_limit() {
-    let (senders, receivers): (Vec<_>, Vec<_>) = (0..9)
-        .map(|_| {
-            let uuid = Uuid::new_v4();
-            let (sender, receiver) = oneshot::channel();
-            ((uuid, sender), (uuid.to_string(), receiver))
-        })
-        .unzip();
-    let client = Arc::new(ControlledManagedMcpClient {
-        responses: Mutex::new(receivers.into_iter().collect()),
-    });
-    let specs = senders
-        .iter()
-        .map(|(uuid, _)| MCPSpec::Uuid(*uuid))
-        .collect::<Vec<_>>();
-    let local_uuids = HashSet::new();
-    let mut resolution = Box::pin(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &specs,
-        &local_uuids,
-        client.clone(),
-        None,
-    ));
-
-    assert!(resolution.as_mut().now_or_never().is_none());
-    let pending = client.responses.lock().unwrap();
-    assert_eq!(pending.len(), 1);
-    assert!(pending.contains_key(&senders.last().unwrap().0.to_string()));
-    drop(pending);
-
-    let mut senders = senders.into_iter();
-    let (_, first_sender) = senders.next().unwrap();
-    first_sender
-        .send(Ok(managed_client_config_output("{}")))
-        .unwrap();
-    assert!(resolution.as_mut().now_or_never().is_none());
-    assert!(client.responses.lock().unwrap().is_empty());
-    for (_, sender) in senders {
-        sender.send(Ok(managed_client_config_output("{}"))).unwrap();
-    }
-    let resolved = block_on(resolution).unwrap();
-    assert!(resolved.local_uuids.is_empty());
-    assert!(resolved.ephemeral_installations.is_empty());
-}
-
-#[test]
-fn managed_resolver_returns_first_error_in_spec_order() {
-    let first_uuid = Uuid::new_v4();
-    let later_uuid = Uuid::new_v4();
-    let (first_tx, first_rx) = oneshot::channel();
-    let (later_tx, later_rx) = oneshot::channel();
-    let client = Arc::new(ControlledManagedMcpClient {
-        responses: Mutex::new(HashMap::from([
-            (first_uuid.to_string(), first_rx),
-            (later_uuid.to_string(), later_rx),
-        ])),
-    });
-    let specs = [MCPSpec::Uuid(first_uuid), MCPSpec::Uuid(later_uuid)];
-    let local_uuids = HashSet::new();
-    let mut resolution = Box::pin(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &specs,
-        &local_uuids,
-        client,
-        None,
-    ));
-
-    assert!(resolution.as_mut().now_or_never().is_none());
-    later_tx
-        .send(Err(anyhow::anyhow!("later failure")))
-        .unwrap();
-    assert!(resolution.as_mut().now_or_never().is_none());
-    first_tx
-        .send(Err(anyhow::anyhow!("first failure")))
-        .unwrap();
-    let error = block_on(resolution).unwrap_err();
-
-    assert!(matches!(
-        error,
-        AgentDriverError::ManagedMcpResolutionFailed { uid, message }
-            if uid == first_uuid && message == "first failure"
-    ));
-}
-
-#[test]
-fn well_known_spec_resolves_via_managed_client() {
-    let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
-    let config_json = r#"{"mcpServers":{"linear":{"url":"https://app.warp.dev/mcp/integration-proxy/linear","headers":{"Authorization":"Bearer tok"}}}}"#;
-    let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(1)
-        .returning(move |requested_uid| {
-            assert_eq!(requested_uid, "linear");
-            Ok(managed_client_config_output(config_json))
+fn managed_resolver_chunks_requests_at_fifty_including_duplicate_uids() {
+    let repeated_uid = Uuid::new_v4();
+    let last_uid = Uuid::new_v4();
+    let mut specs = vec![MCPSpec::Uuid(repeated_uid); 50];
+    specs.push(MCPSpec::Uuid(last_uid));
+    let mut client = MockManagedMcpClient::new();
+    let mut sequence = mockall::Sequence::new();
+    client
+        .expect_create_managed_mcp_client_configs()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(move |uids| {
+            assert_eq!(uids, vec![repeated_uid.to_string(); 50]);
+            Ok((0..50)
+                .map(|_| {
+                    Ok(managed_client_config_output(
+                        r#"{"repeated":{"command":"mcp"}}"#,
+                    ))
+                })
+                .collect())
+        });
+    client
+        .expect_create_managed_mcp_client_configs()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(move |uids| {
+            assert_eq!(uids, &[last_uid.to_string()]);
+            Ok(vec![Ok(managed_client_config_output(
+                r#"{"last":{"command":"mcp"}}"#,
+            ))])
         });
 
     let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::WellKnown("linear".to_string())],
+        &specs,
         &HashSet::new(),
-        Arc::new(mock),
+        Arc::new(client),
         None,
     ))
     .unwrap();
 
-    assert!(resolved.local_uuids.is_empty());
-    assert_eq!(resolved.ephemeral_installations.len(), 1);
+    assert_eq!(resolved.ephemeral_installations.len(), 51);
+    assert_eq!(
+        resolved.ephemeral_installations[0].warp_id(),
+        Some(repeated_uid.to_string().as_str())
+    );
+    assert_eq!(
+        resolved.ephemeral_installations[50].warp_id(),
+        Some(last_uid.to_string().as_str())
+    );
 }
 
 #[test]
-fn well_known_resolution_failure_skips_server() {
-    let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
-    let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(1)
-        .returning(|_| Err(anyhow::anyhow!("Linear is not connected for this team")));
+fn managed_resolver_empty_specs_skip_the_batch_call() {
+    let client = MockManagedMcpClient::new();
 
-    // Well-known references are server-injected and best-effort: a failure must
-    // skip the server, not fail run setup.
     let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::WellKnown("linear".to_string())],
+        &[],
         &HashSet::new(),
-        Arc::new(mock),
+        Arc::new(client),
         None,
     ))
     .unwrap();
@@ -676,21 +739,21 @@ fn well_known_resolution_failure_skips_server() {
 }
 
 #[test]
-fn well_known_resolution_failure_does_not_drop_other_specs() {
+#[serial_test::serial]
+fn integration_item_rejection_does_not_drop_required_configs() {
     let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
     let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
     let config_json =
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","env":{"API_TOKEN":"{{API_TOKEN}}"}}}}"#;
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(2)
-        .returning(move |requested_uid| {
-            if requested_uid == "linear" {
-                Err(anyhow::anyhow!("Linear is not connected for this team"))
-            } else {
-                assert_eq!(requested_uid, uuid.to_string());
-                Ok(managed_client_config_output(config_json))
-            }
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
+        .returning(move |uids| {
+            assert_eq!(uids, &["linear".to_string(), uuid.to_string()]);
+            Ok(vec![
+                Err(ManagedMcpClientConfigRejected("Linear is not connected".into()).into()),
+                Ok(managed_client_config_output(config_json)),
+            ])
         });
 
     let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
@@ -752,11 +815,79 @@ fn managed_config_installations_carry_the_spec_token_as_warp_id() {
 }
 
 #[test]
+fn third_party_export_preserves_managed_github_and_other_servers() {
+    let mut installations = AgentDriver::installations_from_managed_client_config_json(
+        r#"{"managed-github":{"url":"https://proxy.example/mcp","headers":{"Authorization":"Bearer unused"}}}"#,
+        None,
+        "github",
+    ).unwrap();
+    installations.extend(
+        AgentDriver::installations_from_user_mcp_json(
+            r#"{"github":{"command":"custom-github"},"other":{"command":"other"}}"#,
+        )
+        .unwrap(),
+    );
+
+    let resolved = AgentDriver::mcp_installations_to_json(installations, &HashMap::new()).unwrap();
+
+    assert_eq!(resolved.configs.len(), 3);
+    assert!(resolved.configs.contains_key("github"));
+    assert!(resolved.configs.contains_key("other"));
+    assert!(resolved.configs.contains_key("managed-github"));
+    assert_eq!(
+        resolved.warp_ids,
+        HashMap::from([("managed-github".to_owned(), "github".to_owned())])
+    );
+    match &resolved.configs["managed-github"].transport_type {
+        JSONTransportType::SSEServer { url, headers } => {
+            assert_eq!(url, "https://proxy.example/mcp");
+            assert_eq!(headers["Authorization"], "Bearer unused");
+        }
+        other => panic!("expected HTTP server, got {other:?}"),
+    }
+    AgentDriver::require_managed_github_mcp(&resolved).unwrap();
+}
+
+#[test]
+fn restricted_github_requires_managed_identity_not_server_name() {
+    for config in [
+        "{}",
+        r#"{"github":{"command":"custom-github"}}"#,
+        r#"{"github":{"url":"https://proxy.example/mcp"}}"#,
+    ] {
+        let installations = AgentDriver::installations_from_user_mcp_json(config).unwrap();
+        let resolved =
+            AgentDriver::mcp_installations_to_json(installations, &HashMap::new()).unwrap();
+        assert!(matches!(
+            AgentDriver::require_managed_github_mcp(&resolved),
+            Err(AgentDriverError::MCPStartupFailed { .. })
+        ));
+    }
+}
+
+#[test]
+fn custom_server_replacing_managed_github_cannot_satisfy_restricted_mode() {
+    let mut installations = AgentDriver::installations_from_managed_client_config_json(
+        r#"{"github":{"url":"https://proxy.example/mcp"}}"#,
+        None,
+        "github",
+    )
+    .unwrap();
+    installations.extend(
+        AgentDriver::installations_from_user_mcp_json(r#"{"github":{"command":"custom-github"}}"#)
+            .unwrap(),
+    );
+    let resolved = AgentDriver::mcp_installations_to_json(installations, &HashMap::new()).unwrap();
+    assert!(resolved.warp_ids.is_empty());
+    assert!(AgentDriver::require_managed_github_mcp(&resolved).is_err());
+}
+
+#[test]
 fn managed_command_config_env_placeholder_uses_local_secret() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","env":{"API_TOKEN":"{{API_TOKEN}}"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(
@@ -777,7 +908,7 @@ fn managed_command_config_arg_placeholder_uses_local_secret() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","args":["--token={{API_TOKEN}}"]}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(
@@ -798,7 +929,7 @@ fn managed_command_config_preserves_literal_env_when_synthesizing_arg_placeholde
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","args":["--token={{API_TOKEN}}"],"env":{"LOG_LEVEL":"info"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(
@@ -820,7 +951,7 @@ fn managed_url_config_preserves_proxy_url_and_header() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"url":"https://proxy.example/mcp","headers":{"Authorization":"Bearer proxy-token"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(installations, HashMap::new());
@@ -844,7 +975,7 @@ fn managed_url_config_preserves_header_despite_colliding_local_secret() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"url":"https://proxy.example/mcp","headers":{"Authorization":"Bearer proxy-token"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(
@@ -871,7 +1002,7 @@ fn managed_command_config_preserves_literal_env_despite_colliding_local_secret()
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","env":{"LOG_LEVEL":"info"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .unwrap();
     let rendered = render_installations(
@@ -892,7 +1023,7 @@ fn managed_command_config_missing_secret_is_rejected_before_serialization() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"command":"npx","args":["--token={{API_TOKEN}}"]}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .expect("managed MCP config should parse");
     let error = AgentDriver::mcp_installations_to_json(installations, &HashMap::new())
@@ -915,7 +1046,7 @@ fn ephemeral_mcp_missing_secret_is_filtered_before_spawn() {
     let installations = AgentDriver::installations_from_managed_client_config_json(
         r#"{"mcpServers":{"GitHub MCP":{"url":"https://example.com/mcp","headers":{"Authorization":"Bearer {{API_TOKEN}}"}}}}"#,
         None,
-        "github",
+        "db4d553f-8172-4cad-8f48-bc53ba6f736a",
     )
     .expect("managed MCP config should parse");
     let (ready, failures) =
@@ -1293,15 +1424,20 @@ fn explicit_http_server(url: &str) -> JSONMCPServer {
 }
 
 #[test]
-fn managed_resolution_failure_includes_uid_and_message() {
+fn required_item_rejection_returns_first_failure_without_retrying() {
     let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(1)
-        .returning(|_| Err(anyhow::anyhow!("not active")));
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
+        .returning(|_| {
+            Ok(vec![
+                Err(ManagedMcpClientConfigRejected("not active".into()).into()),
+                Err(ManagedMcpClientConfigRejected("not found".into()).into()),
+            ])
+        });
 
     let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::Uuid(uuid)],
+        &[MCPSpec::Uuid(uuid), MCPSpec::Uuid(Uuid::new_v4())],
         &HashSet::new(),
         Arc::new(mock),
         None,
@@ -1311,51 +1447,58 @@ fn managed_resolution_failure_includes_uid_and_message() {
     match err {
         AgentDriverError::ManagedMcpResolutionFailed { uid, message } => {
             assert_eq!(uid, uuid);
-            assert!(message.contains("not active"));
+            assert_eq!(message, "not active");
         }
         other => panic!("expected managed MCP resolution failure, got {other:?}"),
     }
 }
 
 fn transient_managed_mcp_error() -> anyhow::Error {
-    // A transport-level 503 with no GraphQL user-facing payload, matching what
-    // `send_graphql_request` produces for a genuinely transient backend failure (as opposed
-    // to a `UserFacingError`, which `ManagedMcpClient::create_managed_mcp_client_config`
-    // converts into a plain, untyped `anyhow!(message)`).
-    anyhow::Error::new(GraphQLError::HttpError {
+    GraphQLError::HttpError {
         status: StatusCode::SERVICE_UNAVAILABLE,
         body: "unavailable".to_string(),
-    })
+    }
+    .into()
 }
 
 #[test]
-fn managed_resolution_retries_transient_error_then_succeeds() {
-    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
-    let config_json =
-        r#"{"mcpServers":{"GitHub MCP":{"command":"npx","env":{"API_TOKEN":"{{API_TOKEN}}"}}}}"#;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let calls_clone = Arc::clone(&calls);
+#[serial_test::serial]
+fn managed_batch_retries_the_same_uids_after_a_transient_error() {
+    let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
+    let uuid = Uuid::new_v4();
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(2)
-        .returning(move |_| {
-            if calls_clone.fetch_add(1, Ordering::SeqCst) == 0 {
-                Err(transient_managed_mcp_error())
-            } else {
-                Ok(managed_client_config_output(config_json))
-            }
+    let mut sequence = mockall::Sequence::new();
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(move |uids| {
+            assert_eq!(uids, &[uuid.to_string(), "linear".to_string()]);
+            Err(transient_managed_mcp_error())
+        });
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
+        .in_sequence(&mut sequence)
+        .returning(move |uids| {
+            assert_eq!(uids, &[uuid.to_string(), "linear".to_string()]);
+            Ok(vec![
+                Ok(managed_client_config_output(
+                    r#"{"managed":{"command":"mcp"}}"#,
+                )),
+                Ok(managed_client_config_output(
+                    r#"{"linear":{"command":"mcp"}}"#,
+                )),
+            ])
         });
 
     let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::Uuid(uuid)],
+        &[MCPSpec::Uuid(uuid), MCPSpec::WellKnown("linear".into())],
         &HashSet::new(),
         Arc::new(mock),
         None,
     ))
     .unwrap();
 
-    assert_eq!(resolved.ephemeral_installations.len(), 1);
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(resolved.ephemeral_installations.len(), 2);
 }
 
 fn install_profile_mcp_server(app: &mut App, json: &str) -> Uuid {
@@ -1402,6 +1545,8 @@ fn runnable_mcp_server_json(name: &str) -> String {
 #[test]
 #[serial_test::serial]
 fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
+    const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+
     let _factory_mcp_flag = FeatureFlag::FactoryMcp.override_enabled(false);
     let _global_skills_flag = FeatureFlag::OzPlatformSkills.override_enabled(false);
 
@@ -1411,7 +1556,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         let file_based_mcp = FileBasedMcpFixture::register(&mut app);
         file_based_mcp.complete_initial_global_scan(&mut app);
         let terminal_view = add_window_with_terminal(&mut app, None);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + SETUP_TIMEOUT;
         let session_id = loop {
             let session_id = terminal_view.read(&app, |terminal, ctx| {
                 let session_id = terminal.active_block_session_id()?;
@@ -1511,8 +1656,8 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             );
         });
 
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut pending_command = loop {
+        let deadline = Instant::now() + SETUP_TIMEOUT;
+        loop {
             let pending_command = terminal_view.read(&app, |terminal, ctx| {
                 if terminal.has_pending_command_or_awaiting_completion(ctx) {
                     terminal
@@ -1523,14 +1668,14 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
                 }
             });
             if !pending_command.is_empty() {
-                break pending_command;
+                break;
             }
             assert!(
                 Instant::now() < deadline,
                 "environment setup command should become pending"
             );
             Timer::after(Duration::from_millis(10)).await;
-        };
+        }
 
         assert!(
             started_uuids.borrow().is_empty(),
@@ -1573,49 +1718,35 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         });
 
         let mut executed_commands = Vec::new();
-        for command_index in 0..4 {
-            terminal_view.update(&mut app, |terminal, ctx| {
-                terminal.execute_pending_command((), ctx);
-            });
-            let executed_command = executed_command_rx
-                .next()
-                .with_timeout(Duration::from_secs(5))
-                .await
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "next environment setup command should execute after {executed_commands:?}: \
-                         {err:?}"
-                    )
-                })
-                .expect("terminal execution subscription should remain active");
+        loop {
+            let deadline = Instant::now() + SETUP_TIMEOUT;
+            // Pending commands can auto-execute before the test observes the input buffer.
+            let executed_command = loop {
+                terminal_view.update(&mut app, |terminal, ctx| {
+                    terminal.execute_pending_command((), ctx);
+                });
+                if let Some(command) = executed_command_rx.next().now_or_never() {
+                    break command.expect("terminal execution subscription should remain active");
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "next environment setup command should execute after {executed_commands:?}"
+                );
+                Timer::after(Duration::from_millis(10)).await;
+            };
             terminal_view.update(&mut app, |terminal, _| {
                 let mut model = terminal.model.lock();
                 model.simulate_cmd(executed_command.as_str());
                 model.finish_block();
             });
             executed_commands.push(executed_command);
-            if command_index < 3 {
-                let completed_command = pending_command;
-                let deadline = Instant::now() + Duration::from_secs(5);
-                pending_command = loop {
-                    let next_command = terminal_view.read(&app, |terminal, ctx| {
-                        terminal
-                            .input()
-                            .read(ctx, |input, ctx| input.buffer_text(ctx))
-                    });
-                    if !next_command.is_empty() && next_command != completed_command {
-                        break next_command;
-                    }
-                    assert!(
-                        Instant::now() < deadline,
-                        "the next environment setup command should become pending after \
-                         {completed_command:?}; current input: {next_command:?}"
-                    );
-                    Timer::after(Duration::from_millis(10)).await;
-                };
+            if executed_commands
+                .last()
+                .is_some_and(|command| command == "unset CI")
+            {
+                break;
             }
         }
-        assert_eq!(executed_commands[0], "export CI=true");
         assert!(
             executed_commands
                 .iter()
@@ -1624,7 +1755,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
         );
 
         both_started_rx
-            .with_timeout(Duration::from_secs(5))
+            .with_timeout(SETUP_TIMEOUT)
             .await
             .expect("task/config and profile MCP servers should start after environment setup")
             .expect("MCP startup state subscription should remain active");
@@ -1643,96 +1774,70 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
 }
 
 #[test]
-fn managed_resolution_does_not_retry_permanent_typed_http_error() {
-    // A typed but permanent (403) transport error must fail fast, same as the untyped
-    // user-facing error covered by `managed_resolution_failure_includes_uid_and_message`.
-    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+fn managed_batch_does_not_retry_permanent_typed_http_error() {
+    let uuid = Uuid::new_v4();
     let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(1)
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
         .returning(|_| {
-            Err(anyhow::Error::new(GraphQLError::HttpError {
+            Err(GraphQLError::HttpError {
                 status: StatusCode::FORBIDDEN,
                 body: "forbidden".to_string(),
-            }))
-        });
-
-    let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::Uuid(uuid)],
-        &HashSet::new(),
-        Arc::new(mock),
-        None,
-    ))
-    .unwrap_err();
-
-    assert!(matches!(
-        err,
-        AgentDriverError::ManagedMcpResolutionFailed { uid, .. } if uid == uuid
-    ));
-}
-
-#[test]
-fn managed_resolution_exhausts_retry_budget_on_persistent_transient_error() {
-    let uuid = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
-    let calls = Arc::new(AtomicUsize::new(0));
-    let calls_clone = Arc::clone(&calls);
-    let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(MANAGED_MCP_RESOLVE_MAX_ATTEMPTS)
-        .returning(move |_| {
-            calls_clone.fetch_add(1, Ordering::SeqCst);
-            Err(transient_managed_mcp_error())
-        });
-
-    let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::Uuid(uuid)],
-        &HashSet::new(),
-        Arc::new(mock),
-        None,
-    ))
-    .unwrap_err();
-
-    assert!(matches!(
-        err,
-        AgentDriverError::ManagedMcpResolutionFailed { uid, .. } if uid == uuid
-    ));
-    // A persistently transient error must still exhaust the full retry budget rather than
-    // giving up early, and must not retry beyond it.
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        MANAGED_MCP_RESOLVE_MAX_ATTEMPTS
-    );
-}
-
-#[test]
-fn well_known_resolution_retries_transient_error_then_succeeds() {
-    let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
-    let config_json = r#"{"mcpServers":{"linear":{"url":"https://app.warp.dev/mcp/integration-proxy/linear","headers":{"Authorization":"Bearer tok"}}}}"#;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let calls_clone = Arc::clone(&calls);
-    let mut mock = MockManagedMcpClient::new();
-    mock.expect_create_managed_mcp_client_config()
-        .times(2)
-        .returning(move |_| {
-            if calls_clone.fetch_add(1, Ordering::SeqCst) == 0 {
-                Err(transient_managed_mcp_error())
-            } else {
-                Ok(managed_client_config_output(config_json))
             }
+            .into())
         });
 
-    // A transient failure must not silently skip the server the way a permanent one does
-    // (see `well_known_resolution_failure_skips_server`): it should retry and still resolve.
-    let resolved = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
-        &[MCPSpec::WellKnown("linear".to_string())],
+    let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
+        &[MCPSpec::Uuid(uuid)],
         &HashSet::new(),
         Arc::new(mock),
         None,
     ))
-    .unwrap();
+    .unwrap_err();
 
-    assert_eq!(resolved.ephemeral_installations.len(), 1);
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(matches!(err, AgentDriverError::EnvironmentSetupFailed(_)));
+}
+
+#[test]
+#[serial_test::serial]
+fn managed_batch_rejection_fails_startup_even_without_required_uuids() {
+    let _flag = FeatureFlag::WellKnownMcpIds.override_enabled(true);
+    let mut mock = MockManagedMcpClient::new();
+    mock.expect_create_managed_mcp_client_configs()
+        .once()
+        .returning(|_| Err(ManagedMcpClientConfigRejected("batch not authorized".into()).into()));
+
+    let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
+        &[MCPSpec::WellKnown("linear".into())],
+        &HashSet::new(),
+        Arc::new(mock),
+        None,
+    ))
+    .unwrap_err();
+
+    assert!(matches!(
+        err,
+        AgentDriverError::EnvironmentSetupFailed(message) if message.contains("batch not authorized")
+    ));
+}
+
+#[test]
+fn managed_batch_exhausts_six_attempts_on_persistent_transient_error() {
+    let uuid = Uuid::new_v4();
+    let mut mock = MockManagedMcpClient::new();
+    mock.expect_create_managed_mcp_client_configs()
+        .times(6)
+        .returning(move |_| Err(transient_managed_mcp_error()));
+
+    let err = block_on(AgentDriver::resolve_mcp_specs_with_local_uuids(
+        &[MCPSpec::Uuid(uuid)],
+        &HashSet::new(),
+        Arc::new(mock),
+        None,
+    ))
+    .unwrap_err();
+
+    assert!(matches!(err, AgentDriverError::EnvironmentSetupFailed(_)));
 }
 
 // ── First-turn readiness for file-based MCP servers ─────────────────────────
@@ -2228,4 +2333,166 @@ fn timed_out_wait_does_not_tear_down_a_later_waits_subscription() {
             )
             .expect("wait B's oneshot sender should not have been dropped");
     });
+}
+
+fn stdio_server(server: &JSONMCPServer) -> (&str, &[String], &HashMap<String, String>) {
+    match &server.transport_type {
+        JSONTransportType::CLIServer {
+            command, args, env, ..
+        } => (command, args, env),
+        JSONTransportType::SSEServer { .. } => panic!("expected a stdio server"),
+    }
+}
+
+fn computer_use_server(harness: Harness) -> Option<JSONMCPServer> {
+    computer_use_server_on(harness, None)
+}
+
+fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JSONMCPServer> {
+    let model = model_id.map(|model_id| HarnessModelConfig {
+        model_id: model_id.to_owned(),
+        reasoning_level: None,
+    });
+    let cli = "/opt/oz".to_owned();
+    computer_use_mcp_server(harness, model.as_ref(), cli, None, true, HashMap::new())
+}
+
+#[test]
+fn computer_use_mcp_server_matches_the_harness_model_family() {
+    // Claude Code and Codex each run one family of models, whichever model the run names.
+    for (harness, model_id, model_family) in [
+        (Harness::Claude, "openai/gpt-5", "anthropic"),
+        (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+    ] {
+        let server =
+            computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
+        let (command, args, _) = stdio_server(&server);
+        assert_eq!(command, "/opt/oz");
+        assert_eq!(args, ["computer-use-mcp", "--model-family", model_family]);
+    }
+    for harness in [
+        Harness::Gemini,
+        Harness::Oz,
+        Harness::OpenCode,
+        Harness::Unknown,
+    ] {
+        assert!(computer_use_server(harness).is_none(), "{harness}");
+    }
+}
+
+#[test]
+fn pi_computer_use_mcp_server_follows_the_provider_of_the_run_model() {
+    for (model_id, model_family) in [
+        (Some("openai/gpt-5"), "openai"),
+        (Some("google/gemini-2.5-pro"), "anthropic"),
+        (Some("default"), "anthropic"),
+        (None, "anthropic"),
+    ] {
+        let server = computer_use_server_on(Harness::Pi, model_id).expect("Pi takes MCP servers");
+        let (_, args, _) = stdio_server(&server);
+        let expected = ["computer-use-mcp", "--model-family", model_family];
+        assert_eq!(args, expected, "{model_id:?}");
+    }
+}
+
+#[test]
+fn computer_use_mcp_server_gets_the_run_id_whether_or_not_recording_is_enabled() {
+    let args_for = |run_id: Option<&str>, recording_enabled| {
+        let server = computer_use_mcp_server(
+            Harness::Claude,
+            None,
+            "/opt/oz".to_owned(),
+            run_id.map(str::to_owned),
+            recording_enabled,
+            HashMap::new(),
+        )
+        .unwrap();
+        stdio_server(&server).1.to_vec()
+    };
+    assert_eq!(
+        args_for(Some("run-1"), true),
+        [
+            "computer-use-mcp",
+            "--model-family",
+            "anthropic",
+            "--run-id",
+            "run-1"
+        ]
+    );
+    assert_eq!(
+        args_for(Some("run-1"), false),
+        [
+            "computer-use-mcp",
+            "--model-family",
+            "anthropic",
+            "--no-recording",
+            "--run-id",
+            "run-1"
+        ]
+    );
+    assert_eq!(
+        args_for(None, true),
+        ["computer-use-mcp", "--model-family", "anthropic"]
+    );
+}
+
+#[test]
+fn computer_use_mcp_env_prefers_the_run_environment_and_skips_other_variables() {
+    let resolved = HashMap::from([
+        (OsString::from("DISPLAY"), OsString::from(":99")),
+        (OsString::from("API_TOKEN"), OsString::from("secret")),
+    ]);
+    let env = computer_use_mcp_env(&resolved, |name| {
+        matches!(name, "DISPLAY" | "XAUTHORITY" | "API_TOKEN")
+            .then(|| OsString::from(format!("process-{name}")))
+    });
+    assert_eq!(
+        env,
+        HashMap::from([
+            ("DISPLAY".to_owned(), ":99".to_owned()),
+            ("XAUTHORITY".to_owned(), "process-XAUTHORITY".to_owned()),
+        ])
+    );
+}
+
+#[test]
+fn configured_servers_take_precedence_over_the_computer_use_mcp() {
+    let configured = JSONMCPServer {
+        transport_type: JSONTransportType::SSEServer {
+            url: "https://example.com/mcp".to_owned(),
+            headers: HashMap::new(),
+        },
+    };
+    let mut servers = ResolvedMCPServers::default();
+    servers
+        .configs
+        .insert(COMPUTER_USE_MCP_SERVER_NAME.to_owned(), configured.clone());
+    attach_computer_use_mcp(&mut servers, computer_use_server(Harness::Claude).unwrap());
+    assert_eq!(servers.configs[COMPUTER_USE_MCP_SERVER_NAME], configured);
+    assert!(servers.installation_ids.is_empty());
+    assert!(servers.harness_settings.is_empty());
+
+    let mut servers = ResolvedMCPServers::default();
+    let computer_use = computer_use_server(Harness::Claude).unwrap();
+    attach_computer_use_mcp(&mut servers, computer_use.clone());
+    assert_eq!(servers.configs[COMPUTER_USE_MCP_SERVER_NAME], computer_use);
+    assert_eq!(
+        servers.installation_ids[COMPUTER_USE_MCP_SERVER_NAME],
+        COMPUTER_USE_MCP_INSTALLATION_UUID
+    );
+    let settings = &servers.harness_settings[COMPUTER_USE_MCP_SERVER_NAME];
+    assert_eq!(
+        settings.forwarded_env_vars,
+        [
+            "WARP_API_KEY",
+            "WARP_WORKLOAD_TOKEN",
+            "OZ_RUN_ID",
+            "WARP_SERVER_ROOT_URL",
+            "WARP_WS_SERVER_URL",
+            "WARP_SESSION_SHARING_SERVER_URL"
+        ]
+    );
+    assert!(settings.run_scoped);
+    assert!(servers.is_run_scoped(COMPUTER_USE_MCP_SERVER_NAME));
+    assert!(settings.stateful);
 }

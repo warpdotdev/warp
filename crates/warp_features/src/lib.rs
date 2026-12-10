@@ -509,6 +509,9 @@ pub enum FeatureFlag {
     /// Enables editable Mermaid diagrams to behave atomically in notebook and plan editors.
     EditableMarkdownMermaid,
 
+    /// Enables zoom and two-axis scrolling in the full-screen image viewer.
+    LightboxZoom,
+
     /// Enables rendering markdown tables in notebooks.
     MarkdownTables,
 
@@ -594,8 +597,14 @@ pub enum FeatureFlag {
     /// raising it or moving the cursor.  Currently only supported on macOS.
     BackgroundComputerUse,
 
+    /// Exposes computer use to third-party agent harnesses through a stdio MCP server.
+    ComputerUseMcp,
+
     /// Enables video recording of computer-use sessions for cloud agents.
     VideoRecording,
+
+    /// Appends a branded end card to computer-use recordings.
+    VideoRecordingEndCard,
 
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
     /// [`FeatureFlag::VideoRecording`]. Windows capture is newer and less proven than the
@@ -674,6 +683,9 @@ pub enum FeatureFlag {
 
     /// Enables loading and returning bundled skills in the SkillManager.
     BundledSkills,
+
+    /// Scopes cloud repository skill listings to the active working directory.
+    CwdScopedCloudSkills,
 
     /// Enables the Oz launch modal for introducing cloud agent features.
     OzLaunchModal,
@@ -783,6 +795,9 @@ pub enum FeatureFlag {
     ///   block snapshot from the server.
     OzHandoff,
 
+    /// Restores native-local descendants when a cloud parent resumes after handoff.
+    RestoreLocalSubtree,
+
     /// Enables the upgraded CLI agent session tracking and notifications infrastructure.
     HOANotifications,
 
@@ -869,6 +884,10 @@ pub enum FeatureFlag {
     NamedAgents,
     /// Loads server-owned execution settings for paired cloud agent launches.
     CloudAgentExecutionConfig,
+    /// Delivers cloud agent messages through typed shared-session wakes.
+    SessionAgentMessages,
+    /// Delivers cloud agent lifecycle events through typed shared-session wakes.
+    SessionLifecycleEvents,
     /// Enables on-demand Factory repository checkouts and their credential scope.
     FactoryDeferredRepositories,
     /// Gates the driver behavior that writes GitHub credentials to disk
@@ -1006,6 +1025,15 @@ pub enum FeatureFlag {
     /// from the remote. Disabling it restores direct, network-only checkouts.
     GitMirrorCache,
     AgentPromptSteering,
+
+    /// Resolves skill reference files in a Factory definition's skill folders during cloud runs,
+    /// loading the selected skills from other repositories.
+    FactorySkillReferences,
+    CreditEquivalentBillingUsage,
+
+    /// Refreshes the short-lived proxy credentials of managed MCP servers during an agent run,
+    /// before they expire and on first use after they have expired.
+    ManagedMcpCredentialRefresh,
 }
 
 static FLAG_STATES: [AtomicBool; cardinality::<FeatureFlag>()] =
@@ -1053,6 +1081,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::SummarizationViaMessageReplacement,
     FeatureFlag::LocalComputerUse,
     FeatureFlag::VideoRecording,
+    FeatureFlag::VideoRecordingEndCard,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::OzLaunchModal,
     // These are enabled via 100% experiment on prod warp-server,
@@ -1063,6 +1092,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::CodebaseIndexSpeedbump,
     // End manually enabled Code features.
     FeatureFlag::EditableMarkdownMermaid,
+    FeatureFlag::LightboxZoom,
     FeatureFlag::CodeReviewScrollPreservation,
     FeatureFlag::SideBySideDiffLayout,
     FeatureFlag::RememberFastForwardState,
@@ -1077,16 +1107,16 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::PromptCacheExpiryWarning,
     FeatureFlag::JupyterNotebookRendering,
     FeatureFlag::MultiLevelOrchestration,
+    FeatureFlag::RestoreLocalSubtree,
     FeatureFlag::McpJsonTreeView,
     FeatureFlag::BoxDrawingGlyphs,
     FeatureFlag::CtrlCCancelsThirdPartyHarness,
     FeatureFlag::WarpingModelName,
-    FeatureFlag::LrcActivitySignal,
     FeatureFlag::StoredScreenshots,
-    FeatureFlag::PreviewUrlsMcp,
     FeatureFlag::GitMirrorCache,
-    FeatureFlag::FactoryDeferredRepositories,
     FeatureFlag::AgentPromptSteering,
+    FeatureFlag::SessionAgentMessages,
+    FeatureFlag::SessionLifecycleEvents,
 ];
 
 /// Features enabled for feature preview build users (e.g.: Friends of Warp).
@@ -1097,10 +1127,13 @@ pub const PREVIEW_FLAGS: &[FeatureFlag] = &[];
 /// NOTE: if you are promoting a feature from Preview to launch, you'll likely
 /// want to enable the feature by default in app/Cargo.toml, rather than add it to RELEASE_FLAGS.
 pub const RELEASE_FLAGS: &[FeatureFlag] = &[
+    FeatureFlag::CreditEquivalentBillingUsage,
     FeatureFlag::Autoupdate,
     FeatureFlag::Changelog,
     FeatureFlag::CrashReporting,
     FeatureFlag::PeriodicHandoffCheckpoints,
+    FeatureFlag::FactorySkillReferences,
+    FeatureFlag::GitMirrorCache,
     FeatureFlag::VideoRecording,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::ImeMarkedText,

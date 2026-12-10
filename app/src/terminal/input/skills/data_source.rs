@@ -1,8 +1,13 @@
 use ai::skills::{SkillProvider, SkillReference, SkillScope};
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, Highlight, ParentElement, Shrinkable, Text,
@@ -15,11 +20,6 @@ use warpui::{
     AppContext, Element, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _,
 };
 
-use crate::appearance::Appearance;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::search::{SearchItem, SyncDataSource};
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuType, default_navigation_message_items,
     styles as inline_styles,

@@ -24,6 +24,9 @@ fn lifecycle_pending_event(
         api::LifecycleEventType::InProgress => {
             Some(api::agent_event::lifecycle_event::Detail::InProgress(()))
         }
+        api::LifecycleEventType::Waiting => {
+            Some(api::agent_event::lifecycle_event::Detail::Waiting(()))
+        }
         api::LifecycleEventType::Succeeded => {
             Some(api::agent_event::lifecycle_event::Detail::Succeeded(()))
         }
@@ -33,9 +36,9 @@ fn lifecycle_pending_event(
                 error_message: String::new(),
             },
         )),
-        api::LifecycleEventType::Cancelled => {
-            Some(api::agent_event::lifecycle_event::Detail::Cancelled(()))
-        }
+        api::LifecycleEventType::Cancelled => Some(
+            api::agent_event::lifecycle_event::Detail::Cancelled(Default::default()),
+        ),
         api::LifecycleEventType::Blocked => {
             Some(api::agent_event::lifecycle_event::Detail::Blocked(
                 api::agent_event::lifecycle_event::Blocked {
@@ -65,6 +68,22 @@ fn lifecycle_pending_event(
             },
         },
     }
+}
+
+#[test]
+fn waited_on_survives_status_coalescing_and_queue_cap() {
+    let mut queue = vec![lifecycle_pending_event(
+        "wait",
+        "waiter",
+        api::LifecycleEventType::Waiting,
+        0,
+    )];
+    let next = lifecycle_pending_event("working", "waiter", api::LifecycleEventType::InProgress, 0);
+    assert!(coalesce_lifecycle_events(&mut queue, &next).is_empty());
+    queue.push(next);
+    assert_eq!(enforce_lifecycle_queue_cap(&mut queue, 0), vec!["working"]);
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].event_id, "wait");
 }
 
 fn message_pending_event(event_id: &str) -> PendingEvent {
@@ -331,7 +350,7 @@ fn test_lifecycle_event_type_from_proto_includes_cancelled_and_blocked() {
 fn test_server_echo_drops_matching_events_from_pending_and_awaiting_queues() {
     // An echoed message may still be pending if another route delivered it first; it must be
     // dropped there too, or it would later be injected as a duplicate turn.
-    let conversation_id = crate::ai::agent::conversation::AIConversationId::new();
+    let conversation_id = ai_types::AIConversationId::new();
     let mut service = OrchestrationEventService::new_without_subscriptions();
     service.pending_events.insert(
         conversation_id,
@@ -372,7 +391,7 @@ fn test_server_echo_drops_matching_events_from_pending_and_awaiting_queues() {
 
 #[test]
 fn test_has_pending_events_tracks_any_event_kind() {
-    let conversation_id = crate::ai::agent::conversation::AIConversationId::new();
+    let conversation_id = ai_types::AIConversationId::new();
     let mut service = OrchestrationEventService::new_without_subscriptions();
     assert!(!service.has_pending_events(conversation_id));
     service.pending_events.insert(

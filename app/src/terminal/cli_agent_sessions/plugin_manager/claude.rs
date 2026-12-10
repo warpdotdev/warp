@@ -5,13 +5,13 @@ use std::{env, fs, io};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use warp_terminal::shell::ShellType;
 
 use super::{
     CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
     compare_versions, run_cli_command_logged,
 };
 use crate::terminal::model::session::LocalCommandExecutor;
-use crate::terminal::shell::ShellType;
 
 const PLUGIN_KEY: &str = "warp@claude-code-warp";
 const PLATFORM_PLUGIN_KEY: &str = "oz-harness-support@claude-code-warp";
@@ -23,7 +23,7 @@ const MARKETPLACE_NAME: &str = "claude-code-warp";
 // (See the Versioning section of that repo's README.)
 const MINIMUM_PLUGIN_VERSION: &str = "2.4.0";
 // Keep in sync with the oz-harness-support plugin version in warpdotdev/claude-code-warp.
-const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "1.1.2";
+const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "1.1.3";
 
 pub(super) struct ClaudeCodePluginManager {
     executor: LocalCommandExecutor,

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{
     ChildView, Container, CrossAxisAlignment, Expanded, Flex, MainAxisSize, ParentElement,
 };
@@ -9,7 +10,6 @@ use warpui::{AppContext, Element, Entity, TypedActionView, View, ViewContext, Vi
 
 use super::{AgentFooterButtonTheme, USE_AGENT_KEYSTROKE};
 use crate::terminal::view::{PADDING_LEFT, TerminalModel};
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ButtonSize, KeystrokeSource, TooltipAlignment,
 };

@@ -7,6 +7,8 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 
+pub(super) const MAX_CHECKOUT_REQUESTS: usize = 128;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckoutBatch {
@@ -54,7 +56,9 @@ pub enum CheckoutFailureKind {
     Clone,
     Checkout,
     RemoveOrigin,
+    RemoveTarget,
     VerifyHead,
+    HookValidation,
 }
 
 /// What became of a single checkout request.
@@ -173,7 +177,7 @@ impl CheckoutBatch {
         if !self.working_dir.is_absolute() {
             return Err("checkout working directory must be absolute");
         }
-        if self.repositories.len() > 128 {
+        if self.repositories.len() > MAX_CHECKOUT_REQUESTS {
             return Err("checkout batch exceeds repository limit");
         }
         let mut targets = HashSet::new();
@@ -238,16 +242,15 @@ impl CheckoutRequest {
             return Err("invalid checkout name");
         }
         match &self.head {
-            Some(RepositoryHeadRef::CommitSha(sha)) => {
+            Some(RepositoryHeadRef::CommitSha(sha))
                 if sha.len() != 40
                     || !sha
                         .bytes()
-                        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-                {
-                    return Err("invalid checkout commit");
-                }
+                        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')) =>
+            {
+                return Err("invalid checkout commit");
             }
-            Some(RepositoryHeadRef::Branch(value)) => {
+            Some(RepositoryHeadRef::Branch(value))
                 if value.len() > 1024
                     || value.is_empty()
                     || value.starts_with('-')
@@ -263,12 +266,11 @@ impl CheckoutRequest {
                         character.is_whitespace()
                             || character.is_control()
                             || matches!(character, ':' | '\\' | '*' | '?' | '[' | '^' | '~')
-                    })
-                {
-                    return Err("invalid checkout ref");
-                }
+                    }) =>
+            {
+                return Err("invalid checkout ref");
             }
-            None => {}
+            Some(RepositoryHeadRef::CommitSha(_) | RepositoryHeadRef::Branch(_)) | None => {}
         }
         if self.fetch_branch_only && !matches!(self.head, Some(RepositoryHeadRef::Branch(_))) {
             return Err("branch-only checkout requires a branch");

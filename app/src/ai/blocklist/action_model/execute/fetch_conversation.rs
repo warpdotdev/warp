@@ -1,4 +1,5 @@
-use ai::agent::action_result::FetchConversationResult;
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, FetchConversationResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warp_errors::report_error;
@@ -8,7 +9,7 @@ use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessA
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType, conversation_yaml};
+use crate::ai::agent::conversation_yaml;
 use crate::ai::blocklist::history_model::CloudConversationData;
 
 pub struct FetchConversationExecutor;

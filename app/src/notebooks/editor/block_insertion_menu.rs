@@ -1,6 +1,12 @@
 use std::sync::Arc;
 
+use cloud_objects::cloud_object::ObjectIdType;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::SyncId;
 use serde::{Deserialize, Serialize};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warp_editor::content::text::BufferBlockItem;
 use warpui::elements::{
     AnchorPair, Border, Container, CornerRadius, MouseStateHandle, OffsetPositioning, OffsetType,
@@ -15,18 +21,13 @@ use warpui::{AppContext, Element, SingletonEntity, ViewContext, ViewHandle};
 use super::BlockType;
 use super::embedded_item::EmbeddedWorkflow;
 use super::view::{EditorViewAction, EditorViewEvent, RichTextEditorView};
-use crate::appearance::Appearance;
+use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{ObjectIdType, Space};
-use crate::drive::CloudObjectTypeAndId;
 use crate::menu::{self, Menu, MenuItemFields};
 use crate::notebooks::telemetry::EmbeddedObjectInfo;
 use crate::search::notebook_embedding::searcher::EmbeddingSearchItemAction;
 use crate::search::notebook_embedding::view::{EmbeddingSearchEvent, EmbeddingSearchMenu};
-use crate::server::ids::SyncId;
-use crate::themes::theme::Fill;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 
 /// The saved position ID for the block insertion button.
 const BLOCK_INSERT_BUTTON_ID: &str = "notebook_block_insertion_button";

@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 use vec1::vec1;
 use warp_errors::report_error;
 use warp_managed_secrets::client::{IdentityTokenOptions, TaskIdentityToken};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::Timer;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::workspaces::user_workspaces::{

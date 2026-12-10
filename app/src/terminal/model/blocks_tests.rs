@@ -1,15 +1,15 @@
+use ai_types::AIAgentActionId;
 use float_cmp::{approx_eq, assert_approx_eq};
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::Handler;
 use warpui::App;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::units::IntoLines;
 
 use super::*;
-use crate::ai::agent::AIAgentActionId;
 use crate::settings::TerminalSpacing;
 use crate::terminal::event::Event;
-use crate::terminal::model::ansi::Handler;
 use crate::terminal::model::block::AgentInteractionMetadata;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::model::{TerminalModel, test_utils};
@@ -228,7 +228,7 @@ fn test_invalid_iterm_image_does_not_render_in_script_execution_block() {
     let mut image = test_utils::test_iterm_image(1);
     image.metadata.desired_width = Some((
         0,
-        crate::terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
+        warp_terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
     ));
     advance_to_script_execution(&mut block_list);
 
@@ -1883,6 +1883,29 @@ fn unfiltered_transcript_scope_shows_restored_conversation_command_blocks() {
         AgentViewVisibility::Agent { .. }
     ));
     assert!(restored_block.is_visible(block_list.transcript_scope()));
+}
+
+#[test]
+fn inserted_restored_block_is_not_shared_session_scrollback() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    let serialized_block =
+        SerializedBlock::new_for_test(b"echo restored".to_vec(), b"restored\r\n".to_vec());
+    let block_id = serialized_block.id.clone();
+
+    block_list.insert_restored_block(&serialized_block);
+
+    let transcript_scope = block_list.transcript_scope();
+    let restored_block = block_list
+        .block_with_id(&block_id)
+        .expect("restored command block should exist");
+    assert!(restored_block.is_visible(transcript_scope));
+    assert!(!restored_block.is_scrollback_block_for_shared_session(transcript_scope));
+    assert!(
+        block_list
+            .active_block()
+            .is_scrollback_block_for_shared_session(transcript_scope)
+    );
 }
 
 #[test]

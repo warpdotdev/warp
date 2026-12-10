@@ -7,19 +7,27 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use cynic::MutationBuilder;
 #[cfg(test)]
 use mockall::automock;
-use warp_cli::agent::Harness;
+use warp_cli::agent::{Harness, HarnessTransport};
+use warp_graphql::mutations::report_harness_transport::{
+    HarnessTransport as GraphQLHarnessTransport, HarnessTransportFallbackReason,
+    ReportHarnessTransport, ReportHarnessTransportInput, ReportHarnessTransportResult,
+    ReportHarnessTransportVariables,
+};
 #[cfg(not(target_family = "wasm"))]
 use warp_server_client::PresignedDownloadResponse;
 
 #[path = "harness_usage/publication.rs"]
 mod publication;
+use ai_types::AmbientAgentTaskId;
 pub use publication::HarnessUsageCapability;
 #[cfg(test)]
 use publication::parse_harness_usage_retry_after;
 #[cfg(not(target_family = "wasm"))]
 pub use publication::{HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus};
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 
 use super::ServerApi;
 #[cfg(feature = "local_fs")]
@@ -28,7 +36,6 @@ pub use super::presigned_upload::UploadBody;
 use crate::ai::agent::api::ServerConversationToken;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::artifacts::Artifact;
 
 /// A presigned upload target returned by the server.
@@ -274,6 +281,10 @@ pub struct ResolvedHarnessPrompt {
         deserialize_with = "publication::deserialize_harness_usage_capability"
     )]
     pub harness_usage: Option<HarnessUsageCapability>,
+    /// Standard-Base64 serialized `Request.Input.UserQuery` carrying the attribution of the
+    /// query that opens this execution. Absent when the server has none to give.
+    #[serde(default)]
+    pub user_query_b64: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -281,9 +292,88 @@ pub struct ReportArtifactResponse {
     pub artifact_uid: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct ScreenshotUploadTargetRequest {
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
+/// A presigned upload target for a harness-captured screenshot, plus the artifact UID to
+/// report through `report_artifact` once the upload completes.
+#[derive(Debug, serde::Deserialize)]
+pub struct ScreenshotUploadTargetResponse {
+    pub artifact_uid: String,
+    pub upload_target: UploadTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct PlanArtifactLink {
+    pub title: String,
+    pub link: String,
+}
+
+/// The links and managed markdown blocks a pull request description should carry for the
+/// current run, as the native `get_artifacts_for_pull_request_description` tool renders them
+/// for Oz runs. Markdown fields are empty when there is nothing to render.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct PullRequestMediaMarkdown {
+    pub conversation_link: String,
+    #[serde(default)]
+    pub run_link: String,
+    #[serde(default)]
+    pub plan_artifacts: Vec<PlanArtifactLink>,
+    #[serde(default)]
+    pub screenshot_markdown: String,
+    #[serde(default)]
+    pub video_markdown: String,
+    #[serde(default)]
+    pub regressions_markdown: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct MediaArtifactLinksRequest {
+    pub include_embeddable_urls: bool,
+}
+
+/// Shareable links for the screenshots and video recordings the current run reported, as the
+/// native `get_media_artifact_links` tool returns them for Oz runs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct MediaArtifactLinks {
+    #[serde(default)]
+    pub artifacts: Vec<MediaArtifactLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct MediaArtifactLink {
+    /// `IMAGE` or `VIDEO`. Kept as the server's string so a kind this client does not know
+    /// still renders.
+    pub kind: String,
+    #[serde(default)]
+    pub description: String,
+    /// A permission-checked page for viewing the artifact.
+    pub view_link: String,
+    /// A direct URL for embedding the media inline, present only when embeddable URLs were
+    /// requested and the team's artifact attachment policy allows embedding.
+    #[serde(default)]
+    pub embed_url: Option<String>,
+    /// A direct URL for a video's preview frame, under the same conditions as `embed_url`.
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+}
+
 #[derive(serde::Serialize)]
 struct NotifyUserRequest {
     message: String,
+}
+
+#[derive(serde::Serialize)]
+struct WaitForEventsRequest<'a> {
+    run_ids: &'a [String],
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct WaitForEventsResponse {
+    pub waiting_on_run_ids: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -298,6 +388,37 @@ struct ShutdownError {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     exit_code: Option<u8>,
+}
+
+/// A harness transport report that sending again cannot fix: the server rejected it, answered
+/// with a result this client does not know, or the report itself carried an unknown reason.
+#[derive(Debug, thiserror::Error)]
+#[error("harness transport report rejected: {0}")]
+pub(crate) struct TransportReportRejected(pub String);
+
+/// The `reportHarnessTransport` input: the transport the harness is actually driven over, and
+/// why it differs from the requested one when it does.
+fn report_harness_transport_input(
+    transport: HarnessTransport,
+    fallback_reason: Option<&str>,
+) -> Result<ReportHarnessTransportInput, TransportReportRejected> {
+    let transport = match transport {
+        HarnessTransport::Acp => GraphQLHarnessTransport::Acp,
+        HarnessTransport::Pty => GraphQLHarnessTransport::Pty,
+    };
+    let fallback_reason = fallback_reason
+        .map(|reason| match reason {
+            "no_sidecar" => Ok(HarnessTransportFallbackReason::NoSidecar),
+            "sidecar_without_adapter" => Ok(HarnessTransportFallbackReason::SidecarWithoutAdapter),
+            other => Err(TransportReportRejected(format!(
+                "unknown fallback reason {other:?}"
+            ))),
+        })
+        .transpose()?;
+    Ok(ReportHarnessTransportInput {
+        transport,
+        fallback_reason,
+    })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -363,12 +484,43 @@ pub trait HarnessSupportClient: 'static + Send + Sync {
     /// Report an artifact created by a third-party harness back to the Oz platform.
     async fn report_artifact(&self, artifact: &Artifact) -> Result<ReportArtifactResponse>;
 
+    /// Get a presigned upload target for a screenshot captured by a third-party harness. The
+    /// returned artifact UID is reported with [`Artifact::Screenshot`] once the upload completes.
+    async fn get_screenshot_upload_target(
+        &self,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse>;
+
+    /// Render the links and managed media blocks the current run's pull request description
+    /// should carry.
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown>;
+
+    /// Get shareable links for the screenshots and video recordings the current run reported.
+    /// The response is the server's JSON, in the shape of [`MediaArtifactLinks`], so that fields
+    /// this client does not know about survive being passed on.
+    async fn media_artifact_links(
+        &self,
+        include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value>;
+
     /// Send a progress notification to the task's originating platform.
     async fn notify_user(&self, message: &str) -> Result<()>;
+
+    /// Register the runs whose lifecycle or message events this run is waiting for.
+    async fn wait_for_events(&self, run_ids: &[String]) -> Result<WaitForEventsResponse>;
 
     /// Report task completion or failure. The server derives PR links/branches from
     /// artifacts already reported via `report_artifact`.
     async fn finish_task(&self, success: bool, summary: &str) -> Result<()>;
+
+    /// Report the transport the run's harness is actually driven over, with the reason when
+    /// the client fell back from the transport the server requested.
+    async fn report_transport(
+        &self,
+        transport: HarnessTransport,
+        fallback_reason: Option<&'static str>,
+    ) -> Result<()>;
 
     /// Report a clean shutdown of the agent process.
     async fn report_clean_shutdown(&self) -> Result<()>;
@@ -606,12 +758,56 @@ impl HarnessSupportClient for ServerApi {
             .await
     }
 
+    async fn get_screenshot_upload_target(
+        &self,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse> {
+        self.post_public_api(
+            "harness-support/screenshot-upload-target",
+            &ScreenshotUploadTargetRequest {
+                mime_type: mime_type.to_string(),
+                size_bytes,
+            },
+        )
+        .await
+    }
+
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        self.post_public_api(
+            "harness-support/publish-pr-media",
+            &serde_json::Map::<String, serde_json::Value>::new(),
+        )
+        .await
+    }
+
+    async fn media_artifact_links(
+        &self,
+        include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
+        self.post_public_api(
+            "harness-support/media-artifact-links",
+            &MediaArtifactLinksRequest {
+                include_embeddable_urls,
+            },
+        )
+        .await
+    }
+
     async fn notify_user(&self, message: &str) -> Result<()> {
         self.post_public_api_unit(
             "harness-support/notify-user",
             &NotifyUserRequest {
                 message: message.to_string(),
             },
+        )
+        .await
+    }
+
+    async fn wait_for_events(&self, run_ids: &[String]) -> Result<WaitForEventsResponse> {
+        self.post_public_api(
+            "harness-support/wait-for-events",
+            &WaitForEventsRequest { run_ids },
         )
         .await
     }
@@ -625,6 +821,28 @@ impl HarnessSupportClient for ServerApi {
             },
         )
         .await
+    }
+
+    async fn report_transport(
+        &self,
+        transport: HarnessTransport,
+        fallback_reason: Option<&'static str>,
+    ) -> Result<()> {
+        let operation = ReportHarnessTransport::build(ReportHarnessTransportVariables {
+            input: report_harness_transport_input(transport, fallback_reason)?,
+            request_context: get_request_context(),
+        });
+        let response = self.send_graphql_request(operation, None).await?;
+        match response.report_harness_transport {
+            ReportHarnessTransportResult::ReportHarnessTransportOutput(_) => Ok(()),
+            ReportHarnessTransportResult::UserFacingError(error) => {
+                Err(TransportReportRejected(get_user_facing_error_message(error)).into())
+            }
+            ReportHarnessTransportResult::Unknown => Err(TransportReportRejected(
+                "unknown reportHarnessTransport response".to_string(),
+            )
+            .into()),
+        }
     }
 
     async fn report_clean_shutdown(&self) -> Result<()> {

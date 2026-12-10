@@ -1,4 +1,5 @@
-use warp_core::ui::icons::ICON_DIMENSIONS;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::Fill;
 use warpui::Element;
 use warpui::elements::{
@@ -11,9 +12,7 @@ use warpui::ui_components::components::UiComponent;
 
 use super::super::header_content::HeaderRenderContext;
 use super::{ActionPayload, PaneHeaderAction};
-use crate::appearance::Appearance;
 use crate::ui_components::buttons::{icon_button, icon_button_with_color};
-use crate::ui_components::icons::Icon;
 
 /// Horizontal padding applied inside each edge column of the three-column header.
 pub const HEADER_EDGE_PADDING: f32 = 4.;

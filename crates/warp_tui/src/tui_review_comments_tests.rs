@@ -5,9 +5,10 @@ use ai::agent::action::{
     CommentSide, InsertReviewComment, InsertedCommentLine, InsertedCommentLocation,
 };
 use ai::agent::action_result::InsertReviewCommentsResult;
+use ai_types::{AIAgentActionId, TaskId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, Appearance, TaskId,
+    AIActionStatus, AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
+    Appearance,
 };
 use warpui_core::App;
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect};

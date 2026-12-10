@@ -1,5 +1,8 @@
 use chrono::Local;
+use persistence::model::ConversationUsageMetadata;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warp_graphql::queries::get_conversation_usage::ConversationUsage;
 use warpui::elements::{
@@ -13,10 +16,7 @@ use crate::ai::blocklist::usage::conversation_usage_view::{
     ConversationUsageInfo, ConversationUsageView, DisplayMode,
 };
 use crate::ai::blocklist::view_util::{effective_usage_unit, format_usage};
-use crate::persistence::model::ConversationUsageMetadata;
 use crate::settings_view::billing_and_usage_page::BillingAndUsagePageAction;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 pub struct UsageHistoryEntry {
     // If no entry is provided, we will assume that this is a placeholder entry
@@ -104,7 +104,7 @@ impl UsageHistoryEntry {
             .format("%-m/%-d/%y %-I:%M %p")
             .to_string();
         let time_text = Text::new_inline(formatted_time, appearance.ui_font_family(), 12.)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))
@@ -122,7 +122,7 @@ impl UsageHistoryEntry {
             appearance.ui_font_family(),
             14.,
         )
-        .with_color(blended_colors::text_sub(
+        .with_color(internal_colors::text_sub(
             appearance.theme(),
             appearance.theme().surface_1(),
         ))

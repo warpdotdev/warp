@@ -17,12 +17,24 @@ fn workspace_with_customer_type(customer_type: CustomerType) -> Workspace {
         has_billing_history: false,
         settings: Default::default(),
         feature_model_choice: Default::default(),
-        invite_link_domain_restrictions: vec![],
         pending_email_invites: vec![],
         is_eligible_for_discovery: false,
         members: vec![],
         total_requests_used_since_last_refresh: 0,
     }
+}
+
+#[test]
+fn scale_routes_to_v2_without_personal_plan_upgrade_offers() {
+    let workspace = workspace_with_customer_type(CustomerType::Scale);
+    assert!(BillingAndUsageDispatchView::workspace_uses_v2(Some(
+        &workspace
+    )));
+    assert!(workspace.billing_metadata.is_on_scale_plan());
+    assert!(!workspace.billing_metadata.can_upgrade_to_build_plan());
+    assert!(!workspace.billing_metadata.can_upgrade_to_build_max_plan());
+    let build = workspace_with_customer_type(CustomerType::Build);
+    assert!(!build.billing_metadata.is_on_scale_plan());
 }
 
 #[test]

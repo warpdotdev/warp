@@ -5,24 +5,27 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::AmbientAgentTaskId;
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::ids::{ServerId, SyncId};
 use futures::TryFutureExt;
 use inquire::{InquireError, Select};
 use warp_cli::agent::Harness;
 use warp_cli::environment::{EnvironmentCreateArgs, EnvironmentUpdateArgs};
 use warp_cli::scope::{ObjectScope, TeamSelection};
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, GetSingletonModelHandle, SingletonEntity as _, UpdateModel};
 
 use crate::ai::agent::conversation::ServerAIConversationMetadata;
 use crate::ai::agent_sdk::driver::{AgentDriverError, WARP_DRIVE_SYNC_TIMEOUT};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, environment_matches_scope};
-use crate::ai::llms::{LLMId, LLMPreferences, is_model_allowed_for_scope};
-use crate::auth::UserUid;
-use crate::auth::auth_state::AuthStateProvider;
-use crate::cloud_object::{CloudObject, CloudObjectLookup as _, Owner};
+use crate::ai::cloud_environments::environment_matches_scope;
+use crate::ai::llms::{LLMPreferences, is_model_allowed_for_scope};
+use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AIClient;
 use crate::server::team_scope::RequestTeamScope;
@@ -202,6 +205,21 @@ pub(super) fn validate_agent_mode_base_model_id_for_scope(
     Err(anyhow::anyhow!(
         "Model '{model_id}' is one of your own custom endpoints, which {scope} does not allow."
     ))
+}
+
+/// Validates a cloud execution's Oz model against the catalog of the team that owns the run.
+/// Personal runs keep validating against the user's default team.
+pub(super) fn validate_execution_model_id(
+    model_id: &str,
+    team_scope: &HeadlessTeamScope,
+    ctx: &AppContext,
+) -> anyhow::Result<LLMId> {
+    match team_scope {
+        HeadlessTeamScope::Team(_) => {
+            validate_agent_mode_base_model_id_for_scope(model_id, team_scope, ctx)
+        }
+        HeadlessTeamScope::Personal => validate_agent_mode_base_model_id(model_id, ctx),
+    }
 }
 
 fn current_user_uid(ctx: &AppContext) -> anyhow::Result<UserUid> {

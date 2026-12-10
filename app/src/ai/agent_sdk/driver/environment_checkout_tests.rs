@@ -19,7 +19,7 @@ use tempfile::TempDir;
 use tracing_subscriber::layer::SubscriberExt as _;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use super::super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
@@ -43,6 +43,7 @@ fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: false,
                 fail_if_target_exists: true,
+                legacy_preparation: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request(
@@ -152,6 +153,7 @@ fn cleanup_only_preserves_refs_and_reports_failures_without_cloning() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: true,
                 fail_if_target_exists: false,
+                legacy_preparation: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request(
@@ -281,6 +283,7 @@ fn helper_report_times_every_checkout_and_omits_unresolved_heads() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: false,
                 fail_if_target_exists: false,
+                legacy_preparation: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request("empty", None),
@@ -567,7 +570,7 @@ fn cold_and_warm_mirrors_refresh_default_and_remain_independent() {
             );
             fixture.prepare(fixture.request("cold", None), true);
             let cold = fixture.work().join("cold");
-            assert!(!is_partial_clone(&cold));
+            assert!(is_partial_clone(&cold));
             assert_eq!(
                 git(&cold, &["config", "--local", "remote.origin.url"]),
                 CANONICAL_URL
@@ -577,7 +580,18 @@ fn cold_and_warm_mirrors_refresh_default_and_remain_independent() {
                 git(&fixture.mirror(), &["rev-parse", "refs/tags/v1"]),
                 fixture.pinned()
             );
-            fixture.full_objects(&cold);
+            let old_blob = git(&cold, &["rev-parse", "HEAD~1:README"]);
+            let current_blob = git(&cold, &["rev-parse", "HEAD:README"]);
+            let missing = git(
+                &fixture.mirror(),
+                &["rev-list", "--objects", "--all", "--missing=print"],
+            );
+            assert!(missing.lines().any(|line| line == format!("?{old_blob}")));
+            assert!(
+                !missing
+                    .lines()
+                    .any(|line| line == format!("?{current_blob}"))
+            );
             let pinned = fixture.pinned();
             git(
                 &fixture.origin(),
@@ -591,7 +605,7 @@ fn cold_and_warm_mirrors_refresh_default_and_remain_independent() {
             git(&fixture.origin(), &["update-ref", "-d", "refs/tags/v1"]);
             fixture.prepare(fixture.request("warm", None), true);
             let warm = fixture.work().join("warm");
-            assert!(!is_partial_clone(&warm));
+            assert!(is_partial_clone(&warm));
             assert_eq!(git(&warm, &["rev-parse", "HEAD"]), pinned);
             assert_eq!(
                 git(&fixture.mirror(), &["symbolic-ref", "HEAD"]),
@@ -599,17 +613,235 @@ fn cold_and_warm_mirrors_refresh_default_and_remain_independent() {
             );
             assert!(git(&fixture.mirror(), &["for-each-ref", "refs/tags"]).is_empty());
             fs::remove_dir_all(fixture.mirror()).unwrap();
+            assert!(!warm.join(".git/objects/info/alternates").exists());
+            assert_eq!(
+                fs::read_to_string(warm.join("README")).unwrap(),
+                "current blob\n"
+            );
+            assert_eq!(git(&warm, &["cat-file", "-p", &old_blob]), "old blob");
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn warm_checkouts_reuse_hydrated_blobs_before_and_after_a_tip_change() {
+    fixture_test(
+        "warm_checkouts_reuse_hydrated_blobs_before_and_after_a_tip_change",
+        |fixture| {
+            fixture.prepare(fixture.request("cold", None), true);
+            let config = fixture.root.join("gitconfig");
+            let config = config.to_str().unwrap();
+            let forbid_packs = || {
+                git(
+                    &fixture.root,
+                    &[
+                        "config",
+                        "--file",
+                        config,
+                        "uploadpack.packObjectsHook",
+                        "false",
+                    ],
+                )
+            };
+            forbid_packs();
+            fixture.prepare(fixture.request("same", None), true);
             git(
-                &warm,
+                &fixture.root,
                 &[
-                    "remote",
-                    "set-url",
-                    "origin",
-                    "https://127.0.0.1:1/unreachable.git",
+                    "config",
+                    "--file",
+                    config,
+                    "--unset",
+                    "uploadpack.packObjectsHook",
                 ],
             );
+            let tip = fixture.pinned();
+            let pack_directory = fixture.mirror().join("objects/pack");
+            let baseline = block_on(Compat::new(super::pack_indexes(&pack_directory))).unwrap();
+            git(&fixture.origin(), &["update-ref", "refs/heads/main", &tip]);
+            fixture.prepare(fixture.request("advanced", None), true);
+            assert_eq!(
+                fs::read_to_string(fixture.work().join("advanced/PINNED")).unwrap(),
+                "hidden object\n"
+            );
+            let after = block_on(Compat::new(super::pack_indexes(&pack_directory))).unwrap();
+            let mut written_blobs = Vec::new();
+            for index in after.difference(&baseline) {
+                let pack = git(
+                    &pack_directory,
+                    &["verify-pack", "-v", index.to_str().unwrap()],
+                );
+                written_blobs.extend(pack.lines().filter_map(|line| {
+                    let (id, info) = line.split_once(' ')?;
+                    info.starts_with("blob ").then(|| id.to_owned())
+                }));
+            }
+            assert_eq!(
+                written_blobs,
+                vec![git(&fixture.origin(), &["rev-parse", "main:PINNED"])]
+            );
+
+            // Even a direct fallback would need a pack transfer against this fixture.
+            forbid_packs();
+            fixture.prepare(fixture.request("hydrated", None), true);
+            assert_eq!(
+                git(&fixture.work().join("hydrated"), &["rev-parse", "HEAD"]),
+                tip
+            );
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn mirror_pack_compaction_keeps_hydrated_tips_without_backfilling_history() {
+    fixture_test(
+        "mirror_pack_compaction_keeps_hydrated_tips_without_backfilling_history",
+        |fixture| {
+            fixture.prepare(fixture.request("initial", None), true);
+            let old = git(&fixture.origin(), &["rev-parse", "main~1:README"]);
+            let mirror = fixture.mirror();
+            for change in 0..(super::MIRROR_PACK_LIMIT / 2) {
+                fs::write(fixture.seed().join("README"), format!("new tip {change}\n")).unwrap();
+                git(&fixture.seed(), &["commit", "-am", "advance"]);
+                git(&fixture.seed(), &["push", "origin", "HEAD:main"]);
+                fixture.prepare(fixture.request(&format!("change-{change}"), None), true);
+            }
+            let packs = fs::read_dir(mirror.join("objects/pack"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                packs
+                    .iter()
+                    .filter(|path| path.extension().is_some_and(|ext| ext == "idx"))
+                    .count(),
+                1
+            );
+            assert!(
+                packs
+                    .iter()
+                    .any(|path| path.extension().is_some_and(|ext| ext == "promisor"))
+            );
+            let missing = git(
+                &mirror,
+                &["rev-list", "--objects", "--all", "--missing=print"],
+            );
+            assert!(missing.lines().any(|line| line == format!("?{old}")));
+            let tip_blob = git(&mirror, &["rev-parse", "HEAD:README"]);
+            assert!(!missing.lines().any(|line| line == format!("?{tip_blob}")));
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn server_ignoring_filters_seeds_a_non_promisor_mirror() {
+    fixture_test(
+        "server_ignoring_filters_seeds_a_non_promisor_mirror",
+        |fixture| {
+            git(
+                &fixture.origin(),
+                &["config", "uploadpack.allowFilter", "false"],
+            );
+            fixture.prepare(fixture.request("cold", None), true);
+            assert!(
+                !fs::read_to_string(fixture.mirror().join("config"))
+                    .unwrap()
+                    .contains("promisor")
+            );
+            fixture.prepare(fixture.request("warm", None), true);
+            let warm = fixture.work().join("warm");
+            assert!(!is_partial_clone(&warm));
             fixture.full_objects(&warm);
-            fixture.full_objects(&cold);
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn seed_failure_preserves_the_direct_checkout() {
+    fixture_test("seed_failure_preserves_the_direct_checkout", |fixture| {
+        let root = fixture.root.join("unavailable-cache-root");
+        let batch = fixture.batch(vec![fixture.request("direct", None)]);
+        assert_succeeded(&checkout_batch(&batch, Some(&root)).unwrap());
+        assert_eq!(
+            fs::read_to_string(fixture.work().join("direct/README")).unwrap(),
+            "current blob\n"
+        );
+        assert!(!root.exists());
+    });
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn writeback_failure_preserves_the_warm_checkout() {
+    fixture_test("writeback_failure_preserves_the_warm_checkout", |fixture| {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        fixture.prepare(fixture.request("initial", None), true);
+        let packs = fixture.mirror().join("objects/pack");
+        let moved = packs.with_extension("saved");
+        let hooks = fixture.root.join("hooks");
+        fs::create_dir(&hooks).unwrap();
+        let hook = hooks.join("post-checkout");
+        fs::write(&hook, format!(
+            "#!/bin/sh\nif [ -d '{packs}' ]; then mv '{packs}' '{moved}' && touch '{packs}'; fi\n",
+            packs = packs.display(),
+            moved = moved.display(),
+        )).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+        git(
+            &fixture.root,
+            &[
+                "config",
+                "--file",
+                fixture.root.join("gitconfig").to_str().unwrap(),
+                "core.hooksPath",
+                hooks.to_str().unwrap(),
+            ],
+        );
+
+        let tip = fixture.pinned();
+        git(&fixture.origin(), &["update-ref", "refs/heads/main", &tip]);
+        fixture.prepare(fixture.request("advanced", None), true);
+        assert!(packs.is_file());
+        fs::remove_file(&packs).unwrap();
+        fs::rename(moved, packs).unwrap();
+
+        let target = fixture.work().join("advanced");
+        assert_eq!(git(&target, &["rev-parse", "HEAD"]), tip);
+        assert_eq!(
+            fs::read_to_string(target.join("PINNED")).unwrap(),
+            "hidden object\n"
+        );
+        let new_blob = git(&target, &["rev-parse", "HEAD:PINNED"]);
+        assert!(
+            git(
+                &fixture.mirror(),
+                &["rev-list", "--objects", "--all", "--missing=print"]
+            )
+            .lines()
+            .any(|line| line == format!("?{new_blob}"))
+        );
+    });
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn removing_origin_from_a_warm_checkout_keeps_the_worktree_usable() {
+    fixture_test(
+        "removing_origin_from_a_warm_checkout_keeps_the_worktree_usable",
+        |fixture| {
+            fixture.prepare(fixture.request("initial", None), true);
+            let mut request = fixture.request("no-origin", None);
+            request.remove_origin = true;
+            fixture.prepare(request, true);
+            let target = fixture.work().join("no-origin");
+            assert_eq!(git(&target, &["remote"]), "");
+            assert_eq!(git(&target, &["status", "--porcelain"]), "");
+            assert_eq!(git(&target, &["log", "-1", "--format=%H"]), fixture.base());
         },
     );
 }
@@ -636,14 +868,13 @@ fn mirror_tracks_branches_and_tags_and_cached_checkout_survives_commit_graphs() 
             );
             fixture.prepare(fixture.request("warm", None), true);
             let warm = fixture.work().join("warm");
-            assert!(!is_partial_clone(&warm));
+            assert!(is_partial_clone(&warm));
             assert_eq!(git(&warm, &["rev-parse", "HEAD"]), fixture.base());
             assert_eq!(git(&warm, &["branch", "--show-current"]), "main");
             assert_eq!(
                 git(&warm, &["symbolic-ref", "refs/remotes/origin/HEAD"]),
                 "refs/remotes/origin/main"
             );
-            fixture.full_objects(&warm);
         },
     );
 }
@@ -664,8 +895,6 @@ fn cached_checkout_keeps_branches_that_differ_only_by_case() {
             for name in ["cold", "warm"] {
                 fixture.prepare(fixture.request(name, None), true);
                 let target = fixture.work().join(name);
-                // A direct clone is partial, so this fails if the cache was silently bypassed.
-                assert!(!is_partial_clone(&target));
                 let refs = git(
                     &target,
                     &[
@@ -701,8 +930,6 @@ fn refresh_handles_moved_branches_that_differ_only_by_case() {
             write_refs(&pinned, &base);
             fixture.prepare(fixture.request("warm", None), true);
             let target = fixture.work().join("warm");
-            // A direct clone is partial, so this fails if the cache was silently bypassed.
-            assert!(!is_partial_clone(&target));
             let refs = git(
                 &target,
                 &[
@@ -719,28 +946,9 @@ fn refresh_handles_moved_branches_that_differ_only_by_case() {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn leftover_staging_directory_does_not_block_a_new_mirror() {
+fn mirror_configuration_is_normalized_before_reuse() {
     fixture_test(
-        "leftover_staging_directory_does_not_block_a_new_mirror",
-        |fixture| {
-            let mut staging = fixture.mirror().into_os_string();
-            staging.push(".staging");
-            let staging = PathBuf::from(staging);
-            fs::create_dir_all(&staging).unwrap();
-            fs::write(staging.join("partial"), "interrupted clone").unwrap();
-            fixture.prepare(fixture.request("fresh", None), true);
-            // A direct clone is partial, so this fails if the cache was bypassed.
-            assert!(!is_partial_clone(&fixture.work().join("fresh")));
-            assert!(!staging.exists());
-        },
-    );
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn partial_mirrors_are_rebuilt_and_full_mirror_config_is_normalized() {
-    fixture_test(
-        "partial_mirrors_are_rebuilt_and_full_mirror_config_is_normalized",
+        "mirror_configuration_is_normalized_before_reuse",
         |fixture| {
             let root = optional_mirror_root().unwrap();
             fs::create_dir(fixture.mirror()).unwrap();
@@ -749,17 +957,6 @@ fn partial_mirrors_are_rebuilt_and_full_mirror_config_is_normalized() {
                 git(&fixture.mirror(), &["rev-parse", "--is-bare-repository"]),
                 "true"
             );
-            git(
-                &fixture.mirror(),
-                &["config", "remote.origin.promisor", "true"],
-            );
-            fixture.prepare(fixture.request("filtered", None), true);
-            assert!(
-                !fs::read_to_string(fixture.mirror().join("config"))
-                    .unwrap()
-                    .contains("promisor")
-            );
-            assert!(!is_partial_clone(&fixture.work().join("filtered")));
             git(
                 &fixture.mirror(),
                 &[
@@ -801,44 +998,7 @@ fn partial_mirrors_are_rebuilt_and_full_mirror_config_is_normalized() {
                     .contains("fake-secret")
             );
             let cache = fs::canonicalize(fixture.root.join("cache")).unwrap();
-            assert_eq!(root.parent(), Some(cache.as_path()));
-        },
-    );
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn partial_mirrors_with_missing_blobs_are_rebuilt() {
-    fixture_test(
-        "partial_mirrors_with_missing_blobs_are_rebuilt",
-        |fixture| {
-            let root = optional_mirror_root().unwrap();
-            git(
-                &root,
-                &[
-                    "clone",
-                    "--bare",
-                    "--filter=blob:none",
-                    CANONICAL_URL,
-                    fixture.mirror().to_str().unwrap(),
-                ],
-            );
-            assert!(
-                git(
-                    &fixture.mirror(),
-                    &["rev-list", "--objects", "--all", "--missing=print"]
-                )
-                .lines()
-                .any(|line| line.starts_with('?'))
-            );
-            fs::write(fixture.mirror().join("KEEP"), "partial mirror").unwrap();
-
-            fixture.prepare(fixture.request("rebuilt", None), true);
-
-            assert!(!fixture.mirror().join("KEEP").exists());
-            let target = fixture.work().join("rebuilt");
-            assert!(!is_partial_clone(&target));
-            fixture.full_objects(&target);
+            assert_eq!(root, cache.join("git-mirrors/v2"));
         },
     );
 }
@@ -860,9 +1020,8 @@ fn failed_refresh_rebuilds_the_mirror_instead_of_serving_stale_history() {
             fixture.prepare(fixture.request("rebuilt", None), true);
             let target = fixture.work().join("rebuilt");
             assert_eq!(git(&target, &["rev-parse", "HEAD"]), pinned);
-            // A direct clone is partial, so this fails if the cache was bypassed.
-            assert!(!is_partial_clone(&target));
             assert!(!fixture.mirror().join("FETCH_HEAD").is_dir());
+            assert_eq!(git(&fixture.mirror(), &["rev-parse", "HEAD"]), pinned);
         },
     );
 }
@@ -891,45 +1050,18 @@ fn failed_rebuild_keeps_the_existing_mirror() {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn mirror_sync_returns_cache_state_when_refresh_and_rebuild_fail() {
-    fixture_test(
-        "mirror_sync_returns_cache_state_when_refresh_and_rebuild_fail",
-        |fixture| {
-            fixture.prepare(fixture.request("initial", None), true);
-            fs::rename(fixture.origin(), fixture.root.join("origin-offline.git")).unwrap();
-            let mirror = fixture.mirror();
-
-            let outcome = block_on(Compat::new(super::sync_mirror(
-                &mirror,
-                mirror.parent().unwrap(),
-                CANONICAL_URL,
-                "fixture",
-                &mut Git::default(),
-            )));
-
-            assert!(outcome.result.is_err());
-            assert!(outcome.cache_hit);
-            assert!(!outcome.rebuilt);
-        },
-    );
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
 fn failed_cached_attempt_cleans_only_its_new_checkout() {
     fixture_test(
         "failed_cached_attempt_cleans_only_its_new_checkout",
         |fixture| {
-            git(
-                &fixture.origin(),
-                &["update-ref", "refs/tags/v1", &fixture.pinned()],
-            );
-            // Only the network path resolves a branch head that names a tag, so the cached attempt
-            // fails after it has created and populated its checkout.
+            fixture.prepare(fixture.request("initial", None), true);
+            // Only the network path resolves a branch head that names a ref that is neither a
+            // branch nor a tag, so the cached attempt fails after it has created and populated its
+            // checkout.
             fixture.prepare(
                 fixture.request(
                     "recovered",
-                    Some(RepositoryHeadRef::Branch("v1".to_owned())),
+                    Some(RepositoryHeadRef::Branch("refs/pinned/base".to_owned())),
                 ),
                 true,
             );
@@ -937,6 +1069,7 @@ fn failed_cached_attempt_cleans_only_its_new_checkout() {
             assert_eq!(git(&recovered, &["rev-parse", "HEAD"]), fixture.pinned());
             assert!(is_partial_clone(&recovered));
 
+            assert!(fixture.mirror().is_dir());
             let request = fixture.request("raced", None);
             let target = fixture.work().join("raced");
             fs::create_dir(&target).unwrap();
@@ -965,6 +1098,9 @@ fn pins_fetch_hidden_objects_and_prefer_fresh_remote_refs() {
         |fixture| {
             let pinned = fixture.pinned();
             let cached = cfg!(any(target_os = "linux", target_os = "macos"));
+            if cached {
+                fixture.prepare(fixture.request("seed-cache", None), true);
+            }
             fixture.prepare(
                 fixture.request("hidden", Some(RepositoryHeadRef::CommitSha(pinned.clone()))),
                 cached,
@@ -972,9 +1108,10 @@ fn pins_fetch_hidden_objects_and_prefer_fresh_remote_refs() {
             let target = fixture.work().join("hidden");
             assert_eq!(git(&target, &["rev-parse", "HEAD"]), pinned);
             assert_eq!(git(&target, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
-            if cached {
-                fixture.full_objects(&target);
-            }
+            assert_eq!(
+                fs::read_to_string(target.join("PINNED")).unwrap(),
+                "hidden object\n"
+            );
             git(&target, &["branch", "feature", &fixture.base()]);
             git(
                 &fixture.origin(),
@@ -1063,8 +1200,72 @@ fn parallel_substituted_branches_preserve_alias_and_attribute_failure() {
                     ),
                     "refs/remotes/origin/HEAD\nrefs/remotes/origin/trunk"
                 );
-                if cached {
-                    fixture.full_objects(&target);
+                assert!(!fixture.mirror().exists());
+            }
+        },
+    );
+}
+
+#[test]
+fn branch_heads_check_out_branches_then_tags_on_both_paths() {
+    fixture_test(
+        "branch_heads_check_out_branches_then_tags_on_both_paths",
+        |fixture| {
+            let (base, pinned) = (fixture.base(), fixture.pinned());
+            let origin = fixture.origin();
+            git(&origin, &["update-ref", "refs/heads/feature", &pinned]);
+            git(&origin, &["update-ref", "refs/tags/v1", &pinned]);
+            git(
+                &fixture.seed(),
+                &["tag", "-a", "annotated", "-m", "release", &pinned],
+            );
+            git(&fixture.seed(), &["push", "origin", "annotated"]);
+            git(&origin, &["update-ref", "refs/heads/same", &base]);
+            git(&origin, &["update-ref", "refs/tags/same", &pinned]);
+            let expected = [
+                ("main", &base),
+                ("feature", &pinned),
+                ("v1", &pinned),
+                ("annotated", &pinned),
+                ("same", &base),
+            ];
+            let modes = if cfg!(any(target_os = "linux", target_os = "macos")) {
+                vec![false, true]
+            } else {
+                vec![false]
+            };
+            for cached in modes {
+                let prefix = if cached { "cached" } else { "direct" };
+                let branch = |name: &str| {
+                    fixture.request(
+                        &format!("{prefix}-{name}"),
+                        Some(RepositoryHeadRef::Branch(name.to_owned())),
+                    )
+                };
+                let mut requests = expected.map(|(name, _)| branch(name)).to_vec();
+                requests.push(branch("missing"));
+                let root = cached.then(optional_mirror_root).flatten();
+                let results = checkout_batch(&fixture.batch(requests), root.as_deref()).unwrap();
+                assert_eq!(results[5].failure, Some(CheckoutFailureKind::Checkout));
+                for (outcome, (name, commit)) in results.iter().zip(expected) {
+                    assert_eq!(outcome.failure, None, "{prefix} {name}");
+                    let target = fixture.work().join(format!("{prefix}-{name}"));
+                    assert_eq!(
+                        &git(&target, &["rev-parse", "HEAD"]),
+                        commit,
+                        "{prefix} {name}"
+                    );
+                }
+                // An existing branch resolves on the first attempt, as it did before tag support.
+                for outcome in &results[..2] {
+                    for operation in ["requested head checkout", "requested branch fetch"] {
+                        let failure = format!("Git {operation} failed");
+                        assert!(
+                            !outcome.diagnostics.contains(&failure),
+                            "{}",
+                            outcome.diagnostics
+                        );
+                    }
                 }
             }
         },
@@ -1101,6 +1302,32 @@ fn uncached_sha_fetch_avoids_later_default_history_and_preserves_failures() {
             .unwrap();
             assert_eq!(results[0].failure, Some(CheckoutFailureKind::Checkout));
             assert_eq!(git(&target, &["rev-parse", "HEAD"]), base);
+
+            // On either path, a commit the remote lacks fails the checkout and a remote that can't
+            // be reached fails the clone.
+            let absent = "0123456789abcdef".repeat(3)[..40].to_owned();
+            let modes = if cfg!(any(target_os = "linux", target_os = "macos")) {
+                vec![false, true]
+            } else {
+                vec![false]
+            };
+            let pinned_failure = |name: &str, cached: bool| {
+                let request = fixture.request(
+                    &format!("{name}-{cached}"),
+                    Some(RepositoryHeadRef::CommitSha(absent.clone())),
+                );
+                let root = cached.then(optional_mirror_root).flatten();
+                checkout_batch(&fixture.batch(vec![request]), root.as_deref()).unwrap()[0].failure
+            };
+            for &cached in &modes {
+                let failure = pinned_failure("absent", cached);
+                assert_eq!(failure, Some(CheckoutFailureKind::Checkout), "{cached}");
+            }
+            fs::rename(fixture.origin(), fixture.root.join("origin-offline.git")).unwrap();
+            for &cached in &modes {
+                let failure = pinned_failure("offline", cached);
+                assert_eq!(failure, Some(CheckoutFailureKind::Clone), "{cached}");
+            }
         },
     );
 }
@@ -1135,6 +1362,7 @@ fn helper_writes_typed_failures_and_rejects_invalid_requests_before_work() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: false,
                 fail_if_target_exists: false,
+                legacy_preparation: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request("good", None),
@@ -1149,10 +1377,12 @@ fn helper_writes_typed_failures_and_rejects_invalid_requests_before_work() {
             let report: CheckoutReport =
                 serde_json::from_slice(&fs::read(&args.report_file).unwrap()).unwrap();
             assert_eq!(report.outcomes.len(), 3);
-            // A failed batch reports no heads, since nothing downstream should trust them.
+            assert_eq!(
+                report.outcomes[0].resolved_head.as_deref(),
+                Some(fixture.base().as_str())
+            );
             assert!(
-                report
-                    .outcomes
+                report.outcomes[1..]
                     .iter()
                     .all(|outcome| outcome.resolved_head.is_none())
             );
@@ -1314,7 +1544,6 @@ fn inherited_credentials_authenticate_without_leaking() {
                         .unwrap()
                         .contains(sentinel)
                 );
-                fixture.full_objects(&target);
             }
             fixture.prepare(fixture.request("blobless", None), false);
             let blobless = fixture.work().join("blobless");
@@ -1393,6 +1622,7 @@ fn checkout_traces_report_operation_outcomes_without_request_details() {
                     report_file: directory.path().join("report.json"),
                     remove_origins_only: false,
                     fail_if_target_exists: false,
+                    legacy_preparation: false,
                 };
                 let batch = fixture.batch(vec![
                     fixture.request("direct", None),
@@ -1470,15 +1700,18 @@ fn checkout_traces_report_operation_outcomes_without_request_details() {
             }));
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             {
-                for name in ["install_mirror", "clone_from_mirror"] {
+                for name in [
+                    "seed_mirror",
+                    "clone_from_mirror",
+                    "writeback_mirror_packs",
+                    "materialize_cached_head",
+                ] {
                     assert!(spans.iter().any(|span| span.name == name), "missing {name}");
                 }
-                assert!(spans.iter().any(|span| span.name == "refresh_mirror"
-                    && span.attributes.contains(&KeyValue::new("cache_hit", false))
-                    && span.attributes.contains(&KeyValue::new("rebuilt", true))));
-                assert!(spans.iter().any(|span| span.name == "refresh_mirror"
-                    && span.attributes.contains(&KeyValue::new("cache_hit", true))
-                    && span.attributes.contains(&KeyValue::new("rebuilt", false))));
+                for path in ["cold_direct", "warm_mirror"] {
+                    assert!(spans.iter().any(|span| span.name == "checkout"
+                        && span.attributes.contains(&KeyValue::new("cache_path", path))));
+                }
             }
             for span in spans.iter() {
                 assert!(
@@ -1504,6 +1737,7 @@ fn helper_without_handoff_keeps_checkout_working() {
             report_file: directory.path().join("report.json"),
             remove_origins_only: false,
             fail_if_target_exists: false,
+            legacy_preparation: false,
         };
         fs::write(
             &args.requests_file,
@@ -1530,6 +1764,7 @@ fn helper_with_expired_handoff_keeps_checkout_working() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: false,
                 fail_if_target_exists: false,
+                legacy_preparation: false,
             };
             fs::write(
                 &args.requests_file,
@@ -1579,6 +1814,7 @@ fn execution_policy_helper_subprocess() {
         report_file: report_file.clone(),
         remove_origins_only: cleanup,
         fail_if_target_exists: strict,
+        legacy_preparation: std::env::var_os("WARP_TEST_POLICY_LEGACY").is_some(),
     };
     let result = run(&args);
     match std::env::var("WARP_TEST_POLICY_EXPECT").unwrap().as_str() {
@@ -1638,6 +1874,7 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                         request: mismatch,
                     },
                 ],
+                deferred_hooks: Vec::new(),
             };
             let mut eager = fixture.request("eager", None);
             eager.remove_origin = true;
@@ -1707,6 +1944,29 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
             invalid.insert(FILE_ENV.into(), malformed.into_os_string());
             invoke(&batch, &invalid, true, false, "blocked", "malformed");
             invoke(&batch, &env, false, false, "blocked", "strict-flag-dropped");
+            let skill_source = CheckoutBatch {
+                working_dir: root.clone(),
+                repositories: vec![fixture.request("skill-source", None)],
+            };
+            invoke(
+                &skill_source,
+                &env,
+                false,
+                false,
+                "blocked",
+                "no-legacy-flag",
+            );
+            let mut legacy = env.clone();
+            legacy.insert("WARP_TEST_POLICY_LEGACY".into(), "1".into());
+            invoke(
+                &skill_source,
+                &legacy,
+                false,
+                false,
+                "success",
+                "legacy-flag",
+            );
+            assert!(root.join("skill-source").exists());
             batch.repositories[0] = fixture.request("substitute-identity", None);
             invoke(
                 &batch,
@@ -1786,6 +2046,7 @@ fn lazy_pins_verify_sha_origin_policy_and_never_fall_back() {
                 report_file: directory.path().join("report.json"),
                 remove_origins_only: false,
                 fail_if_target_exists: true,
+                legacy_preparation: false,
             };
             fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
             assert!(run(&args).is_err());
@@ -1830,6 +2091,110 @@ fn lazy_pins_verify_sha_origin_policy_and_never_fall_back() {
 struct Fixture {
     root: PathBuf,
 }
+#[test]
+fn failed_direct_clone_leaves_a_retryable_target() {
+    fixture_test("failed_direct_clone_leaves_a_retryable_target", |fixture| {
+        fixture.prepare(fixture.request("ready", None), false);
+        let preserved = fixture.work().join("ready");
+        fs::write(preserved.join("README"), "uncommitted work\n").unwrap();
+        let original_config = fs::read(preserved.join(".git/config")).unwrap();
+        let unavailable = fixture.root.join("unavailable.git");
+        fs::rename(fixture.origin(), &unavailable).unwrap();
+        let batch = fixture.batch(vec![
+            fixture.request("ready", None),
+            fixture.request("retry", None),
+        ]);
+        let args = EnvironmentCheckoutArgs {
+            requests_file: fixture.root.join("requests.json"),
+            report_file: fixture.root.join("report.json"),
+            remove_origins_only: false,
+            fail_if_target_exists: false,
+            legacy_preparation: false,
+        };
+        fs::write(fixture.root.join("cache/git-mirrors"), "").unwrap();
+        fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
+        assert!(run(&args).is_err());
+        let report: CheckoutReport =
+            serde_json::from_slice(&fs::read(&args.report_file).unwrap()).unwrap();
+        assert_eq!(
+            report.outcomes[0].resolved_head.as_deref(),
+            Some(git(&unavailable, &["rev-parse", "main"]).as_str())
+        );
+        assert_eq!(report.outcomes[1].failure, Some(CheckoutFailureKind::Clone));
+        assert!(!fixture.work().join("retry").exists());
+
+        fs::rename(&unavailable, fixture.origin()).unwrap();
+        let retry = fixture.batch(vec![batch.repositories[1].clone()]);
+        fs::write(&args.requests_file, serde_json::to_vec(&retry).unwrap()).unwrap();
+        run(&args).unwrap();
+        assert_eq!(
+            git(&fixture.work().join("retry"), &["rev-parse", "HEAD"]),
+            fixture.base()
+        );
+        assert_eq!(
+            fs::read_to_string(preserved.join("README")).unwrap(),
+            "uncommitted work\n"
+        );
+        assert_eq!(
+            fs::read(preserved.join(".git/config")).unwrap(),
+            original_config
+        );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_blob_transfer_cleans_partial_clone_before_retry() {
+    fixture_test(
+        "failed_blob_transfer_cleans_partial_clone_before_retry",
+        |fixture| {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let transfers = fixture.root.join("transfers");
+            let hook = fixture.root.join("fail-blob-transfer");
+            fs::write(
+                &hook,
+                format!(
+                    "#!/bin/sh\n\
+                     echo transfer >> '{transfers}'\n\
+                     if [ \"$(wc -l < '{transfers}')\" -eq 2 ]; then exit 1; fi\n\
+                     exec \"$@\"\n",
+                    transfers = transfers.display(),
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+            git(
+                &fixture.root,
+                &[
+                    "config",
+                    "--file",
+                    fixture.root.join("gitconfig").to_str().unwrap(),
+                    "uploadpack.packObjectsHook",
+                    hook.to_str().unwrap(),
+                ],
+            );
+            let batch = fixture.batch(vec![fixture.request("retry", None)]);
+            let target = fixture.work().join("retry");
+            let outcomes = checkout_batch(&batch, None).unwrap();
+            assert_eq!(fs::read_to_string(&transfers).unwrap().lines().count(), 2);
+            assert!(
+                outcomes[0]
+                    .diagnostics
+                    .contains("Clone succeeded, but checkout failed")
+            );
+            assert_eq!(outcomes[0].failure, Some(CheckoutFailureKind::Clone));
+            assert!(!target.exists());
+
+            assert_succeeded(&checkout_batch(&batch, None).unwrap());
+            assert_eq!(git(&target, &["rev-parse", "HEAD"]), fixture.base());
+            assert_eq!(
+                fs::read_to_string(target.join("README")).unwrap(),
+                "current blob\n"
+            );
+        },
+    );
+}
 
 impl Fixture {
     fn origin(&self) -> PathBuf {
@@ -1870,7 +2235,7 @@ impl Fixture {
     }
     fn mirror(&self) -> PathBuf {
         self.root
-            .join("cache/git-mirrors")
+            .join("cache/git-mirrors/v2")
             .join(mirror_key(&self.request("source", None)).as_str())
     }
     fn prepare(&self, request: CheckoutRequest, cached: bool) {
@@ -1878,6 +2243,7 @@ impl Fixture {
         let results = checkout_batch(&self.batch(vec![request]), root.as_deref()).unwrap();
         assert_succeeded(&results);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn full_objects(&self, target: &Path) {
         assert!(!target.join(".git/objects/info/alternates").exists());
         for line in git(target, &["rev-list", "--objects", "--all"]).lines() {
@@ -2020,8 +2386,6 @@ fn run_isolated(fixture: &Fixture, name: &str) {
     );
 }
 
-/// Whether the checkout at `target` is a partial (blobless) clone. The network path makes one and
-/// the mirror path does not, which tells the two apart.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn is_partial_clone(target: &Path) -> bool {
     fs::read_to_string(target.join(".git/config"))

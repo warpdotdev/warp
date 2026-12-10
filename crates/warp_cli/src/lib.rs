@@ -6,7 +6,7 @@ use std::{env, fmt};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use url::Url;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use crate::agent::OutputFormat;
 
@@ -22,6 +22,7 @@ pub use sort_order::SortOrderArg;
 pub mod agent;
 pub mod api_key;
 pub mod completions;
+pub mod computer_use_mcp;
 pub mod config_file;
 mod date_time;
 pub mod environment;
@@ -535,6 +536,11 @@ pub enum WorkerCommand {
         launch_file: std::path::PathBuf,
     },
 
+    /// Serve computer-use tools to an external agent harness over MCP on stdin/stdout.
+    #[cfg(not(target_family = "wasm"))]
+    #[clap(hide = true)]
+    ComputerUseMcp(computer_use_mcp::ComputerUseMcpArgs),
+
     /// Run a headless ripgrep search worker.
     #[cfg(not(target_family = "wasm"))]
     #[clap(hide = true)]
@@ -668,6 +674,16 @@ pub enum Command {
     #[clap(flatten)]
     CommandLine(Box<CliCommand>),
 
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    PublishVerifiedCommit {
+        #[arg(short = 'F', long)]
+        message_file: std::path::PathBuf,
+        /// Remote base branch, required only when publishing a new branch.
+        #[arg(long)]
+        base: Option<String>,
+    },
+
     /// Generate shell completions for your shell to stdout.
     ///
     ///
@@ -713,6 +729,8 @@ impl Command {
         match self {
             Command::Worker(_) => false,
             Command::CommandLine(_) | Command::DumpDebugInfo => true,
+            #[cfg(target_os = "linux")]
+            Command::PublishVerifiedCommit { .. } => true,
             Command::Completions { .. } => true,
             #[cfg(not(target_family = "wasm"))]
             Command::DumpSettingsSchema { output_path } => output_path.is_none(),

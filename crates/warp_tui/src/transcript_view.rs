@@ -5,14 +5,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use parking_lot::FairMutex;
 #[cfg(test)]
 use warp::tui_export::AIBlockModel;
 use warp::tui_export::{
-    AIAgentActionId, AIAgentExchangeId, AIBlockModelImpl, AIConversationId, BlockHeightItem,
-    BlockIndex, BlockPadding, BlockSpacing, BlocklistAIActionModel, BlocklistAIHistoryEvent,
-    BlocklistAIHistoryModel, ConversationBlockRestorationPlan, ModelEventDispatcher,
-    RichContentItem, RichContentType, TerminalModel, should_show_task_in_blocklist,
+    AIAgentExchangeId, AIBlockModelImpl, BlockHeightItem, BlockIndex, BlockPadding, BlockSpacing,
+    BlocklistAIActionModel, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
+    ConversationBlockRestorationPlan, ModelEventDispatcher, RichContentItem, RichContentType,
+    TerminalModel, should_show_task_in_blocklist,
 };
 use warp_core::semantic_selection::SemanticSelection;
 use warpui_core::elements::tui::{
