@@ -415,6 +415,174 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
 }
 
 #[test]
+fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors() {
+    use super::{PendingAgentInput, PendingLifecycleEventDetail, PendingLifecycleEventType};
+
+    let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440011".parse().unwrap();
+    let api = execution_bootstrap_server_api();
+
+    let mixed_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(
+                json!({
+                    "items": [
+                        {
+                            "type": "message",
+                            "id": "msg-1",
+                            "sender_run_id": "child-1",
+                            "subject": "Status",
+                            "body": "Working",
+                            "sent_at": "2026-12-01T00:00:00Z",
+                            "delegated_github_coauthor_user_uid": "user-1"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-1",
+                            "sender_run_id": "child-1",
+                            "event_type": "run_failed",
+                            "occurred_at": "2026-12-01T00:00:01Z",
+                            "detail": {
+                                "reason": "exit_nonzero",
+                                "error_message": "tests failed"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-2",
+                            "sender_run_id": "child-2",
+                            "event_type": "run_blocked",
+                            "occurred_at": "2026-12-01T00:00:02Z",
+                            "detail": {
+                                "blocked_action": "approve_command"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-3",
+                            "sender_run_id": "child-3",
+                            "event_type": "run_waited_on",
+                            "occurred_at": "2026-12-01T00:00:03Z"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-4",
+                            "sender_run_id": "child-4",
+                            "event_type": "run_future_state",
+                            "occurred_at": "2026-12-01T00:00:04Z",
+                            "detail": {}
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-5",
+                            "sender_run_id": "child-5",
+                            "event_type": "run_idle",
+                            "occurred_at": "2026-12-01T00:00:05Z"
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create()
+    };
+
+    let items = block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).unwrap();
+    assert_eq!(
+        items,
+        vec![
+            PendingAgentInput::Message {
+                id: "msg-1".into(),
+                sender_run_id: "child-1".into(),
+                subject: "Status".into(),
+                body: "Working".into(),
+                sent_at: "2026-12-01T00:00:00Z".into(),
+                delegated_github_coauthor_user_uid: Some("user-1".into()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-1".into(),
+                sender_run_id: "child-1".into(),
+                event_type: PendingLifecycleEventType::Failed,
+                occurred_at: "2026-12-01T00:00:01Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: Some("exit_nonzero".into()),
+                    error_message: Some("tests failed".into()),
+                    blocked_action: None,
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-2".into(),
+                sender_run_id: "child-2".into(),
+                event_type: PendingLifecycleEventType::Blocked,
+                occurred_at: "2026-12-01T00:00:02Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: None,
+                    error_message: None,
+                    blocked_action: Some("approve_command".into()),
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-3".into(),
+                sender_run_id: "child-3".into(),
+                event_type: PendingLifecycleEventType::WaitedOn,
+                occurred_at: "2026-12-01T00:00:03Z".into(),
+                detail: None,
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-4".into(),
+                sender_run_id: "child-4".into(),
+                event_type: PendingLifecycleEventType::Other("run_future_state".into()),
+                occurred_at: "2026-12-01T00:00:04Z".into(),
+                detail: Some(PendingLifecycleEventDetail::default()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-5".into(),
+                sender_run_id: "child-5".into(),
+                event_type: PendingLifecycleEventType::Succeeded,
+                occurred_at: "2026-12-01T00:00:05Z".into(),
+                detail: None,
+            },
+        ]
+    );
+    mixed_request.assert();
+
+    let empty_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "50".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(r#"{"items":[]}"#)
+            .expect(1)
+            .create()
+    };
+    let empty = block_on(api.list_pending_agent_inputs_for_task(&task_id, 50)).unwrap();
+    assert!(empty.is_empty());
+    empty_request.assert();
+
+    let error_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(503)
+            .expect(1)
+            .create()
+    };
+    assert!(block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).is_err());
+    error_request.assert();
+}
+
+#[test]
 fn execution_bootstrap_preserves_secret_errors_with_task_configuration() {
     let mut response = execution_bootstrap_response();
     response["data"]["taskSecrets"] = json!({

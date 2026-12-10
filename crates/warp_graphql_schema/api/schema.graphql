@@ -1117,6 +1117,22 @@ type CreateManagedMcpClientConfigOutput implements Response {
 
 union CreateManagedMcpClientConfigResult = CreateManagedMcpClientConfigOutput | UserFacingError
 
+input CreateManagedMcpClientConfigsInput {
+  uids: [String!]!
+}
+
+type CreateManagedMcpClientConfigsOutput implements Response {
+  results: [CreateManagedMcpClientConfigItem!]!
+  responseContext: ResponseContext!
+}
+
+type CreateManagedMcpClientConfigItem {
+  uid: String!
+  result: CreateManagedMcpClientConfigResult!
+}
+
+union CreateManagedMcpClientConfigsResult = CreateManagedMcpClientConfigsOutput | UserFacingError
+
 input CreateNotebookInput {
   aiDocumentId: String
   conversationId: String
@@ -3447,6 +3463,7 @@ type RootMutation {
   createFolder(input: CreateFolderInput!, requestContext: RequestContext!): CreateFolderResult!
   createGenericStringObject(input: CreateGenericStringObjectInput!, requestContext: RequestContext!): CreateGenericStringObjectResult!
   createManagedMcpClientConfig(input: CreateManagedMcpClientConfigInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigResult!
+  createManagedMcpClientConfigs(input: CreateManagedMcpClientConfigsInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigsResult!
   createManagedSecret(input: CreateManagedSecretInput!, requestContext: RequestContext!): CreateManagedSecretResult!
   createNotebook(input: CreateNotebookInput!, requestContext: RequestContext!): CreateNotebookResult!
   createSimpleIntegration(input: CreateSimpleIntegrationInput!, requestContext: RequestContext!): CreateSimpleIntegrationResult!

@@ -33,7 +33,7 @@ use warp_multi_agent_api::ClientAction;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warpui::r#async::Timer;
 
-use super::super::SavePoint;
+use super::super::{SavePoint, pi};
 use super::attachments::AttachmentResolver;
 use super::connection::{AcpConnection, Arrival, InboundNotification, Notifications, RpcError};
 use super::mapping::{AcpTurnMapper, TurnEvent};
@@ -1340,11 +1340,15 @@ impl TurnDriver {
                 return Ok(());
             }
         };
-        if let SessionUpdate::AgentMessageChunk { content, .. } = &params.update
-            && self.suppressed_startup_message.as_deref() == Some(content.as_text().trim())
-        {
-            self.suppressed_startup_message = None;
-            return Ok(());
+        if let SessionUpdate::AgentMessageChunk { content, meta, .. } = &params.update {
+            if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
+                self.suppressed_startup_message = None;
+                return Ok(());
+            }
+            if self.harness == Harness::Pi && pi::is_notification(meta) {
+                log::debug!("Dropping a Pi extension notification streamed as agent output");
+                return Ok(());
+            }
         }
         let events = mapper.map_update(params.update);
         self.apply_events(mapper, events).await

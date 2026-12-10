@@ -477,6 +477,100 @@ pub(crate) struct UndeliveredAgentMessage {
     pub delegated_github_coauthor_user_uid: Option<String>,
 }
 
+#[cfg(not(target_family = "wasm"))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+struct PendingAgentInputsResponse {
+    #[serde(default)]
+    items: Vec<PendingAgentInput>,
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PendingLifecycleEventType {
+    InProgress,
+    Succeeded,
+    Failed,
+    Errored,
+    Blocked,
+    Cancelled,
+    WaitedOn,
+    Other(String),
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl PendingLifecycleEventType {
+    pub(crate) fn as_prompt_str(&self) -> &str {
+        match self {
+            Self::InProgress => "in_progress",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Errored => "errored",
+            Self::Blocked => "blocked",
+            Self::Cancelled => "cancelled",
+            Self::WaitedOn => "waiting",
+            Self::Other(other) => other.as_str(),
+        }
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl<'de> serde::Deserialize<'de> for PendingLifecycleEventType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "run_in_progress" | "run_started" | "run_restarted" => Self::InProgress,
+            "run_succeeded" | "run_idle" => Self::Succeeded,
+            "run_failed" => Self::Failed,
+            "run_errored" => Self::Errored,
+            "run_blocked" => Self::Blocked,
+            "run_cancelled" => Self::Cancelled,
+            "run_waited_on" | "waiting" => Self::WaitedOn,
+            _ => Self::Other(value),
+        })
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct PendingLifecycleEventDetail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_action: Option<String>,
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl PendingLifecycleEventDetail {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.reason.is_none() && self.error_message.is_none() && self.blocked_action.is_none()
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum PendingAgentInput {
+    Message {
+        id: String,
+        sender_run_id: String,
+        subject: String,
+        body: String,
+        sent_at: String,
+        #[serde(default)]
+        delegated_github_coauthor_user_uid: Option<String>,
+    },
+    LifecycleEvent {
+        id: String,
+        sender_run_id: String,
+        event_type: PendingLifecycleEventType,
+        occurred_at: String,
+        #[serde(default)]
+        detail: Option<PendingLifecycleEventDetail>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentRunEvent {
     #[serde(flatten)]
@@ -2229,6 +2323,23 @@ impl ServerApi {
         .json()
         .await
         .map_err(Into::into)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) async fn list_pending_agent_inputs_for_task(
+        &self,
+        task_id: &AmbientAgentTaskId,
+        limit: usize,
+    ) -> anyhow::Result<Vec<PendingAgentInput>> {
+        let response: PendingAgentInputsResponse = self
+            .get_public_api_response_for_task(
+                task_id,
+                &format!("harness-support/pending-inputs?limit={limit}"),
+            )
+            .await?
+            .json()
+            .await?;
+        Ok(response.items)
     }
 
     pub(crate) async fn mark_message_delivered_for_task(

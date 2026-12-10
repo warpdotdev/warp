@@ -674,7 +674,7 @@ pub enum Command {
     #[clap(flatten)]
     CommandLine(Box<CliCommand>),
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[command(hide = true)]
     PublishVerifiedCommit {
         #[arg(short = 'F', long)]
@@ -729,7 +729,7 @@ impl Command {
         match self {
             Command::Worker(_) => false,
             Command::CommandLine(_) | Command::DumpDebugInfo => true,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             Command::PublishVerifiedCommit { .. } => true,
             Command::Completions { .. } => true,
             #[cfg(not(target_family = "wasm"))]

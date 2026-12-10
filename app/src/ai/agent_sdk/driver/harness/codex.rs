@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
-use warp_cli::agent::Harness;
+use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::safe_info;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
@@ -156,6 +156,7 @@ impl ThirdPartyHarness for CodexHarness {
             resolved_mcp_servers,
             third_party_harness_model_config,
             gateway,
+            HarnessTransport::Pty,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -591,6 +592,10 @@ const CODEX_MODEL_REASONING_EFFORT_KEY: &str = "model_reasoning_effort";
 /// TODO: Ideally, we would make this server-driven so we don't depend on a client
 /// release to change this.
 const CODEX_MODEL_MIGRATIONS_TARGET: &str = "gpt-5.4";
+const CODEX_PROJECT_DOC_MAX_BYTES_KEY: &str = "project_doc_max_bytes";
+const CODEX_PROJECT_DOC_MAX_BYTES: i64 = 256 * 1024;
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_codex_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
@@ -599,6 +604,7 @@ pub(super) fn prepare_codex_environment_config(
     resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
     gateway: Option<&ResolvedGateway>,
+    transport: HarnessTransport,
 ) -> Result<()> {
     let codex_dir = codex_config_dir()?;
 
@@ -624,6 +630,7 @@ pub(super) fn prepare_codex_environment_config(
         resolved_mcp_servers,
         third_party_harness_model_config,
         openai_base_url.as_deref(),
+        transport,
     )?;
     Ok(())
 }
@@ -841,6 +848,7 @@ fn prepare_codex_config_toml(
     resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
     openai_base_url: Option<&str>,
+    transport: HarnessTransport,
 ) -> Result<()> {
     let existing = match fs::read_to_string(config_toml_path) {
         Ok(content) => content,
@@ -865,7 +873,8 @@ fn prepare_codex_config_toml(
     }
     set_codex_check_for_update_on_startup(&mut doc, false);
     disable_codex_native_orchestration(&mut doc);
-    set_codex_model(&mut doc, third_party_harness_model_config);
+    doc[CODEX_PROJECT_DOC_MAX_BYTES_KEY] = toml_edit::value(CODEX_PROJECT_DOC_MAX_BYTES);
+    set_codex_model(&mut doc, third_party_harness_model_config, transport);
     set_codex_model_reasoning_effort(&mut doc, third_party_harness_model_config);
 
     let canonical = working_dir.canonicalize().with_context(|| {
@@ -932,6 +941,7 @@ fn set_codex_model_reasoning_effort(
 fn set_codex_model(
     doc: &mut toml_edit::DocumentMut,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
+    transport: HarnessTransport,
 ) {
     let Some(model_id) = third_party_harness_model_config
         .map(|config| config.model_id.as_str())
@@ -944,14 +954,13 @@ fn set_codex_model(
     };
     doc[CODEX_MODEL_KEY] = toml_edit::value(model_id);
 
-    // Codex's TUI prompts the user to upgrade older models on session launch even when
-    // a `model` key has been pinned. Stamping a migration entry keyed on the chosen
-    // model id suppresses that prompt for the unattended cloud run. We do this
-    // unconditionally rather than enumerating a list of "old" models on the client:
-    // mapping the migration target to itself (e.g. `gpt-5.4 = "gpt-5.4"`) is a no-op
-    // for Codex, and keeping the client free of model-version knowledge means we
-    // don't have to ship a client update every time Anthropic/OpenAI ages out a model.
-    set_codex_model_migration(doc, model_id, CODEX_MODEL_MIGRATIONS_TARGET);
+    match transport {
+        HarnessTransport::Pty => {
+            // The unattended TUI must not stop at the model upgrade prompt.
+            set_codex_model_migration(doc, model_id, CODEX_MODEL_MIGRATIONS_TARGET);
+        }
+        HarnessTransport::Acp => {}
+    }
 }
 
 fn set_codex_model_migration(
