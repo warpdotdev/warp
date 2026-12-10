@@ -16,6 +16,8 @@ use super::driver::git_credentials::restricted::existing_publish_token;
 
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
+const INSTALLATION_REPOS_PAGE_SIZE: usize = 100;
+const INSTALLATION_REPOS_MAX_PAGES: usize = 100;
 
 pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
     let token = existing_publish_token()?;
@@ -393,6 +395,50 @@ impl Github {
         Ok(target)
     }
 
+    async fn require_installation_repository(&self, database_id: u64) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Page {
+            repositories: Vec<RepositoryId>,
+        }
+        #[derive(Deserialize)]
+        struct RepositoryId {
+            id: u64,
+        }
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut url = self.api.join("/installation/repositories")?;
+            for page in 1..=INSTALLATION_REPOS_MAX_PAGES {
+                url.set_query(Some(&format!(
+                    "per_page={INSTALLATION_REPOS_PAGE_SIZE}&page={page}"
+                )));
+                let response = self
+                    .client
+                    .get(url.clone())
+                    .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                    .send()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("GitHub installation repository lookup failed"))?;
+                ensure!(
+                    response.status().is_success(),
+                    "GitHub installation repository lookup returned HTTP {}",
+                    response.status()
+                );
+                let page: Page = response
+                    .json()
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Invalid GitHub installation repository list"))?;
+                if page.repositories.iter().any(|repo| repo.id == database_id) {
+                    return Ok(());
+                }
+                if page.repositories.len() < INSTALLATION_REPOS_PAGE_SIZE {
+                    break;
+                }
+            }
+            bail!("GitHub destination was not found within the current installation token's repository access")
+        })
+        .await
+        .context("GitHub installation repository lookup timed out")?
+    }
+
     async fn write_objects(
         &self,
         repo: &Repository,
@@ -456,6 +502,8 @@ impl Github {
             (None, Some(_)) => bail!("Remote base branch does not match local HEAD"),
             (None, None) => bail!("Use --base to publish a new remote branch"),
         };
+        self.require_installation_repository(target.database_id)
+            .await?;
         let prefix = format!("/repositories/{}/git", target.database_id);
         self.write_objects(repo, &prefix, objects).await?;
         let tree = git.tree.to_string();

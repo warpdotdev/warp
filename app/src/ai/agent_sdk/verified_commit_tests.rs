@@ -97,7 +97,8 @@ impl Staged {
     }
 
     async fn expect_objects(&self, server: &mut ServerGuard) -> Vec<mockito::Mock> {
-        let mut calls = Vec::new();
+        let mut calls =
+            vec![expect_installation_repositories(server, 1, json!([{"id":123}])).await];
         for (content, oid) in [("AP8=", self.blob), ("YmluYXJ5", self.link)] {
             calls.push(
                 server
@@ -144,6 +145,20 @@ impl Staged {
             }).to_string())
             .create_async().await
     }
+}
+
+async fn expect_installation_repositories(
+    server: &mut ServerGuard,
+    page: usize,
+    repositories: Value,
+) -> mockito::Mock {
+    server
+        .mock("GET", "/installation/repositories")
+        .match_query(format!("per_page=100&page={page}").as_str())
+        .match_header("Authorization", "Bearer mock-token")
+        .with_body(json!({"repositories":repositories}).to_string())
+        .create_async()
+        .await
 }
 
 async fn mock_observed_head(server: &mut ServerGuard, head: Oid) -> mockito::Mock {
@@ -361,6 +376,41 @@ async fn rejects_a_different_remote_head_before_uploading_objects() {
             .contains("Remote branch does not match local HEAD")
     );
     blob.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_visible_same_named_repository_outside_the_installation_token_scope() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = staged.expect_snapshot(&mut server, false).await;
+    let first_page = expect_installation_repositories(
+        &mut server,
+        1,
+        json!((1000..1100).map(|id| json!({"id":id})).collect::<Vec<_>>()),
+    )
+    .await;
+    let last_page = expect_installation_repositories(
+        &mut server,
+        2,
+        json!([{"id":456,"full_name":"warp/example"}]),
+    )
+    .await;
+    let object_write = server
+        .mock("POST", Matcher::Regex(format!("^{ROOT}/")))
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = staged.publish(&server, None).await.unwrap_err();
+
+    assert!(
+        error
+            .to_string()
+            .contains("installation token's repository access")
+    );
+    first_page.assert_async().await;
+    last_page.assert_async().await;
+    object_write.assert_async().await;
 }
 
 #[test]
