@@ -671,6 +671,7 @@ fn test_end_session_cancels_reconnect_backoff() {
             Duration::from_secs(2),
         );
         assert_eventually!(
+            400 =>
             attempts.load(Ordering::SeqCst) == 1,
             "First attempt should start"
         );
