@@ -428,7 +428,11 @@ impl ThirdPartyHarness for AcpHarness {
         })?;
 
         let inbox_server = task_id
-            .filter(|task_id| server_api.uses_session_agent_messages(&task_id.to_string()))
+            .filter(|task_id| {
+                let task_id = task_id.to_string();
+                server_api.uses_session_agent_messages(&task_id)
+                    || server_api.uses_session_lifecycle_events(&task_id)
+            })
             .map(|_| server_api.clone());
         let opening_wake = inbox_server.is_some()
             && prompt_attribution.is_some_and(BaseUserQuery::is_agent_message_wake);
