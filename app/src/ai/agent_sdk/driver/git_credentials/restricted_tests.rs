@@ -75,6 +75,7 @@ pub(super) fn response() -> RestrictedTaskGitCredentialsOutput {
             email: Some("test-bot@users.noreply.github.com".into()),
             expires_at: Some(DateTime::from_timestamp(1_800_003_600, 0).unwrap().into()),
             repository_scope: Some("example/repo".into()),
+            github_installation_contents_write: None,
         }],
     }
 }
@@ -91,7 +92,46 @@ fn other_forge_credential(host: &str) -> RestrictedTaskGitCredential {
         email: None,
         expires_at: None,
         repository_scope: None,
+        github_installation_contents_write: None,
     }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn verified_publish_requires_write_permission_for_the_current_credential() -> Result<()> {
+    with_home(
+        "verified_publish_requires_write_permission_for_the_current_credential",
+        &[],
+        |_| {
+            let directory = prepare("task")?;
+            let uid = nix::unistd::Uid::effective().as_raw();
+            let wall_now = Utc::now();
+            let issued = |can_write| {
+                let mut issued = response();
+                let credential = &mut issued.credentials[0];
+                credential.expires_at = Some((wall_now + TimeDelta::hours(1)).into());
+                credential.token = "ghs_writable_fixture".into();
+                credential.github_installation_contents_write = Some(can_write);
+                issued
+            };
+            let write = validate_response(issued(true), wall_now, Instant::now())?;
+            apply_refresh("task", Ok(write))?;
+            let allowed = read_publish_credential(&directory, uid)?;
+            assert_eq!(allowed.author_name, "test-bot[bot]");
+            assert_eq!(allowed.author_email, "test-bot@users.noreply.github.com");
+
+            write_store(
+                &directory,
+                "https://x-access-token:ghs_different_fixture@github.com\n",
+            )?;
+            assert!(read_publish_credential(&directory, uid).is_err());
+
+            let read_only = validate_response(issued(false), wall_now, Instant::now())?;
+            apply_refresh("task", Ok(read_only))?;
+            assert!(read_publish_credential(&directory, uid).is_err());
+            Ok(())
+        },
+    )
 }
 
 #[test]

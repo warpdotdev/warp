@@ -4066,6 +4066,11 @@ type TaskGitCredential {
   expiresAt: Time
   repositoryScope: String
   """
+  Whether GitHub granted Contents write to this restricted Factory installation
+  token. This does not prove access to a particular repository or branch.
+  """
+  githubInstallationContentsWrite: Boolean
+  """
   The email address associated with the token, if available.
   Null for service-account (installation) tokens.
   """

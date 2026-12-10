@@ -14,6 +14,7 @@ fn other_response(host: &str) -> RestrictedTaskGitCredentialsOutput {
             email: None,
             expires_at: None,
             repository_scope: None,
+            github_installation_contents_write: None,
         }],
         failed_hosts: Vec::new(),
     }

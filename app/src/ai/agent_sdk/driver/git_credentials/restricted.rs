@@ -14,6 +14,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use command::blocking::Command;
 use futures::FutureExt as _;
 use instant::Instant;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::client::GraphQLError;
 use warp_graphql::queries::task_restricted_git_credentials::{
@@ -42,6 +44,7 @@ const AUTH_ENV: &[&str] = &[
 ];
 pub(super) const REFRESH_FALLBACK_INTERVAL: Duration = Duration::from_secs(60);
 const REFRESH_EXPIRY_BUFFER: TimeDelta = TimeDelta::minutes(10);
+const PUBLISH_PERMISSION_FILE: &str = "publish-permission";
 const SUPPORTED_PROVIDERS: [TaskGitCredentialProvider; 4] = [
     TaskGitCredentialProvider::Github,
     TaskGitCredentialProvider::Gitlab,
@@ -133,9 +136,22 @@ struct ManagedStore {
 
 struct ValidatedCredentials {
     credentials: Vec<GitCredential>,
+    publish_permission: Option<PublishPermission>,
     refresh_at: Instant,
     provider_refresh_at: HashMap<TaskGitCredentialProvider, Instant>,
     expires_at: Option<Instant>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PublishPermission {
+    token_digest: [u8; 32],
+    expires_at: i64,
+    name: String,
+    email: String,
+}
+
+fn token_digest(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
 }
 
 static MANAGED_STORE: Mutex<Option<ManagedStore>> = Mutex::new(None);
@@ -197,15 +213,19 @@ fn private_directory(path: &Path) -> Result<()> {
 }
 
 fn write_store(directory: &Path, content: &str) -> Result<()> {
+    write_store_file(directory, "credentials", content.as_bytes())
+}
+
+fn write_store_file(directory: &Path, name: &str, content: &[u8]) -> Result<()> {
     let metadata = fs::symlink_metadata(directory)?;
     ensure!(
         metadata.is_dir() && !metadata.file_type().is_symlink(),
         "Unsafe managed GitHub credential path"
     );
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(content.as_bytes())?;
+    temporary.write_all(content)?;
     temporary
-        .persist(directory.join("credentials"))
+        .persist(directory.join(name))
         .map_err(|error| error.error)?;
     Ok(())
 }
@@ -378,6 +398,7 @@ fn validate_response(
     let mut refresh_interval = GIT_CREDENTIALS_REFRESH_INTERVAL;
     let mut provider_refresh_at = HashMap::new();
     let mut expires_at = None;
+    let mut publish_permission = None;
     for credential in response.credentials {
         let provider = provider_for_host(&credential.host)
             .context("Unexpected forge in restricted credential response")?;
@@ -409,6 +430,19 @@ fn validate_response(
             expires_at = Some(expires_at.map_or(received_at + remaining, |old: Instant| {
                 old.min(received_at + remaining)
             }));
+            publish_permission = match (
+                credential.github_installation_contents_write,
+                &credential.username,
+                &credential.email,
+            ) {
+                (Some(true), Some(name), Some(email)) => Some(PublishPermission {
+                    token_digest: token_digest(&credential.token),
+                    expires_at: credential_expiry.utc().timestamp(),
+                    name: name.clone(),
+                    email: email.clone(),
+                }),
+                _ => None,
+            };
         }
         let interval = credential
             .expires_at
@@ -438,6 +472,7 @@ fn validate_response(
     }
     Ok(ValidatedCredentials {
         credentials,
+        publish_permission,
         refresh_at: received_at + refresh_interval,
         provider_refresh_at,
         expires_at,
@@ -515,9 +550,16 @@ fn apply_github(store: &mut ManagedStore, response: &ValidatedCredentials) -> Re
         return clear_store(store);
     };
     let content = format!("https://x-access-token:{}@github.com\n", github.token);
-    if let Err(error) = write_store(&store.directory, &content).and_then(|()| {
+    if let Err(error) = (|| {
+        // A publish reader that overlaps token rotation must see a matching permission or stop.
+        write_store_file(
+            &store.directory,
+            PUBLISH_PERMISSION_FILE,
+            &serde_json::to_vec(&response.publish_permission)?,
+        )?;
+        write_store(&store.directory, &content)?;
         write_gh_hosts_yml(std::slice::from_ref(github), &store.directory.join("gh"))
-    }) {
+    })() {
         store.refresh_at = None;
         if let Err(cleanup) = clear_store(store) {
             log::error!(
@@ -985,6 +1027,11 @@ fn clear_store(store: &mut ManagedStore) -> Result<()> {
             cleanup_error = Some(remove_error.context(write_error));
         }
     }
+    if let Err(error) = fs::remove_file(store.directory.join(PUBLISH_PERMISSION_FILE))
+        && error.kind() != ErrorKind::NotFound
+    {
+        cleanup_error = Some(error.into());
+    }
     for name in ["hosts.yml", "hosts.yml.tmp"] {
         if let Err(error) = fs::remove_file(store.directory.join("gh").join(name))
             && error.kind() != ErrorKind::NotFound
@@ -1143,9 +1190,15 @@ fn valid_config_count(value: Option<&OsStr>) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn existing_publish_token() -> Result<String> {
-    use std::io::Read as _;
-    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+pub(crate) struct PublishCredential {
+    pub(crate) token: String,
+    pub(crate) author_name: String,
+    pub(crate) author_email: String,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn existing_publish_credential() -> Result<PublishCredential> {
+    use std::os::unix::fs::MetadataExt as _;
 
     ensure!(
         std::env::var("WARP_GITHUB_CREDENTIAL_MODE").as_deref() == Ok("restricted_installation"),
@@ -1192,10 +1245,47 @@ pub(crate) fn existing_publish_token() -> Result<String> {
             "Unsafe managed GitHub credential directory"
         );
     }
+    read_publish_credential(&dir, uid)
+}
+
+#[cfg(target_os = "linux")]
+fn read_publish_credential(dir: &Path, uid: u32) -> Result<PublishCredential> {
+    let contents = read_private_store_file(&dir.join("credentials"), uid)?;
+    let token = contents
+        .strip_prefix("https://x-access-token:")
+        .and_then(|value| value.strip_suffix("@github.com\n"))
+        .filter(|value| {
+            value.starts_with("ghs_")
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        })
+        .context("No GitHub App installation credential in the managed store")?;
+    let permission = read_private_store_file(&dir.join(PUBLISH_PERMISSION_FILE), uid)
+        .ok()
+        .and_then(|contents| serde_json::from_str::<Option<PublishPermission>>(&contents).ok())
+        .flatten()
+        .filter(|permission| {
+            permission.token_digest == token_digest(token)
+                && permission.expires_at > Utc::now().timestamp()
+        })
+        .context("Verified publication requires a current GitHub Contents write grant")?;
+    Ok(PublishCredential {
+        token: token.to_owned(),
+        author_name: permission.name,
+        author_email: permission.email,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn read_private_store_file(path: &Path, uid: u32) -> Result<String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(dir.join("credentials"))?;
+        .open(path)?;
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
@@ -1209,17 +1299,7 @@ pub(crate) fn existing_publish_token() -> Result<String> {
         contents.len() <= 16_384,
         "Invalid managed GitHub credential"
     );
-    let token = contents
-        .strip_prefix("https://x-access-token:")
-        .and_then(|value| value.strip_suffix("@github.com\n"))
-        .filter(|value| {
-            value.starts_with("ghs_")
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-        })
-        .context("No GitHub App installation credential in the managed store")?;
-    Ok(token.to_owned())
+    Ok(contents)
 }
 
 pub(crate) fn validate_restricted_child_environment(

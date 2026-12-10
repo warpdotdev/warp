@@ -14,6 +14,20 @@ pub struct RestrictedTaskGitCredentials {
     pub task_git_credentials: RestrictedTaskGitCredentialsResult,
 }
 
+impl RestrictedTaskGitCredentials {
+    pub fn build_with_publish_permission(
+        variables: RestrictedTaskGitCredentialsVariables,
+    ) -> Result<
+        cynic::Operation<Self, RestrictedTaskGitCredentialsVariables>,
+        cynic::OperationBuildError,
+    > {
+        cynic::OperationBuilder::query()
+            .with_variables(variables)
+            .with_feature_enabled("github_publish_permission")
+            .build()
+    }
+}
+
 crate::client::define_operation! {
     restricted_task_git_credentials(RestrictedTaskGitCredentialsVariables) -> RestrictedTaskGitCredentials;
 }
@@ -24,7 +38,7 @@ pub struct RestrictedTaskGitCredentialsVariables {
     pub request_context: RequestContext,
 }
 
-#[derive(cynic::InputObject, Debug)]
+#[derive(cynic::InputObject, Clone, Debug)]
 #[cynic(graphql_type = "TaskGitCredentialsInput")]
 pub struct RestrictedTaskGitCredentialsInput {
     pub task_id: cynic::Id,
@@ -69,6 +83,8 @@ pub struct RestrictedTaskGitCredential {
     pub host: String,
     pub expires_at: Option<Time>,
     pub repository_scope: Option<String>,
+    #[cynic(feature = "github_publish_permission")]
+    pub github_installation_contents_write: Option<bool>,
 }
 
 #[derive(cynic::Enum, Clone, Copy, Debug, Eq, Hash, PartialEq)]

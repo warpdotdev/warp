@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::driver::git_credentials::restricted::existing_publish_token;
+use super::driver::git_credentials::restricted::existing_publish_credential;
 
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
@@ -20,7 +20,7 @@ const INSTALLATION_REPOS_PAGE_SIZE: usize = 100;
 const INSTALLATION_REPOS_MAX_PAGES: usize = 100;
 
 pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
-    let token = existing_publish_token()?;
+    let credential = existing_publish_credential()?;
     let repo = Repository::discover(".")?;
     let git = LocalIndex::capture(&repo)?;
     let workdir = repo.workdir().context("A working tree is required")?;
@@ -37,7 +37,14 @@ pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
             "The remote base must be a different branch"
         );
     }
-    let api = Github::new(API_ORIGIN.parse()?, &token)?;
+    let api = Github::new(
+        API_ORIGIN.parse()?,
+        &credential.token,
+        CommitAuthor {
+            name: credential.author_name,
+            email: credential.author_email,
+        },
+    )?;
     let oid = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -46,6 +53,12 @@ pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
         .with_context(|| format!("GitHub accepted {oid}, but local reconciliation failed; inspect the branch before retrying"))?;
     println!("{oid}");
     Ok(())
+}
+
+#[derive(Deserialize, PartialEq)]
+struct CommitAuthor {
+    name: String,
+    email: String,
 }
 
 fn git_output(workdir: &Path, args: &[&str]) -> Result<String> {
@@ -266,6 +279,7 @@ fn tree_entry(entry: &TreeEntry<'_>, oid: Option<Oid>) -> Result<Entry> {
 struct Github {
     api: Url,
     client: Client,
+    expected_author: CommitAuthor,
 }
 
 #[derive(Deserialize)]
@@ -276,6 +290,7 @@ struct Object {
 #[derive(Deserialize)]
 struct CreatedCommit {
     sha: String,
+    author: CommitAuthor,
     tree: Object,
     parents: Vec<Object>,
     message: String,
@@ -310,7 +325,7 @@ struct RemoteRepository {
 }
 
 impl Github {
-    fn new(api: Url, token: &str) -> Result<Self> {
+    fn new(api: Url, token: &str, expected_author: CommitAuthor) -> Result<Self> {
         let mut auth = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| anyhow::anyhow!("Invalid GitHub authorization header"))?;
         auth.set_sensitive(true);
@@ -323,7 +338,11 @@ impl Github {
             .no_proxy()
             .timeout(Duration::from_secs(60))
             .build()?;
-        Ok(Self { api, client })
+        Ok(Self {
+            api,
+            client,
+            expected_author,
+        })
     }
 
     async fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
@@ -518,6 +537,10 @@ impl Github {
         ensure!(
             commit.verification.verified && commit.verification.reason == "valid",
             "GitHub did not verify the commit; the branch was not moved"
+        );
+        ensure!(
+            commit.author == self.expected_author,
+            "GitHub commit author does not match the installation identity; the branch was not moved"
         );
         // GitHub's commit creation response can omit trailing newlines from the message.
         ensure!(

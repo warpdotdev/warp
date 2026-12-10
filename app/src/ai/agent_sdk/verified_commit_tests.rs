@@ -8,6 +8,8 @@ use super::*;
 const MESSAGE: &str = "Publish staged files\n\nCo-authored-by: Test User <test@example.com>\n";
 const CREATED: &str = "1234567890abcdef1234567890abcdef12345678";
 const ROOT: &str = "/repositories/123/git";
+const APP_NAME: &str = "test-app[bot]";
+const APP_EMAIL: &str = "42+test-app[bot]@users.noreply.github.com";
 
 struct Staged {
     _dir: TempDir,
@@ -71,10 +73,17 @@ impl Staged {
     }
 
     async fn publish(&self, server: &ServerGuard, base: Option<&str>) -> Result<Oid> {
-        Github::new(server.url().parse().unwrap(), "mock-token")
-            .unwrap()
-            .publish(&self.repo, &self.git, "warp", "example", base, MESSAGE)
-            .await
+        Github::new(
+            server.url().parse().unwrap(),
+            "mock-token",
+            CommitAuthor {
+                name: APP_NAME.into(),
+                email: APP_EMAIL.into(),
+            },
+        )
+        .unwrap()
+        .publish(&self.repo, &self.git, "warp", "example", base, MESSAGE)
+        .await
     }
 
     async fn expect_snapshot(&self, server: &mut ServerGuard, new_branch: bool) -> mockito::Mock {
@@ -141,6 +150,7 @@ impl Staged {
             .match_body(Matcher::Json(json!({"tree":sha,"parents":[parent],"message":MESSAGE})))
             .with_body(json!({
                 "sha":created,"tree":{"sha":sha},"parents":[{"sha":parent}],"message":response_message,
+                "author":{"name":APP_NAME,"email":APP_EMAIL},
                 "verification":{"verified":verified,"reason":if verified {"valid"} else {"unsigned"}}
             }).to_string())
             .create_async().await
@@ -282,6 +292,38 @@ async fn rejects_a_changed_commit_message_without_moving_the_branch() {
         error.to_string(),
         "GitHub commit does not match the requested tree, parent, and message"
     );
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_a_verified_commit_from_a_different_app_before_moving_the_branch() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = staged.expect_snapshot(&mut server, false).await;
+    let _objects = staged.expect_objects(&mut server).await;
+    let commit = server
+        .mock("POST", format!("{ROOT}/commits").as_str())
+        .with_body(
+            json!({
+                "sha":CREATED,"tree":{"sha":staged.git.tree.to_string()},
+                "parents":[{"sha":staged.git.parent.to_string()}],"message":MESSAGE,
+                "author":{"name":"different-app[bot]","email":"99+different-app[bot]@users.noreply.github.com"},
+                "verification":{"verified":true,"reason":"valid"},
+            }).to_string()
+        )
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".into()))
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = staged.publish(&server, None).await.unwrap_err();
+
+    assert!(error.to_string().contains("author does not match"));
+    commit.assert_async().await;
     mutation.assert_async().await;
 }
 

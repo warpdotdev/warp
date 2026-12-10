@@ -2387,6 +2387,12 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
             || message.contains("is not defined by type"))
 }
 
+fn unknown_github_publish_permission(error: &anyhow::Error) -> bool {
+    error.to_string().contains(
+        "Cannot query field \"githubInstallationContentsWrite\" on type \"TaskGitCredential\"",
+    )
+}
+
 /// Convert a cynic `FileArtifactUploadField` into the shared [`UploadField`]
 /// domain type. Unknown variants bubble as an error rather than being silently
 /// dropped, because a server-provided field we can't represent will almost certainly
@@ -3622,22 +3628,38 @@ impl AIClient for ServerApi {
         use_factory_repositories: bool,
         providers: Option<Vec<TaskGitCredentialProvider>>,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
-        let variables = RestrictedTaskGitCredentialsVariables {
-            input: RestrictedTaskGitCredentialsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-                accepts_partial_refresh: Some(accepts_partial_refresh),
-                use_factory_repositories: use_factory_repositories.then_some(true),
-                github_credential_contract_version: Some(1),
-                providers,
-            },
+        let input = RestrictedTaskGitCredentialsInput {
+            task_id: cynic::Id::new(task_id),
+            workload_token,
+            accepts_partial_refresh: Some(accepts_partial_refresh),
+            use_factory_repositories: use_factory_repositories.then_some(true),
+            github_credential_contract_version: Some(1),
+            providers,
+        };
+        let variables = |input| RestrictedTaskGitCredentialsVariables {
+            input,
             request_context: get_request_context(),
         };
-        let operation = RestrictedTaskGitCredentials::build(variables);
-        let response = self
-            .send_graphql_request(operation, None)
-            .await
-            .map_err(TaskGitCredentialsError::Request)?;
+        let response = if use_factory_repositories {
+            let operation = RestrictedTaskGitCredentials::build_with_publish_permission(variables(
+                input.clone(),
+            ))
+            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
+            match self.send_graphql_request(operation, None).await {
+                Err(error) if unknown_github_publish_permission(&error) => {
+                    self.send_graphql_request(
+                        RestrictedTaskGitCredentials::build(variables(input)),
+                        None,
+                    )
+                    .await
+                }
+                response => response,
+            }
+        } else {
+            self.send_graphql_request(RestrictedTaskGitCredentials::build(variables(input)), None)
+                .await
+        }
+        .map_err(TaskGitCredentialsError::Request)?;
 
         match response.task_git_credentials {
             RestrictedTaskGitCredentialsResult::TaskGitCredentialsOutput(output) => Ok(output),
