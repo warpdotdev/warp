@@ -130,7 +130,7 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
