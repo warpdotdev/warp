@@ -49,7 +49,6 @@ const SUPPORTED_PROVIDERS: [TaskGitCredentialProvider; 4] = [
     TaskGitCredentialProvider::CodeStorage,
 ];
 
-const MANAGED_GITHUB_DIRECTORY: &str = ".warp/github-git";
 const GITHUB_CREDENTIAL_FILE: &str = "credentials";
 const GITHUB_CREDENTIAL_URL_PREFIX: &str = "https://x-access-token:";
 const GITHUB_CREDENTIAL_URL_SUFFIX: &str = "@github.com";
@@ -164,6 +163,10 @@ fn validate_owner_component(value: &str) -> Result<()> {
     Ok(())
 }
 
+fn managed_github_root(home: &Path) -> PathBuf {
+    home.join(".warp").join("github-git")
+}
+
 fn owner_dir(owner: &ManagedStoreOwner) -> Result<PathBuf> {
     let component = match owner {
         ManagedStoreOwner::Task(task_id) => {
@@ -179,7 +182,7 @@ fn owner_dir(owner: &ManagedStoreOwner) -> Result<PathBuf> {
             format!("standby-{sandbox_id}-{generation}")
         }
     };
-    Ok(home_dir()?.join(MANAGED_GITHUB_DIRECTORY).join(component))
+    Ok(managed_github_root(&home_dir()?).join(component))
 }
 
 fn private_directory(path: &Path) -> Result<()> {
@@ -287,7 +290,7 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
         directory.display()
     );
     private_directory(&home.join(".warp"))?;
-    private_directory(&home.join(MANAGED_GITHUB_DIRECTORY))?;
+    private_directory(&managed_github_root(&home))?;
     private_directory(&directory)?;
     private_directory(&directory.join("gh"))?;
     write_store(&directory, "")?;
@@ -1171,7 +1174,7 @@ pub(crate) fn existing_publish_token() -> Result<String> {
                 .is_none_or(|path| path == home.join(".gitconfig").as_os_str()),
         "Verified publication does not allow Git environment overrides"
     );
-    let store_root = home.join(MANAGED_GITHUB_DIRECTORY);
+    let store_root = managed_github_root(&home);
     let gh_dir =
         PathBuf::from(std::env::var_os("GH_CONFIG_DIR").context("No managed GitHub store")?);
     let mut components = gh_dir.strip_prefix(&store_root)?.components();
