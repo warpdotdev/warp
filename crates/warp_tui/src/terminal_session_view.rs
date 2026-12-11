@@ -16,7 +16,7 @@ use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
 use warp::settings::TuiVoiceSettings;
 use warp::settings::{
     AISettings, AISettingsChangedEvent, AppEditorSettings, SettingsFileError, TuiStatuslineConfig,
-    TuiTheme, TuiThemeSettings,
+    TuiStatuslineItem, TuiTheme, TuiThemeSettings,
 };
 #[cfg(feature = "voice_input")]
 use warp::tui_export::slash_commands;
@@ -3693,40 +3693,46 @@ impl TuiTerminalSessionView {
         elapsed: Duration,
         ctx: &AppContext,
     ) -> Box<dyn TuiElement> {
-        let builder = TuiUiBuilder::from_app(ctx);
-        let is_hovered = self
-            .warping_auto_approve_mouse
-            .lock()
-            .is_ok_and(|state| state.is_hovered());
-        let enabled = self
-            .conversation_selection
-            .as_ref(ctx)
-            .pending_query_autoexecute_override(ctx)
-            .is_autoexecute_any_action();
-        let mut style = if enabled {
-            builder.success_glyph_style()
-        } else {
-            builder.muted_text_style()
-        };
-        if is_hovered {
-            style = style.add_modifier(Modifier::BOLD);
-        }
-        let auto_approve = TuiHoverable::new(
-            self.warping_auto_approve_mouse.clone(),
-            TuiText::new(format!(
-                "▶▶ Auto approve {}",
-                if enabled { "on" } else { "off" }
-            ))
-            .with_style(style)
-            .truncate()
-            .finish(),
-        )
-        .on_click(|event_ctx, _| {
-            event_ctx.dispatch_typed_action(TuiTerminalSessionAction::ToggleAutoApprove {
-                show_feedback: false,
-            });
-        })
-        .finish();
+        let show_auto_approve = AISettings::as_ref(ctx)
+            .tui_statusline
+            .normalized()
+            .is_enabled(TuiStatuslineItem::AutoApprove);
+        let auto_approve = show_auto_approve.then(|| {
+            let builder = TuiUiBuilder::from_app(ctx);
+            let is_hovered = self
+                .warping_auto_approve_mouse
+                .lock()
+                .is_ok_and(|state| state.is_hovered());
+            let enabled = self
+                .conversation_selection
+                .as_ref(ctx)
+                .pending_query_autoexecute_override(ctx)
+                .is_autoexecute_any_action();
+            let mut style = if enabled {
+                builder.success_glyph_style()
+            } else {
+                builder.muted_text_style()
+            };
+            if is_hovered {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            TuiHoverable::new(
+                self.warping_auto_approve_mouse.clone(),
+                TuiText::new(format!(
+                    "▶▶ Auto approve {}",
+                    if enabled { "on" } else { "off" }
+                ))
+                .with_style(style)
+                .truncate()
+                .finish(),
+            )
+            .on_click(|event_ctx, _| {
+                event_ctx.dispatch_typed_action(TuiTerminalSessionAction::ToggleAutoApprove {
+                    show_feedback: false,
+                });
+            })
+            .finish()
+        });
         render_warping_indicator_row(label, elapsed, auto_approve, ctx)
     }
 

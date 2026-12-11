@@ -49,9 +49,11 @@ fn renders_the_indicator_row_and_requests_a_repaint() {
             let element = render_warping_indicator_row(
                 "Warping",
                 Duration::ZERO,
-                TuiText::new("▶▶ Auto approve off")
-                    .with_style(TuiUiBuilder::from_app(app_ctx).muted_text_style())
-                    .finish(),
+                Some(
+                    TuiText::new("▶▶ Auto approve off")
+                        .with_style(TuiUiBuilder::from_app(app_ctx).muted_text_style())
+                        .finish(),
+                ),
                 app_ctx,
             );
             let mut presenter = TuiPresenter::new();
@@ -91,7 +93,7 @@ fn shimmer_only_applies_to_the_warping_label_and_groups_its_ellipsis() {
             let element = render_warping_indicator_row(
                 "Warping",
                 config.period / 2,
-                TuiText::new("▶▶ Auto approve off").finish(),
+                Some(TuiText::new("▶▶ Auto approve off").finish()),
                 app_ctx,
             );
             let mut presenter = TuiPresenter::new();
@@ -119,9 +121,11 @@ fn renders_a_custom_progress_label() {
             let element = render_warping_indicator_row(
                 "Summarizing conversation",
                 Duration::ZERO,
-                TuiText::new("▶▶ Auto approve on")
-                    .with_style(builder.success_glyph_style())
-                    .finish(),
+                Some(
+                    TuiText::new("▶▶ Auto approve on")
+                        .with_style(builder.success_glyph_style())
+                        .finish(),
+                ),
                 app_ctx,
             );
             let mut presenter = TuiPresenter::new();
@@ -144,6 +148,31 @@ fn renders_a_custom_progress_label() {
                     .expect("success status should have a foreground")
             );
             assert!(frame.repaint_at.is_some());
+        });
+    });
+}
+
+#[test]
+fn omits_auto_approve_control_when_none() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            ctx.add_singleton_model(|_| Appearance::mock());
+        });
+        app.read(|app_ctx| {
+            let element = render_warping_indicator_row("Warping", Duration::ZERO, None, app_ctx);
+            let mut presenter = TuiPresenter::new();
+            let frame = presenter.present_element(element, TuiRect::new(0, 0, 80, 1), app_ctx);
+
+            let line = &frame.buffer.to_lines()[0];
+            assert!(
+                line.contains(" Warping... (0s)"),
+                "unexpected indicator row: {line:?}"
+            );
+            assert!(
+                !line.contains("Auto approve"),
+                "auto-approve control should be omitted: {line:?}"
+            );
+            assert!(line.ends_with("Ctrl + C to stop"));
         });
     });
 }

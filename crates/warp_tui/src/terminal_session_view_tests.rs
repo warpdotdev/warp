@@ -1040,6 +1040,43 @@ fn auto_approve_controls_retain_independent_mouse_state() {
 }
 
 #[test]
+fn warping_indicator_hides_auto_approve_when_disabled_in_statusline() {
+    App::test((), |mut app| async move {
+        let fixture = focus_test_fixture(&mut app);
+        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
+        view.update(&mut app, |_, ctx| {
+            AISettings::handle(ctx).update(ctx, |settings, ctx| {
+                settings
+                    .tui_statusline
+                    .set_value(
+                        TuiStatuslineConfig {
+                            order: vec![TuiStatuslineItem::Model],
+                            enabled: vec![TuiStatuslineItem::Model],
+                        }
+                        .normalized(),
+                        ctx,
+                    )
+                    .expect("statusline setting should persist");
+            });
+        });
+
+        let buffer = view.read(&app, |view, ctx| {
+            render_element(
+                view.render_warping_indicator("Warping", Duration::ZERO, ctx),
+                ctx,
+                80,
+            )
+        });
+        let line = &buffer.to_lines()[0];
+        assert!(
+            !line.contains("Auto approve"),
+            "warping indicator should hide auto-approve when disabled in statusline: {line:?}"
+        );
+        assert!(line.ends_with("Ctrl + C to stop"));
+    });
+}
+
+#[test]
 fn shell_mode_reserves_tab_even_when_attachments_render() {
     assert!(attachment_focus_available(false, true));
     assert!(!attachment_focus_available(true, true));
