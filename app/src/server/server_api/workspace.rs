@@ -35,10 +35,13 @@ use crate::workspaces::user_workspaces::{
 };
 use crate::workspaces::workspace::{AiOverages, WorkspaceUid};
 
+/// Outcome of a successful `purchaseUsage` mutation.
 pub enum PurchaseUsageOutcome {
-    /// Carries refreshed workspace metadata after the saved payment method is charged.
+    /// The saved payment method was charged synchronously and usage was granted immediately.
+    /// Carries refreshed workspace metadata.
     Completed(Box<WorkspacesMetadataResponse>),
-    /// Usage is not granted until the buyer completes browser checkout.
+    /// There was no saved payment method to charge. The user must complete the purchase in the
+    /// browser at `checkout_url`; a webhook grants usage shortly after checkout completes.
     CheckoutRequired { checkout_url: String },
 }
 
