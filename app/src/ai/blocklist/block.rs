@@ -6288,13 +6288,17 @@ pub enum AIBlockEvent {
     /// etc.) but not selections at the `AIBlock` level itself. Providing this distinction is
     /// important because selecting across multiple blocks only supports text selections at the
     /// `AIBlock` level.
-    ChildViewTextSelected { is_complete: bool },
+    ChildViewTextSelected {
+        is_complete: bool,
+    },
     /// Emitted when the `AIBlock`'s own (block-level) text selection state may
     /// have changed. The terminal view uses this to keep the model's record of
     /// which rich content block has an active selection in sync, so copy/insert
     /// paths can find the selected text. Rich content selections are not tied to
     /// the point-based model selection, so this signal is required.
-    SelectionChanged { is_complete: bool },
+    SelectionChanged {
+        is_complete: bool,
+    },
     CopiedEmptyText,
     OpenSettings,
     #[cfg(feature = "local_fs")]
@@ -6355,7 +6359,9 @@ pub enum RequestedEditResolution {
 pub enum AIBlockAction {
     /// Only applies to text selections made at the `AIBlock` level. Child views of the `AIBlock`
     /// are responsible for managing their own text selection states.
-    SelectText { is_complete: bool },
+    SelectText {
+        is_complete: bool,
+    },
 
     CopyAIBlockCodeSnippet(String),
 

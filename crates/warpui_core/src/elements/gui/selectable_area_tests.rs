@@ -108,11 +108,13 @@ impl SelectableElement for LayeredSelectableProbe {
     }
 }
 
+type CapturedSelectionUpdates = Rc<RefCell<Vec<(Option<String>, bool)>>>;
+
 #[derive(Default)]
 struct ScrollableSelectionView {
     selection_handle: SelectionHandle,
     captured_selection: Rc<RefCell<Option<Option<String>>>>,
-    captured_updates: Rc<RefCell<Vec<(Option<String>, bool)>>>,
+    captured_updates: CapturedSelectionUpdates,
 }
 
 impl Entity for ScrollableSelectionView {
@@ -289,7 +291,8 @@ fn selection_completion_flag_only_set_when_active_selection_ends() {
         assert_eq!(
             updates.as_slice(),
             &[
-                (None, false),
+                (Some("probe".to_string()), false),
+                (Some("probe".to_string()), false),
                 (Some("probe".to_string()), true),
                 (Some("probe".to_string()), false),
             ],

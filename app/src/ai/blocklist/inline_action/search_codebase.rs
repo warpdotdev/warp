@@ -44,7 +44,9 @@ pub enum SearchCodebaseViewEvent {
         absolute_path: std::path::PathBuf,
         line_and_column_num: Option<warp_util::path::LineAndColumnArg>,
     },
-    TextSelected { is_complete: bool },
+    TextSelected {
+        is_complete: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -63,7 +65,9 @@ pub enum SearchCodebaseViewAction {
         location: TextLocation,
         link_range: Range<usize>,
     },
-    SelectText { is_complete: bool },
+    SelectText {
+        is_complete: bool,
+    },
 }
 pub struct SearchCodebaseView {
     shell_launch_data: Option<ShellLaunchData>,

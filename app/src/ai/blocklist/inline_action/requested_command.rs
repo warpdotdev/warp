@@ -277,7 +277,9 @@ pub enum RequestedCommandViewAction {
     FocusEditor,
     ToggleExpanded,
     OpenActiveAgentProfileEditor,
-    SelectText { is_complete: bool },
+    SelectText {
+        is_complete: bool,
+    },
     /// Toggle the expanded/collapsed state of an object or array node in the
     /// MCP request or response JSON tree.
     ToggleJsonNode {
