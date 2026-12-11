@@ -1077,6 +1077,7 @@ impl HarnessRunner for AcpHarnessRunner {
                         &connection,
                         &mut session,
                         self.model_config.as_ref(),
+                        self.harness,
                     ),
                 )
                 .await?;

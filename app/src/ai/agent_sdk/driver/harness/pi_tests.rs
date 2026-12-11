@@ -33,6 +33,102 @@ impl EnvVarGuard {
     }
 }
 
+fn prepared_gateway_model(protocol: &str, reasoning_level: Option<&str>) -> Value {
+    let gateway = serde_json::from_value(json!({
+        "version": 1,
+        "modelId": uuid::Uuid::new_v4(),
+        "protocol": protocol,
+        "baseUrl": "https://gateway.example/v1",
+        "model": "deployment",
+        "credential": {"type": "api_key", "apiKey": "private-test-key"}
+    }))
+    .unwrap();
+    let (env, _guard) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let config = HarnessModelConfig {
+        model_id: "warp-gateway/deployment".into(),
+        reasoning_level: reasoning_level.map(str::to_owned),
+    };
+    let agent_dir = prepare_pi_environment_config(
+        root.path(),
+        None,
+        &env,
+        &no_servers(),
+        &HashMap::new(),
+        Some(&config),
+        Some(&gateway),
+    )
+    .unwrap();
+    let models: Value =
+        serde_json::from_slice(&fs::read(agent_dir.join("models.json")).unwrap()).unwrap();
+    models["providers"]["warp-gateway"]["models"][0].clone()
+}
+
+#[test]
+fn responses_gateway_model_advertises_configured_reasoning() {
+    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("high"));
+
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(model["thinkingLevelMap"], json!({"high": "high"}));
+    assert!(model.get("compat").is_none());
+}
+
+#[test]
+fn chat_gateway_model_explicitly_supports_reasoning_effort() {
+    let model = prepared_gateway_model("OPENAI_CHAT_COMPLETIONS", Some("high"));
+
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(model["compat"]["supportsReasoningEffort"], true);
+    assert_eq!(model["thinkingLevelMap"], json!({"high": "high"}));
+}
+
+#[test]
+fn messages_gateway_model_advertises_configured_reasoning() {
+    let model = prepared_gateway_model("ANTHROPIC_MESSAGES", Some("high"));
+
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(model["thinkingLevelMap"], json!({"high": "high"}));
+    assert!(model.get("compat").is_none());
+}
+
+#[test]
+fn gateway_model_explicitly_maps_max_thinking() {
+    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("max"));
+
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(model["thinkingLevelMap"], json!({"max": "max"}));
+}
+
+#[test]
+fn gateway_model_explicitly_maps_xhigh_thinking() {
+    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("xhigh"));
+
+    assert_eq!(model["thinkingLevelMap"], json!({"xhigh": "xhigh"}));
+}
+
+#[test]
+fn gateway_model_maps_off_to_provider_none() {
+    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("off"));
+
+    assert_eq!(model["thinkingLevelMap"], json!({"off": "none"}));
+}
+
+#[test]
+fn gateway_model_without_effort_keeps_reasoning_unspecified() {
+    assert_eq!(
+        prepared_gateway_model("OPENAI_RESPONSES", None),
+        json!({"id": "deployment"})
+    );
+}
+
+#[test]
+fn gateway_model_with_empty_effort_keeps_reasoning_unspecified() {
+    assert_eq!(
+        prepared_gateway_model("OPENAI_RESPONSES", Some("")),
+        json!({"id": "deployment"})
+    );
+}
+
 impl Drop for EnvVarGuard {
     fn drop(&mut self) {
         unsafe {
