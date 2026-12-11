@@ -853,3 +853,53 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
 
     Ok(())
 }
+
+/// U+23F8 (⏸), a symbol with both a text and an emoji form.
+const PAUSE: char = '\u{23F8}';
+
+fn is_color_font(font_db: &FontDB, font_id: FontId) -> bool {
+    font_db
+        .text_layout_system
+        .try_read_font_face(font_id, |font_face| has_color_glyphs(&font_face))
+        .expect("font should be readable")
+}
+
+#[test]
+fn test_text_font_has_no_color_glyphs() {
+    let (font_db, roboto) = init_fonts();
+    let font_id = font_db.select_font(roboto, Properties::default());
+
+    assert!(!is_color_font(&font_db, font_id));
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn test_emoji_font_has_color_glyphs() -> Result<()> {
+    let (mut font_db, _) = init_fonts();
+    let emoji = font_db.load_from_system("Segoe UI Emoji")?;
+    let font_id = font_db.select_font(emoji, Properties::default());
+
+    assert!(is_color_font(&font_db, font_id));
+    Ok(())
+}
+
+/// DirectWrite's fallback for ⏸ is Segoe UI Emoji even when U+FE0E follows it, so text presentation
+/// must offer a monochrome font with the glyph instead.
+#[cfg(target_os = "windows")]
+#[test]
+fn test_text_presentation_fallback_fonts_are_monochrome() {
+    let (font_db, roboto) = init_fonts();
+    let font_id = font_db.select_font(roboto, Properties::default());
+    assert_eq!(font_db.glyph_for_char(font_id, PAUSE), None);
+
+    let fallbacks = font_db.text_presentation_fallback_fonts(PAUSE, font_id);
+
+    assert!(
+        !fallbacks.is_empty(),
+        "expected a monochrome fallback font for {PAUSE:?}"
+    );
+    for fallback in fallbacks {
+        assert!(font_db.glyph_for_char(fallback, PAUSE).is_some());
+        assert!(!is_color_font(&font_db, fallback));
+    }
+}

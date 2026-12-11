@@ -19,6 +19,11 @@ const EN_US_LOCALE: &str = "en-US";
 /// validation of these fonts (i.e. to check if the font contains english characters).
 const SYMBOL_ICON_FONTS: &[&str] = &["Segoe Fluent Icons", "Segoe MDL2 Assets"];
 
+/// Monochrome Windows fonts with glyphs for symbols that also have an emoji form, such as U+23F8
+/// (⏸). DirectWrite's fallback maps these characters to Segoe UI Emoji even when U+FE0E asks for
+/// text presentation, so we look these fonts up by name instead.
+const TEXT_PRESENTATION_FONTS: &[&str] = &["Segoe UI Symbol"];
+
 pub(crate) mod loader {
     use super::*;
     use crate::fonts::FontInfo;
@@ -125,28 +130,8 @@ impl TextLayoutSystem {
         character: char,
         font_id: FontId,
     ) -> Result<Vec<FontId>> {
-        // Retrieve the font's family name and properties from the font store.
-        // First, find the font's fontdb ID.
-        let &original_font_id =
-            self.font_id_map
-                .read()
-                .get_by_left(&font_id)
-                .ok_or(anyhow::format_err!(
-                    "No left entry found for {font_id:?} in font_id_map"
-                ))?;
-        let (style, weight, family_name) = self.get_font_info_from_store(original_font_id)?;
+        let (family_name, properties) = self.get_font_family_and_properties(font_id)?;
         let source = FKSource::new();
-        let style = match style {
-            fontdb::Style::Normal => FKStyle::Normal,
-            fontdb::Style::Italic => FKStyle::Italic,
-            fontdb::Style::Oblique => FKStyle::Oblique,
-        };
-        let weight = FKWeight(weight.0 as f32);
-        let properties = FKProperties {
-            style,
-            weight,
-            stretch: Default::default(),
-        };
 
         let font_handle = source
             .select_best_match(
@@ -194,6 +179,51 @@ impl TextLayoutSystem {
             .collect_vec();
 
         Ok(fallback_font_vec)
+    }
+
+    /// Loads the installed fonts from [`TEXT_PRESENTATION_FONTS`], in the style and weight closest
+    /// to the given font's.
+    pub fn get_text_presentation_fonts(&self, font_id: FontId) -> Result<Vec<FontId>> {
+        let (_, properties) = self.get_font_family_and_properties(font_id)?;
+        let source = FKSource::new();
+
+        Ok(TEXT_PRESENTATION_FONTS
+            .iter()
+            .filter_map(|&family_name| {
+                let font = source
+                    .select_best_match(&[FKFamilyName::Title(family_name.to_owned())], &properties)
+                    .ok()?
+                    .load()
+                    .ok()?;
+                self.insert_font(fallback_font_path_handle(&font)?).ok()
+            })
+            .collect_vec())
+    }
+
+    /// Returns the family name of the given font, along with its style and weight as font-kit
+    /// properties.
+    fn get_font_family_and_properties(&self, font_id: FontId) -> Result<(String, FKProperties)> {
+        // Retrieve the font's family name and properties from the font store.
+        // First, find the font's fontdb ID.
+        let &original_font_id =
+            self.font_id_map
+                .read()
+                .get_by_left(&font_id)
+                .ok_or(anyhow::format_err!(
+                    "No left entry found for {font_id:?} in font_id_map"
+                ))?;
+        let (style, weight, family_name) = self.get_font_info_from_store(original_font_id)?;
+        let style = match style {
+            fontdb::Style::Normal => FKStyle::Normal,
+            fontdb::Style::Italic => FKStyle::Italic,
+            fontdb::Style::Oblique => FKStyle::Oblique,
+        };
+        let properties = FKProperties {
+            style,
+            weight: FKWeight(weight.0 as f32),
+            stretch: Default::default(),
+        };
+        Ok((family_name, properties))
     }
 
     /// Critical section for fetching the font style, weight and family name from fontdb.

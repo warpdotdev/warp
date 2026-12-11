@@ -1198,6 +1198,11 @@ impl platform::FontDB for FontDB {
         self.text_layout_system.fallback_fonts(character, font_id)
     }
 
+    fn text_presentation_fallback_fonts(&self, character: char, font_id: FontId) -> Vec<FontId> {
+        self.text_layout_system
+            .text_presentation_fallback_fonts(character, font_id)
+    }
+
     fn font_metrics(&self, font_id: FontId) -> Metrics {
         self.text_layout_system.font_metrics(font_id)
     }
@@ -1539,6 +1544,32 @@ impl TextLayoutSystem {
             .unwrap_or_default()
     }
 
+    /// Returns the fallback fonts that have a monochrome glyph for `character`. See
+    /// [`platform::FontDB::text_presentation_fallback_fonts`].
+    fn text_presentation_fallback_fonts(&self, character: char, font_id: FontId) -> Vec<FontId> {
+        let candidates = self.fallback_fonts(character, font_id);
+        #[cfg(target_os = "windows")]
+        let candidates = candidates.into_iter().chain(
+            self.get_text_presentation_fonts(font_id)
+                .map_err(|err| {
+                    log::warn!("Unable to load text presentation fonts for {font_id:?}: {err:?}");
+                    err
+                })
+                .unwrap_or_default(),
+        );
+
+        candidates
+            .into_iter()
+            .unique()
+            .filter(|&font| {
+                self.try_read_font_face(font, |font_face| {
+                    font_face.glyph_index(character).is_some() && !has_color_glyphs(&font_face)
+                })
+                .unwrap_or(false)
+            })
+            .collect_vec()
+    }
+
     fn font_metrics(&self, font_id: FontId) -> crate::fonts::Metrics {
         self.read_font_face(font_id, |font_face| crate::fonts::Metrics {
             units_per_em: font_face.units_per_em().into(),
@@ -1600,6 +1631,12 @@ impl TextLayoutSystem {
             .iter()
             .find_map(|(family_id, family)| (family.name == name).then_some(*family_id))
     }
+}
+
+/// Whether the font has color glyphs (COLR, CBDT, sbix or SVG tables), as emoji fonts do.
+fn has_color_glyphs(font_face: &owned_ttf_parser::Face) -> bool {
+    let tables = font_face.tables();
+    tables.colr.is_some() || tables.cbdt.is_some() || tables.sbix.is_some() || tables.svg.is_some()
 }
 
 /// Helper extension trait to convert to a [`RectI`].
