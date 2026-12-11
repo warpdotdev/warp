@@ -71,9 +71,10 @@ impl Staged {
     }
 
     async fn publish(&self, server: &ServerGuard, base: Option<&str>) -> Result<Oid> {
+        let mode = base.map_or(PublishMode::Existing, |base| PublishMode::Create { base });
         Github::new(server.url().parse().unwrap(), "mock-token")
             .unwrap()
-            .publish(&self.repo, &self.git, "warp", "example", base, MESSAGE)
+            .publish(&self.repo, &self.git, "warp", "example", mode, MESSAGE)
             .await
     }
 
@@ -178,7 +179,7 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
             &staged.git,
             "warp",
             "example",
-            None,
+            PublishMode::Existing,
             windows_message,
         )
         .await
@@ -358,4 +359,278 @@ fn reconciles_exact_commit_without_overwriting_unstaged_files() {
     assert_eq!(local.parent, oid);
     assert_eq!(local.tree, staged.git.tree);
     assert_eq!(fs::read(workdir.join("binary")).unwrap(), b"not staged");
+}
+
+struct Merge {
+    dir: TempDir,
+    repo: Repository,
+    git: LocalIndex,
+    base: Oid,
+}
+
+impl Merge {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        repo.set_head("refs/heads/topic").unwrap();
+        Self::git(dir.path(), &["commit", "--allow-empty", "-m", "head"]);
+        let head = repo.refname_to_id("refs/heads/topic").unwrap();
+        let base = Self::git(
+            dir.path(),
+            &[
+                "commit-tree",
+                &format!("{head}^{{tree}}"),
+                "-p",
+                &head.to_string(),
+                "-m",
+                "base",
+            ],
+        );
+        let base = Oid::from_str(base.trim()).unwrap();
+        Self::git(
+            dir.path(),
+            &[
+                "merge",
+                "--no-commit",
+                "--no-ff",
+                "--no-autostash",
+                &base.to_string(),
+            ],
+        );
+        let git = LocalIndex::capture(&repo).unwrap();
+        Self {
+            dir,
+            repo,
+            git,
+            base,
+        }
+    }
+
+    fn git(workdir: &Path, args: &[&str]) -> String {
+        let mut command = vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        command.extend_from_slice(args);
+        git_output(workdir, &command).unwrap()
+    }
+
+    fn remote(&self) -> Value {
+        json!({
+            "id":"repo", "databaseId":123, "nameWithOwner":"warp/example",
+            "branch":{"target":{"oid":self.git.parent.to_string()}},
+            "defaultBranchRef":{"name":"main"},
+            "pullRequest":{
+                "state":"OPEN", "headRepository":{"id":"repo"}, "headRefName":"topic",
+                "baseRefName":"main", "baseRef":{"target":{"oid":self.base.to_string()}},
+                "isInMergeQueue":false, "autoMergeRequest":null
+            }
+        })
+    }
+
+    async fn expect_target(server: &mut ServerGuard, remote: Value, reads: usize) -> mockito::Mock {
+        server.mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(json!({
+                "variables":{"owner":"warp","name":"example","branch":"refs/heads/topic","number":42}
+            })))
+            .with_body(json!({"data":{"repository":remote}}).to_string())
+            .expect(reads)
+            .create_async().await
+    }
+
+    async fn expect_commit(&self, server: &mut ServerGuard, parents: [Oid; 2]) -> mockito::Mock {
+        let tree = self.git.tree.to_string();
+        server.mock("POST", format!("{ROOT}/commits").as_str())
+            .match_body(Matcher::Json(json!({
+                "tree":tree,"parents":[self.git.parent.to_string(),self.base.to_string()],"message":MESSAGE
+            })))
+            .with_body(json!({
+                "sha":CREATED,"tree":{"sha":tree},
+                "parents":parents.map(|oid| json!({"sha":oid.to_string()})),
+                "message":MESSAGE,"verification":{"verified":true,"reason":"valid"}
+            }).to_string())
+            .create_async().await
+    }
+
+    async fn publish(&self, server: &ServerGuard) -> Result<Oid> {
+        Github::new(server.url().parse().unwrap(), "mock-token")
+            .unwrap()
+            .publish(
+                &self.repo,
+                &self.git,
+                "warp",
+                "example",
+                PublishMode::Merge { pull_request: 42 },
+                MESSAGE,
+            )
+            .await
+    }
+}
+
+#[tokio::test]
+async fn publishes_topology_only_merge_of_the_current_base_into_the_existing_head() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let target = Merge::expect_target(&mut server, merge.remote(), 2).await;
+    let commit = merge
+        .expect_commit(&mut server, [merge.git.parent, merge.base])
+        .await;
+    let advance = server.mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":CREATED,"refUpdates":[{
+                "name":"refs/heads/topic","beforeOid":merge.git.parent.to_string(),"afterOid":CREATED,"force":false
+            }]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .create_async().await;
+
+    assert_eq!(merge.publish(&server).await.unwrap().to_string(), CREATED);
+    target.assert_async().await;
+    commit.assert_async().await;
+    advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_unsafe_pull_request_targets_before_creating_a_commit() {
+    let merge = Merge::new();
+    for (pointer, value, reason) in [
+        ("/pullRequest/headRepository/id", json!("fork"), "in origin"),
+        ("/pullRequest/state", json!("CLOSED"), "not open"),
+        (
+            "/pullRequest/headRefName",
+            json!("other"),
+            "local branch must match",
+        ),
+        (
+            "/defaultBranchRef/name",
+            json!("topic"),
+            "not its base or the default branch",
+        ),
+        (
+            "/pullRequest/isInMergeQueue",
+            json!(true),
+            "queued or has auto-merge",
+        ),
+        (
+            "/pullRequest/autoMergeRequest",
+            json!({}),
+            "queued or has auto-merge",
+        ),
+        (
+            "/pullRequest/baseRef/target/oid",
+            json!(CREATED),
+            "current pull request base",
+        ),
+        ("/branch", Value::Null, "no longer exists"),
+    ] {
+        let mut server = mockito::Server::new_async().await;
+        let mut remote = merge.remote();
+        *remote.pointer_mut(pointer).unwrap() = value;
+        let target = Merge::expect_target(&mut server, remote, 1).await;
+        let commit = server
+            .mock("POST", format!("{ROOT}/commits").as_str())
+            .expect(0)
+            .create_async()
+            .await;
+        let error = merge.publish(&server).await.unwrap_err();
+        assert!(error.to_string().contains(reason), "{pointer}: {error:#}");
+        target.assert_async().await;
+        commit.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn rejects_reordered_merge_parents_without_moving_the_branch() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let _target = Merge::expect_target(&mut server, merge.remote(), 1).await;
+    let _commit = merge
+        .expect_commit(&mut server, [merge.base, merge.git.parent])
+        .await;
+    let advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".to_string()))
+        .expect(0)
+        .create_async()
+        .await;
+    assert!(
+        merge
+            .publish(&server)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("does not match the requested")
+    );
+    advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_a_moved_base_after_signing_without_moving_the_head() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let initial = Merge::expect_target(&mut server, merge.remote(), 1).await;
+    let mut remote = merge.remote();
+    remote["pullRequest"]["baseRef"]["target"]["oid"] = json!(CREATED);
+    let current = Merge::expect_target(&mut server, remote, 1).await;
+    let _commit = merge
+        .expect_commit(&mut server, [merge.git.parent, merge.base])
+        .await;
+    let advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".to_string()))
+        .expect(0)
+        .create_async()
+        .await;
+    assert!(
+        merge
+            .publish(&server)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("current pull request base")
+    );
+    initial.assert_async().await;
+    current.assert_async().await;
+    advance.assert_async().await;
+}
+
+#[test]
+fn reconciles_a_merge_without_overwriting_the_worktree() {
+    let merge = Merge::new();
+    let workdir = merge.dir.path();
+    let bare = TempDir::new().unwrap();
+    Repository::init_bare(bare.path()).unwrap();
+    let remote_path = bare.path().to_str().unwrap();
+    merge.repo.remote("origin", remote_path).unwrap();
+    let result = Merge::git(
+        workdir,
+        &[
+            "commit-tree",
+            &merge.git.tree.to_string(),
+            "-p",
+            &merge.git.parent.to_string(),
+            "-p",
+            &merge.base.to_string(),
+            "-m",
+            MESSAGE,
+        ],
+    );
+    let oid = Oid::from_str(result.trim()).unwrap();
+    git_output(
+        workdir,
+        &["push", remote_path, &format!("{oid}:refs/heads/topic")],
+    )
+    .unwrap();
+    fs::write(workdir.join("local"), "unstaged").unwrap();
+
+    merge.git.reconcile(&merge.repo, workdir, oid).unwrap();
+    assert_eq!(merge.repo.state(), RepositoryState::Clean);
+    let local = LocalIndex::capture(&merge.repo).unwrap();
+    assert_eq!(local.parent, oid);
+    assert_eq!(local.tree, merge.git.tree);
+    assert_eq!(fs::read(workdir.join("local")).unwrap(), b"unstaged");
 }
