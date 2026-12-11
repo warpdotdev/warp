@@ -54,6 +54,7 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::channel::ChannelState;
 use warp_core::safe_warn;
 use warp_errors::report_error;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_multi_agent_api::response_event::StreamFinished;
 use warp_multi_agent_api::{ClientAction, ResponseEvent, response_event};
@@ -1122,6 +1123,10 @@ impl HarnessRunner for AcpHarnessRunner {
                 return Err(self.handshake_failed(error, clock.stage()));
             }
         };
+        self.persistence.set_session_origin(match &origin {
+            SessionOrigin::New | SessionOrigin::ResumeMissed(_) => HarnessSessionOrigin::Fresh,
+            SessionOrigin::Resumed(_) => HarnessSessionOrigin::Resumed,
+        });
         match &origin {
             SessionOrigin::New => log::info!("ACP session {session_id} created"),
             SessionOrigin::Resumed(ReopenMethod::Resume) => {

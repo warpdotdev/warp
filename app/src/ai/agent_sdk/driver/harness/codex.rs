@@ -18,6 +18,7 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::safe_info;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
@@ -335,7 +336,15 @@ impl CodexHarnessRunner {
             client,
             terminal_driver,
             state: Mutex::new(CodexRunnerState::Preexec),
-            persistence: HarnessPersistence::default(),
+            persistence: {
+                let persistence = HarnessPersistence::default();
+                persistence.set_session_origin(if preexisting_conversation_id.is_some() {
+                    HarnessSessionOrigin::Resumed
+                } else {
+                    HarnessSessionOrigin::Fresh
+                });
+                persistence
+            },
             session_id: session_id_cell,
             transcript_path: transcript_path_cell,
             preexisting_conversation_id,
