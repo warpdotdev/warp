@@ -3049,28 +3049,32 @@ type PurchaseAddOnCreditsPolicy {
   pricePremiumBps: Int!
 }
 
-"""
-The purchase could not be charged synchronously because the customer has no
-saved payment method. The user must complete the purchase in the browser at
-`checkoutUrl`; credits are granted via webhook after checkout completes.
-"""
-type PurchaseAddonCreditsCheckoutOutput implements Response {
+"""Usage is granted after the payer completes hosted checkout."""
+type PurchaseUsageCheckoutOutput implements Response {
   checkoutUrl: String!
   responseContext: ResponseContext!
 }
 
-input PurchaseAddonCreditsInput {
-  credits: Int!
-  teamUid: ID
+input PurchaseUsageInput {
+  """Optional hosted checkout redirect on cancellation. Must be on an allowed web-app origin."""
+  cancelReturnUrl: String
+
+  """Requests auto-reload after hosted checkout. Requires permission to edit team settings."""
+  enableAutoReload: Boolean
+
+  """Optional hosted checkout redirect. Must be on an allowed web-app origin."""
+  successReturnUrl: String
+
+  """Usage to buy in US cents. Accepted amounts are 1000, 2000, 5000, and 10000."""
+  usageCents: Int!
 }
 
-"""The purchase was charged synchronously and credits were granted."""
-type PurchaseAddonCreditsOutput implements Response {
+type PurchaseUsageOutput implements Response {
   responseContext: ResponseContext!
   success: Boolean!
 }
 
-union PurchaseAddonCreditsResult = PurchaseAddonCreditsCheckoutOutput | PurchaseAddonCreditsOutput | UserFacingError
+union PurchaseUsageResult = PurchaseUsageCheckoutOutput | PurchaseUsageOutput | UserFacingError
 
 """
 The request contains a UTC timestamp of when the action occurred. The JSON data
@@ -3500,7 +3504,12 @@ type RootMutation {
   populateMerkleTreeCache(input: PopulateMerkleTreeCacheInput!, requestContext: RequestContext!): PopulateMerkleTreeCacheResult!
   prewarmedSandboxConfig(input: PrewarmedSandboxConfigInput!, requestContext: RequestContext!): PrewarmedSandboxConfigResult!
   provideNegativeFeedbackResponseForAiConversation(input: ProvideNegativeFeedbackResponseForAiConversationInput!, requestContext: RequestContext!): RequestsRefundedResult!
-  purchaseAddonCredits(input: PurchaseAddonCreditsInput!, requestContext: RequestContext!): PurchaseAddonCreditsResult!
+
+  """
+  Buys usage for the caller's only team, or creates a personal team if they have none.
+  Callers on multiple teams cannot use this mutation.
+  """
+  purchaseUsage(input: PurchaseUsageInput!, requestContext: RequestContext!): PurchaseUsageResult!
 
   """
   The generic API for recording an action (EXECUTED, OPENED, etc.) on some object.

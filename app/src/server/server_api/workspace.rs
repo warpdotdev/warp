@@ -7,9 +7,8 @@ use cynic::{MutationBuilder, QueryBuilder};
 use mockall::{automock, predicate::*};
 use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::error::UserFacingErrorInterface;
-use warp_graphql::mutations::purchase_addon_credits::{
-    PurchaseAddonCredits, PurchaseAddonCreditsInput, PurchaseAddonCreditsResult,
-    PurchaseAddonCreditsVariables,
+use warp_graphql::mutations::purchase_usage::{
+    PurchaseUsage, PurchaseUsageInput, PurchaseUsageResult, PurchaseUsageVariables,
 };
 use warp_graphql::mutations::remove_user_from_workspace::{
     RemoveUserFromWorkspace, RemoveUserFromWorkspaceInput, RemoveUserFromWorkspaceResult,
@@ -36,15 +35,10 @@ use crate::workspaces::user_workspaces::{
 };
 use crate::workspaces::workspace::{AiOverages, WorkspaceUid};
 
-/// Outcome of a successful `purchaseAddonCredits` mutation. Mirrors the
-/// server's `PurchaseAddonCreditsResult` union members one-to-one.
-pub enum PurchaseAddonCreditsOutcome {
-    /// The saved payment method was charged synchronously and credits were
-    /// granted immediately. Carries refreshed workspace metadata.
+pub enum PurchaseUsageOutcome {
+    /// Carries refreshed workspace metadata after the saved payment method is charged.
     Completed(Box<WorkspacesMetadataResponse>),
-    /// There was no saved payment method to charge. The user must complete
-    /// the purchase in the browser at `checkout_url`; credits are granted
-    /// via webhook shortly after checkout completes.
+    /// Usage is not granted until the buyer completes browser checkout.
     CheckoutRequired { checkout_url: String },
 }
 
@@ -69,11 +63,7 @@ pub trait WorkspaceClient: 'static + Send + Sync {
 
     async fn refresh_ai_overages(&self) -> Result<AiOverages>;
 
-    async fn purchase_addon_credits(
-        &self,
-        team_uid: Option<ServerId>,
-        credits: i32,
-    ) -> Result<PurchaseAddonCreditsOutcome>;
+    async fn purchase_usage(&self, usage_cents: i32) -> Result<PurchaseUsageOutcome>;
 
     async fn update_addon_credits_settings(
         &self,
@@ -212,45 +202,43 @@ impl WorkspaceClient for ServerApi {
         }
     }
 
-    async fn purchase_addon_credits(
-        &self,
-        team_uid: Option<ServerId>,
-        credits: i32,
-    ) -> Result<PurchaseAddonCreditsOutcome> {
-        let variables = PurchaseAddonCreditsVariables {
-            input: PurchaseAddonCreditsInput {
-                team_uid: team_uid.map(Into::into),
-                credits,
-            },
+    async fn purchase_usage(&self, usage_cents: i32) -> Result<PurchaseUsageOutcome> {
+        const UNCONFIRMED_PURCHASE: &str =
+            "Could not confirm the purchase. Check billing before retrying.";
+        let variables = PurchaseUsageVariables {
+            input: PurchaseUsageInput { usage_cents },
             request_context: get_request_context(),
         };
-        let operation = PurchaseAddonCredits::build(variables);
-        let response = self.send_graphql_request(operation, None).await;
+        let operation = PurchaseUsage::build(variables);
+        let response = self
+            .send_graphql_request(operation, None)
+            .await
+            .map_err(|_| anyhow!(UNCONFIRMED_PURCHASE))?;
 
-        match response {
-            Err(_) => Err(anyhow!("Failed to purchase add-on credits")),
-            Ok(response) => match response.purchase_addon_credits {
-                PurchaseAddonCreditsResult::PurchaseAddonCreditsOutput(_) => {
-                    TeamClient::workspaces_metadata(self)
-                        .await
-                        .map(|w| PurchaseAddonCreditsOutcome::Completed(Box::new(w.metadata)))
+        match response.purchase_usage {
+            PurchaseUsageResult::PurchaseUsageOutput(output) if output.success => {
+                TeamClient::workspaces_metadata(self)
+                    .await
+                    .map(|w| PurchaseUsageOutcome::Completed(Box::new(w.metadata)))
+                    .map_err(|_| anyhow!("Payment complete, but your balance could not be refreshed. Check billing before retrying."))
+            }
+            PurchaseUsageResult::PurchaseUsageCheckoutOutput(output) => {
+                Ok(PurchaseUsageOutcome::CheckoutRequired {
+                    checkout_url: output.checkout_url,
+                })
+            }
+            PurchaseUsageResult::UserFacingError(error) => match error.error {
+                UserFacingErrorInterface::BudgetExceededError(budget_error) => {
+                    Err(budget_error.into())
                 }
-                PurchaseAddonCreditsResult::PurchaseAddonCreditsCheckoutOutput(output) => {
-                    Ok(PurchaseAddonCreditsOutcome::CheckoutRequired {
-                        checkout_url: output.checkout_url,
-                    })
+                UserFacingErrorInterface::PaymentMethodDeclinedError(payment_declined_error) => {
+                    Err(payment_declined_error.into())
                 }
-                PurchaseAddonCreditsResult::UserFacingError(error) => match error.error {
-                    UserFacingErrorInterface::BudgetExceededError(budget_error) => {
-                        Err(budget_error.into())
-                    }
-                    UserFacingErrorInterface::PaymentMethodDeclinedError(
-                        payment_declined_error,
-                    ) => Err(payment_declined_error.into()),
-                    _ => Err(anyhow!(get_user_facing_error_message(error))),
-                },
-                PurchaseAddonCreditsResult::Unknown => Err(anyhow!("Unknown error")),
+                _ => Err(anyhow!(get_user_facing_error_message(error))),
             },
+            PurchaseUsageResult::PurchaseUsageOutput(_) | PurchaseUsageResult::Unknown => {
+                Err(anyhow!(UNCONFIRMED_PURCHASE))
+            }
         }
     }
 
