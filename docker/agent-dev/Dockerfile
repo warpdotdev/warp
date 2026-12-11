@@ -12,18 +12,6 @@ ENV PATH=/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/tfenv/bin:$PATH
 # It doesn't include *everything* (ex. no wgslfmt), but is enough to build and test Warp.
 
 # Install system-level packages. These are needed to build on Linux, and/or to run integration tests.
-#
-# postgresql/postgresql-client: `postgresql`'s postinst initializes a default
-# cluster (16/main) but does not start it, since /usr/sbin/policy-rc.d blocks
-# service startup during container builds. To use a local server, start the
-# existing cluster and create your own role/db, e.g.:
-#   sudo pg_ctlcluster 16 main start
-#   sudo -u postgres createuser -s "$(whoami)" && sudo -u postgres createdb "$(whoami)"
-# postgresql-16-pgvector: warp-server's migrations run `CREATE EXTENSION IF
-# NOT EXISTS vector` (db/migrations/20241011184444_enable_pgvector.sql), so a
-# local cluster needs pgvector to run migrations. The other extensions
-# warp-server uses (pg_trgm, pgcrypto) already ship as part of postgresql-16
-# itself, so they need no extra package here.
 RUN set -eux; \
   apt-get update; \
   apt-get install -y --no-install-recommends \
@@ -33,11 +21,31 @@ RUN set -eux; \
     libx11-6 libxcb1 libxi6 libxcursor1 libxkbcommon-x11-0 \
     libwayland-client0 libwayland-egl1 \
     mesa-vulkan-drivers libegl1 \
-    libsqlite3-dev libpq-dev libmysqlclient-dev \
-    postgresql postgresql-client postgresql-16-pgvector \
+    libsqlite3-dev libmysqlclient-dev \
     ca-certificates \
     openssh-client netcat-openbsd lsof \
     xvfb
+
+# Keep the PGDG trust root in the repository so key changes require review.
+COPY docker/agent-dev/pgdg.asc /etc/apt/keyrings/pgdg.asc
+
+# Use PostgreSQL 17 to match warp-server's staging and production major version.
+# The package creates 17/main without starting it during the build. To use it:
+#   sudo pg_ctlcluster 17 main start
+#   sudo -u postgres createuser -s "$(whoami)" && sudo -u postgres createdb "$(whoami)"
+RUN set -eux; \
+  printf '%s\n' \
+    'Types: deb' \
+    'URIs: https://apt.postgresql.org/pub/repos/apt' \
+    'Suites: noble-pgdg' \
+    'Components: main' \
+    'Signed-By: /etc/apt/keyrings/pgdg.asc B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8' \
+    > /etc/apt/sources.list.d/pgdg.sources; \
+  apt-get update; \
+  apt-get install -y --no-install-recommends \
+    libpq-dev postgresql-17 postgresql-client-17 postgresql-17-pgvector; \
+  rm -f /etc/apt/sources.list.d/pgdg.sources /etc/apt/keyrings/pgdg.asc; \
+  rm -rf /var/lib/apt/lists/*
 
 # Install rustup. The pinned Rust toolchain is installed below from rust-toolchain.toml.
 RUN set -eux; \

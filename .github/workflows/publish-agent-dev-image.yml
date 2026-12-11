@@ -11,6 +11,7 @@ on:
     branches: [master]
     paths:
       - docker/agent-dev/Dockerfile
+      - docker/agent-dev/pgdg.asc
       - rust-toolchain.toml
       - script/**
       - .github/workflows/publish-agent-dev-image.yml
