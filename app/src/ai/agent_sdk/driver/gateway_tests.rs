@@ -11,6 +11,7 @@ fn gateway(protocol: GatewayProtocol) -> ResolvedGateway {
         protocol,
         base_url: "https://gateway.example/v1/responses".into(),
         model: "deployment".into(),
+        reasoning_effort: None,
         credential: GatewayCredential::ApiKey {
             api_key: "private-test-key".into(),
         },
