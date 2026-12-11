@@ -60,6 +60,45 @@ shell or change how a run resumes in an existing sandbox.
   provider. `gh` is a separate process that can make several requests. Reuse the rule to retry
   only after the token changes, not the MCP transport or its replay logic.
 
+```mermaid
+flowchart TD
+    subgraph timer["Existing scheduled refresh"]
+        poll["Driver timer fires about every 50 minutes"]
+        stores["Update the usual Git and CLI credential stores"]
+    end
+
+    subgraph shared["Shared driver and server code"]
+        fetch["Driver calls taskGitCredentials with the run's workload identity"]
+        oauth["Server uses existing token sources and returns current access tokens"]
+        apply["Driver uses existing atomic credential file writes"]
+        fetch --> oauth
+    end
+
+    subgraph recovery["New gh-only recovery"]
+        failure["Launcher reports a managed gh auth failure to the driver"]
+        probe{"Driver confirms HTTP 401 for the same token?"}
+        replacement{"Has the timer already applied a valid replacement?"}
+        update["Update only the github.com token in hosts.yml"]
+        retry{"Different token applied and read eligible for retry?"}
+        read["Retry the read once"]
+        original["Keep the original result. Never replay a write."]
+        failure --> probe
+        probe -->|Yes| replacement
+        probe -->|No| original
+        replacement -->|Yes| retry
+        update --> retry
+        retry -->|Yes| read
+        retry -->|No| original
+    end
+
+    poll -->|Usual providers| fetch
+    replacement -->|No: GitHub only| fetch
+    oauth -->|Scheduled refresh or valid replacement| apply
+    oauth -->|Recovery without a replacement| original
+    apply -->|Scheduled refresh| stores
+    apply -->|Recovery with a replacement| update
+```
+
 ## What we add for `gh`
 
 1. **Add a launcher at native Oz startup.** Follow the `az` PATH launcher pattern in
