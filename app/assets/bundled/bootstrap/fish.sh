@@ -396,6 +396,7 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
     set -l escaped_virtual_env ""
     set -l escaped_conda_env ""
     set -l escaped_node_version ""
+    set -l escaped_kube_config ""
     set -l escaped_git_head ""
     set -l escaped_git_branch ""
 
@@ -409,6 +410,10 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       end
       if test -n "$CONDA_DEFAULT_ENV"
           set escaped_conda_env (warp_escape_json "$CONDA_DEFAULT_ENV")
+      end
+      # Only an exported KUBECONFIG reaches kubectl.
+      if set -qx KUBECONFIG; and test -n "$KUBECONFIG"
+          set escaped_kube_config (warp_escape_json "$KUBECONFIG")
       end
       
         # Get the Node.js version, but only when the Node.js Version chip is enabled.
@@ -514,6 +519,7 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       \"virtual_env\": \"$escaped_virtual_env\",
       \"conda_env\": \"$escaped_conda_env\",
       \"node_version\": \"$escaped_node_version\",
+      \"kube_config\": \"$escaped_kube_config\",
       \"session_id\": $WARP_SESSION_ID
       }}"
     else
@@ -529,6 +535,7 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       \"virtual_env\": \"$escaped_virtual_env\",
       \"conda_env\": \"$escaped_conda_env\",
       \"node_version\": \"$escaped_node_version\",
+      \"kube_config\": \"$escaped_kube_config\",
       \"session_id\": $WARP_SESSION_ID
       }}"
     end

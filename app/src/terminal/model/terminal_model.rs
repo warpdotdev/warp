@@ -2474,8 +2474,15 @@ impl TerminalModel {
         self.ignore_bootstrapping_messages = false;
         let session_id = data.session_id;
         let mut env_vars = HashMap::new();
-        if let Some(kube_config) = data.kube_config.clone() {
-            env_vars.insert("KUBECONFIG".to_string(), kube_config);
+        for (name, value) in [
+            ("KUBECONFIG", &data.kube_config),
+            ("HOME", &data.home_env),
+            ("HOMEDRIVE", &data.homedrive_env),
+            ("HOMEPATH", &data.homepath_env),
+        ] {
+            if let Some(value) = value {
+                env_vars.insert(name.to_string(), value.clone());
+            }
         }
         let handled_after_inband = data.was_sent_after_in_band_command();
         self.block_list.apply_precmd_to_active(data);

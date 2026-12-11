@@ -30,6 +30,11 @@ use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::code_review::git_repo_model::{GitRepoStatusEvent, GitRepoStatusModel};
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
 use crate::context_chips::display_chip::GitLineChanges;
+#[cfg(feature = "local_fs")]
+use crate::context_chips::kube_context::{
+    KubeContextModel, KubeconfigEvent, KubeconfigKey, KubeconfigModel, kubeconfig_files,
+    windows_home_is_unambiguous,
+};
 use crate::editor::EditorView;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::settings::{AISettings, AISettingsChangedEvent, InputSettings, WarpPromptSeparator};
@@ -171,6 +176,12 @@ pub struct CurrentPrompt {
     /// `GitHubRepoModel` for the current repository.
     github_repo_model: Option<WeakModelHandle<GitHubRepoModel>>,
 
+    /// The kubeconfig whose shared value the Kubernetes chip shows, while the active session is
+    /// local; `None` means the chip runs its shell generator instead. Holding it keeps that
+    /// kubeconfig's watch alive.
+    #[cfg(feature = "local_fs")]
+    kube_model: Option<ModelHandle<KubeconfigModel>>,
+
     /// Used to resolve lazily-computed `UserBlockCompleted` fields in `handle_model_event`.
     /// Only set (together with the `handle_model_event` subscription) when constructed via
     /// `new_with_model_events` with a live terminal session. See that constructor's `live_session`
@@ -273,6 +284,8 @@ impl CurrentPrompt {
             separator: prompt.as_ref(ctx).separator(),
             git_repo_status: None,
             github_repo_model: None,
+            #[cfg(feature = "local_fs")]
+            kube_model: None,
             terminal_model,
         }
     }
@@ -786,7 +799,7 @@ impl CurrentPrompt {
                         .await;
                         (value, timed_out, chip_kind, exec_ctx, chip_title)
                     },
-                    move |me, (value, timed_out, chip_kind, exec_ctx, chip_title), _| {
+                    move |me, (value, timed_out, chip_kind, exec_ctx, chip_title), ctx| {
                         logger.log_shell_command(&ChipCommandLogEntry {
                             chip_kind: &chip_kind,
                             chip_title: &chip_title,
@@ -804,6 +817,19 @@ impl CurrentPrompt {
                         // result
                         if matches!(chip_kind, ContextChipKind::GitDiffStats)
                             && me.is_updated_externally(&chip_kind)
+                        {
+                            return;
+                        }
+                        // Likewise the Kubernetes shell run stands in for a failed shared value;
+                        // drop it if the shared value recovered while it was in flight.
+                        #[cfg(not(feature = "local_fs"))]
+                        let _ = &ctx;
+                        #[cfg(feature = "local_fs")]
+                        if matches!(chip_kind, ContextChipKind::KubernetesContext)
+                            && me
+                                .kube_model
+                                .as_ref()
+                                .is_some_and(|model| !model.as_ref(ctx).failed())
                         {
                             return;
                         }
@@ -1020,6 +1046,11 @@ impl CurrentPrompt {
     }
 
     fn run_chips(&mut self, chips: Vec<ContextChipKind>, ctx: &mut ModelContext<Self>) {
+        // Release the kubeconfig watch once the prompt stops showing the Kubernetes chip.
+        #[cfg(feature = "local_fs")]
+        if !self.active(ctx) || !chips.contains(&ContextChipKind::KubernetesContext) {
+            self.set_kube_model(None, ctx);
+        }
         if !self.active(ctx) {
             log::debug!("Context chips are not in use, won't run");
             return;
@@ -1034,6 +1065,12 @@ impl CurrentPrompt {
             if !self.states.contains_key(chip_kind) {
                 let state = ChipState::new(chip_kind);
                 self.states.insert(chip_kind.clone(), state);
+            }
+            #[cfg(feature = "local_fs")]
+            if matches!(chip_kind, ContextChipKind::KubernetesContext)
+                && self.sync_local_kube_context(ctx)
+            {
+                return;
             }
             if self.is_updated_externally(chip_kind) {
                 // For chips updated externally (e.g. by the per-repo git status
@@ -1655,6 +1692,153 @@ impl CurrentPrompt {
         if current_pr != new_pr_value {
             self.update_chip_value(&ContextChipKind::GithubPullRequest, new_pr_value);
         }
+    }
+
+    /// Points the Kubernetes chip at the shared value for the active session's kubeconfig.
+    /// Returns `false` when the session is not one whose kubeconfig this machine can watch, or
+    /// when the shared `kubectl` run failed; the shell generator runs instead.
+    #[cfg(feature = "local_fs")]
+    fn sync_local_kube_context(&mut self, ctx: &mut ModelContext<Self>) -> bool {
+        let kind = ContextChipKind::KubernetesContext;
+        let Some((key, path_env)) = self.local_kubeconfig(ctx) else {
+            self.set_kube_model(None, ctx);
+            return false;
+        };
+        let Some(chip) = kind.to_chip() else {
+            return false;
+        };
+        // Same `kubectl` check as the shell generator, so sessions without it launch nothing.
+        let availability = self
+            .with_current_generator_context(ctx, |generator_context| {
+                chip.availability(&self.chip_runtime_capabilities_for_session(
+                    generator_context.active_session,
+                    chip.runtime_policy().required_executables(),
+                    false,
+                ))
+            })
+            .unwrap_or(ChipAvailability::Enabled);
+        self.set_chip_availability(&kind, availability.clone());
+        if !availability.is_enabled() {
+            self.set_kube_model(None, ctx);
+            self.update_chip_value(&kind, None);
+            self.set_chip_update_status(&kind, ChipUpdateStatus::Disabled);
+            return true;
+        }
+        let model = match &self.kube_model {
+            Some(model) if model.as_ref(ctx).key() == &key => model.clone(),
+            _ => {
+                let model = KubeContextModel::handle(ctx).update(ctx, |models, ctx| {
+                    models.subscribe(&key, path_env.clone(), ctx)
+                });
+                self.set_kube_model(Some(model.clone()), ctx);
+                model
+            }
+        };
+        // Also when joining a model other sessions hold: their watch may have missed a change.
+        model.update(ctx, |model, ctx| model.on_prompt(path_env, ctx));
+        // Keep the handle, so a kubeconfig change can recover it, but let the shell run kubectl.
+        if self
+            .kube_model
+            .as_ref()
+            .is_some_and(|model| model.as_ref(ctx).failed())
+        {
+            return false;
+        }
+        self.apply_kube_context(ctx);
+        true
+    }
+
+    /// Swaps the kubeconfig the chip follows; dropping the old handle lets its watch go.
+    #[cfg(feature = "local_fs")]
+    fn set_kube_model(
+        &mut self,
+        model: Option<ModelHandle<KubeconfigModel>>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if let Some(old) = self.kube_model.take() {
+            ctx.unsubscribe_from_model(&old);
+        }
+        if let Some(model) = &model {
+            ctx.subscribe_to_model(model, |me, model, event, ctx| match event {
+                // A failed shared run hands the chip to the shell generator now, so a value
+                // from the previous kubeconfig doesn't linger until the next prompt.
+                KubeconfigEvent::Changed if model.as_ref(ctx).failed() => {
+                    me.run_chips(vec![ContextChipKind::KubernetesContext], ctx);
+                }
+                KubeconfigEvent::Changed => me.apply_kube_context(ctx),
+            });
+        }
+        self.kube_model = model;
+    }
+
+    /// The active session's kubeconfig files and `PATH`, when the session runs on this machine
+    /// as this user. A same-hostname session with another home (e.g. a host-network
+    /// container) reads a different kubeconfig, so it keeps the shell generator.
+    #[cfg(feature = "local_fs")]
+    fn local_kubeconfig(&self, ctx: &AppContext) -> Option<(KubeconfigKey, Option<String>)> {
+        if !ctx.has_singleton_model::<KubeContextModel>() {
+            return None;
+        }
+        let session_id = self
+            .latest_context
+            .as_ref()?
+            .active_block_metadata
+            .session_id()?;
+        let session = self
+            .sessions
+            .read(ctx, |sessions, _| sessions.get(session_id))?;
+        if !session.is_local()
+            || warp_terminal::model::session::get_local_hostname().ok()? != session.hostname()
+        {
+            return None;
+        }
+        let home = dirs::home_dir()?;
+        if std::path::Path::new(session.home_dir()?) != home {
+            return None;
+        }
+        let kubeconfig_env = self.session_env_var("KUBECONFIG", ctx);
+        if kubeconfig_env.is_none()
+            && cfg!(windows)
+            && !windows_home_is_unambiguous(
+                &home,
+                self.session_env_var("HOME", ctx).as_deref(),
+                self.session_env_var("HOMEDRIVE", ctx).as_deref(),
+                self.session_env_var("HOMEPATH", ctx).as_deref(),
+            )
+        {
+            return None;
+        }
+        let key = kubeconfig_files(kubeconfig_env.as_deref(), &home)?;
+        Some((key, session.path().clone()))
+    }
+
+    /// An environment variable the active session's shell reported with its last prompt.
+    #[cfg(feature = "local_fs")]
+    fn session_env_var(&self, name: &str, ctx: &AppContext) -> Option<String> {
+        let session_id = self
+            .latest_context
+            .as_ref()?
+            .active_block_metadata
+            .session_id()?;
+        self.sessions.read(ctx, |sessions, _| {
+            sessions.get_env_vars_for_session(session_id)?.remove(name)
+        })
+    }
+
+    #[cfg(feature = "local_fs")]
+    fn apply_kube_context(&mut self, ctx: &AppContext) {
+        let Some(model) = &self.kube_model else {
+            return;
+        };
+        if model.as_ref(ctx).failed() {
+            return;
+        }
+        // Unknown until the first fetch lands; `KubeconfigEvent::Changed` applies it then.
+        let Some(context) = model.as_ref(ctx).current_context() else {
+            return;
+        };
+        let value = context.map(|context| ChipValue::Text(context.to_owned()));
+        self.update_chip_value(&ContextChipKind::KubernetesContext, value);
     }
 
     /// Returns `true` when the given chip's value is updated externally

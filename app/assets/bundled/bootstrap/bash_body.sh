@@ -706,6 +706,8 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
         local escaped_virtual_env=""
         local escaped_conda_env=""
         local escaped_node_version=""
+        local kube_config=""
+        local escaped_kube_config=""
         local escaped_git_head=""
         local escaped_git_branch=""
         local git_head=""
@@ -722,6 +724,14 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
 
           if [[ -n "$CONDA_DEFAULT_ENV" ]] && [ "$WARP_IN_MSYS2" = false ]; then
               escaped_conda_env=$(warp_escape_json "$CONDA_DEFAULT_ENV")
+          fi
+
+          # Only an exported KUBECONFIG reaches kubectl; compgen is a builtin, so no subshell.
+          if [[ -n "${KUBECONFIG:-}" ]] && compgen -e -X '!KUBECONFIG' KUBECONFIG >/dev/null 2>&1; then
+              kube_config="$KUBECONFIG"
+              if [ "$WARP_IN_MSYS2" = false ]; then
+                  escaped_kube_config=$(warp_escape_json "$KUBECONFIG")
+              fi
           fi
 
           # Get the Node.js version, but only when the Node.js Version chip is enabled.
@@ -820,6 +830,7 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
           warp_send_hook_kv_pair "virtual_env" "$VIRTUAL_ENV"
           warp_send_hook_kv_pair "conda_env" "$CONDA_DEFAULT_ENV"
           warp_send_hook_kv_pair "node_version" "$node_version"
+          warp_send_hook_kv_pair "kube_config" "$kube_config"
           warp_send_hook_kv_pair "session_id" "$WARP_SESSION_ID"
           warp_send_hook_via_kv_pairs_end
         else
@@ -835,6 +846,7 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
           \"virtual_env\": \"$escaped_virtual_env\",
           \"conda_env\": \"$escaped_conda_env\",
           \"node_version\": \"$escaped_node_version\",
+          \"kube_config\": \"$escaped_kube_config\",
           \"session_id\": $WARP_SESSION_ID
           }}"
           warp_send_json_message "$escaped_json"
