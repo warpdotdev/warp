@@ -14,8 +14,9 @@ use tempfile::TempDir;
 #[cfg(feature = "voice_input")]
 use warp::settings::TuiVoiceSettings;
 use warp::settings::{
-    AISettings, SettingsFileError, TuiStatuslineConfig, TuiStatuslineItem, TuiTheme,
-    TuiThemeSettings, TuiUsageDisplayMode, TuiVoiceInputHoldKey, TuiZeroStateObject,
+    AISettings, IapRoutingEnabled, IapRoutingSettings, SettingsFileError, TuiStatuslineConfig,
+    TuiStatuslineItem, TuiTheme, TuiThemeSettings, TuiUsageDisplayMode, TuiVoiceInputHoldKey,
+    TuiZeroStateObject,
 };
 use warp::terminal::model::session::SessionInfo;
 use warp::terminal::model::session::command_executor::LocalCommandExecutor;
@@ -1353,6 +1354,73 @@ fn settings_reload_failure_renders_as_an_error_footer_hint() {
                 vec![super::SETTINGS_INVALID_VALUES_HINT.to_owned()]
             );
         });
+    });
+}
+
+#[test]
+fn iap_slash_command_controls_persisted_routing() {
+    App::test((), |mut app| async move {
+        let fixture = focus_test_fixture(&mut app);
+        app.update(IapRoutingSettings::register);
+        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
+
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::IAP, Some(&"off".to_owned()), ctx);
+        });
+        app.update(|ctx| assert!(!*IapRoutingEnabled::new_from_storage(ctx)));
+        assert_eq!(
+            render_footer_lines(&mut app, &view, 120),
+            vec!["IAP routing for staging requests is off."]
+        );
+
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::IAP, Some(&"status".to_owned()), ctx);
+        });
+        app.update(|ctx| assert!(!*IapRoutingEnabled::new_from_storage(ctx)));
+        assert_eq!(
+            render_footer_lines(&mut app, &view, 120),
+            vec!["IAP routing for staging requests is off."]
+        );
+
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::IAP, Some(&"on".to_owned()), ctx);
+        });
+        app.update(|ctx| assert!(*IapRoutingEnabled::new_from_storage(ctx)));
+        assert_eq!(
+            render_footer_lines(&mut app, &view, 120),
+            vec!["IAP routing for staging requests is on."]
+        );
+
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::IAP, Some(&"invalid".to_owned()), ctx);
+        });
+        app.update(|ctx| assert!(*IapRoutingEnabled::new_from_storage(ctx)));
+        assert_eq!(
+            render_footer_lines(&mut app, &view, 120),
+            vec!["Usage: /iap [status|on|off]"]
+        );
+    });
+}
+
+#[test]
+fn iap_slash_command_is_unavailable_without_staging_settings() {
+    App::test((), |mut app| async move {
+        let fixture = focus_test_fixture(&mut app);
+        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
+        assert!(ChannelState::iap_config().is_none());
+        assert!(
+            slash_commands::Registry::new()
+                .get_command_with_name("/iap")
+                .is_none()
+        );
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::IAP, Some(&"on".to_owned()), ctx);
+        });
+        assert!(app.read(|ctx| !ctx.has_singleton_model::<IapRoutingSettings>()));
+        assert_eq!(
+            render_footer_lines(&mut app, &view, 120),
+            vec!["IAP routing is only available on staging builds."]
+        );
     });
 }
 
