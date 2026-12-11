@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, anyhow};
 use cloud_object_models::HarnessModelConfig;
 use warp_cli::agent::Harness;
 
+use super::AcpHarness;
 use super::connection::AcpConnection;
 use super::protocol::{
     AcpAdvertisedSetting, AcpSetSettingParams, AcpSetSettingResponse,
@@ -12,7 +13,7 @@ use super::protocol::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ConfigMethod {
+pub(super) enum ConfigMethod {
     Acp,
     NativeConfig,
     Unsupported,
@@ -41,34 +42,12 @@ impl ConfigMethod {
     }
 }
 
-struct ModelConfigMethods {
-    model: ConfigMethod,
-    reasoning: ConfigMethod,
+pub(super) struct ModelConfigMethods {
+    pub(super) model: ConfigMethod,
+    pub(super) reasoning: ConfigMethod,
 }
 
 impl ModelConfigMethods {
-    fn for_harness(harness: Harness) -> Self {
-        match harness {
-            // Resume can retain the old model, but Codex loads effort from its startup config.
-            Harness::Codex => Self {
-                model: ConfigMethod::Acp,
-                reasoning: ConfigMethod::NativeConfig,
-            },
-            Harness::Claude => Self {
-                model: ConfigMethod::NativeConfig,
-                reasoning: ConfigMethod::Unsupported,
-            },
-            Harness::Pi | Harness::Gemini => Self {
-                model: ConfigMethod::Acp,
-                reasoning: ConfigMethod::Acp,
-            },
-            Harness::Oz | Harness::OpenCode | Harness::Unknown => Self {
-                model: ConfigMethod::Unsupported,
-                reasoning: ConfigMethod::Unsupported,
-            },
-        }
-    }
-
     fn requested_settings<'a>(
         &self,
         config: &'a HarnessModelConfig,
@@ -101,7 +80,7 @@ pub(super) async fn configure_model_and_thinking_through_acp(
     let Some(config) = model_config else {
         return Ok(());
     };
-    let methods = ModelConfigMethods::for_harness(harness);
+    let methods = AcpHarness::model_config_methods(harness);
     // Changing the model can change which thinking levels the adapter offers.
     for (category, method, value) in methods.requested_settings(config) {
         let Some(value) = value else {

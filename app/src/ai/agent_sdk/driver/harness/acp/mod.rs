@@ -71,7 +71,9 @@ use self::launch::AcpLaunchSpec;
 use self::manifest::HarnessManifest;
 use self::mapping::AcpTurnMapper;
 use self::mcp_projection::KnownMcpServers;
-use self::model_config::configure_model_and_thinking_through_acp;
+use self::model_config::{
+    ConfigMethod, ModelConfigMethods, configure_model_and_thinking_through_acp,
+};
 use self::policy::{PolicyDecision, PolicyRequest};
 use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
@@ -146,6 +148,28 @@ pub(super) struct AcpHarness {
 }
 
 impl AcpHarness {
+    fn model_config_methods(harness: Harness) -> ModelConfigMethods {
+        match harness {
+            // Resume can retain the old model, but Codex loads effort from its startup config.
+            Harness::Codex => ModelConfigMethods {
+                model: ConfigMethod::Acp,
+                reasoning: ConfigMethod::NativeConfig,
+            },
+            Harness::Claude => ModelConfigMethods {
+                model: ConfigMethod::NativeConfig,
+                reasoning: ConfigMethod::Unsupported,
+            },
+            Harness::Pi | Harness::Gemini => ModelConfigMethods {
+                model: ConfigMethod::Acp,
+                reasoning: ConfigMethod::Acp,
+            },
+            Harness::Oz | Harness::OpenCode | Harness::Unknown => ModelConfigMethods {
+                model: ConfigMethod::Unsupported,
+                reasoning: ConfigMethod::Unsupported,
+            },
+        }
+    }
+
     pub(super) fn new(harness: Harness) -> Result<Self, AgentDriverError> {
         Ok(Self {
             harness,

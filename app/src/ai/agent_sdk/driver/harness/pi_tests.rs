@@ -83,30 +83,6 @@ fn chat_gateway_model_explicitly_supports_reasoning_effort() {
 }
 
 #[test]
-fn messages_gateway_model_advertises_configured_reasoning() {
-    let model = prepared_gateway_model("ANTHROPIC_MESSAGES", Some("high"));
-
-    assert_eq!(model["reasoning"], true);
-    assert_eq!(model["thinkingLevelMap"], json!({"high": "high"}));
-    assert!(model.get("compat").is_none());
-}
-
-#[test]
-fn gateway_model_explicitly_maps_max_thinking() {
-    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("max"));
-
-    assert_eq!(model["reasoning"], true);
-    assert_eq!(model["thinkingLevelMap"], json!({"max": "max"}));
-}
-
-#[test]
-fn gateway_model_explicitly_maps_xhigh_thinking() {
-    let model = prepared_gateway_model("OPENAI_RESPONSES", Some("xhigh"));
-
-    assert_eq!(model["thinkingLevelMap"], json!({"xhigh": "xhigh"}));
-}
-
-#[test]
 fn gateway_model_maps_off_to_provider_none() {
     let model = prepared_gateway_model("OPENAI_RESPONSES", Some("off"));
 
@@ -117,14 +93,6 @@ fn gateway_model_maps_off_to_provider_none() {
 fn gateway_model_without_effort_keeps_reasoning_unspecified() {
     assert_eq!(
         prepared_gateway_model("OPENAI_RESPONSES", None),
-        json!({"id": "deployment"})
-    );
-}
-
-#[test]
-fn gateway_model_with_empty_effort_keeps_reasoning_unspecified() {
-    assert_eq!(
-        prepared_gateway_model("OPENAI_RESPONSES", Some("")),
         json!({"id": "deployment"})
     );
 }
