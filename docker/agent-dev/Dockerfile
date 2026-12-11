@@ -26,13 +26,14 @@ RUN set -eux; \
     openssh-client netcat-openbsd lsof \
     xvfb
 
+# Keep the PGDG trust root in the repository so key changes require review.
+COPY docker/agent-dev/pgdg.asc /etc/apt/keyrings/pgdg.asc
+
 # Use PostgreSQL 17 to match warp-server's staging and production major version.
 # The package creates 17/main without starting it during the build. To use it:
 #   sudo pg_ctlcluster 17 main start
 #   sudo -u postgres createuser -s "$(whoami)" && sudo -u postgres createdb "$(whoami)"
 RUN set -eux; \
-  install -d -m 0755 /etc/apt/keyrings; \
-  curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc; \
   printf '%s\n' \
     'Types: deb' \
     'URIs: https://apt.postgresql.org/pub/repos/apt' \
