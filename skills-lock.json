@@ -5,7 +5,7 @@
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
       "skillPath": ".agents/skills/brandalf/SKILL.md",
-      "computedHash": "44eccce975aeb4df325f0112602d4e3181c80cf7febe659367c524a18dd61da9"
+      "computedHash": "371a671ce054aed010e29920c57a57b6c0527366c6acf36f7328473c6a712cca"
     },
     "check-impl-against-spec": {
       "source": "warpdotdev/common-skills",
@@ -77,7 +77,7 @@
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
       "skillPath": ".agents/skills/readout/SKILL.md",
-      "computedHash": "edd6db4febba8cfe06b653d240da712d3ac64505865a13841f2b709aed12f28c"
+      "computedHash": "91ec0776906767b002e438043ec10de3dc46a1fb39109b6af0ac095879f0f786"
     },
     "reproduce-bug-report": {
       "source": "warpdotdev/common-skills",
@@ -107,7 +107,7 @@
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
       "skillPath": ".agents/skills/review-pr/SKILL.md",
-      "computedHash": "f1e389e40df08b22a70013756f40147c9a4a4d3641e08c28c40028ceef0a632e"
+      "computedHash": "5e420b63a802f92b4b1b9dc9bf9ed52c616498eb995fe1420d79a4b7374fb52a"
     },
     "saga": {
       "source": "warpdotdev/common-skills",
@@ -125,7 +125,7 @@
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
       "skillPath": ".agents/skills/skill-doctor/SKILL.md",
-      "computedHash": "eae54bb2041744ff27c288e92a4805e9e1beef8ab8e9bd14c4950b8414246f80"
+      "computedHash": "33fd552ecbcbf8abdf79c4ee885bb266f44ba2a563975ff88e0a8525b428b914"
     },
     "spec-driven-implementation": {
       "source": "warpdotdev/common-skills",
