@@ -172,6 +172,12 @@ fn accept_agent_prompt(
     let has_active_cli_agent = CLIAgentSessionsModel::as_ref(ctx)
         .session(terminal_view_id)
         .is_some();
+    let commit_attribution = cli_harness_task_id.is_some()
+        && terminal_view
+            .as_ref(ctx)
+            .ai_controller()
+            .as_ref(ctx)
+            .harness_commit_attribution();
     if has_active_cli_agent {
         log::info!(
             "event=prompt_routed terminal_id={terminal_view_id:?} participant_id={participant_id} destination=live_cli",
@@ -180,7 +186,10 @@ fn accept_agent_prompt(
         // strategies are applied. Bypasses the rich-input-UI side effects
         // (telemetry, draft clear, editor buffer clear, pending-image consumption).
         terminal_view.update(ctx, |view, ctx| {
-            view.submit_text_to_cli_agent_pty(base.format_third_party_prompt(&request.prompt), ctx);
+            view.submit_text_to_cli_agent_pty(
+                base.format_third_party_prompt(&request.prompt, commit_attribution),
+                ctx,
+            );
         });
         return;
     }
@@ -205,7 +214,7 @@ fn accept_agent_prompt(
             queue.queue(
                 task_id,
                 QueuedCliHarnessPrompt {
-                    prompt: base.format_third_party_prompt(&request.prompt),
+                    prompt: base.format_third_party_prompt(&request.prompt, commit_attribution),
                     participant_id: participant_id.clone(),
                 },
             );

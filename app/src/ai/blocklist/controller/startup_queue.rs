@@ -163,6 +163,7 @@ impl BlocklistAIController {
                 attachments.to_vec(),
                 participant_id.clone(),
                 base.cloned(),
+                self.harness_commit_attribution,
             );
             if sink.try_send(relayed).is_err() {
                 report_error!(
