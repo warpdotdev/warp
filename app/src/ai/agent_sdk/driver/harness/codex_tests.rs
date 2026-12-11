@@ -283,6 +283,118 @@ fn harness_model_config(model_id: &str, reasoning_level: Option<&str>) -> Harnes
     }
 }
 
+fn codex_gateway() -> ResolvedGateway {
+    serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "modelId": Uuid::nil(),
+        "protocol": "OPENAI_RESPONSES",
+        "baseUrl": "https://gateway.example/v1",
+        "model": "custom-model",
+        "reasoningEffort": "low",
+        "credential": {"type": "api_key", "apiKey": "test-key"}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn codex_gateway_catalog_advertises_exact_requested_effort() {
+    let tmp = TempDir::new().unwrap();
+    let config_path = tmp.path().join(CODEX_CONFIG_TOML_FILE_NAME);
+    let gateway = codex_gateway();
+    for effort in ["high", "max", "provider-specific-effort"] {
+        fs::write(&config_path, "model = \"custom-model\"\n").unwrap();
+        prepare_codex_gateway_model_catalog(
+            tmp.path(),
+            Some(&harness_model_config("custom-model", Some(effort))),
+            Some(&gateway),
+            HarnessTransport::Acp,
+        )
+        .unwrap();
+
+        let config = read_codex_config(&config_path);
+        assert_eq!(config["model"].as_str(), Some("custom-model"));
+        let catalog_path = config[CODEX_MODEL_CATALOG_KEY].as_str().unwrap();
+        let catalog: Value = serde_json::from_slice(&fs::read(catalog_path).unwrap()).unwrap();
+        assert_eq!(catalog["models"].as_array().unwrap().len(), 1);
+        let model = &catalog["models"][0];
+        assert_eq!(model["slug"], "custom-model");
+        assert_eq!(model["default_reasoning_level"], effort);
+        assert_eq!(
+            model["supported_reasoning_levels"],
+            serde_json::json!([{"effort": effort, "description": effort}])
+        );
+        assert!(
+            model["model_messages"]["instructions_template"]
+                .as_str()
+                .unwrap()
+                .starts_with("You are a coding agent running in the Codex CLI")
+        );
+        assert!(
+            !fs::read_to_string(catalog_path)
+                .unwrap()
+                .contains("test-key")
+        );
+    }
+}
+
+#[test]
+fn codex_gateway_catalog_skips_runs_without_explicit_acp_gateway_effort() {
+    let gateway = codex_gateway();
+    for (gateway, transport, model_config) in [
+        (
+            None,
+            HarnessTransport::Acp,
+            Some(harness_model_config("gpt-5.5", Some("high"))),
+        ),
+        (
+            Some(&gateway),
+            HarnessTransport::Pty,
+            Some(harness_model_config("custom-model", Some("high"))),
+        ),
+        (
+            Some(&gateway),
+            HarnessTransport::Acp,
+            Some(harness_model_config("custom-model", None)),
+        ),
+        (
+            Some(&gateway),
+            HarnessTransport::Acp,
+            Some(harness_model_config("custom-model", Some(""))),
+        ),
+        (Some(&gateway), HarnessTransport::Acp, None),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let config_path = tmp.path().join(CODEX_CONFIG_TOML_FILE_NAME);
+        let original = "model_catalog_json = \"user-models.json\"\n";
+        fs::write(&config_path, original).unwrap();
+        prepare_codex_gateway_model_catalog(tmp.path(), model_config.as_ref(), gateway, transport)
+            .unwrap();
+
+        assert_eq!(fs::read_to_string(&config_path).unwrap(), original);
+        assert!(
+            !tmp.path()
+                .join(CODEX_GATEWAY_MODEL_CATALOG_FILE_NAME)
+                .exists()
+        );
+    }
+}
+
+#[test]
+fn codex_gateway_catalog_clears_stale_override() {
+    let tmp = TempDir::new().unwrap();
+    let config_path = tmp.path().join(CODEX_CONFIG_TOML_FILE_NAME);
+    fs::write(&config_path, "").unwrap();
+    prepare_codex_gateway_model_catalog(
+        tmp.path(),
+        Some(&harness_model_config("custom-model", Some("high"))),
+        Some(&codex_gateway()),
+        HarnessTransport::Acp,
+    )
+    .unwrap();
+    prepare_codex_gateway_model_catalog(tmp.path(), None, None, HarnessTransport::Acp).unwrap();
+    assert!(!read_codex_config(&config_path).contains_key(CODEX_MODEL_CATALOG_KEY));
+}
+
 #[test]
 fn prepare_codex_config_toml_writes_fresh_config() {
     let tmp = TempDir::new().unwrap();
