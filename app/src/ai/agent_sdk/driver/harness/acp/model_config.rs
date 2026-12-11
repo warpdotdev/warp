@@ -15,6 +15,7 @@ use super::protocol::{
 enum ConfigMethod {
     Acp,
     NativeConfig,
+    Unsupported,
 }
 
 impl ConfigMethod {
@@ -26,6 +27,7 @@ impl ConfigMethod {
     ) -> Result<Option<&'a str>> {
         match self {
             Self::Acp => find_supported_setting_id(settings, category, value).map(Some),
+            Self::Unsupported => Err(anyhow!("Configuring {category} is unsupported")),
             Self::NativeConfig => {
                 if settings
                     .iter()
@@ -52,16 +54,40 @@ impl ModelConfigMethods {
                 model: ConfigMethod::Acp,
                 reasoning: ConfigMethod::NativeConfig,
             },
-            Harness::Claude
-            | Harness::Pi
-            | Harness::Gemini
-            | Harness::Oz
-            | Harness::OpenCode
-            | Harness::Unknown => Self {
+            Harness::Claude => Self {
+                model: ConfigMethod::NativeConfig,
+                reasoning: ConfigMethod::Unsupported,
+            },
+            Harness::Pi | Harness::Gemini => Self {
                 model: ConfigMethod::Acp,
                 reasoning: ConfigMethod::Acp,
             },
+            Harness::Oz | Harness::OpenCode | Harness::Unknown => Self {
+                model: ConfigMethod::Unsupported,
+                reasoning: ConfigMethod::Unsupported,
+            },
         }
+    }
+
+    fn requested_settings<'a>(
+        &self,
+        config: &'a HarnessModelConfig,
+    ) -> [(&'static str, ConfigMethod, Option<&'a str>); 2] {
+        [
+            (
+                "model",
+                self.model,
+                Some(config.model_id.as_str()).filter(|id| !id.is_empty() && *id != "default"),
+            ),
+            (
+                "thought_level",
+                self.reasoning,
+                config
+                    .reasoning_level
+                    .as_deref()
+                    .filter(|level| !level.is_empty()),
+            ),
+        ]
     }
 }
 
@@ -77,25 +103,13 @@ pub(super) async fn configure_model_and_thinking_through_acp(
     };
     let methods = ModelConfigMethods::for_harness(harness);
     // Changing the model can change which thinking levels the adapter offers.
-    for (category, method, value) in [
-        (
-            "model",
-            methods.model,
-            Some(config.model_id.as_str()).filter(|id| !id.is_empty() && *id != "default"),
-        ),
-        (
-            "thought_level",
-            methods.reasoning,
-            config
-                .reasoning_level
-                .as_deref()
-                .filter(|level| !level.is_empty()),
-        ),
-    ] {
+    for (category, method, value) in methods.requested_settings(config) {
         let Some(value) = value else {
             continue;
         };
-        let Some(setting_id) = method.acp_setting_id(&session.config_options, category, value)?
+        let Some(setting_id) = method
+            .acp_setting_id(&session.config_options, category, value)
+            .with_context(|| format!("Invalid {category} configuration for harness '{harness}'"))?
         else {
             continue;
         };
