@@ -16,7 +16,7 @@ pub(crate) mod onboarding;
 pub(crate) mod openwarp_launch_modal;
 pub(crate) mod orchestration_launch_modal;
 pub(crate) mod right_panel;
-mod startup_directory;
+pub(crate) mod startup_directory;
 mod tab_grouping;
 #[cfg(test)]
 #[path = "view_tests.rs"]
@@ -7316,8 +7316,12 @@ impl Workspace {
         let tab_color = tab_config.color;
         let (rendered_title, pane_template) =
             crate::tab_configs::render_tab_config(&tab_config, &param_values, worktree_branch_name);
+        let directory_context = self.new_session_directory_context(Some(ctx.window_id()), ctx);
         self.add_tab_with_pane_layout(
-            PanesLayout::Template(pane_template),
+            PanesLayout::TabConfig {
+                template: pane_template,
+                directory_context,
+            },
             Arc::new(HashMap::new()),
             rendered_title,
             ctx,
