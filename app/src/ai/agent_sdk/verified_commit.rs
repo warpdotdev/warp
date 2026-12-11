@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
 use command::blocking::Command;
-use git2::{IndexEntryExtendedFlag, Oid, Repository, RepositoryState, Tree, TreeEntry};
+use git2::Oid;
 use reqwest::{Client, Method, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -19,10 +19,9 @@ const HEADS: &str = "refs/heads/";
 
 pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
     let token = existing_publish_token()?;
-    let repo = Repository::discover(".")?;
-    let git = LocalIndex::capture(&repo)?;
-    let workdir = repo.workdir().context("A working tree is required")?;
-    let (owner, name) = verified_origin(workdir)?;
+    let workdir = git_path(Path::new("."), "--show-toplevel")?;
+    let (owner, name) = verified_origin(&workdir)?;
+    let git = LocalIndex::capture(&workdir)?;
     let message = fs::read_to_string(message_file)?;
     ensure!(
         !message.trim().is_empty() && !message.contains('\0'),
@@ -39,21 +38,77 @@ pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
     let oid = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(api.publish(&repo, &git, &owner, &name, base.as_deref(), &message))?;
-    git.reconcile(&repo, workdir, oid)
+        .block_on(api.publish(&workdir, &git, &owner, &name, base.as_deref(), &message))?;
+    git.reconcile(&workdir, oid)
         .with_context(|| format!("GitHub accepted {oid}, but local reconciliation failed; inspect the branch before retrying"))?;
     println!("{oid}");
     Ok(())
 }
 
 fn git_output(workdir: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+    Ok(String::from_utf8(git_bytes(workdir, args)?)?)
+}
+
+fn git_bytes(workdir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let mut command = Command::new("git");
+    command
         .current_dir(workdir)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()?;
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_NO_LAZY_FETCH", "1");
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_QUARANTINE_PATH",
+    ] {
+        command.env_remove(var);
+    }
+    // Local object reads must not contact a repository-configured promisor remote.
+    if args[0] != "fetch" {
+        command.env("GIT_ALLOW_PROTOCOL", "");
+    }
+    let output = command.output()?;
     ensure!(output.status.success(), "Git {} failed", args[0]);
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(output.stdout)
+}
+
+fn git_path(workdir: &Path, option: &str) -> Result<PathBuf> {
+    let output = git_bytes(workdir, &["rev-parse", option])?;
+    let path = output
+        .strip_suffix(b"\n")
+        .context("Invalid Git path output")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        Ok(PathBuf::from(std::ffi::OsStr::from_bytes(path)))
+    }
+    #[cfg(windows)]
+    {
+        let path = path.strip_suffix(b"\r").unwrap_or(path);
+        Ok(PathBuf::from(std::str::from_utf8(path)?))
+    }
+}
+
+fn parse_oid(value: &str) -> Result<Oid> {
+    let oid = Oid::from_str(value)?;
+    ensure!(
+        !oid.is_zero() && oid.to_string() == value,
+        "Invalid Git object ID"
+    );
+    Ok(oid)
 }
 
 fn verified_origin(workdir: &Path) -> Result<(String, String)> {
@@ -87,6 +142,7 @@ fn verified_origin(workdir: &Path) -> Result<(String, String)> {
     Ok(target)
 }
 
+#[derive(PartialEq, Eq)]
 struct LocalIndex {
     branch: String,
     parent: Oid,
@@ -94,36 +150,58 @@ struct LocalIndex {
 }
 
 impl LocalIndex {
-    fn capture(repo: &Repository) -> Result<Self> {
+    fn capture(workdir: &Path) -> Result<Self> {
+        let git_dir = git_path(workdir, "--absolute-git-dir")?;
+        for marker in [
+            "MERGE_HEAD",
+            "rebase-merge",
+            "rebase-apply",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "sequencer",
+            "BISECT_LOG",
+        ] {
+            ensure!(
+                !git_dir.join(marker).try_exists()?,
+                "Git operation in progress"
+            );
+        }
+        let head = git_output(workdir, &["symbolic-ref", "HEAD"])
+            .context("A named local branch is required")?;
+        let branch = head.trim_end().to_owned();
         ensure!(
-            repo.state() == RepositoryState::Clean,
-            "Git operation in progress"
+            branch.starts_with(HEADS),
+            "A named local branch is required"
         );
-        let head = repo
-            .head()
+        let parent = git_output(workdir, &["rev-parse", "--verify", "HEAD^{commit}"])
             .context("A local branch with a commit is required")?;
-        let branch = head
-            .name()
-            .filter(|name| name.starts_with(HEADS))
-            .context("A named local branch is required")?
-            .to_owned();
-        let parent = head.peel_to_commit()?.id();
-        let mut index = repo.index()?;
-        index.read(true)?;
+        let parent = parse_oid(parent.trim_end())?;
         ensure!(
-            !index.has_conflicts(),
+            git_bytes(workdir, &["ls-files", "--unmerged", "-z"])?.is_empty(),
             "The Git index has unresolved conflicts"
         );
+        let staged_diff = |visibility| {
+            git_bytes(
+                workdir,
+                &[
+                    "diff-index",
+                    "--cached",
+                    "--no-ext-diff",
+                    "--no-renames",
+                    "--ignore-submodules=none",
+                    "--raw",
+                    visibility,
+                    "-z",
+                    &parent.to_string(),
+                    "--",
+                ],
+            )
+        };
         ensure!(
-            !index
-                .iter()
-                .any(
-                    |entry| IndexEntryExtendedFlag::from_bits_truncate(entry.flags_extended)
-                        .is_intent_to_add()
-                ),
+            staged_diff("--ita-visible-in-index")? == staged_diff("--ita-invisible-in-index")?,
             "Stage or remove intent-to-add entries before publishing"
         );
-        let tree = index.write_tree()?;
+        let tree = parse_oid(git_output(workdir, &["write-tree"])?.trim_end())?;
         Ok(Self {
             branch,
             parent,
@@ -131,18 +209,16 @@ impl LocalIndex {
         })
     }
 
-    fn ensure_unchanged(&self, repo: &Repository) -> Result<()> {
-        let current = Self::capture(repo)?;
+    fn ensure_unchanged(&self, workdir: &Path) -> Result<()> {
+        let current = Self::capture(workdir)?;
         ensure!(
-            current.branch == self.branch
-                && current.parent == self.parent
-                && current.tree == self.tree,
+            current == *self,
             "Local branch or staged tree changed during publication"
         );
         Ok(())
     }
 
-    fn reconcile(&self, repo: &Repository, workdir: &Path, oid: Oid) -> Result<()> {
+    fn reconcile(&self, workdir: &Path, oid: Oid) -> Result<()> {
         git_output(
             workdir,
             &[
@@ -155,20 +231,30 @@ impl LocalIndex {
                 &oid.to_string(),
             ],
         )?;
-        let commit = repo.find_commit(oid)?;
+        let commit = git_bytes(workdir, &["cat-file", "commit", &oid.to_string()])?;
+        let mut headers = commit.split(|&byte| byte == b'\n');
+        let tree = format!("tree {}", self.tree);
+        let parent = format!("parent {}", self.parent);
         ensure!(
-            commit.tree_id() == self.tree
-                && commit.parent_count() == 1
-                && commit.parent_id(0)? == self.parent,
+            headers.next() == Some(tree.as_bytes())
+                && headers.next() == Some(parent.as_bytes())
+                && headers
+                    .next()
+                    .is_some_and(|header| !header.starts_with(b"parent ")),
             "Fetched commit does not match the staged tree and parent"
         );
-        self.ensure_unchanged(repo)?;
-        repo.reference_matching(
-            &self.branch,
-            oid,
-            true,
-            self.parent,
-            "publish verified commit",
+        self.ensure_unchanged(workdir)?;
+        git_output(
+            workdir,
+            &[
+                "update-ref",
+                "--no-deref",
+                "-m",
+                "publish verified commit",
+                &self.branch,
+                &oid.to_string(),
+                &self.parent.to_string(),
+            ],
         )?;
         Ok(())
     }
@@ -189,6 +275,12 @@ struct TreeWrite {
     entries: Vec<Entry>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TreeChild<'a> {
+    mode: &'a str,
+    oid: Oid,
+}
+
 #[derive(Default)]
 struct ObjectWrites {
     blobs: BTreeSet<Oid>,
@@ -196,68 +288,93 @@ struct ObjectWrites {
 }
 
 impl ObjectWrites {
-    fn compare(&mut self, repo: &Repository, old: Option<&Tree<'_>>, new: &Tree<'_>) -> Result<()> {
-        let prior: BTreeMap<_, _> = old
-            .iter()
-            .flat_map(|tree| tree.iter())
-            .map(|entry| (entry.name_bytes().to_vec(), entry))
-            .collect();
+    fn compare(&mut self, workdir: &Path, old: Option<Oid>, new: Oid) -> Result<()> {
+        let old_entries = old.map(|tree| list_tree(workdir, tree)).transpose()?;
+        let new_entries = list_tree(workdir, new)?;
+        let prior = old_entries
+            .as_deref()
+            .map(tree_entries)
+            .transpose()?
+            .unwrap_or_default();
+        let current = tree_entries(&new_entries)?;
         let mut entries = Vec::new();
-        for entry in new {
-            let before = prior.get(entry.name_bytes());
-            if before.is_some_and(|before| {
-                before.id() == entry.id() && before.filemode_raw() == entry.filemode_raw()
-            }) {
+        for (&name, &entry) in &current {
+            let before = prior.get(name);
+            if before == Some(&entry) {
                 continue;
             }
-            let update = tree_entry(&entry, Some(entry.id()))?;
+            let update = tree_entry(name, entry, true)?;
             match update.object_type {
                 "tree" => {
                     let old = before
-                        .filter(|before| before.filemode_raw() == 0o040000)
-                        .map(|entry| repo.find_tree(entry.id()))
-                        .transpose()?;
-                    self.compare(repo, old.as_ref(), &repo.find_tree(entry.id())?)?;
+                        .filter(|child| child.mode == "040000")
+                        .map(|child| child.oid);
+                    self.compare(workdir, old, entry.oid)?;
                 }
                 "blob" => {
-                    self.blobs.insert(entry.id());
+                    self.blobs.insert(entry.oid);
                 }
                 _ => {}
             }
             entries.push(update);
         }
         for (name, entry) in prior {
-            if new.get_name_bytes(&name).is_none() {
-                entries.push(tree_entry(&entry, None)?);
+            if !current.contains_key(name) {
+                entries.push(tree_entry(name, entry, false)?);
             }
         }
         self.trees.push(TreeWrite {
-            local: new.id(),
-            base: old.map(Tree::id),
+            local: new,
+            base: old,
             entries,
         });
         Ok(())
     }
 }
 
-fn tree_entry(entry: &TreeEntry<'_>, oid: Option<Oid>) -> Result<Entry> {
-    let (mode, object_type) = match entry.filemode_raw() {
-        0o100644 => ("100644", "blob"),
-        0o100755 => ("100755", "blob"),
-        0o120000 => ("120000", "blob"),
-        0o160000 => ("160000", "commit"),
-        0o040000 => ("040000", "tree"),
+fn list_tree(workdir: &Path, tree: Oid) -> Result<Vec<u8>> {
+    git_bytes(workdir, &["ls-tree", "-z", &tree.to_string()])
+}
+
+fn tree_entries(output: &[u8]) -> Result<BTreeMap<&[u8], TreeChild<'_>>> {
+    output
+        .split(|&byte| byte == b'\0')
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            let mut fields = entry.splitn(2, |&byte| byte == b'\t');
+            let header = std::str::from_utf8(fields.next().context("Missing Git tree header")?)?;
+            let name = fields.next().context("Missing Git tree entry name")?;
+            let mut header = header.split(' ');
+            let mode = header.next().context("Missing Git tree entry mode")?;
+            let oid = header.nth(1).context("Missing Git tree entry ID")?;
+            Ok((
+                name,
+                TreeChild {
+                    mode,
+                    oid: parse_oid(oid)?,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn tree_entry(name: &[u8], entry: TreeChild<'_>, present: bool) -> Result<Entry> {
+    let (mode, object_type) = match entry.mode {
+        "100644" => ("100644", "blob"),
+        "100755" => ("100755", "blob"),
+        "120000" => ("120000", "blob"),
+        "160000" => ("160000", "commit"),
+        "040000" => ("040000", "tree"),
         _ => bail!("Unsupported Git tree entry mode"),
     };
-    let path = entry
-        .name()
+    let path = std::str::from_utf8(name)
         .context("Non-UTF-8 Git paths cannot be published")?
         .to_owned();
     Ok(Entry {
         path,
         mode,
         object_type,
-        sha: oid.map(|oid| oid.to_string()),
+        sha: present.then(|| entry.oid.to_string()),
     })
 }
 
@@ -395,27 +512,31 @@ impl Github {
 
     async fn write_objects(
         &self,
-        repo: &Repository,
+        workdir: &Path,
         prefix: &str,
         objects: ObjectWrites,
     ) -> Result<()> {
         for oid in objects.blobs {
-            let blob = repo.find_blob(oid)?;
+            let oid = oid.to_string();
+            let size = git_output(workdir, &["cat-file", "-s", &oid])?
+                .trim_end()
+                .parse::<u64>()?;
             ensure!(
-                blob.size() <= 100 * 1024 * 1024,
+                size <= 100 * 1024 * 1024,
                 "Staged blob exceeds GitHub's 100 MiB limit"
             );
+            let blob = git_bytes(workdir, &["cat-file", "blob", &oid])?;
             let object: Object = self
                 .post(
                     &format!("{prefix}/blobs"),
                     json!({
-                        "content": base64::engine::general_purpose::STANDARD.encode(blob.content()),
+                        "content": base64::engine::general_purpose::STANDARD.encode(blob),
                         "encoding": "base64",
                     }),
                 )
                 .await?;
             ensure!(
-                object.sha == oid.to_string(),
+                object.sha == oid,
                 "GitHub blob does not match its local object ID"
             );
         }
@@ -435,17 +556,19 @@ impl Github {
 
     async fn publish(
         &self,
-        repo: &Repository,
+        workdir: &Path,
         git: &LocalIndex,
         owner: &str,
         name: &str,
         base: Option<&str>,
         message: &str,
     ) -> Result<Oid> {
-        let old_tree = repo.find_commit(git.parent)?.tree()?;
-        ensure!(git.tree != old_tree.id(), "No staged changes");
+        let revision = format!("{}^{{tree}}", git.parent);
+        let old_tree =
+            parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())?;
+        ensure!(git.tree != old_tree, "No staged changes");
         let mut objects = ObjectWrites::default();
-        objects.compare(repo, Some(&old_tree), &repo.find_tree(git.tree)?)?;
+        objects.compare(workdir, Some(old_tree), git.tree)?;
         let target = self.target(owner, name, &git.branch, base).await?;
         let before = git.parent.to_string();
         let create = match (target.branch.as_ref(), base) {
@@ -457,7 +580,7 @@ impl Github {
             (None, None) => bail!("Use --base to publish a new remote branch"),
         };
         let prefix = format!("/repositories/{}/git", target.database_id);
-        self.write_objects(repo, &prefix, objects).await?;
+        self.write_objects(workdir, &prefix, objects).await?;
         let tree = git.tree.to_string();
         let message = message.replace("\r\n", "\n");
         let commit: CreatedCommit = self
@@ -480,12 +603,8 @@ impl Github {
                 && commit.message.trim_end_matches('\n') == message.trim_end_matches('\n'),
             "GitHub commit does not match the requested tree, parent, and message"
         );
-        let oid = Oid::from_str(&commit.sha).context("Invalid created commit ID")?;
-        ensure!(
-            !oid.is_zero() && oid.to_string() == commit.sha,
-            "Invalid created commit ID"
-        );
-        git.ensure_unchanged(repo)?;
+        let oid = parse_oid(&commit.sha).context("Invalid created commit ID")?;
+        git.ensure_unchanged(workdir)?;
         self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
             .await
             .with_context(|| format!("Could not confirm publication of {oid}; inspect the remote branch before retrying"))?;
