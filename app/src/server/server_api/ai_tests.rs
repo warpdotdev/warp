@@ -101,7 +101,7 @@ fn execution_bootstrap_response() -> Value {
             "task": {
                 "__typename": "TaskOutput",
                 "task": {
-                    "executionConfig": {
+                    "qualified_execution_config": {
                         "taskId": "task-one",
                         "executionId": "1",
                         "teamId": null,
@@ -121,6 +121,7 @@ fn execution_bootstrap_response() -> Value {
                         "repositories": [],
                         "deferredRepositories": [{
                             "forge": "GITLAB", "owner": "platform/backend", "name": "api",
+                            "gitHost": "gitlab.example.net", "codeForgeInstanceUid": "instance-123",
                             "ref": null, "cloneFrom": null, "preserveOrigin": true,
                             "expectedSha": "0123456789abcdef0123456789abcdef01234567"
                         }],
@@ -178,6 +179,7 @@ fn mock_execution_bootstrap(
             let query = body["query"].as_str().unwrap();
             query.contains("deferredRepositories") == supports_deferred_repositories
                 && query.contains("expectedSha") == supports_deferred_repositories
+                && query.contains("supportsCodeForgeInstances: true")
         })
         .with_status(200)
         .with_body(response.to_string())
@@ -227,11 +229,12 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
     for supports_deferred_repositories in [false, true] {
         let mut response = execution_bootstrap_response();
         if !supports_deferred_repositories {
-            let config = &mut response["data"]["task"]["task"]["executionConfig"];
+            let config = &mut response["data"]["task"]["task"]["qualified_execution_config"];
             config["repositories"] = json!([{
                 "forge": "GITLAB", "owner": "platform/backend", "name": "api",
+                "gitHost": null, "codeForgeInstanceUid": null,
                 "ref": {"type": "COMMIT_SHA", "value": "0123456789abcdef0123456789abcdef01234567"},
-                "cloneFrom": {"codeForge": "GITHUB", "owner": "acme", "repo": "api"},
+                "cloneFrom": {"codeForge": "GITHUB", "owner": "acme", "repo": "api", "gitHost": null, "codeForgeInstanceUid": null},
                 "preserveOrigin": true
             }]);
             config
@@ -258,6 +261,18 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             assert_eq!(deferred_repositories[0].forge, CodeForge::GitLab,);
             assert_eq!(deferred_repositories[0].owner, "platform/backend");
             assert_eq!(deferred_repositories[0].name, "api");
+            assert_eq!(
+                deferred_repositories[0].git_host.as_deref(),
+                Some("gitlab.example.net")
+            );
+            assert_eq!(
+                deferred_repositories[0]
+                    .code_forge_instance_uid
+                    .as_ref()
+                    .unwrap()
+                    .inner(),
+                "instance-123"
+            );
             assert_eq!(
                 deferred_repositories[0].expected_sha.as_deref(),
                 Some("0123456789abcdef0123456789abcdef01234567")
@@ -296,11 +311,65 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
 }
 
 #[test]
+fn execution_bootstrap_retries_without_instance_fields_on_an_older_schema() {
+    let mut response = execution_bootstrap_response();
+    let task = response["data"]["task"]["task"].as_object_mut().unwrap();
+    let mut config = task.remove("qualified_execution_config").unwrap();
+    config
+        .as_object_mut()
+        .unwrap()
+        .remove("deferredRepositories");
+    task.insert("executionConfig".into(), config);
+    let (qualified, legacy) = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        let qualified = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                body["query"].as_str().unwrap().contains("supportsCodeForgeInstances:")
+            })
+            .with_status(200)
+            .with_body(json!({"errors": [{"message": "Unknown argument \"supportsCodeForgeInstances\" on field \"Task.executionConfig\"."}]}).to_string())
+            .expect(1)
+            .create();
+        let legacy = server
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(|request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                query.contains("executionConfig(")
+                    && !query.contains("codeForgeInstanceUid")
+                    && !query.contains("supportsCodeForgeInstances:")
+            })
+            .with_status(200)
+            .with_body(response.to_string())
+            .expect(1)
+            .create();
+        (qualified, legacy)
+    };
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "legacy-bootstrap".into(),
+        false,
+    ))
+    .unwrap();
+    assert_eq!(data.config.execution_id.inner(), "1");
+    qualified.assert();
+    legacy.assert();
+}
+
+#[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
     let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
-        response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =
+        response["data"]["task"]["task"]["qualified_execution_config"]["sessionAgentMessages"] =
             json!(selected);
         let request = mock_execution_bootstrap(response, "token-success", false);
         let api = execution_bootstrap_server_api();
@@ -318,7 +387,7 @@ fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
     let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
-        response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
+        response["data"]["task"]["task"]["qualified_execution_config"]["sessionLifecycleEvents"] =
             json!(selected);
         let request = {
             let mut server = warp_core::channel::ChannelState::mock_server();
@@ -628,7 +697,16 @@ fn execution_bootstrap_rejects_configuration_errors() {
     request.assert();
 }
 
-fn mock_git_credentials(input: Value, response: Value, operation: &str) -> Mock {
+fn mock_git_credentials(mut input: Value, mut response: Value, operation: &str) -> Mock {
+    if operation == "TaskGitCredentials" {
+        input["supportsCodeForgeInstances"] = json!(true);
+        if let Some(output) = response
+            .pointer_mut("/data/taskGitCredentials")
+            .and_then(Value::as_object_mut)
+        {
+            output.insert("removedHosts".into(), json!([]));
+        }
+    }
     let mut server = warp_core::channel::ChannelState::mock_server();
     server
         .mock("POST", "/graphql/v2")

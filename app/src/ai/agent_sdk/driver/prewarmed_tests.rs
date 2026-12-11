@@ -605,6 +605,8 @@ fn installation_failures_are_reported_against_the_run_with_its_credential() {
         });
         let mut unsupported = config();
         unsupported.deferred_repositories = Some(vec![ExecutionRepository {
+            git_host: None,
+            code_forge_instance_uid: None,
             forge: CodeForge::GitHub,
             owner: "benchmarks".into(),
             name: "frozen-api".into(),
@@ -657,6 +659,8 @@ fn prewarmed_accepts_server_assignments() {
 fn prewarmed_rejects_deferred_repositories_without_client_support() {
     let mut configuration = config();
     configuration.deferred_repositories = Some(vec![ExecutionRepository {
+        git_host: None,
+        code_forge_instance_uid: None,
         forge: CodeForge::GitHub,
         owner: "benchmarks".into(),
         name: "frozen-api".into(),
@@ -689,6 +693,8 @@ fn prewarmed_config_conversion_and_state_binding_preserve_run_settings() {
         let mut configuration = config();
         configuration.profile_id = Some("run-profile".into());
         configuration.deferred_repositories = Some(vec![ExecutionRepository {
+            git_host: None,
+            code_forge_instance_uid: None,
             forge: CodeForge::GitHub,
             owner: "benchmarks".into(),
             name: "frozen-api".into(),

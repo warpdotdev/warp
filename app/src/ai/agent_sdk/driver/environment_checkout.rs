@@ -6,8 +6,8 @@ use std::{fmt, io};
 
 use anyhow::anyhow;
 use async_compat::Compat;
+use build_cache::RepoCacheKey;
 use build_cache::metadata::CacheUsage;
-use build_cache::{RepoCacheKey, RepoIdentity};
 use cloud_object_models::{CodeForge, SourceRepo};
 use command::Stdio;
 use command::r#async::Command;
@@ -21,8 +21,6 @@ use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
 use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
 use warp_features::FeatureFlag;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::cache_setup;
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
     CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
@@ -31,7 +29,7 @@ use super::environment_checkout_protocol::{
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
 };
-use super::failure_output;
+use super::{cache_setup, failure_output};
 
 const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
@@ -72,7 +70,7 @@ fn repository_label(request: &CheckoutRequest) -> String {
     failure_output::prepare_failure_output(
         &format!(
             "{}/{}/{} (checkout {})",
-            repo.code_forge.unwrap_or_default().host(),
+            repo.host(),
             repo.owner,
             repo.repo,
             request.checkout_name
@@ -313,8 +311,8 @@ async fn collect_failure_identity(
         .iter()
         .filter(|outcome| outcome.failure.is_some())
         .filter_map(|outcome| batch.repositories.get(outcome.request_index))
-        .map(|request| source_repo(request).code_forge.unwrap_or_default().host())
-        .filter(|host| seen.insert(*host))
+        .map(|request| request.source.host().to_owned())
+        .filter(|host| seen.insert(host.clone()))
         .collect::<Vec<_>>();
     let credentials = futures::future::join_all(hosts.into_iter().map(|host| async move {
         let input = format!("protocol=https\nhost={host}\n\n");
@@ -395,21 +393,20 @@ fn source_repo(request: &CheckoutRequest) -> SourceRepo {
         RepositoryForge::GitLab => CodeForge::GitLab,
         RepositoryForge::AzureDevOps => CodeForge::AzureDevOps,
     };
-    SourceRepo::new(
+    let mut repo = SourceRepo::new(
         forge,
         request.source.repo_owner.clone(),
         request.source.repo_name.clone(),
-    )
+    );
+    repo.git_host = request.source.git_host.clone();
+    repo.code_forge_instance_uid = request.source.code_forge_instance_uid.clone();
+    repo
 }
 
 /// Returns the cache key that identifies the mirror for the request's source repository.
 fn mirror_key(request: &CheckoutRequest) -> RepoCacheKey {
     let repo = source_repo(request);
-    RepoCacheKey::derive(&RepoIdentity::new(
-        repo.code_forge.unwrap_or_default().host(),
-        repo.owner,
-        repo.repo,
-    ))
+    RepoCacheKey::derive(&cache_setup::repository_cache_identity(&repo))
 }
 
 /// Runs every request in the batch, returning one outcome per request in order. Requests that

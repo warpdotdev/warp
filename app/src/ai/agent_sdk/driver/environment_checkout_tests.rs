@@ -174,6 +174,34 @@ fn skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision
 }
 
 #[test]
+fn github_mirrors_are_qualified_by_host_and_instance() {
+    let first = CheckoutRequest {
+        source: RepositoryIdentity {
+            code_forge: RepositoryForge::GitHub,
+            git_host: Some("github.company.com".into()),
+            code_forge_instance_uid: Some("enterprise".into()),
+            repo_owner: "owner".into(),
+            repo_name: "repo".into(),
+        },
+        checkout_name: "repo".into(),
+        head: None,
+        expected_sha: None,
+        fetch_branch_only: false,
+        remove_origin: false,
+    };
+    let mut second = first.clone();
+    second.source.git_host = Some("github.other.com".into());
+    assert_ne!(mirror_key(&first), mirror_key(&second));
+    let mut replacement = first.clone();
+    replacement.source.code_forge_instance_uid = Some("other".into());
+    assert_ne!(mirror_key(&first), mirror_key(&replacement));
+    assert_eq!(
+        super::source_repo(&first).https_clone_url(),
+        "https://github.company.com/owner/repo.git"
+    );
+}
+
+#[test]
 fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
     fixture_test(
         "strict_checkout_preserves_existing_work_and_reports_partial_success",
@@ -2365,6 +2393,8 @@ impl Fixture {
             reuse_objects_from: None,
 
             source: RepositoryIdentity {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: RepositoryForge::GitHub,
                 repo_owner: "fixtures".to_owned(),
                 repo_name: "source".to_owned(),

@@ -21,6 +21,8 @@ pub struct PrewarmedSandboxConfigVariables {
 pub struct PrewarmedSandboxConfigInput {
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub standby_credential_renewal_contract_version: Option<i32>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub supports_code_forge_instances: Option<bool>,
     pub sandbox_id: cynic::Id,
     pub github_credential_contract_version: Option<i32>,
     pub runner_preparation_contract_version: Option<i32>,
@@ -46,9 +48,13 @@ impl PrewarmedSandboxConfig {
         renewal: bool,
     ) -> Result<cynic::Operation<Self, PrewarmedSandboxConfigVariables>, cynic::OperationBuildError>
     {
+        let instances = variables.input.supports_code_forge_instances == Some(true);
         let mut builder = cynic::OperationBuilder::mutation().with_variables(variables);
         if renewal {
             builder = builder.with_feature_enabled("standby_renewal");
+        }
+        if instances {
+            builder = builder.with_feature_enabled("code_forge_instances");
         }
         builder.build()
     }

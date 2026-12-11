@@ -13,6 +13,7 @@ pub struct ExecutionBootstrapVariables {
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
     pub supports_session_lifecycle_events: bool,
+    pub supports_code_forge_instances: bool,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -36,7 +37,13 @@ impl ExecutionBootstrap {
         let supports_deferred_repositories = variables.supports_deferred_repositories;
         let supports_session_agent_messages = variables.supports_session_agent_messages;
         let supports_session_lifecycle_events = variables.supports_session_lifecycle_events;
+        let supports_code_forge_instances = variables.supports_code_forge_instances;
         let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        builder = if supports_code_forge_instances {
+            builder.with_feature_enabled("code_forge_instances")
+        } else {
+            builder.with_feature_enabled("legacy_forge_instances")
+        };
         if supports_assignment_commands {
             builder = builder.with_feature_enabled("assignment_commands");
         }
@@ -75,8 +82,12 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
+    #[cynic(feature = "legacy_forge_instances")]
     #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
-    pub execution_config: ExecutionConfiguration,
+    pub execution_config: Option<ExecutionConfiguration>,
+    #[cynic(alias, rename = "executionConfig", feature = "code_forge_instances")]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events, supportsCodeForgeInstances: true)]
+    pub qualified_execution_config: Option<ExecutionConfiguration>,
     pub attachments: Vec<TaskAttachment>,
 }
 
@@ -205,6 +216,10 @@ pub struct ExecutionRepositoryRef {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct SourceRepo {
     pub code_forge: CodeForge,
+    #[cynic(feature = "code_forge_instances")]
+    pub git_host: Option<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge_instance_uid: Option<cynic::Id>,
     pub owner: String,
     pub repo: String,
 }
@@ -212,6 +227,10 @@ pub struct SourceRepo {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct ExecutionRepository {
     pub forge: CodeForge,
+    #[cynic(feature = "code_forge_instances")]
+    pub git_host: Option<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge_instance_uid: Option<cynic::Id>,
     pub owner: String,
     pub name: String,
     #[cynic(rename = "ref")]

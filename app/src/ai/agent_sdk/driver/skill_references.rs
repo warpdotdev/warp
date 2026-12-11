@@ -428,6 +428,8 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
             .replace(|character: char| !character.is_ascii_alphanumeric(), "-");
         let request = CheckoutRequest {
             source: RepositoryIdentity {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: forge,
                 repo_owner: source.owner.clone(),
                 repo_name: source.repo.clone(),
