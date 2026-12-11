@@ -3472,7 +3472,13 @@ impl AgentDriver {
     ) -> Result<oneshot::Receiver<()>, AgentDriverError> {
         let (exit_tx, exit_rx) = oneshot::channel();
         let harness_exit = foreground
-            .spawn(move |me, ctx| me.idle_timeout_sender(exit_tx, ctx))
+            .spawn(move |me, ctx| {
+                me.set_harness_commit_attribution(
+                    me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation,
+                    ctx,
+                );
+                me.idle_timeout_sender(exit_tx, ctx)
+            })
             .await?;
 
         // Harnesses that report progress through the native conversation instead of a CLI agent
@@ -3851,6 +3857,19 @@ impl AgentDriver {
             .await?;
 
         Ok(runner)
+    }
+
+    fn set_harness_commit_attribution(&self, enabled: bool, ctx: &mut ModelContext<Self>) {
+        let controller = self
+            .terminal_driver
+            .as_ref(ctx)
+            .terminal_view()
+            .as_ref(ctx)
+            .ai_controller()
+            .clone();
+        controller.update(ctx, |controller, _| {
+            controller.set_harness_commit_attribution(enabled);
+        });
     }
 
     /// Execute a configured external harness in the terminal.
@@ -5359,6 +5378,7 @@ impl AgentDriver {
                 // Stop accepting CLI session status updates now that the run is done.
                 // Already accepted task updates remain queued until delivery finishes.
                 me.unregister_cli_agent_task_sync(ctx);
+                me.set_harness_commit_attribution(false, ctx);
                 // Unregister the driver consumer now that the run is done. The streamer
                 // will tear down the SSE if no other consumer remains and the
                 // conversation isn't a child.

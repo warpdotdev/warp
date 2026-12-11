@@ -364,6 +364,7 @@ pub struct BlocklistAIController {
     /// harness driving it instead of being sent to Warp's agent.
     external_harness_prompt_sink:
         Option<async_channel::Sender<external_harness::ExternalHarnessPrompt>>,
+    harness_commit_attribution: bool,
     /// When set, cancellations of the bound native conversation are handed to the external
     /// harness driving it instead of interrupting the terminal.
     external_harness_cancel_sink:
@@ -800,6 +801,7 @@ impl BlocklistAIController {
             shared_session_state: shared_session::SharedSessionState::default(),
             native_prompt_conversation_id: None,
             external_harness_prompt_sink: None,
+            harness_commit_attribution: false,
             external_harness_cancel_sink: None,
             ambient_agent_task_id: None,
             attachments_download_dir: None,
