@@ -5537,8 +5537,15 @@ type SourceRepo {
   repo: String!
 }
 
+type TaskGatewayModelConfiguration {
+  contextWindow: Int!
+  maxOutputTokens: Int!
+  vision: Boolean!
+}
+
 # Supplied only in a workload-authenticated startup response.
 type TaskGatewayConfiguration {
+  modelConfiguration: TaskGatewayModelConfiguration
   version: Int!
   modelId: String!
   protocol: String!

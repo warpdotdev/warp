@@ -28,6 +28,15 @@ pub(crate) struct ResolvedGateway {
     pub base_url: String,
     pub model: String,
     pub credential: GatewayCredential,
+    pub model_configuration: Option<GatewayModelConfiguration>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GatewayModelConfiguration {
+    pub context_window: u32,
+    pub max_output_tokens: u32,
+    pub vision: bool,
 }
 
 impl ResolvedGateway {
@@ -38,6 +47,12 @@ impl ResolvedGateway {
             "Unsupported gateway configuration"
         );
         ensure!(!self.api_key().is_empty(), "Gateway credential unavailable");
+        if let Some(config) = &self.model_configuration {
+            ensure!(
+                config.context_window > 0 && config.max_output_tokens > 0,
+                "Invalid gateway model limits"
+            );
+        }
         self.base_url()?;
         Ok(())
     }
@@ -101,6 +116,16 @@ impl TryFrom<warp_graphql::queries::task_secrets::TaskGatewayConfiguration> for 
             protocol,
             base_url: value.base_url,
             model: value.model,
+            model_configuration: value
+                .model_configuration
+                .map(|config| -> Result<_> {
+                    Ok(GatewayModelConfiguration {
+                        context_window: config.context_window.try_into()?,
+                        max_output_tokens: config.max_output_tokens.try_into()?,
+                        vision: config.vision,
+                    })
+                })
+                .transpose()?,
             credential: GatewayCredential::ApiKey {
                 api_key: value.credential.api_key,
             },

@@ -359,8 +359,18 @@ fn gateway_models(gateway: &ResolvedGateway) -> Result<Value> {
         GatewayProtocol::OpenAiResponses => "openai-responses",
         GatewayProtocol::OpenAiChatCompletions => "openai-completions",
     };
+    let mut model = json!({"id":gateway.model});
+    if let Some(config) = &gateway.model_configuration {
+        model["contextWindow"] = json!(config.context_window);
+        model["maxTokens"] = json!(config.max_output_tokens);
+        model["input"] = if config.vision {
+            json!(["text", "image"])
+        } else {
+            json!(["text"])
+        };
+    }
     Ok(
-        json!({"providers":{"warp-gateway":{"baseUrl":gateway.base_url()?,"api":api,"apiKey":"$WARP_PI_GATEWAY_API_KEY","models":[{"id":gateway.model}]}}}),
+        json!({"providers":{"warp-gateway":{"baseUrl":gateway.base_url()?,"api":api,"apiKey":"$WARP_PI_GATEWAY_API_KEY","models":[model]}}}),
     )
 }
 
