@@ -18,6 +18,34 @@ use crate::schedule::ScheduleSubcommand;
 use crate::secret::{CodexMethod, CreateProvider, SecretCommand};
 use crate::task::{MessageCommand, TaskCommand};
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn publish_verified_commit_exposes_a_separate_rewrite_mode() {
+    const COMMAND: [&str; 2] = ["warp", "publish-verified-commit"];
+    let parse =
+        |args: &[&str]| Args::try_parse_from(COMMAND.into_iter().chain(args.iter().copied()));
+
+    let help = parse(&["--help"]).unwrap_err();
+    assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    assert!(help.to_string().contains("--rewrite-stack"));
+    parse(&["--rewrite-stack", "plan.json"]).unwrap();
+    parse(&["--message-file", "message.txt", "--merge-pr", "41"]).unwrap();
+
+    let missing = parse(&[]).unwrap_err();
+    assert_eq!(
+        missing.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    for extra in [
+        ["--message-file", "message.txt"],
+        ["--base", "main"],
+        ["--merge-pr", "41"],
+    ] {
+        let error = parse(&["--rewrite-stack", "plan.json", extra[0], extra[1]]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+}
+
 #[test]
 fn identifies_worker_subcommands() {
     assert!(is_worker_invocation("minidump-server"));
