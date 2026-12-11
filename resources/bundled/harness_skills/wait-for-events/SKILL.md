@@ -25,6 +25,6 @@ Run this command with the IDs of the agents whose work or reply you are waiting 
 For an expected parent reply, use `--run-ids "$OZ_PARENT_RUN_ID"`. Do not guess the parent ID if it is missing.
 
 - The command updates your run's state to waiting after validation. Its success response contains `waiting_on_run_ids`.
-- The server rejects impossible or cyclic waits, and will return an informative error message on failed validation. You cannot wait on terminal runs - send them a message with what you need to resume them first.
+- The server rejects impossible or cyclic waits, and will return an informative error message on failed validation. If it rejects a wait on a terminal run, check your inbox and current handoff before messaging that run or retrying. If the handoff says a human decision is pending, use `oz-finish-task` (`--status failure`) and say the ask is already in flight. Do not wake the stopped agent or retry the wait. If you still need the agent's own reply, message that run with what you need to resume it.
 - IMPORTANT: On success, ALWAYS end your current turn IMMEDIATELY. When a reply or event is available, the harness will send it to you as part of a new turn. Do NOT call `oz-finish-task`, poll for new messages, sleep, or issue other commands or tool calls after registering the wait.
 - Run the wait command alone. Never run it in parallel with another tool or command, including `oz-finish-task`.
