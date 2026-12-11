@@ -17,7 +17,14 @@ use super::driver::git_credentials::restricted::existing_publish_token;
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
 
-pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
+#[derive(Clone, Copy)]
+enum PublishMode<'a> {
+    Existing,
+    Create { base: &'a str },
+    Merge { pull_request: i32 },
+}
+
+pub(crate) fn run(message_file: &Path, base: Option<&str>, merge_pr: Option<i32>) -> Result<()> {
     let token = existing_publish_token()?;
     let workdir = git_path(Path::new("."), "--show-toplevel")?;
     let (owner, name) = verified_origin(&workdir)?;
@@ -34,11 +41,17 @@ pub(crate) fn run(message_file: &Path, base: Option<&str>) -> Result<()> {
             "The remote base must be a different branch"
         );
     }
+    let mode = match (base.as_deref(), merge_pr) {
+        (None, None) => PublishMode::Existing,
+        (Some(base), None) => PublishMode::Create { base },
+        (None, Some(pull_request)) => PublishMode::Merge { pull_request },
+        (Some(_), Some(_)) => bail!("--base and --merge-pr cannot be combined"),
+    };
     let api = Github::new(API_ORIGIN.parse()?, &token)?;
     let oid = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(api.publish(&workdir, &git, &owner, &name, base.as_deref(), &message))?;
+        .block_on(api.publish(&workdir, &git, &owner, &name, mode, &message))?;
     git.reconcile(&workdir, oid)
         .with_context(|| format!("GitHub accepted {oid}, but local reconciliation failed; inspect the branch before retrying"))?;
     println!("{oid}");
@@ -146,14 +159,18 @@ fn verified_origin(workdir: &Path) -> Result<(String, String)> {
 struct LocalIndex {
     branch: String,
     parent: Oid,
+    merge_parent: Option<Oid>,
     tree: Oid,
 }
 
 impl LocalIndex {
     fn capture(workdir: &Path) -> Result<Self> {
         let git_dir = git_path(workdir, "--absolute-git-dir")?;
+        ensure!(
+            !git_dir.join("MERGE_AUTOSTASH").try_exists()?,
+            "A merge prepared with autostash cannot be published"
+        );
         for marker in [
-            "MERGE_HEAD",
             "rebase-merge",
             "rebase-apply",
             "CHERRY_PICK_HEAD",
@@ -176,6 +193,23 @@ impl LocalIndex {
         let parent = git_output(workdir, &["rev-parse", "--verify", "HEAD^{commit}"])
             .context("A local branch with a commit is required")?;
         let parent = parse_oid(parent.trim_end())?;
+        let merge_parent = match fs::read_to_string(git_dir.join("MERGE_HEAD")) {
+            Ok(merge_head) => {
+                let mut heads = merge_head.lines();
+                let head = heads.next().context("MERGE_HEAD is empty")?;
+                ensure!(
+                    heads.next().is_none(),
+                    "A merge must have exactly one MERGE_HEAD"
+                );
+                let head = parse_oid(head).context("Invalid MERGE_HEAD")?;
+                ensure!(head != parent, "Merge parents must differ");
+                let kind = git_output(workdir, &["cat-file", "-t", &head.to_string()])?;
+                ensure!(kind.trim_end() == "commit", "MERGE_HEAD must be a commit");
+                Some(head)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error).context("Could not read MERGE_HEAD"),
+        };
         ensure!(
             git_bytes(workdir, &["ls-files", "--unmerged", "-z"])?.is_empty(),
             "The Git index has unresolved conflicts"
@@ -205,15 +239,19 @@ impl LocalIndex {
         Ok(Self {
             branch,
             parent,
+            merge_parent,
             tree,
         })
     }
 
+    fn parents(&self) -> impl Iterator<Item = Oid> + '_ {
+        std::iter::once(self.parent).chain(self.merge_parent)
+    }
+
     fn ensure_unchanged(&self, workdir: &Path) -> Result<()> {
-        let current = Self::capture(workdir)?;
         ensure!(
-            current == *self,
-            "Local branch or staged tree changed during publication"
+            *self == Self::capture(workdir)?,
+            "Local branch, merge state, or staged tree changed during publication"
         );
         Ok(())
     }
@@ -234,14 +272,15 @@ impl LocalIndex {
         let commit = git_bytes(workdir, &["cat-file", "commit", &oid.to_string()])?;
         let mut headers = commit.split(|&byte| byte == b'\n');
         let tree = format!("tree {}", self.tree);
-        let parent = format!("parent {}", self.parent);
         ensure!(
             headers.next() == Some(tree.as_bytes())
-                && headers.next() == Some(parent.as_bytes())
+                && self.parents().all(|parent| {
+                    headers.next() == Some(format!("parent {parent}").as_bytes())
+                })
                 && headers
                     .next()
                     .is_some_and(|header| !header.starts_with(b"parent ")),
-            "Fetched commit does not match the staged tree and parent"
+            "Fetched commit does not match the staged tree and parents"
         );
         self.ensure_unchanged(workdir)?;
         git_output(
@@ -256,6 +295,9 @@ impl LocalIndex {
                 &self.parent.to_string(),
             ],
         )?;
+        if self.merge_parent.is_some() {
+            git_output(workdir, &["merge", "--quit"])?;
+        }
         Ok(())
     }
 }
@@ -422,6 +464,72 @@ struct RemoteRepository {
     name_with_owner: String,
     branch: Option<RefInfo>,
     base: Option<RefInfo>,
+    #[serde(rename = "defaultBranchRef")]
+    default_branch: Option<NamedRef>,
+    #[serde(rename = "pullRequest")]
+    pull_request: Option<RemotePullRequest>,
+}
+
+#[derive(Deserialize)]
+struct NamedRef {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RepositoryId {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemotePullRequest {
+    state: String,
+    head_repository: Option<RepositoryId>,
+    head_ref_name: String,
+    base_ref_name: String,
+    base_ref: Option<RefInfo>,
+    is_in_merge_queue: bool,
+    auto_merge_request: Value,
+}
+
+impl RemoteRepository {
+    fn validate_merge(&self, git: &LocalIndex, merge_parent: Oid) -> Result<&str> {
+        let pr = self
+            .pull_request
+            .as_ref()
+            .context("Pull request unavailable")?;
+        ensure!(pr.state == "OPEN", "The pull request is not open");
+        ensure!(
+            pr.head_repository
+                .as_ref()
+                .is_some_and(|head| head.id == self.id),
+            "The pull request must have its head and base in origin"
+        );
+        ensure!(
+            !pr.is_in_merge_queue && pr.auto_merge_request.is_null(),
+            "The pull request is queued or has auto-merge enabled"
+        );
+        let default = self
+            .default_branch
+            .as_ref()
+            .context("Default branch unavailable")?;
+        let branch = git
+            .branch
+            .strip_prefix(HEADS)
+            .context("A local branch is required")?;
+        ensure!(
+            branch == pr.head_ref_name && branch != pr.base_ref_name && branch != default.name,
+            "The local branch must match the pull request head, not its base or the default branch"
+        );
+        let base = merge_parent.to_string();
+        ensure!(
+            pr.base_ref
+                .as_ref()
+                .is_some_and(|reference| reference.target.oid == base),
+            "MERGE_HEAD does not match the current pull request base"
+        );
+        Ok(&pr.base_ref_name)
+    }
 }
 
 impl Github {
@@ -486,16 +594,32 @@ impl Github {
         owner: &str,
         name: &str,
         branch: &str,
-        base: Option<&str>,
+        mode: PublishMode<'_>,
     ) -> Result<RemoteRepository> {
         #[derive(Deserialize)]
         struct Response {
             repository: Option<RemoteRepository>,
         }
-        let response: Response = self.graphql(
-            "query($owner:String!,$name:String!,$branch:String!,$base:String!){repository(owner:$owner,name:$name){id databaseId nameWithOwner branch:ref(qualifiedName:$branch){target{oid}} base:ref(qualifiedName:$base){target{oid}}}}",
-            json!({"owner":owner,"name":name,"branch":branch,"base":base.unwrap_or(branch)}),
-        ).await?;
+        let mut variables = json!({"owner":owner,"name":name,"branch":branch});
+        let response: Response = match mode {
+            PublishMode::Merge { pull_request } => {
+                variables["number"] = json!(pull_request);
+                self.graphql(
+                    "query($owner:String!,$name:String!,$branch:String!,$number:Int!){repository(owner:$owner,name:$name){id databaseId nameWithOwner branch:ref(qualifiedName:$branch){target{oid}} defaultBranchRef{name} pullRequest(number:$number){state headRepository{id} headRefName baseRefName baseRef{target{oid}} isInMergeQueue autoMergeRequest{enabledAt}}}}",
+                    variables,
+                ).await?
+            }
+            PublishMode::Existing | PublishMode::Create { .. } => {
+                variables["base"] = json!(match mode {
+                    PublishMode::Create { base } => base,
+                    PublishMode::Existing | PublishMode::Merge { .. } => branch,
+                });
+                self.graphql(
+                    "query($owner:String!,$name:String!,$branch:String!,$base:String!){repository(owner:$owner,name:$name){id databaseId nameWithOwner branch:ref(qualifiedName:$branch){target{oid}} base:ref(qualifiedName:$base){target{oid}}}}",
+                    variables,
+                ).await?
+            }
+        };
         let target = response
             .repository
             .context("GitHub repository unavailable")?;
@@ -560,34 +684,74 @@ impl Github {
         git: &LocalIndex,
         owner: &str,
         name: &str,
-        base: Option<&str>,
+        mode: PublishMode<'_>,
         message: &str,
     ) -> Result<Oid> {
+        match (mode, git.merge_parent) {
+            (PublishMode::Merge { .. }, None) => {
+                bail!("--merge-pr requires a resolved merge in progress")
+            }
+            (PublishMode::Existing | PublishMode::Create { .. }, Some(_)) => {
+                bail!("A merge is in progress; use --merge-pr to publish it")
+            }
+            (PublishMode::Merge { .. }, Some(_))
+            | (PublishMode::Existing | PublishMode::Create { .. }, None) => {}
+        }
         let revision = format!("{}^{{tree}}", git.parent);
         let old_tree =
             parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())?;
-        ensure!(git.tree != old_tree, "No staged changes");
-        let mut objects = ObjectWrites::default();
-        objects.compare(workdir, Some(old_tree), git.tree)?;
-        let target = self.target(owner, name, &git.branch, base).await?;
+        ensure!(
+            git.merge_parent.is_some() || git.tree != old_tree,
+            "No staged changes"
+        );
+        let target = self.target(owner, name, &git.branch, mode).await?;
+        let merge_base = git
+            .merge_parent
+            .map(|parent| target.validate_merge(git, parent))
+            .transpose()?;
         let before = git.parent.to_string();
-        let create = match (target.branch.as_ref(), base) {
-            (Some(branch), None) if branch.target.oid == before => false,
-            (Some(_), None) => bail!("Remote branch does not match local HEAD"),
-            (Some(_), Some(_)) => bail!("The remote branch already exists; omit --base"),
-            (None, Some(_)) if target.base.is_some_and(|base| base.target.oid == before) => true,
-            (None, Some(_)) => bail!("Remote base branch does not match local HEAD"),
-            (None, None) => bail!("Use --base to publish a new remote branch"),
+        let create = match (target.branch.as_ref(), mode) {
+            (Some(_), PublishMode::Create { .. }) => {
+                bail!("The remote branch already exists; omit --base")
+            }
+            (None, PublishMode::Create { .. })
+                if target
+                    .base
+                    .as_ref()
+                    .is_some_and(|base| base.target.oid == before) =>
+            {
+                true
+            }
+            (None, PublishMode::Create { .. }) => {
+                bail!("Remote base branch does not match local HEAD")
+            }
+            (Some(branch), PublishMode::Existing | PublishMode::Merge { .. })
+                if branch.target.oid == before =>
+            {
+                false
+            }
+            (Some(_), PublishMode::Existing | PublishMode::Merge { .. }) => {
+                bail!("Remote branch does not match local HEAD")
+            }
+            (None, PublishMode::Existing) => bail!("Use --base to publish a new remote branch"),
+            (None, PublishMode::Merge { .. }) => {
+                bail!("The pull request head branch no longer exists")
+            }
         };
         let prefix = format!("/repositories/{}/git", target.database_id);
-        self.write_objects(workdir, &prefix, objects).await?;
+        if git.tree != old_tree {
+            let mut objects = ObjectWrites::default();
+            objects.compare(workdir, Some(old_tree), git.tree)?;
+            self.write_objects(workdir, &prefix, objects).await?;
+        }
         let tree = git.tree.to_string();
+        let parents = git.parents().map(|oid| oid.to_string()).collect::<Vec<_>>();
         let message = message.replace("\r\n", "\n");
         let commit: CreatedCommit = self
             .post(
                 &format!("{prefix}/commits"),
                 json!({
-                    "message": message, "tree": tree, "parents": [&before],
+                    "message": message, "tree": tree, "parents": parents,
                 }),
             )
             .await?;
@@ -598,12 +762,24 @@ impl Github {
         // GitHub's commit creation response can omit trailing newlines from the message.
         ensure!(
             commit.tree.sha == tree
-                && commit.parents.len() == 1
-                && commit.parents[0].sha == before
+                && parents
+                    .iter()
+                    .eq(commit.parents.iter().map(|parent| &parent.sha))
                 && commit.message.trim_end_matches('\n') == message.trim_end_matches('\n'),
-            "GitHub commit does not match the requested tree, parent, and message"
+            "GitHub commit does not match the requested tree, parents, and message"
         );
         let oid = parse_oid(&commit.sha).context("Invalid created commit ID")?;
+        if let Some(parent) = git.merge_parent {
+            let current = self.target(owner, name, &git.branch, mode).await?;
+            ensure!(
+                Some(current.validate_merge(git, parent)?) == merge_base
+                    && current.id == target.id
+                    && current
+                        .branch
+                        .is_some_and(|branch| branch.target.oid == before),
+                "The pull request target changed during publication"
+            );
+        }
         git.ensure_unchanged(workdir)?;
         self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
             .await

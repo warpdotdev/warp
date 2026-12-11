@@ -682,6 +682,9 @@ pub enum Command {
         /// Remote base branch, required only when publishing a new branch.
         #[arg(long)]
         base: Option<String>,
+        /// Publish a resolved merge of this same-repository pull request's base into its head.
+        #[arg(long, conflicts_with = "base", value_parser = clap::value_parser!(i32).range(1..))]
+        merge_pr: Option<i32>,
     },
 
     /// Generate shell completions for your shell to stdout.
