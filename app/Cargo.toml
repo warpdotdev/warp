@@ -273,6 +273,7 @@ warp_multi_agent_client.workspace = true
 local_control.workspace = true
 hashbrown.workspace = true
 rustc-hash.workspace = true
+zeroize = "1.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block.workspace = true

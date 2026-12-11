@@ -93,6 +93,7 @@ use crate::settings::{
 };
 use crate::settings_view::mcp_servers_page::MCPServersSettingsPage;
 use crate::settings_view::{OpenTeamsSettingsModalArgs, SettingsSection, flags};
+use crate::ssh_hosts::HostAvatar;
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::keys_settings::KeysSettings;
@@ -714,6 +715,7 @@ pub fn create_transferred_window(
                 NewWorkspaceSource::TransferredTab {
                     source_window_id,
                     tab_color: transferred_tab.color,
+                    host_avatar: transferred_tab.host_avatar.clone(),
                     custom_title: transferred_tab.custom_title.clone(),
                     left_panel_open: transferred_tab.left_panel_open,
                     vertical_tabs_panel_open: transferred_tab.vertical_tabs_panel_open,
@@ -1642,6 +1644,8 @@ pub enum NewWorkspaceSource {
         source_window_id: WindowId,
         /// Tab color from the source tab
         tab_color: Option<AnsiColorIdentifier>,
+        /// Picture of the saved SSH host the source tab was opened for
+        host_avatar: Option<HostAvatar>,
         /// Custom title from the source tab
         custom_title: Option<String>,
         /// Whether the left panel was open in the source tab
