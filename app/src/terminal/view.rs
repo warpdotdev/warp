@@ -21624,12 +21624,12 @@ impl TerminalView {
                     ctx.focus_self();
                 });
             }
-            AIBlockEvent::ChildViewTextSelected => {
+            AIBlockEvent::ChildViewTextSelected { is_complete } => {
                 self.clear_selected_text_except(Some(block.id()), ctx);
-                self.sync_ai_block_model_selection(&block, ctx);
+                self.sync_ai_block_model_selection(&block, *is_complete, ctx);
             }
-            AIBlockEvent::SelectionChanged => {
-                self.sync_ai_block_model_selection(&block, ctx);
+            AIBlockEvent::SelectionChanged { is_complete } => {
+                self.sync_ai_block_model_selection(&block, *is_complete, ctx);
             }
             AIBlockEvent::CopiedEmptyText => {
                 self.copy(ctx);
@@ -21742,6 +21742,7 @@ impl TerminalView {
     fn sync_ai_block_model_selection(
         &mut self,
         block: &ViewHandle<AIBlock>,
+        is_complete: bool,
         ctx: &mut ViewContext<Self>,
     ) {
         // While a point-based block/text selection drag is in progress (which may
@@ -21751,12 +21752,24 @@ impl TerminalView {
             return;
         }
         let view_id = block.id();
-        let has_selection = block.as_ref(ctx).selected_text(ctx).is_some();
-        let mut model = self.model.lock();
-        if has_selection {
-            model.block_list_mut().set_rich_content_selection(view_id);
-        } else {
-            model.block_list_mut().clear_rich_content_selection(view_id);
+        let selected_text = block.as_ref(ctx).selected_text(ctx);
+        let owns_selection = {
+            let mut model = self.model.lock();
+            if selected_text.is_some() {
+                model.block_list_mut().set_rich_content_selection(view_id)
+            } else {
+                model.block_list_mut().clear_rich_content_selection(view_id);
+                false
+            }
+        };
+        if is_complete
+            && owns_selection
+            && let Some(selected) = selected_text
+        {
+            SelectionSettings::handle(ctx).update(ctx, |selection_settings, ctx| {
+                selection_settings
+                    .maybe_copy_on_select(ClipboardContent::plain_text(selected), ctx);
+            });
         }
     }
 

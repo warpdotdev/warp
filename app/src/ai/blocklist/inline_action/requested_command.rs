@@ -260,7 +260,7 @@ pub enum RequestedCommandViewEvent {
     EnableAutoexecuteMode,
     Rejected,
     UpdatedExpansionState { is_expanded: bool },
-    TextSelected,
+    TextSelected { is_complete: bool },
     CopiedEmptyText,
     EditorFocused,
     OpenActiveAgentProfileEditor,
@@ -277,7 +277,7 @@ pub enum RequestedCommandViewAction {
     FocusEditor,
     ToggleExpanded,
     OpenActiveAgentProfileEditor,
-    SelectText,
+    SelectText { is_complete: bool },
     /// Toggle the expanded/collapsed state of an object or array node in the
     /// MCP request or response JSON tree.
     ToggleJsonNode {
@@ -705,7 +705,7 @@ impl RequestedCommandView {
                 // also emitted when the editor's selection is cleared via external means
                 // (i.e. when a text selection is made outside the `CodeEditorView`).
                 if view.as_ref(ctx).selected_text(ctx).is_some() {
-                    ctx.emit(RequestedCommandViewEvent::TextSelected);
+                    ctx.emit(RequestedCommandViewEvent::TextSelected { is_complete: false });
                 }
             }
             CodeEditorEvent::CopiedEmptyText => {
@@ -1882,13 +1882,20 @@ impl View for RequestedCommandView {
                 let selectable_content = SelectableArea::new(
                     self.mcp_content_selection_handle.clone(),
                     #[allow(clippy::unwrap_used)]
-                    move |selection_args, _, _| {
+                    move |selection_args, ctx, _| {
                         *mcp_selected_text.write().unwrap() = selection_args.selection;
+                        if selection_args.is_selection_complete {
+                            ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText {
+                                is_complete: true,
+                            });
+                        }
                     },
                     constrained,
                 )
                 .on_selection_updated(|ctx, _| {
-                    ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText);
+                    ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText {
+                        is_complete: false,
+                    });
                 })
                 .finish();
 
@@ -1934,13 +1941,20 @@ impl View for RequestedCommandView {
                 let selectable_text = SelectableArea::new(
                     self.mcp_content_selection_handle.clone(),
                     #[allow(clippy::unwrap_used)]
-                    move |selection_args, _, _| {
+                    move |selection_args, ctx, _| {
                         *mcp_selected_text.write().unwrap() = selection_args.selection;
+                        if selection_args.is_selection_complete {
+                            ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText {
+                                is_complete: true,
+                            });
+                        }
                     },
                     text_element,
                 )
                 .on_selection_updated(|ctx, _| {
-                    ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText);
+                    ctx.dispatch_typed_action(RequestedCommandViewAction::SelectText {
+                        is_complete: false,
+                    });
                 })
                 .finish();
                 content.add_child(
@@ -2107,8 +2121,10 @@ impl TypedActionView for RequestedCommandView {
             RequestedCommandViewAction::OpenActiveAgentProfileEditor => {
                 ctx.emit(RequestedCommandViewEvent::OpenActiveAgentProfileEditor)
             }
-            RequestedCommandViewAction::SelectText => {
-                ctx.emit(RequestedCommandViewEvent::TextSelected);
+            RequestedCommandViewAction::SelectText { is_complete } => {
+                ctx.emit(RequestedCommandViewEvent::TextSelected {
+                    is_complete: *is_complete,
+                });
             }
             RequestedCommandViewAction::ToggleJsonNode { path, tree } => {
                 // A node's depth in the tree always equals its path length: the root

@@ -44,7 +44,7 @@ pub enum SearchCodebaseViewEvent {
         absolute_path: std::path::PathBuf,
         line_and_column_num: Option<warp_util::path::LineAndColumnArg>,
     },
-    TextSelected,
+    TextSelected { is_complete: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -63,7 +63,7 @@ pub enum SearchCodebaseViewAction {
         location: TextLocation,
         link_range: Range<usize>,
     },
-    SelectText,
+    SelectText { is_complete: bool },
 }
 pub struct SearchCodebaseView {
     shell_launch_data: Option<ShellLaunchData>,
@@ -245,13 +245,18 @@ impl SearchCodebaseView {
         SelectableArea::new(
             self.selection_handle.clone(),
             #[allow(clippy::unwrap_used)]
-            move |selection_args, _, _| {
+            move |selection_args, ctx, _| {
                 *selected_text.write().unwrap() = selection_args.selection;
+                if selection_args.is_selection_complete {
+                    ctx.dispatch_typed_action(SearchCodebaseViewAction::SelectText {
+                        is_complete: true,
+                    });
+                }
             },
             files,
         )
         .on_selection_updated(|ctx, _| {
-            ctx.dispatch_typed_action(SearchCodebaseViewAction::SelectText);
+            ctx.dispatch_typed_action(SearchCodebaseViewAction::SelectText { is_complete: false });
         })
         .finish()
     }
@@ -447,8 +452,10 @@ impl TypedActionView for SearchCodebaseView {
                     ctx.notify();
                 }
             }
-            SearchCodebaseViewAction::SelectText => {
-                ctx.emit(SearchCodebaseViewEvent::TextSelected);
+            SearchCodebaseViewAction::SelectText { is_complete } => {
+                ctx.emit(SearchCodebaseViewEvent::TextSelected {
+                    is_complete: *is_complete,
+                });
             }
         }
     }
