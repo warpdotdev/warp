@@ -43,7 +43,7 @@ const clientMutations = [
   'populateMerkleTreeCache',
   'prewarmedSandboxConfig',
   'provideNegativeFeedbackResponseForAiConversation',
-  'purchaseAddonCredits',
+  'purchaseUsage',
   'recordObjectAction',
   'removeObjectGuest',
   'removeObjectLinkPermissions',

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use cloud_objects::ids::ServerId;
 use enclose::enclose;
 use itertools::Itertools as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
@@ -825,12 +824,13 @@ impl BuyCreditsBanner {
         };
 
         let make_buy_button = || {
-            let team_uid = current_team.map(|team| team.uid);
-
             let buy_button_disabled = self.purchase_addon_credits_loading
                 || delinquent_due_to_payment_issue
                 || is_at_monthly_limit
-                || would_purchase_exceed_limit;
+                || would_purchase_exceed_limit
+                || selected_option
+                    .and_then(AddonCreditsOption::purchasable_usage_cents)
+                    .is_none();
 
             let button_text = if self.purchase_addon_credits_loading {
                 "Buying…".to_string()
@@ -866,8 +866,8 @@ impl BuyCreditsBanner {
                 })
                 .with_text_label(button_text)
                 .build()
-                .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(Action::PurchaseAddonCredits { team_uid });
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(Action::PurchaseUsage);
                 });
 
             if buy_button_disabled {
@@ -1037,7 +1037,7 @@ impl View for BuyCreditsBanner {
 pub enum Action {
     SelectDenomination(usize),
     Close,
-    PurchaseAddonCredits { team_uid: Option<ServerId> },
+    PurchaseUsage,
     ManageBilling,
     ToggleAutoReload,
 }
@@ -1080,15 +1080,15 @@ impl warpui::TypedActionView for BuyCreditsBanner {
                 });
                 ctx.notify();
             }
-            Action::PurchaseAddonCredits { team_uid } => {
-                if let Some(option) = self
+            Action::PurchaseUsage => {
+                if let Some(usage_cents) = self
                     .addon_credits_options
                     .get(self.selected_denomination_index)
+                    .and_then(AddonCreditsOption::purchasable_usage_cents)
                 {
-                    let credits = option.credits;
                     self.purchase_addon_credits_loading = true;
                     UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-                        user_workspaces.purchase_addon_credits(*team_uid, credits, ctx);
+                        user_workspaces.purchase_usage(usage_cents, ctx);
                     });
                     ctx.notify();
                 }
