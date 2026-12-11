@@ -714,6 +714,7 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
             .map(|checkout_name| CheckoutRequest {
                 expected_sha: None,
                 remove_origin: false,
+                reuse_objects_from: None,
 
                 source: RepositoryIdentity {
                     code_forge: RepositoryForge::GitHub,

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cloud_object_models::CodeForge;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
@@ -52,6 +53,7 @@ impl Fixture {
         let resolved_dirs = resolve_skills_dirs(&self.root, configured_dirs.clone());
         SkillReferenceDiscovery {
             root: self.root.join("out"),
+            workspace_root: self.root.clone(),
             levels: discover(&resolved_dirs, &resolved_dirs, forge),
             configured_dirs,
             resolved_dirs,
@@ -192,6 +194,41 @@ fn skill_sources_use_the_assigned_factory_forge() {
 }
 
 #[test]
+fn workspace_reuse_requires_a_matching_forge_and_repository_owner() {
+    let fixture = Fixture::new(&[
+        (
+            "skills/a.yaml",
+            "source: github.com:acme/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/b.yaml",
+            "source: github.com:other/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/c.yaml",
+            "source: gitlab.com:acme/shared\ninclude: [deploy]\n",
+        ),
+    ]);
+    let discovery = fixture.discovery(GITHUB);
+    let workspace = [SourceRepo::new(
+        CodeForge::GitHub,
+        "Acme".into(),
+        "Shared".into(),
+    )];
+
+    let (batch, _) = discovery.plan_sources(&workspace);
+
+    assert_eq!(
+        batch
+            .repositories
+            .into_iter()
+            .map(|request| request.reuse_objects_from)
+            .collect::<Vec<_>>(),
+        [Some(fixture.root.join("Shared")), None, None]
+    );
+}
+
+#[test]
 fn entries_resolve_by_name_path_and_glob_and_excludes_apply_last() {
     let fixture = Fixture::new(&[
         (
@@ -317,6 +354,7 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     );
     let discovery = SkillReferenceDiscovery {
         root: fixture.root.join("out"),
+        workspace_root: fixture.root.clone(),
         levels: discover(&resolved_dirs, &resolved_dirs, GITHUB),
         configured_dirs,
         resolved_dirs,
