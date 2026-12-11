@@ -2361,10 +2361,10 @@ impl TuiTerminalSessionView {
 
     /// Enables CLI-agent lifecycle notifications for the root TUI session.
     pub(crate) fn enable_cli_agent_osc_event_publishing(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.cli_agent_osc_event_publisher.is_some() || !host_supports_cli_agent_notifications()
-        {
+        if self.cli_agent_osc_event_publisher.is_some() {
             return;
         }
+        let emit_warp_osc_777 = host_supports_cli_agent_notifications();
         let terminal_surface_id = self.terminal_surface_id;
         let active_session = self.active_session.clone();
         let conversation_selection = self.conversation_selection.clone();
@@ -2375,6 +2375,7 @@ impl TuiTerminalSessionView {
                 active_session,
                 conversation_selection,
                 &action_model,
+                emit_warp_osc_777,
                 ctx,
             )
         });
