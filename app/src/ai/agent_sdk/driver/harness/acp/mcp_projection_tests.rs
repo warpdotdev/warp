@@ -87,6 +87,22 @@ fn the_longest_server_prefix_wins_for_direct_tools() {
     assert_eq!(resolved.tool, "post_thought");
 }
 
+/// pi-mcp-adapter registers a direct tool as `<server>_<tool>`, keeping the hyphens of the
+/// server's name.
+#[test]
+fn a_hyphenated_server_name_resolves_from_a_direct_tool() {
+    let known = known(&[("warp-computer-use", None)]);
+    let resolved = known
+        .recognize(&call(json!({
+            "toolCallId": "1",
+            "title": "warp-computer-use_report_screenshot",
+            "kind": "other"
+        })))
+        .expect("resolves");
+    assert_eq!(resolved.server.name, "warp-computer-use");
+    assert_eq!(resolved.tool, "report_screenshot");
+}
+
 #[test]
 fn a_dotted_server_name_resolves_from_a_dotted_title() {
     let known = known(&[("acme.docs", None)]);
@@ -206,5 +222,22 @@ fn outcome_reads_results_errors_blocks_and_text() {
     assert_eq!(
         outcome(Some(&image_only)),
         Some(Ok(serde_json::to_string_pretty(&image_only).unwrap()))
+    );
+}
+
+#[test]
+fn outcome_reads_a_result_flagged_is_error_as_the_error_it_reported() {
+    let flagged = json!({ "content": [{ "type": "text", "text": "boom" }], "isError": true });
+    assert_eq!(outcome(Some(&flagged)), Some(Err("boom".to_owned())));
+    assert_eq!(
+        outcome(Some(&json!({ "result": flagged, "error": null }))),
+        Some(Err("boom".to_owned()))
+    );
+    assert_eq!(
+        outcome(Some(&json!({
+            "content": [{ "type": "text", "text": "posted" }],
+            "isError": false
+        }))),
+        Some(Ok("posted".to_owned()))
     );
 }

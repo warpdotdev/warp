@@ -25,8 +25,8 @@ use warp::integration_testing::view_getters::{
     single_input_view_for_tab, single_terminal_view_for_tab,
 };
 use warp::terminal::session_settings::HonorPS1;
-use warp::terminal::shell::{self, ShellType};
 use warp::workspace::Workspace;
+use warp_terminal::shell::{self, ShellType};
 use warpui_core::clipboard::ClipboardContent;
 use warpui_core::integration::{AssertionCallback, TestStep};
 use warpui_core::{ViewHandle, async_assert, async_assert_eq};
@@ -396,6 +396,18 @@ PROMPT_COMMAND=('printf "\033]0;TEST_TAB_TITLE\a"' 'echo hello')
         .with_step(tab_title_step(
             "Assert the user's tab title used",
             "TEST_TAB_TITLE".to_string(),
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "PROMPT_COMMAND+=(':')".to_string(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "echo after_prompt_callback".to_string(),
+            ExpectedExitStatus::Success,
+            "after_prompt_callback",
         ))
 }
 

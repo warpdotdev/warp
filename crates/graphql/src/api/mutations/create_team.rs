@@ -1,8 +1,9 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::object::CloudObjectEventEntrypoint;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 use crate::workspace::Workspace;
 
 /*
@@ -21,7 +22,6 @@ mutation CreateTeam($input: CreateTeamInput!, $request_context: RequestContext!)
         teams {
           uid
           name
-          inviteLink
           members {
             uid
             email
@@ -83,7 +83,6 @@ mutation CreateTeam($input: CreateTeamInput!, $request_context: RequestContext!)
         }
         settings {
           isDiscoverable
-          isInviteLinkEnabled
           llmSettings {
             enabled
           }
@@ -100,10 +99,6 @@ mutation CreateTeam($input: CreateTeamInput!, $request_context: RequestContext!)
           email
           expired
           teamUid
-        }
-        inviteLinkDomainRestrictions {
-          uid
-          domain
         }
         stripeCustomerId
         isEligibleForDiscovery

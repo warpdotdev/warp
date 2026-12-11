@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use mockito::{Matcher, Mock};
 use serde_json::json;
@@ -12,7 +13,6 @@ use warp_server_client::base_client::TEAM_UID_HEADER;
 
 use super::super::ServerApi;
 use super::IdentityTokenUserFacingError;
-use crate::server::ids::ServerId;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
 
@@ -208,4 +208,25 @@ fn unscoped_identity_token_and_task_secret_requests_omit_team_header() {
             },
         ),
     );
+}
+
+#[test]
+fn startup_fetches_gateway_and_secrets_in_one_response() {
+    let api = server_api();
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let request = server.mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded("op".into(), "TaskSecrets".into()))
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{"taskId":"task-one","workloadToken":"proof","includeGateway":true}}})))
+        .with_status(200)
+        .with_body(json!({"data":{"taskSecrets":{"__typename":"TaskSecretsOutput","secrets":[],"gateway":{"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}}}}}).to_string())
+        .expect(1)
+        .create();
+    drop(server);
+    let data = block_on(api.get_task_startup_secrets("task-one".into(), "proof".into())).unwrap();
+    assert!(data.secrets.is_empty());
+    assert!(!format!("{data:?}").contains("gateway-test-key"));
+    let gateway = data.gateway.unwrap();
+    assert_eq!(gateway.model, "deployment");
+    assert_eq!(gateway.credential.api_key, "gateway-test-key");
+    request.assert();
 }

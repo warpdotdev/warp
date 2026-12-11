@@ -1,6 +1,10 @@
 use std::time::{Duration, SystemTime};
 
 use ai::agent::action::{UploadArtifactRequest, UseComputerRequest};
+use ai::agent::action_result::{
+    RecordingStarted, RecordingStopped, StartRecordingResult, StopRecordingResult,
+    UploadArtifactResult,
+};
 use ai::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
 use computer_use::{Action, ScreenshotParams, Target, TargetedAction};
 use repo_metadata::repositories::DetectedRepositories;
@@ -16,10 +20,6 @@ use super::{
     RecordingCardText, format_upload_artifact_text, parsed_skill_for_common_locations,
     read_skill_display_text, should_decorate_recorded_use_computer, start_recording_card_text,
     stop_recording_card_text, usage_pill_text,
-};
-use crate::ai::agent::{
-    RecordingStarted, RecordingStopped, StartRecordingResult, StopRecordingResult,
-    UploadArtifactResult,
 };
 use crate::ai::skills::SkillManager;
 use crate::settings::{AISettings, UsageDisplayUnit};

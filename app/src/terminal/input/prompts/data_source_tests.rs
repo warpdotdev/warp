@@ -2,29 +2,27 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use cloud_object_client::MockObjectClient;
+use cloud_object_models::{CloudWorkflowModel, ServerWorkflow, Workflow, WorkflowId};
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
 use itertools::Itertools;
 use settings::manager::SettingsManager;
+use warp_search_core::data_source::Query;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, SingletonEntity};
 
 use super::*;
-use crate::auth::AuthStateProvider;
+use crate::cloud_object::Space;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{
-    Owner, Revision, ServerMetadata, ServerPermissions, ServerWorkflow, Space,
-};
 use crate::network::NetworkStatus;
 use crate::notebooks::manager::NotebookManager;
-use crate::search::data_source::Query;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::AISettings;
 use crate::system::SystemStats;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflowModel, WorkflowId};
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
@@ -68,10 +66,8 @@ fn team_for_test(uid: i64, name: &str) -> Team {
         uid: uid.into(),
         name: name.to_owned(),
         color: None,
-        invite_link: None,
         members: vec![],
         pending_email_invites: vec![],
-        invite_link_domain_restrictions: vec![],
         billing_metadata: Default::default(),
         stripe_customer_id: None,
         settings: Default::default(),
@@ -95,7 +91,6 @@ fn workspace_for_test(teams: Vec<Team>) -> Workspace {
         has_billing_history: false,
         settings: Default::default(),
         feature_model_choice: Default::default(),
-        invite_link_domain_restrictions: vec![],
         pending_email_invites: vec![],
         is_eligible_for_discovery: false,
         members: vec![],

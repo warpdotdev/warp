@@ -6,12 +6,12 @@ use session_sharing_protocol::common::{
     ParticipantId, ParticipantInfo, ParticipantList, ProfileData, Role, Selection, Sharer, Viewer,
 };
 use warp_core::command::ExitCode;
-use warpui::App;
-
-use crate::auth::UserUid;
-use crate::terminal::model::ansi::{
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::ansi::{
     CommandFinishedValue, CompletionMetadata, Handler, PrecmdValue, PromptMetadata,
 };
+use warpui::App;
+
 use crate::terminal::model::blocks::BlockList;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::shared_session::presence_manager::{PRESET_COLORS, PresenceManager};

@@ -3,14 +3,16 @@ use std::cmp::Reverse;
 use std::path::Path;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use itertools::Itertools as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine, parse_markdown};
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use settings::Setting;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Clipped, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult, EventHandler, Flex,
     FormattedTextElement, HighlightedHyperlink, MainAxisSize, MouseStateHandle, ParentElement,
@@ -29,7 +31,6 @@ use warpui::{
 };
 
 use crate::ai::active_agent_views_model::{ActiveAgentViewsModel, ConversationOrTaskId};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::agent_view::{
     AgentViewController, AgentViewEntryOrigin, ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
     ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
@@ -37,7 +38,6 @@ use crate::ai::blocklist::agent_view::{
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::ai::blocklist::view_util::format_dollars;
 use crate::ai::conversation_navigation::ConversationNavigationData;
-use crate::appearance::Appearance;
 use crate::changelog_model::{self, ChangelogModel};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::terminal::event::BlockType;

@@ -1,5 +1,8 @@
+use cloud_object_models::{BaseImage, GithubRepo};
+use cloud_objects::ids::{ClientId, SyncId};
 use url::Url;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{Empty, MouseStateHandle};
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -13,12 +16,9 @@ use super::{
 };
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
 use crate::ai::ambient_agents::github_auth_url::{self, AuthSource, GithubAuthRedirectTarget};
-use crate::ai::cloud_environments::{BaseImage, GithubRepo};
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::network::NetworkStatus;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::PrivacySettings;
@@ -249,10 +249,8 @@ fn team_for_test() -> Team {
         uid: 123.into(),
         name: "test".to_string(),
         color: None,
-        invite_link: None,
         members: vec![],
         pending_email_invites: vec![],
-        invite_link_domain_restrictions: vec![],
         billing_metadata: Default::default(),
         stripe_customer_id: None,
         settings: Default::default(),
@@ -276,7 +274,6 @@ fn workspace_for_test(team: &Team) -> Workspace {
         has_billing_history: false,
         settings: Default::default(),
         feature_model_choice: Default::default(),
-        invite_link_domain_restrictions: vec![],
         pending_email_invites: vec![],
         is_eligible_for_discovery: false,
         members: vec![],

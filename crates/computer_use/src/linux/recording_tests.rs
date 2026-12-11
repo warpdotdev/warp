@@ -342,10 +342,7 @@ fn capture_argv(config: &RecordingConfig) -> Vec<String> {
 /// configured byte limit.
 #[test]
 fn linux_capture_command_captures_at_1x_without_setpts() {
-    let config = RecordingConfig {
-        playback_speed_multiplier: 4.0,
-        ..RecordingConfig::default()
-    };
+    let config = RecordingConfig::default();
     let args = capture_argv(&config);
 
     assert!(

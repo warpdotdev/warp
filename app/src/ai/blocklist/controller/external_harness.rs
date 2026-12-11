@@ -2,6 +2,7 @@
 // conversation: the harness translates its own protocol into MAA response events, which flow
 // through the same controller path as events from the MAA server. The conversation stays owned
 // by this client (so task status syncing keeps working); only the turn itself is the harness's.
+use ai_types::AIConversationId;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 use uuid::Uuid;
 use warp_errors::report_error;
@@ -11,7 +12,7 @@ use warpui::{ModelContext, SingletonEntity};
 
 use super::response_stream::ResponseStreamId;
 use super::{BlocklistAIController, RequestInput};
-use crate::ai::agent::conversation::{AIConversationId, ConversationDriver, ConversationStatus};
+use crate::ai::agent::conversation::{ConversationDriver, ConversationStatus};
 use crate::ai::agent::{BaseUserQuery, CancellationReason};
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryModel, UpdateHistoryError};
 use crate::ai::blocklist::{QueuedQuery, QueuedQueryId, QueuedQueryModel};
@@ -37,6 +38,8 @@ pub(in crate::ai) struct ExternalHarnessPrompt {
     /// The `Request.Input.UserQuery` warp-server injected with the prompt, when it sent one.
     /// Its attribution is copied onto the user query echoed into the conversation.
     pub base: Option<BaseUserQuery>,
+    /// Signalled only after ACP accepts the prompt, not when the conversation queues it.
+    pub accepted: Option<async_channel::Sender<()>>,
 }
 
 impl ExternalHarnessPrompt {
@@ -59,6 +62,7 @@ impl ExternalHarnessPrompt {
             attachments,
             participant_id,
             base: Some(base),
+            accepted: None,
         }
     }
 }

@@ -5,13 +5,13 @@
 //! A requested value the adapter does not offer fails the session rather than silently
 //! running on the adapter's default.
 use anyhow::{Context as _, Result, anyhow};
+use cloud_object_models::HarnessModelConfig;
 
 use super::connection::AcpConnection;
 use super::protocol::{
     AcpAdvertisedSetting, AcpSetSettingParams, AcpSetSettingResponse,
     METHOD_SESSION_SET_CONFIG_OPTION, NewSessionResponse,
 };
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 
 /// Applies requested model and thinking settings, updating the session's advertised settings.
 pub(super) async fn configure_model_and_thinking_through_acp(

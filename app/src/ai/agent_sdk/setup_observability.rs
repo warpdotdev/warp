@@ -2,6 +2,7 @@ use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 use enum_iterator::Sequence;
 use futures::FutureExt as _;
@@ -10,7 +11,6 @@ use tracing::Instrument as _;
 use warp_cli::agent::HarnessTransport;
 use warpui::r#async::executor::Background;
 
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{
     AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest,
 };
@@ -356,6 +356,7 @@ pub(crate) enum SetupStep {
     EnvironmentRepoClone,
     CacheSetup,
     EnvironmentSetupCommands,
+    AssignmentCommands,
     EnvironmentCodebaseIndexing,
     FileBasedMcpDiscovery,
     FileBasedMcpReadiness,
@@ -376,6 +377,8 @@ pub(crate) enum SetupStep {
     /// conversation binding and first-turn setup for ACP harnesses.
     ThirdPartyHarnessStart,
     ThirdPartyHarnessExternalConversation,
+    ClaudeMessageBridge,
+    ClaudeCommandStart,
     /// Sub-steps of [`SetupStep::ThirdPartyHarnessPreparation`] that track plugin
     /// install/update latency and reliability individually.
     ThirdPartyHarnessPreparationNotificationPluginInstall,
@@ -430,6 +433,7 @@ impl SetupStep {
             // git credentials through task-keyed APIs even though the server resolves both
             // from agent-scoped inputs. `AgentCredentialsFetch` is the pre-warmed equivalent.
             Self::TaskDataFetch
+            | Self::AssignmentCommands
             // Session ACLs name the requester, who is unknown before a claim.
             | Self::SharedSessionEstablishment
             | Self::ConversationResumeLoading
@@ -441,6 +445,8 @@ impl SetupStep {
             | Self::ThirdPartyHarnessPreparation
             | Self::ThirdPartyHarnessStart
             | Self::ThirdPartyHarnessExternalConversation
+            | Self::ClaudeMessageBridge
+            | Self::ClaudeCommandStart
             | Self::ThirdPartyHarnessPreparationNotificationPluginInstall
             | Self::ThirdPartyHarnessPreparationNotificationPluginUpdate
             | Self::ThirdPartyHarnessPreparationPlatformPluginInstall
@@ -505,6 +511,9 @@ impl SetupStep {
             Self::EnvironmentSetupCommands => {
                 span_and_name!("setup_environment_setup_commands")
             }
+            Self::AssignmentCommands => {
+                span_and_name!("setup_assignment_commands")
+            }
             Self::EnvironmentCodebaseIndexing => {
                 span_and_name!("setup_environment_codebase_indexing")
             }
@@ -550,6 +559,8 @@ impl SetupStep {
             Self::ThirdPartyHarnessExternalConversation => {
                 span_and_name!("setup_third_party_harness_external_conversation")
             }
+            Self::ClaudeMessageBridge => span_and_name!("setup_claude_message_bridge"),
+            Self::ClaudeCommandStart => span_and_name!("setup_claude_command_start"),
             Self::ThirdPartyHarnessPreparationNotificationPluginInstall => {
                 span_and_name!("setup_third_party_harness_preparation_notification_plugin_install")
             }

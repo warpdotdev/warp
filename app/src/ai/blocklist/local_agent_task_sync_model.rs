@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use futures::channel::oneshot;
 use session_sharing_protocol::common::SessionId;
 use update_queue::LocalTaskUpdateQueue;
@@ -14,10 +15,9 @@ use super::history_model::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate,
 };
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, LocalChildRestorationStatus,
+    AIConversation, ConversationStatus, LocalChildRestorationStatus,
 };
 use crate::ai::agent::{AIAgentOutputStatus, FinishedAIAgentOutput, RenderableAIError};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskStatusUpdate};
 use crate::terminal::cli_agent_sessions::{
@@ -273,12 +273,10 @@ impl LocalAgentTaskSyncModel {
         match event {
             BlocklistAIHistoryEvent::UpdatedConversationStatus {
                 conversation_id,
-                update,
+                update: ConversationStatusUpdate::Changed { prev_status },
                 ..
             } => {
-                if matches!(update, ConversationStatusUpdate::Changed { .. }) {
-                    self.on_conversation_status_updated(*conversation_id, ctx);
-                }
+                self.on_conversation_status_updated(*conversation_id, Some(prev_status), ctx);
             }
             // When the server token (and thus task_id) is first assigned to a
             // conversation, report its current status. This handles the race
@@ -287,7 +285,7 @@ impl LocalAgentTaskSyncModel {
             BlocklistAIHistoryEvent::ConversationServerTokenAssigned {
                 conversation_id, ..
             } => {
-                self.on_conversation_status_updated(*conversation_id, ctx);
+                self.on_conversation_status_updated(*conversation_id, None, ctx);
             }
             BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
                 conversation_id,
@@ -334,6 +332,7 @@ impl LocalAgentTaskSyncModel {
     fn on_conversation_status_updated(
         &mut self,
         conversation_id: AIConversationId,
+        prev_status: Option<&ConversationStatus>,
         ctx: &mut ModelContext<Self>,
     ) {
         let Some((task_id, Some(update))) =
@@ -373,6 +372,16 @@ impl LocalAgentTaskSyncModel {
                 };
                 Some(LocalTaskUpdate {
                     task_state,
+                    // Server-side wait registration makes the cached InProgress stale.
+                    force_task_state: matches!(
+                        prev_status,
+                        Some(ConversationStatus::WaitingForEvents)
+                    ) && matches!(
+                        conversation.status(),
+                        ConversationStatus::InProgress
+                    ) && conversation.driver().owns_turn_lifecycle()
+                        && conversation.is_local_child_execution_ready()
+                        && task_state == Some(AgentTaskState::InProgress),
                     server_conversation_token: conversation
                         .server_conversation_token()
                         .map(|token| token.as_str().to_string()),
@@ -464,6 +473,7 @@ impl LocalAgentTaskSyncModel {
                         task_id,
                         task_state,
                         session_id,
+                        None,
                         server_conversation_token.clone(),
                         status_message,
                         None,

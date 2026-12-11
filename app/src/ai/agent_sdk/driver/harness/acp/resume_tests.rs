@@ -104,14 +104,18 @@ fn error_chain(error: &AgentDriverError) -> String {
 }
 
 #[test]
-fn only_claude_and_codex_transcripts_with_a_located_root_are_restorable() {
+fn native_transcripts_require_a_located_root_to_be_restorable() {
     assert_eq!(
         restorable_transcript(None, true),
         Err(ResumeMiss::Unsupported)
     );
     assert_eq!(
         restorable_transcript(Some(CliTranscriptKind::Pi), true),
-        Err(ResumeMiss::Unsupported)
+        Ok(CliTranscriptKind::Pi)
+    );
+    assert_eq!(
+        restorable_transcript(Some(CliTranscriptKind::Pi), false),
+        Err(ResumeMiss::TranscriptRootUnresolved(CliTranscriptKind::Pi))
     );
     assert_eq!(
         restorable_transcript(Some(CliTranscriptKind::Claude), false),
@@ -135,18 +139,21 @@ fn an_unresolved_transcript_root_names_the_startup_warning() {
 }
 
 #[tokio::test]
-async fn pi_transcripts_are_not_restored() {
-    // No expectations: fetching the transcript would panic.
-    let client = Arc::new(MockHarnessSupportClient::new());
+async fn a_missing_pi_transcript_is_a_miss() {
+    let client = client_answering(|| Err(anyhow::anyhow!("upstream returned status 404")));
     let result = rehydrate_cli_session(
         CliTranscriptKind::Pi,
         &conversation_id(),
         client,
         Path::new("/w"),
+        Path::new("/pi"),
     )
     .await;
     assert!(
-        matches!(result, Err(RehydrateError::Missed(ResumeMiss::Unsupported))),
+        matches!(
+            result,
+            Err(RehydrateError::Missed(ResumeMiss::NoTranscript))
+        ),
         "unexpected result: {result:?}"
     );
 }
@@ -160,6 +167,7 @@ async fn a_missing_transcript_is_a_miss() {
         &conversation_id(),
         client,
         Path::new("/w"),
+        Path::new("/codex"),
     )
     .await;
 
@@ -183,6 +191,7 @@ async fn a_transcript_that_cannot_be_downloaded_fails_the_run() {
             &conversation_id(),
             client,
             Path::new("/w"),
+            Path::new("/codex"),
         )
         .await;
 
@@ -211,6 +220,7 @@ async fn a_claude_session_saved_under_another_directory_fails_the_run() {
         &conversation_id(),
         client,
         Path::new("/different/cwd"),
+        config_dir.path(),
     )
     .await;
 
@@ -236,6 +246,7 @@ async fn a_claude_session_is_written_back_where_the_cli_resumes_it() {
         &conversation_id(),
         client,
         cwd.path(),
+        config_dir.path(),
     )
     .await;
 
@@ -439,6 +450,123 @@ async fn answer_next(agent: &mut FakeAgent, result: Option<Value>) -> Value {
     request
 }
 
+fn system_prompt_meta() -> Option<SessionRequestMeta> {
+    Some(SessionRequestMeta::claude_system_prompt(
+        "system".to_owned(),
+    ))
+}
+
+/// [`system_prompt_meta`] as a session request carries it.
+fn sent_system_prompt_meta() -> Value {
+    json!({"systemPrompt": {"append": "system", "snapshot": false}})
+}
+
+#[test]
+fn a_reopened_session_is_sent_the_system_prompt() {
+    for (method, name) in [
+        (ReopenMethod::Resume, "session/resume"),
+        (ReopenMethod::Load, "session/load"),
+    ] {
+        let (connection, _notifications, mut agent) = connect(rejecting_handler());
+        let clock = PhaseClock::start(HarnessSetupStage::SessionOpen, "opening");
+        block_on(async {
+            let open = open_session(
+                &connection,
+                reopen(method),
+                "/workspace".to_owned(),
+                Vec::new(),
+                system_prompt_meta(),
+                &clock,
+            );
+            let agent = async {
+                let request = answer_next(&mut agent, Some(json!({}))).await;
+                assert_eq!(request["method"], name);
+                assert_eq!(
+                    request["params"],
+                    json!({
+                        "sessionId": "prior-session",
+                        "cwd": "/workspace",
+                        "mcpServers": [],
+                        "_meta": sent_system_prompt_meta(),
+                    })
+                );
+            };
+            let (opened, ()) = join!(open, agent);
+            let (_, origin) = opened.unwrap();
+            assert_eq!(origin, SessionOrigin::Resumed(method));
+        });
+    }
+}
+
+#[test]
+fn a_new_session_is_sent_the_system_prompt() {
+    let (connection, _notifications, mut agent) = connect(rejecting_handler());
+    let clock = PhaseClock::start(HarnessSetupStage::SessionOpen, "opening");
+    block_on(async {
+        let open = open_session(
+            &connection,
+            SessionPlan::New,
+            "/workspace".to_owned(),
+            Vec::new(),
+            system_prompt_meta(),
+            &clock,
+        );
+        let agent = async {
+            let request = answer_next(&mut agent, Some(json!({"sessionId": "fresh"}))).await;
+            assert_eq!(request["method"], "session/new");
+            assert_eq!(
+                request["params"],
+                json!({
+                    "cwd": "/workspace",
+                    "mcpServers": [],
+                    "_meta": sent_system_prompt_meta(),
+                })
+            );
+        };
+        let (opened, ()) = join!(open, agent);
+        opened.unwrap();
+    });
+}
+
+#[test]
+fn the_new_session_opened_after_a_refused_reopening_is_sent_the_system_prompt() {
+    for (method, name) in [
+        (ReopenMethod::Resume, "session/resume"),
+        (ReopenMethod::Load, "session/load"),
+    ] {
+        let (connection, _notifications, mut agent) = connect(rejecting_handler());
+        let clock = PhaseClock::start(HarnessSetupStage::SessionOpen, "opening");
+        block_on(async {
+            let open = open_session(
+                &connection,
+                reopen(method),
+                "/workspace".to_owned(),
+                Vec::new(),
+                system_prompt_meta(),
+                &clock,
+            );
+            let agent = async {
+                let refused = answer_next(&mut agent, None).await;
+                assert_eq!(refused["method"], name);
+                assert_eq!(refused["params"]["_meta"], sent_system_prompt_meta());
+                let new = answer_next(&mut agent, Some(json!({"sessionId": "fresh"}))).await;
+                assert_eq!(new["method"], "session/new");
+                assert_eq!(
+                    new["params"],
+                    json!({
+                        "cwd": "/workspace",
+                        "mcpServers": [],
+                        "_meta": sent_system_prompt_meta(),
+                    })
+                );
+            };
+            let (opened, ()) = join!(open, agent);
+            let (session, _) = opened.unwrap();
+            assert_eq!(session.session_id, "fresh");
+        });
+    }
+}
+
 #[test]
 fn a_rehydrated_session_is_resumed_in_place_of_a_new_one() {
     let (connection, _notifications, mut agent) = connect(rejecting_handler());
@@ -449,6 +577,7 @@ fn a_rehydrated_session_is_resumed_in_place_of_a_new_one() {
             reopen(ReopenMethod::Resume),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -477,6 +606,7 @@ fn a_resumed_session_keeps_the_notifications_around_its_answer() {
             reopen(ReopenMethod::Resume),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -510,6 +640,7 @@ fn a_loaded_session_discards_its_replayed_history_and_keeps_what_follows() {
             reopen(ReopenMethod::Load),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -552,6 +683,7 @@ fn a_refused_load_discards_its_partial_replay_and_falls_back_to_a_new_session() 
             reopen(ReopenMethod::Load),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -602,6 +734,7 @@ fn a_load_the_agent_does_not_answer_fails_the_handshake() {
             reopen(ReopenMethod::Load),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -631,6 +764,7 @@ fn a_load_answer_that_cannot_be_read_fails_the_handshake() {
             reopen(ReopenMethod::Load),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -721,6 +855,7 @@ fn a_refused_resume_falls_back_to_a_new_session_with_a_fresh_phase() {
             reopen(ReopenMethod::Resume),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -755,6 +890,7 @@ fn a_resume_the_agent_does_not_answer_fails_the_handshake() {
             reopen(ReopenMethod::Resume),
             "/workspace".to_owned(),
             Vec::new(),
+            None,
             &clock,
         );
         let agent = async {
@@ -790,6 +926,7 @@ fn without_a_session_to_resume_a_new_one_is_opened() {
                 plan,
                 "/workspace".to_owned(),
                 Vec::new(),
+                None,
                 &clock,
             );
             let agent = async {

@@ -4,21 +4,26 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
-use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::safe_info;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_quote_arg};
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::codex_transcript::{
@@ -41,14 +46,10 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::{JSONMCPServer, JSONTransportType};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
-use crate::terminal::model::block::BlockId;
 
 pub(crate) struct CodexHarness;
 
@@ -136,6 +137,7 @@ impl ThirdPartyHarness for CodexHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -143,6 +145,7 @@ impl ThirdPartyHarness for CodexHarness {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_codex_environment_config(
@@ -152,6 +155,8 @@ impl ThirdPartyHarness for CodexHarness {
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,
+            gateway,
+            HarnessTransport::Pty,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
             harness: self.cli_agent().command_prefix().to_owned(),
@@ -197,6 +202,7 @@ impl ThirdPartyHarness for CodexHarness {
             harness_working_dir,
             client,
             terminal_driver,
+            shell_type,
             codex_resume,
         )?))
     }
@@ -217,19 +223,29 @@ fn codex_command(
     config_overrides: &[String],
     session_id: Option<&Uuid>,
     prompt_path: &str,
+    shell_type: ShellType,
 ) -> String {
     let overrides: String = config_overrides
         .iter()
         .map(|config_override| format!("-c {} ", shell_quote(config_override)))
         .collect();
+    let prompt = match shell_type {
+        ShellType::PowerShell => format!(
+            "\"$(Get-Content -LiteralPath {} -Raw -Encoding UTF8)\"",
+            shell_quote_arg(prompt_path, shell_type)
+        ),
+        ShellType::Bash | ShellType::Zsh | ShellType::Fish => {
+            format!("\"$(cat '{prompt_path}')\"")
+        }
+    };
     match session_id {
         Some(session_id) => format!(
             "{cli_name} resume {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {session_id} \
-             \"$(cat '{prompt_path}')\""
+             {prompt}"
         ),
         None => {
             format!(
-                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} \"$(cat '{prompt_path}')\""
+                "{cli_name} {overrides}--dangerously-bypass-approvals-and-sandbox {CODEX_BYPASS_HOOK_TRUST_FLAG} {prompt}"
             )
         }
     }
@@ -273,10 +289,10 @@ impl CodexHarnessRunner {
         harness_working_dir: &Path,
         client: Arc<dyn HarnessSupportClient>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<CodexResumeInfo>,
     ) -> Result<Self, AgentDriverError> {
         let temp_file = write_temp_file("oz_prompt_", prompt, ".txt")?;
-        let prompt_path = temp_file.path().display().to_string();
 
         let (session_id, preexisting_conversation_id, transcript_path) = match resume {
             Some(CodexResumeInfo {
@@ -299,7 +315,8 @@ impl CodexHarnessRunner {
             cli_command,
             config_overrides,
             session_id.as_ref(),
-            &prompt_path,
+            &temp_file.path().display().to_string(),
+            shell_type,
         );
 
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
@@ -575,6 +592,10 @@ const CODEX_MODEL_REASONING_EFFORT_KEY: &str = "model_reasoning_effort";
 /// TODO: Ideally, we would make this server-driven so we don't depend on a client
 /// release to change this.
 const CODEX_MODEL_MIGRATIONS_TARGET: &str = "gpt-5.4";
+const CODEX_PROJECT_DOC_MAX_BYTES_KEY: &str = "project_doc_max_bytes";
+const CODEX_PROJECT_DOC_MAX_BYTES: i64 = 256 * 1024;
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_codex_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
@@ -582,6 +603,8 @@ pub(super) fn prepare_codex_environment_config(
     resolved_secrets: &HashMap<String, ManagedSecretValue>,
     resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
+    gateway: Option<&ResolvedGateway>,
+    transport: HarnessTransport,
 ) -> Result<()> {
     let codex_dir = codex_config_dir()?;
 
@@ -589,9 +612,11 @@ pub(super) fn prepare_codex_environment_config(
         write_codex_agents_override(&codex_dir, prompt)?;
     }
 
-    match resolve_openai_api_key(resolved_env_vars) {
-        Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
-        None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+    if gateway.is_none() {
+        match resolve_openai_api_key(resolved_env_vars) {
+            Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
+            None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
+        }
     }
 
     // Resolve the base URL directly from the typed OpenAI secret. This avoids
@@ -605,6 +630,7 @@ pub(super) fn prepare_codex_environment_config(
         resolved_mcp_servers,
         third_party_harness_model_config,
         openai_base_url.as_deref(),
+        transport,
     )?;
     Ok(())
 }
@@ -822,6 +848,7 @@ fn prepare_codex_config_toml(
     resolved_mcp_servers: &ResolvedMCPServers,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
     openai_base_url: Option<&str>,
+    transport: HarnessTransport,
 ) -> Result<()> {
     let existing = match fs::read_to_string(config_toml_path) {
         Ok(content) => content,
@@ -846,7 +873,8 @@ fn prepare_codex_config_toml(
     }
     set_codex_check_for_update_on_startup(&mut doc, false);
     disable_codex_native_orchestration(&mut doc);
-    set_codex_model(&mut doc, third_party_harness_model_config);
+    doc[CODEX_PROJECT_DOC_MAX_BYTES_KEY] = toml_edit::value(CODEX_PROJECT_DOC_MAX_BYTES);
+    set_codex_model(&mut doc, third_party_harness_model_config, transport);
     set_codex_model_reasoning_effort(&mut doc, third_party_harness_model_config);
 
     let canonical = working_dir.canonicalize().with_context(|| {
@@ -891,10 +919,8 @@ fn set_codex_check_for_update_on_startup(doc: &mut toml_edit::DocumentMut, enabl
 }
 
 fn disable_codex_native_orchestration(doc: &mut toml_edit::DocumentMut) {
-    // Native children bypass Oz's task tracking. Model-selected multi-agent v2 ignores the legacy
-    // feature toggle, so both the agents setting and feature overrides must be disabled.
+    // Native children bypass Oz's task tracking. V2 can override agents.enabled, so disable both.
     doc["agents"]["enabled"] = toml_edit::value(false);
-    doc["features"]["multi_agent"] = toml_edit::value(false);
     doc["features"]["multi_agent_v2"] = toml_edit::value(false);
 }
 
@@ -915,6 +941,7 @@ fn set_codex_model_reasoning_effort(
 fn set_codex_model(
     doc: &mut toml_edit::DocumentMut,
     third_party_harness_model_config: Option<&HarnessModelConfig>,
+    transport: HarnessTransport,
 ) {
     let Some(model_id) = third_party_harness_model_config
         .map(|config| config.model_id.as_str())
@@ -927,14 +954,13 @@ fn set_codex_model(
     };
     doc[CODEX_MODEL_KEY] = toml_edit::value(model_id);
 
-    // Codex's TUI prompts the user to upgrade older models on session launch even when
-    // a `model` key has been pinned. Stamping a migration entry keyed on the chosen
-    // model id suppresses that prompt for the unattended cloud run. We do this
-    // unconditionally rather than enumerating a list of "old" models on the client:
-    // mapping the migration target to itself (e.g. `gpt-5.4 = "gpt-5.4"`) is a no-op
-    // for Codex, and keeping the client free of model-version knowledge means we
-    // don't have to ship a client update every time Anthropic/OpenAI ages out a model.
-    set_codex_model_migration(doc, model_id, CODEX_MODEL_MIGRATIONS_TARGET);
+    match transport {
+        HarnessTransport::Pty => {
+            // The unattended TUI must not stop at the model upgrade prompt.
+            set_codex_model_migration(doc, model_id, CODEX_MODEL_MIGRATIONS_TARGET);
+        }
+        HarnessTransport::Acp => {}
+    }
 }
 
 fn set_codex_model_migration(
@@ -1113,6 +1139,29 @@ fn set_codex_mcp_server_fields(
             );
         }
     }
+}
+
+pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<GatewayLaunchConfig> {
+    anyhow::ensure!(
+        matches!(gateway.protocol, GatewayProtocol::OpenAiResponses),
+        "Codex gateway requires the Responses protocol"
+    );
+    let key_env = "WARP_CODEX_GATEWAY_API_KEY";
+    let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    Ok(GatewayLaunchConfig {
+        model: gateway.model.clone(),
+        env: HashMap::from([
+            (OsString::from(key_env), OsString::from(gateway.api_key())),
+            (
+                OsString::from("MODEL_PROVIDER"),
+                OsString::from("warp-gateway"),
+            ),
+            (
+                OsString::from("CODEX_CONFIG"),
+                OsString::from(config.to_string()),
+            ),
+        ]),
+    })
 }
 
 #[cfg(test)]

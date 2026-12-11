@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use ai::document::{AIDocumentId, AIDocumentVersion};
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DEFAULT_UI_LINE_HEIGHT_RATIO, Empty, Fill, Flex, Hoverable, MouseStateHandle,
@@ -24,11 +25,8 @@ use crate::ai::agent::todos::popup::{AgentTodosPopupEvent, AgentTodosPopupView};
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIHistoryEvent,
 };
-use crate::ai::document::ai_document_model::{
-    AIDocumentId, AIDocumentModel, AIDocumentModelEvent, AIDocumentVersion,
-};
+use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
-use crate::ui_components::blended_colors;
 use crate::{AIAgentTodoList, BlocklistAIHistoryModel};
 
 const TODO_BUTTON_SAVE_POSITION_ID: &str = "plan_and_todo_list::todo_button";
@@ -209,7 +207,7 @@ impl PlanAndTodoListView {
             ConstrainedBox::new(
                 Icon::Compass
                     .to_warpui_icon(if self.is_in_agent_view {
-                        theme.sub_text_color(blended_colors::neutral_1(theme).into())
+                        theme.sub_text_color(internal_colors::neutral_1(theme).into())
                     } else {
                         internal_colors::fg_overlay_7(appearance.theme())
                     })
@@ -372,7 +370,10 @@ impl PlanAndTodoListView {
             appearance.ui_font_family(),
             chip_font_size,
         )
-        .with_color(blended_colors::text_main(appearance.theme(), primary_color))
+        .with_color(internal_colors::text_main(
+            appearance.theme(),
+            primary_color,
+        ))
         .with_line_height_ratio(line_height_ratio)
         .with_style(Properties::default().weight(Weight::Semibold))
         .finish();

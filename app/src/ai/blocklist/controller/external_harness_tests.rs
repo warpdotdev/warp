@@ -1,5 +1,7 @@
 use std::time::SystemTime;
 
+use ai_types::AIAgentActionId;
+use persistence::model::AgentConversationData;
 use session_sharing_protocol::common::{AgentAttachment, ProfileData};
 use uuid::Uuid;
 use warp_multi_agent_api::client_action::{AddMessagesToTask, CreateTask, UpdateTaskMessage};
@@ -19,10 +21,9 @@ use warpui::{App, AppContext};
 use super::*;
 use crate::ai::agent::api::serde_json_to_prost;
 use crate::ai::agent::conversation::{AIConversation, ConversationDriver, ConversationStatus};
-use crate::ai::agent::{AIAgentActionId, AIAgentInput, CancellationReason};
+use crate::ai::agent::{AIAgentInput, CancellationReason};
 use crate::ai::blocklist::controller::ParticipantId;
 use crate::ai::blocklist::{CancellationRoute, QueuedQueryModel};
-use crate::persistence::model::AgentConversationData;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
 fn done() -> ResponseEvent {
@@ -537,6 +538,7 @@ fn queued_harness_prompts_are_shown_as_rows_until_hidden() {
                     attachments: vec![],
                     participant_id: ParticipantId::new(),
                     base: None,
+                    accepted: None,
                 };
                 let row = controller.show_external_harness_prompt_queued(id, &prompt, ctx);
                 let queue = QueuedQueryModel::as_ref(ctx);

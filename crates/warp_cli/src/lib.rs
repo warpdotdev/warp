@@ -6,7 +6,7 @@ use std::{env, fmt};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use url::Url;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use crate::agent::OutputFormat;
 
@@ -674,6 +674,16 @@ pub enum Command {
     #[clap(flatten)]
     CommandLine(Box<CliCommand>),
 
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    #[command(hide = true)]
+    PublishVerifiedCommit {
+        #[arg(short = 'F', long)]
+        message_file: std::path::PathBuf,
+        /// Remote base branch, required only when publishing a new branch.
+        #[arg(long)]
+        base: Option<String>,
+    },
+
     /// Generate shell completions for your shell to stdout.
     ///
     ///
@@ -719,6 +729,8 @@ impl Command {
         match self {
             Command::Worker(_) => false,
             Command::CommandLine(_) | Command::DumpDebugInfo => true,
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            Command::PublishVerifiedCommit { .. } => true,
             Command::Completions { .. } => true,
             #[cfg(not(target_family = "wasm"))]
             Command::DumpSettingsSchema { output_path } => output_path.is_none(),

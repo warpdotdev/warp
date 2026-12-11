@@ -5,10 +5,10 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
+use persistence::model::ChargedUsageTotals;
 use warp_multi_agent_api as api;
 
 use super::api::convert_conversation::proto_timestamp_to_local_datetime;
-use crate::persistence::model::ChargedUsageTotals;
 
 /// How a model's inference was paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +162,7 @@ impl RequestMetadataRecord {
         let mut platform_charges = Vec::new();
         if let Some(charges) = metadata.charges.as_ref() {
             let mut categories: Vec<_> = charges.usage_by_category.iter().collect();
-            categories.sort_by(|(a, _), (b, _)| a.cmp(b));
+            categories.sort_by_key(|(a, _)| *a);
             for (category, charged) in categories {
                 let sections = [
                     (
@@ -177,10 +177,15 @@ impl RequestMetadataRecord {
                 ];
                 for (usage_type, by_model) in sections {
                     let mut models: Vec<_> = by_model.iter().collect();
-                    models.sort_by(|(a, _), (b, _)| a.cmp(b));
+                    models.sort_by_key(|(a, _)| *a);
                     for (model_id, inference) in models {
                         let tokens = inference.token_count.unwrap_or_default();
-                        let cost = inference.token_cost.unwrap_or_default();
+                        let cost = match inference.cost {
+                            Some(api::inference_usage::Cost::TokenCost(cost)) => cost,
+                            Some(api::inference_usage::Cost::EstimatedTokenCost(_)) | None => {
+                                api::TokenCost::default()
+                            }
+                        };
                         model_charges.push(RequestModelCharge {
                             category: category.clone(),
                             usage_type,

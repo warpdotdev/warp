@@ -89,11 +89,9 @@ impl InlineDiffView {
             CodeEditorEvent::DiffUpdated => {
                 ctx.emit(InlineDiffViewEvent::DiffStatusUpdated);
             }
-            CodeEditorEvent::ContentChanged { origin } => {
-                if origin.from_user() && !me.was_edited {
-                    me.was_edited = true;
-                    ctx.emit(InlineDiffViewEvent::UserEdited);
-                }
+            CodeEditorEvent::ContentChanged { origin } if origin.from_user() && !me.was_edited => {
+                me.was_edited = true;
+                ctx.emit(InlineDiffViewEvent::UserEdited);
             }
             _ => {}
         });
@@ -137,7 +135,7 @@ impl InlineDiffView {
         let file_id = match session_type {
             DiffSessionType::Local => {
                 let Some(local_path) = file_path.to_local_path() else {
-                    crate::safe_error!(
+                    warp_core::safe_error!(
                         safe: (
                             "Failed to convert StandardizedPath to local path; diff will be \
                             read-only"

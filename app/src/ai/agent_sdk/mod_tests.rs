@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clap::Parser;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AgentConfigSnapshot, AmbientAgentEnvironment, CodeForge, SourceRepo};
+use cloud_objects::ids::ServerId;
 use command::blocking::Command as ProcessCommand;
 use futures::FutureExt;
 use http::StatusCode;
@@ -22,9 +23,12 @@ use warp_cli::artifact::{
 use warp_cli::mcp::MCPSpec;
 use warp_cli::task::{MessageCommand, MessageSendArgs, MessageWatchArgs, TaskCommand};
 use warp_cli::{Args, CliCommand, Command};
-use warp_core::features::FeatureFlag;
 use warp_core::telemetry::TelemetryEvent;
+use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentTaskState;
+use warp_graphql::client::GraphQLError;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::{PrincipalType, User};
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::driver::agent_setup::configured_skills::selected_execution_skills;
@@ -38,16 +42,11 @@ use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, AgentRu
 use crate::ai::ambient_agents::task::{
     AmbientAgentTask, AmbientAgentTaskState, TaskAttachment, TaskScope,
 };
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::ai::skills::ResolvedSkill;
-use crate::auth::AuthStateProvider;
-use crate::auth::user::{PrincipalType, User};
 use crate::network::NetworkStatus;
 use crate::root_view::NewWorkspaceSource;
-use crate::server::graphql::GraphQLError;
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::{AIClient, AgentConfigSnapshot, MockAIClient};
+use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
@@ -64,6 +63,101 @@ use crate::workspaces::user_workspaces::{
 use crate::workspaces::workspace::{ChargeUnit, UserTier, Workspace, WorkspaceUid};
 
 const TASK_ID: &str = "00000000-0000-0000-0000-000000000001";
+
+#[test]
+fn git_identity_bootstrap_covers_empty_credentials_and_skipped_authentication() {
+    for scenario in ["empty", "refresh-disabled", "no-workload-token"] {
+        let home = tempfile::tempdir().unwrap();
+        let mut command = ProcessCommand::new(std::env::current_exe().unwrap());
+        #[cfg(windows)]
+        command.creation_flags(0);
+        let output = command
+            .args([
+                "--exact",
+                "ai::agent_sdk::tests::git_identity_bootstrap_subprocess",
+                "--nocapture",
+            ])
+            .current_dir(home.path())
+            .env("WARP_TEST_GIT_IDENTITY_BOOTSTRAP", scenario)
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+            .env("WARP_GITHUB_CREDENTIAL_MODE", "legacy")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("WARP_ISOLATION_PLATFORM", "docker")
+            .env(
+                "WARP_WORKLOAD_TOKEN",
+                if scenario == "no-workload-token" {
+                    ""
+                } else {
+                    "test-workload-token"
+                },
+            )
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{scenario}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn git_identity_bootstrap_subprocess() {
+    let Ok(scenario) = std::env::var("WARP_TEST_GIT_IDENTITY_BOOTSTRAP") else {
+        return;
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let credentials = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".into(),
+            "TaskGitCredentials".into(),
+        ))
+        .with_status(200)
+        .with_body(
+            json!({"data": {"taskGitCredentials": {
+                "__typename": "TaskGitCredentialsOutput", "credentials": [], "failedHosts": []
+            }}})
+            .to_string(),
+        )
+        .expect(usize::from(scenario == "empty"))
+        .create();
+    App::test((), |mut app| async move {
+        let _refresh =
+            FeatureFlag::GitCredentialRefresh.override_enabled(scenario != "refresh-disabled");
+        app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+        let runner = app.add_singleton_model(|_| AgentDriverRunner);
+        let foreground = runner.update(&mut app, |_, ctx| ctx.spawner());
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _enter = runtime.enter();
+
+        AgentDriverRunner::bootstrap_git_credentials_for_task(
+            &foreground,
+            TASK_ID,
+            false,
+            false,
+            super::GitHubCredentialMode::Legacy,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            super::driver::git_credentials::global_git_identity(),
+            Some(("Warp".into(), "agent@warp.dev".into()))
+        );
+    });
+    credentials.assert();
+}
 
 #[test]
 fn paired_execution_launch_keeps_inventory_separate_from_eager_membership() {
@@ -298,7 +392,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": ".cursor",
                     "level": "AGENT",
                     "strict": true,
-                    "onAsk": "FAIL_RUN"
+                    "onAsk": "FAIL_RUN",
+                    "allowDeferred": false
                 },
                 {
                     "format": "CURSOR",
@@ -306,7 +401,8 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     "path": "/etc/acme/hooks",
                     "level": "FACTORY",
                     "strict": false,
-                    "onAsk": "DENY"
+                    "onAsk": "DENY",
+                    "allowDeferred": false
                 }
             ])),
         )
@@ -333,6 +429,7 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                         strict: true,
                         on_ask: ai::hooks::HookOnAsk::FailRun,
                     },
+                    allow_deferred: false,
                 },
                 super::driver::hooks::ConfiguredHookSource {
                     format: ai::hooks::HookFormat::Cursor,
@@ -341,6 +438,7 @@ fn execution_hook_sources_reach_the_driver_in_order() {
                     },
                     kind: ai::hooks::HookSourceKind::FactoryWide,
                     policy: ai::hooks::HookSourcePolicy::default(),
+                    allow_deferred: false,
                 },
             ]
         );
@@ -363,7 +461,8 @@ fn an_unknown_hook_value_fails_the_execution() {
                 "path": "/etc/acme/hooks",
                 "level": "AGENT",
                 "strict": false,
-                "onAsk": "DENY"
+                "onAsk": "DENY",
+                "allowDeferred": false
             });
             let mut unknown = known.clone();
             unknown[field] = json!(value);
@@ -385,6 +484,7 @@ fn an_unknown_hook_value_fails_the_execution() {
 #[test]
 fn paired_execution_keeps_captured_capability_after_runtime_flag_changes() {
     for scenario in ["eager", "deferred", "empty", "non-factory", "missing"] {
+        let home = tempfile::tempdir().unwrap();
         let output = ProcessCommand::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -392,6 +492,9 @@ fn paired_execution_keeps_captured_capability_after_runtime_flag_changes() {
                 "--nocapture",
             ])
             .env("WARP_TEST_DEFERRED_CAPABILITY_BOOTSTRAP", scenario)
+            .env("HOME", home.path())
+            .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+            .env("WARP_GITHUB_CREDENTIAL_MODE", "legacy")
             .env(
                 "WARP_FACTORY_ID",
                 if scenario == "non-factory" {
@@ -469,7 +572,7 @@ fn deferred_capability_bootstrap_subprocess() {
                 "task": {"__typename": "TaskOutput", "task": {
                     "executionConfig": config, "attachments": []
                 }},
-                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": []}
+                "taskSecrets": {"__typename": "TaskSecretsOutput", "secrets": [], "gateway": null}
             }})
             .to_string(),
         )
@@ -751,10 +854,8 @@ fn team(uid: i64, name: &str) -> Team {
         uid: ServerId::from(uid),
         name: name.to_string(),
         color: None,
-        invite_link: None,
         members: vec![],
         pending_email_invites: vec![],
-        invite_link_domain_restrictions: vec![],
         billing_metadata: Default::default(),
         stripe_customer_id: None,
         settings: Default::default(),
@@ -786,6 +887,7 @@ fn initialize_team_scope_test_app(app: &mut App, teams: Vec<Team>) {
 pub(crate) fn agent_driver_options() -> AgentDriverOptions {
     AgentDriverOptions {
         working_dir: std::env::current_dir().unwrap(),
+        gateway: None,
         task_id: None,
         execution_id: None,
         use_factory_repositories: false,
@@ -1032,7 +1134,7 @@ fn legacy_execution_launch_skips_bootstrap_and_reports_team_metadata_refresh_fai
             .withf(
                 |task_id,
                  task_state,
-                 session_id,
+                 session_id, _,
                  conversation_id,
                  status_message,
                  session_debug_until,
@@ -1049,7 +1151,7 @@ fn legacy_execution_launch_skips_bootstrap_and_reports_team_metadata_refresh_fai
                         && debug_agent_active.is_none()
                 },
             )
-            .returning(|_, _, _, _, _, _, _| Ok(()));
+            .returning(|_, _, _, _, _, _, _, _| Ok(()));
         let ai_client: Arc<dyn AIClient> = Arc::new(ai_client);
 
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
@@ -1725,10 +1827,11 @@ fn local_task_keeps_git_configuration_and_managed_mcp() {
 fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
     use std::os::unix::fs::PermissionsExt;
 
+    use ai::agent::action_result::AIAgentActionResultType;
     use ai::hooks::{HookRegistry, PermissionDecision, PermissionFloors, WarpPermissionResult};
     use warp_multi_agent_api as api;
 
-    use crate::ai::agent::{AIAgentActionResult, AIAgentActionResultType};
+    use crate::ai::agent::AIAgentActionResult;
     use crate::ai::blocklist::hooks::test_utils::{hook_test_app, shell_action};
     use crate::ai::blocklist::hooks::{HookRuntime, pre_tool};
     use crate::process_environment::InitialProcessEnvironment;
@@ -1761,7 +1864,8 @@ fn a_canned_execution_configuration_denies_a_command_through_a_real_hook() {
             "path": ".cursor",
             "level": "AGENT",
             "strict": true,
-            "onAsk": "DENY"
+            "onAsk": "DENY",
+            "allowDeferred": false
         }]));
         config["repositories"] = json!([{
             "forge": "GITHUB", "owner": "acme", "name": "api",

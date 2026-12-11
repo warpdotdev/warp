@@ -5,17 +5,18 @@ use std::sync::Arc;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use regex::Regex;
+use secret_redaction::set_user_and_enterprise_secret_regexes;
 use serial_test::serial;
 use session_sharing_protocol::sharer::SessionRetentionReason;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{Handler, PreexecValue};
 use warpui::{App, SingletonEntity as _};
 
 use super::{ShareSessionError, TerminalDriver, WaitingCommand};
 use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::terminal::input::CommandExecutionSource;
-use crate::terminal::model::ansi::{Handler, PreexecValue};
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
-use crate::terminal::model::secrets::set_user_and_enterprise_secret_regexes;
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::shared_session::SharedSessionStatus;
 use crate::terminal::view::{Event, ExecuteCommandEvent};
 use crate::test_util::add_window_with_terminal;
@@ -74,12 +75,30 @@ fn prewarmed_binding_updates_controller_and_waits_for_real_sharing() {
             Some(task_id.to_string().as_str())
         );
         let shared = driver.update(&mut app, |driver, _| driver.wait_for_session_shared());
+        let established_at = Rc::new(RefCell::new(None));
+        app.update(|ctx| {
+            let established_at = established_at.clone();
+            ctx.subscribe_to_model(&driver, move |_, event, _| {
+                if let super::TerminalDriverEvent::EstablishedSharedSession {
+                    established_at: timestamp,
+                    ..
+                } = event
+                {
+                    *established_at.borrow_mut() = Some(*timestamp);
+                }
+            });
+        });
+        let before_establishment = chrono::Utc::now();
         terminal.update(&mut app, |_, ctx| {
             ctx.emit(Event::EstablishedSharedSession {
                 session_id: session_sharing_protocol::common::SessionId::new(),
             })
         });
+        let after_establishment = chrono::Utc::now();
         shared.await.unwrap();
+        let established_at = established_at.borrow().expect("establishment event");
+        assert!(established_at >= before_establishment);
+        assert!(established_at <= after_establishment);
         driver.read(&app, |driver, _| {
             assert!(driver.shared_session_id.is_some())
         });

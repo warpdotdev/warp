@@ -26,6 +26,42 @@ fn prepare_codex_auth_writes_fresh_file_with_api_key_mode() {
 }
 
 #[test]
+fn codex_command_reads_initial_powershell_prompt_as_raw_utf8() {
+    let cmd = codex_command(
+        "codex",
+        &[],
+        None,
+        r"C:\Users\O'Brien\[工作]\prompt.txt",
+        ShellType::PowerShell,
+    );
+
+    assert_eq!(
+        cmd,
+        "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust \
+         \"$(Get-Content -LiteralPath 'C:\\Users\\O''Brien\\[工作]\\prompt.txt' -Raw -Encoding UTF8)\""
+    );
+}
+
+#[test]
+fn codex_command_reads_resumed_powershell_prompt_as_raw_utf8() {
+    let session_id = Uuid::nil();
+    let cmd = codex_command(
+        "codex",
+        &[],
+        Some(&session_id),
+        r"C:\Users\O'Brien\[工作]\prompt.txt",
+        ShellType::PowerShell,
+    );
+
+    assert_eq!(
+        cmd,
+        "codex resume --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust \
+         00000000-0000-0000-0000-000000000000 \
+         \"$(Get-Content -LiteralPath 'C:\\Users\\O''Brien\\[工作]\\prompt.txt' -Raw -Encoding UTF8)\""
+    );
+}
+
+#[test]
 fn prepare_codex_auth_preserves_unrelated_fields() {
     let tmp = TempDir::new().unwrap();
     let auth_path = tmp.path().join("auth.json");
@@ -204,6 +240,8 @@ fn prepare_codex_environment_config_honors_codex_home() {
         &HashMap::new(),
         &ResolvedMCPServers::default(),
         Some(&model_config),
+        None,
+        HarnessTransport::Pty,
     );
 
     match prev_codex_home {
@@ -258,6 +296,7 @@ fn prepare_codex_config_toml_writes_fresh_config() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -266,7 +305,6 @@ fn prepare_codex_config_toml_writes_fresh_config() {
     let cfg = read_codex_config(&config_path);
     assert_eq!(cfg["check_for_update_on_startup"].as_bool(), Some(false));
     assert_eq!(cfg["agents"]["enabled"].as_bool(), Some(false));
-    assert_eq!(cfg["features"]["multi_agent"].as_bool(), Some(false));
     assert_eq!(cfg["features"]["multi_agent_v2"].as_bool(), Some(false));
     assert_eq!(
         cfg["projects"][&key]["trust_level"].as_str(),
@@ -301,12 +339,12 @@ web_search = true
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
     let cfg = read_codex_config(&config_path);
     assert_eq!(cfg["agents"]["enabled"].as_bool(), Some(false));
-    assert_eq!(cfg["features"]["multi_agent"].as_bool(), Some(false));
     assert_eq!(cfg["features"]["multi_agent_v2"].as_bool(), Some(false));
     assert_eq!(cfg["agents"]["max_threads"].as_integer(), Some(8));
     assert_eq!(cfg["features"]["web_search"].as_bool(), Some(true));
@@ -332,6 +370,7 @@ fn prepare_codex_config_toml_preserves_unrelated_keys() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -363,6 +402,7 @@ fn prepare_codex_config_toml_is_idempotent() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
     let after_first = fs::read_to_string(&config_path).unwrap();
@@ -372,6 +412,7 @@ fn prepare_codex_config_toml_is_idempotent() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
     let after_second = fs::read_to_string(&config_path).unwrap();
@@ -407,6 +448,7 @@ fn prepare_codex_config_toml_upgrades_untrusted_entry() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -433,6 +475,7 @@ fn prepare_codex_config_toml_trusts_multiple_child_repos() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -468,6 +511,7 @@ fn prepare_codex_config_toml_overwrites_stale_openai_base_url() {
         &ResolvedMCPServers::default(),
         None,
         Some("https://custom.api.openai.com/v1"),
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -509,9 +553,18 @@ fn write_codex_mcp_servers_applies_harness_settings() {
             forwarded_env_vars: vec!["WARP_API_KEY".to_string()],
             tool_timeout: Some(std::time::Duration::from_secs(600)),
             run_scoped: false,
+            ..Default::default()
         },
     );
-    prepare_codex_config_toml(&config_path, &working_dir, &servers, None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &servers,
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = &cfg["mcp_servers"]["computer"];
@@ -554,6 +607,7 @@ fn run_scoped_computer_use_servers() -> ResolvedMCPServers {
             forwarded_env_vars: vec!["WARP_API_KEY".to_string()],
             tool_timeout: Some(std::time::Duration::from_secs(600)),
             run_scoped: true,
+            ..Default::default()
         },
     );
     servers
@@ -567,7 +621,15 @@ fn run_scoped_mcp_servers_are_not_written_to_config_toml() {
     fs::create_dir_all(&working_dir).unwrap();
 
     let servers = run_scoped_computer_use_servers();
-    prepare_codex_config_toml(&config_path, &working_dir, &servers, None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &servers,
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = cfg["mcp_servers"].as_table().unwrap();
@@ -618,7 +680,15 @@ fn write_codex_mcp_servers_cli_server() {
             },
         },
     )]);
-    prepare_codex_config_toml(&config_path, &working_dir, &resolved(servers), None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &resolved(servers),
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = &cfg["mcp_servers"]["my-mcp"];
@@ -649,7 +719,15 @@ fn write_codex_mcp_servers_sse_server() {
             },
         },
     )]);
-    prepare_codex_config_toml(&config_path, &working_dir, &resolved(servers), None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &resolved(servers),
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = &cfg["mcp_servers"]["remote-mcp"];
@@ -675,7 +753,15 @@ fn write_codex_mcp_servers_cli_server_with_cwd() {
             },
         },
     )]);
-    prepare_codex_config_toml(&config_path, &working_dir, &resolved(servers), None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &resolved(servers),
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = &cfg["mcp_servers"]["my-mcp"];
@@ -701,7 +787,15 @@ fn write_codex_mcp_servers_cli_server_without_cwd_omits_key() {
             },
         },
     )]);
-    prepare_codex_config_toml(&config_path, &working_dir, &resolved(servers), None, None).unwrap();
+    prepare_codex_config_toml(
+        &config_path,
+        &working_dir,
+        &resolved(servers),
+        None,
+        None,
+        HarnessTransport::Pty,
+    )
+    .unwrap();
 
     let cfg = read_codex_config(&config_path);
     let mcp = &cfg["mcp_servers"]["my-mcp"];
@@ -725,6 +819,7 @@ fn prepare_codex_config_toml_writes_model_when_specified() {
         &ResolvedMCPServers::default(),
         Some(&harness_model_config("gpt-5.5", None)),
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -751,6 +846,7 @@ fn prepare_codex_config_toml_writes_model_migration_for_older_model() {
         &ResolvedMCPServers::default(),
         Some(&harness_model_config("gpt-5.2", None)),
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -777,6 +873,7 @@ fn prepare_codex_config_toml_skips_model_for_default_sentinel() {
         &ResolvedMCPServers::default(),
         Some(&harness_model_config("default", None)),
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -806,6 +903,7 @@ fn prepare_codex_config_toml_skips_model_when_none() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
@@ -821,7 +919,7 @@ fn prepare_codex_config_toml_skips_model_when_none() {
 }
 
 #[test]
-fn prepare_codex_config_toml_writes_model_reasoning_effort_when_specified() {
+fn prepare_codex_config_toml_pins_acp_model_without_migration() {
     let tmp = TempDir::new().unwrap();
     let config_path = tmp.path().join("config.toml");
     let working_dir = tmp.path().join("workspace");
@@ -833,21 +931,28 @@ fn prepare_codex_config_toml_writes_model_reasoning_effort_when_specified() {
         &ResolvedMCPServers::default(),
         Some(&harness_model_config("gpt-5.5", Some("medium"))),
         None,
+        HarnessTransport::Acp,
     )
     .unwrap();
 
     let cfg = read_codex_config(&config_path);
     assert_eq!(cfg["model"].as_str(), Some("gpt-5.5"));
     assert_eq!(cfg["model_reasoning_effort"].as_str(), Some("medium"));
+    assert!(cfg.get("notice").is_none());
+    assert_eq!(cfg["project_doc_max_bytes"].as_integer(), Some(262144));
 }
 
 #[test]
-fn prepare_codex_config_toml_removes_stale_model_reasoning_effort_when_none() {
+fn prepare_codex_config_toml_removes_stale_model_config_when_none() {
     let tmp = TempDir::new().unwrap();
     let config_path = tmp.path().join("config.toml");
     let working_dir = tmp.path().join("workspace");
     fs::create_dir_all(&working_dir).unwrap();
-    fs::write(&config_path, "model_reasoning_effort = \"high\"\n").unwrap();
+    fs::write(
+        &config_path,
+        "model = \"old\"\nmodel_reasoning_effort = \"high\"\nproject_doc_max_bytes = 32768\n",
+    )
+    .unwrap();
 
     prepare_codex_config_toml(
         &config_path,
@@ -855,11 +960,14 @@ fn prepare_codex_config_toml_removes_stale_model_reasoning_effort_when_none() {
         &ResolvedMCPServers::default(),
         None,
         None,
+        HarnessTransport::Pty,
     )
     .unwrap();
 
     let cfg = read_codex_config(&config_path);
     assert!(cfg.get("model_reasoning_effort").is_none());
+    assert!(cfg.get("model").is_none());
+    assert_eq!(cfg["project_doc_max_bytes"].as_integer(), Some(262144));
 }
 
 #[test]
@@ -887,7 +995,13 @@ fn find_child_git_repos_returns_empty_when_dir_missing() {
 #[test]
 fn codex_command_with_session_id_invokes_resume_subcommand() {
     let uuid = Uuid::new_v4();
-    let cmd = codex_command("codex", &[], Some(&uuid), "/tmp/prompt.txt");
+    let cmd = codex_command(
+        "codex",
+        &[],
+        Some(&uuid),
+        "/tmp/prompt.txt",
+        ShellType::Bash,
+    );
     assert!(
         cmd.contains(&format!(
             "resume --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust {uuid}"
@@ -902,7 +1016,7 @@ fn codex_command_with_session_id_invokes_resume_subcommand() {
 
 #[test]
 fn codex_command_without_session_id_bypasses_hook_trust() {
-    let cmd = codex_command("codex", &[], None, "/tmp/prompt.txt");
+    let cmd = codex_command("codex", &[], None, "/tmp/prompt.txt", ShellType::Bash);
     assert!(
         cmd.contains("--dangerously-bypass-approvals-and-sandbox"),
         "command should bypass approvals and sandbox: {cmd}"
@@ -1104,6 +1218,7 @@ fn codex_command_passes_config_overrides_to_new_and_resumed_sessions() {
             std::slice::from_ref(&config_override),
             session_id,
             "/tmp/prompt.txt",
+            ShellType::Bash,
         );
         let words = shell_words::split(&cmd).unwrap();
         let flag = words

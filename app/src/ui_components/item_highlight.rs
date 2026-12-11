@@ -1,12 +1,10 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{CornerRadius, MouseState, Radius};
-
-use crate::appearance::Appearance;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 /// Shared item highlight state for left-panel style lists (file tree, global search results,
 /// warp drive rows, etc.).
@@ -31,11 +29,11 @@ impl ItemHighlightState {
     pub fn text_and_icon_color(&self, appearance: &Appearance) -> ColorU {
         match self {
             ItemHighlightState::None => {
-                blended_colors::text_sub(appearance.theme(), appearance.theme().background())
+                internal_colors::text_sub(appearance.theme(), appearance.theme().background())
             }
             ItemHighlightState::Selected => appearance.theme().foreground().into(),
             ItemHighlightState::Hovered => {
-                blended_colors::text_main(appearance.theme(), appearance.theme().background())
+                internal_colors::text_main(appearance.theme(), appearance.theme().background())
             }
         }
     }

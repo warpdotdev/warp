@@ -49,6 +49,9 @@ pub struct CheckoutRequest {
     pub expected_sha: Option<String>,
     #[serde(default)]
     pub remove_origin: bool,
+    /// Optional object source for a legacy checkout after the forge confirms the revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_objects_from: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +59,9 @@ pub enum CheckoutFailureKind {
     Clone,
     Checkout,
     RemoveOrigin,
+    RemoveTarget,
     VerifyHead,
+    HookValidation,
 }
 
 /// What became of a single checkout request.
@@ -240,16 +245,15 @@ impl CheckoutRequest {
             return Err("invalid checkout name");
         }
         match &self.head {
-            Some(RepositoryHeadRef::CommitSha(sha)) => {
+            Some(RepositoryHeadRef::CommitSha(sha))
                 if sha.len() != 40
                     || !sha
                         .bytes()
-                        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-                {
-                    return Err("invalid checkout commit");
-                }
+                        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')) =>
+            {
+                return Err("invalid checkout commit");
             }
-            Some(RepositoryHeadRef::Branch(value)) => {
+            Some(RepositoryHeadRef::Branch(value))
                 if value.len() > 1024
                     || value.is_empty()
                     || value.starts_with('-')
@@ -265,15 +269,19 @@ impl CheckoutRequest {
                         character.is_whitespace()
                             || character.is_control()
                             || matches!(character, ':' | '\\' | '*' | '?' | '[' | '^' | '~')
-                    })
-                {
-                    return Err("invalid checkout ref");
-                }
+                    }) =>
+            {
+                return Err("invalid checkout ref");
             }
-            None => {}
+            Some(RepositoryHeadRef::CommitSha(_) | RepositoryHeadRef::Branch(_)) | None => {}
         }
         if self.fetch_branch_only && !matches!(self.head, Some(RepositoryHeadRef::Branch(_))) {
             return Err("branch-only checkout requires a branch");
+        }
+        if self.reuse_objects_from.as_ref().is_some_and(|path| {
+            !path.is_absolute() || self.fetch_branch_only || self.expected_sha.is_some()
+        }) {
+            return Err("invalid checkout object reuse request");
         }
         if let Some(expected) = &self.expected_sha {
             if !is_valid_git_object_id(expected) || self.head.is_none() {

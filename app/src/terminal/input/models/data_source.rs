@@ -1,3 +1,5 @@
+use ai::llm_id::LLMId;
+use ai::llm_provider::LLMProvider;
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
@@ -6,6 +8,11 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     ConstrainedBox, Container, CornerRadius, FormattedTextElement, Highlight, HighlightedHyperlink,
     MouseStateHandle, Radius, Text,
@@ -30,16 +37,11 @@ use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::custom_model_routers::is_custom_router_id;
 use crate::ai::execution_profiles::model_menu_items::is_auto;
 use crate::ai::llms::{
-    ByoKeySource, DisableReason, LLMId, LLMInfo, LLMPreferences, LLMProvider, LLMSpec,
-    ModelIconFlags, byo_key_source_for_model, is_model_allowed_for_scope, model_leading_icon,
+    ByoKeySource, DisableReason, LLMInfo, LLMPreferences, LLMSpec, ModelIconFlags,
+    byo_key_source_for_model, is_model_allowed_for_scope, model_leading_icon,
     should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
-use crate::features::FeatureFlag;
-use crate::search::data_source::{Query, QueryFilter, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::search::{SearchItem, SyncDataSource};
 use crate::settings_view::SettingsSection;
 use crate::terminal::input::inline_menu::{
     DetailsRenderConfig, InlineMenuAction, InlineMenuMessageArgs, InlineMenuType,
@@ -442,7 +444,7 @@ impl SearchItem for ModelSearchItem {
     fn render_icon(
         &self,
         _highlight_state: ItemHighlightState,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
     ) -> Box<dyn Element> {
         let icon_size = inline_styles::font_size(appearance);
         let icon_color = inline_styles::icon_color(appearance);
@@ -467,7 +469,7 @@ impl SearchItem for ModelSearchItem {
         use warpui::elements::{Flex, ParentElement as _};
         use warpui::prelude::CrossAxisAlignment;
 
-        let appearance = crate::appearance::Appearance::as_ref(app);
+        let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
         let font_size = inline_styles::font_size(appearance);
@@ -584,7 +586,7 @@ impl SearchItem for ModelSearchItem {
     fn item_background(
         &self,
         highlight_state: ItemHighlightState,
-        appearance: &crate::appearance::Appearance,
+        appearance: &Appearance,
     ) -> Option<Fill> {
         inline_styles::item_background(highlight_state, appearance)
     }
@@ -592,7 +594,7 @@ impl SearchItem for ModelSearchItem {
     fn render_details(&self, app: &AppContext) -> Option<Box<dyn Element>> {
         use warpui::elements::{Flex, ParentElement as _};
 
-        let appearance = crate::appearance::Appearance::as_ref(app);
+        let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
         // Custom auto models get an informational blurb instead of spec bars.

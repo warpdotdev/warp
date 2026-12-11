@@ -1117,6 +1117,22 @@ type CreateManagedMcpClientConfigOutput implements Response {
 
 union CreateManagedMcpClientConfigResult = CreateManagedMcpClientConfigOutput | UserFacingError
 
+input CreateManagedMcpClientConfigsInput {
+  uids: [String!]!
+}
+
+type CreateManagedMcpClientConfigsOutput implements Response {
+  results: [CreateManagedMcpClientConfigItem!]!
+  responseContext: ResponseContext!
+}
+
+type CreateManagedMcpClientConfigItem {
+  uid: String!
+  result: CreateManagedMcpClientConfigResult!
+}
+
+union CreateManagedMcpClientConfigsResult = CreateManagedMcpClientConfigsOutput | UserFacingError
+
 input CreateNotebookInput {
   aiDocumentId: String
   conversationId: String
@@ -2938,16 +2954,21 @@ type PopulateMerkleTreeCacheOutput implements Response {
 union PopulateMerkleTreeCacheResult = PopulateMerkleTreeCacheOutput | UserFacingError
 
 input PrewarmedSandboxConfigInput {
+  standbyCredentialRenewalContractVersion: Int
   githubCredentialContractVersion: Int
   runnerPreparationContractVersion: Int
   sandboxId: ID!
   supportsAgentHooks: Boolean
+  supportsAssignmentCommands: Boolean
+  supportsDeferredAgentHooks: Boolean
   supportsDeferredRepositories: Boolean
 }
 
 union PrewarmedSandboxConfigResult = PrewarmedSandboxConfiguration | UserFacingError
 
 type PrewarmedSandboxConfiguration {
+  standbyCredentialRenewalContractVersion: Int!
+  standbyAssignmentMarginSeconds: Int!
   preparationKind: String!
   runnerPreparationContractVersion: Int
   environmentVariables: [PrewarmedSandboxVariable!]!
@@ -3427,7 +3448,7 @@ type DeleteRunnerOutput implements Response {
 union DeleteRunnerResult = DeleteRunnerOutput | UserFacingError
 
 type RootMutation {
-  addInviteLinkDomainRestriction(input: AddInviteLinkDomainRestrictionInput!, requestContext: RequestContext!): AddInviteLinkDomainRestrictionResult!
+  addInviteLinkDomainRestriction(input: AddInviteLinkDomainRestrictionInput!, requestContext: RequestContext!): AddInviteLinkDomainRestrictionResult! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   addObjectGuests(input: AddObjectGuestsInput!, requestContext: RequestContext!): AddObjectGuestsResult!
   bulkCreateObjects(input: BulkCreateObjectsInput!, requestContext: RequestContext!): BulkCreateObjectsResult!
   confirmFileArtifactUpload(input: ConfirmFileArtifactUploadInput!, requestContext: RequestContext!): ConfirmFileArtifactUploadResult!
@@ -3442,6 +3463,7 @@ type RootMutation {
   createFolder(input: CreateFolderInput!, requestContext: RequestContext!): CreateFolderResult!
   createGenericStringObject(input: CreateGenericStringObjectInput!, requestContext: RequestContext!): CreateGenericStringObjectResult!
   createManagedMcpClientConfig(input: CreateManagedMcpClientConfigInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigResult!
+  createManagedMcpClientConfigs(input: CreateManagedMcpClientConfigsInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigsResult!
   createManagedSecret(input: CreateManagedSecretInput!, requestContext: RequestContext!): CreateManagedSecretResult!
   createNotebook(input: CreateNotebookInput!, requestContext: RequestContext!): CreateNotebookResult!
   createSimpleIntegration(input: CreateSimpleIntegrationInput!, requestContext: RequestContext!): CreateSimpleIntegrationResult!
@@ -3449,7 +3471,7 @@ type RootMutation {
   createWorkflow(input: CreateWorkflowInput!, requestContext: RequestContext!): CreateWorkflowResult!
   deleteConversation(input: DeleteConversationInput!, requestContext: RequestContext!): DeleteConversationResult!
   deleteRunner(input: DeleteRunnerInput!, requestContext: RequestContext!): DeleteRunnerResult!
-  deleteInviteLinkDomainRestriction(input: DeleteInviteLinkDomainRestrictionInput!, requestContext: RequestContext!): DeleteInviteLinkDomainRestrictionResult!
+  deleteInviteLinkDomainRestriction(input: DeleteInviteLinkDomainRestrictionInput!, requestContext: RequestContext!): DeleteInviteLinkDomainRestrictionResult! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   deleteManagedSecret(input: DeleteManagedSecretInput!, requestContext: RequestContext!): DeleteManagedSecretResult!
   deleteObject(input: DeleteObjectInput!, requestContext: RequestContext!): DeleteObjectResult!
   deleteTeamInvite(input: DeleteTeamInviteInput!, requestContext: RequestContext!): DeleteTeamInviteResult!
@@ -3506,11 +3528,11 @@ type RootMutation {
   current execution's credentials.
   """
   reportHarnessTransport(input: ReportHarnessTransportInput!, requestContext: RequestContext!): ReportHarnessTransportResult!
-  resetInviteLinks(input: ResetInviteLinksInput!, requestContext: RequestContext!): ResetInviteLinksResult!
+  resetInviteLinks(input: ResetInviteLinksInput!, requestContext: RequestContext!): ResetInviteLinksResult! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   sendOnboardingSurveyResponses(input: SendOnboardingSurveyResponsesInput!, requestContext: RequestContext!): SendOnboardingSurveyResponsesResult!
   sendReferralInviteEmails(input: SendReferralInviteEmailsInput!, requestContext: RequestContext!): SendReferralInviteEmailsResult!
   sendTeamInviteEmail(input: SendTeamInviteEmailInput!, requestContext: RequestContext!): SendTeamInviteEmailResult!
-  setIsInviteLinkEnabled(input: SetIsInviteLinkEnabledInput!, requestContext: RequestContext!): SetIsInviteLinkEnabledResult!
+  setIsInviteLinkEnabled(input: SetIsInviteLinkEnabledInput!, requestContext: RequestContext!): SetIsInviteLinkEnabledResult! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   setObjectLinkPermissions(input: SetObjectLinkPermissionsInput!, requestContext: RequestContext!): SetObjectLinkPermissionsResult!
   setTeamDiscoverability(input: SetTeamDiscoverabilityInput!, requestContext: RequestContext!): SetTeamDiscoverabilityResult!
   setTeamMemberRole(input: SetTeamMemberRoleInput!, requestContext: RequestContext!): SetTeamMemberRoleResult!
@@ -4032,7 +4054,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -4154,9 +4176,11 @@ input TaskSecretsInput {
 
   """A short-lived token authorizing secret retrieval for the workload."""
   workloadToken: String!
+  includeGateway: Boolean = false
 }
 
 type TaskSecretsOutput implements Response {
+  gateway: TaskGatewayConfiguration
   responseContext: ResponseContext!
   secrets: [TaskSecretEntry!]!
 }
@@ -4184,12 +4208,9 @@ type Team {
   featureModelChoice: FeatureModelChoice!
 
   """
-  inviteLink is the server-owned invite-by-link URL for this team. It is null
-  only when invite links are disabled for this team (`is_invite_link_enabled`
-  is false). A caller who lacks visibility into the team does not get null:
-  the query raises a NotAuthorized error instead.
+  Invite links have been removed. Returns null.
   """
-  inviteLink: String
+  inviteLink: String @deprecated(reason: "Invite links have been removed. Use email invitations.")
   managedSecrets: ManagedSecretConfig
   memberSpendLimits: [MemberSpendLimit!]
   members: [TeamMember!]!
@@ -4609,6 +4630,8 @@ input UpdateAgentTaskInput {
 
   """If set, the task is associated with this shared session."""
   sessionId: ID
+  """Client occurrence time for establishing sessionId. Ignored when sessionId is absent or null."""
+  sessionStartedAt: Time
 
   """
   Optional status message about the task (e.g., progress update, error message, completion summary).
@@ -5245,7 +5268,7 @@ type Workspace {
   """
   hasBillingHistory: Boolean!
   includedUsageInfo: WorkspaceIncludedUsageInfo
-  inviteLinkDomainRestrictions: [InviteLinkDomainRestriction!]!
+  inviteLinkDomainRestrictions: [InviteLinkDomainRestriction!]! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   isEligibleForDiscovery: Boolean!
   memberSpendLimits: [MemberSpendLimit!]
   members: [WorkspaceMember!]!
@@ -5318,7 +5341,7 @@ type WorkspaceSettings {
   enterpriseBillingSettings: EnterpriseBillingSettings
   harnessSettings: HarnessSettings
   isDiscoverable: Boolean!
-  isInviteLinkEnabled: Boolean!
+  isInviteLinkEnabled: Boolean! @deprecated(reason: "Invite links have been removed. Use email invitations.")
   linkSharingSettings: LinkSharingSettings!
   llmSettings: LlmSettings!
   sandboxedAgentSettings: SandboxedAgentSettings
@@ -5414,6 +5437,8 @@ type InferenceProviderClientConfigs {
 }
 
 type ExecutionConfiguration {
+  sessionAgentMessages: Boolean!
+  sessionLifecycleEvents: Boolean!
   taskId: ID!
   executionId: ID!
   conversationId: ID
@@ -5434,6 +5459,7 @@ type ExecutionConfiguration {
   repositories: [ExecutionRepository!]!
   deferredRepositories: [ExecutionRepository!]!
   setupCommands: [String!]!
+  assignmentCommands: [String!]!
   providers: CloudProviderClientConfigs
   sessionSharingAcls: [SessionSharingAclSpec!]!
   skipInitialTurn: Boolean!
@@ -5496,6 +5522,7 @@ type AgentHookSource {
   level: AgentHookLevel!
   strict: Boolean!
   onAsk: AgentHookOnAsk!
+  allowDeferred: Boolean!
 }
 
 enum CodeForge {
@@ -5508,4 +5535,18 @@ type SourceRepo {
   codeForge: CodeForge!
   owner: String!
   repo: String!
+}
+
+# Supplied only in a workload-authenticated startup response.
+type TaskGatewayConfiguration {
+  version: Int!
+  modelId: String!
+  protocol: String!
+  baseUrl: String!
+  model: String!
+  credential: TaskGatewayCredential!
+}
+type TaskGatewayCredential {
+  type: String!
+  apiKey: String!
 }

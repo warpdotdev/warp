@@ -1,5 +1,6 @@
 use chrono::{Local, TimeZone};
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::external_product_icon::ExternalProductIcon;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
@@ -17,12 +18,10 @@ use warpui::{
 };
 
 use crate::ai::mcp::{Author, MCPServerUpdate};
-use crate::appearance::Appearance;
 use crate::settings_view::mcp_servers::style::{
     INSTALLATION_MODAL_BUTTON_GAP, INSTALLATION_MODAL_PADDING,
 };
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::blended_colors;
 use crate::util::time_format::format_approx_duration_from_now;
 use crate::view_components::action_button::{
     ActionButton, KeystrokeSource, NakedTheme, PrimaryTheme,
@@ -141,7 +140,7 @@ impl UpdateModalBody {
                 font_weight: Some(Weight::Bold),
                 background: Some(appearance.theme().background().into()),
                 font_size: Some(20.),
-                font_color: Some(blended_colors::text_main(
+                font_color: Some(internal_colors::text_main(
                     appearance.theme(),
                     appearance.theme().background(),
                 )),
@@ -297,7 +296,7 @@ impl UpdateModalBody {
                     appearance.ui_font_family(),
                     appearance.ui_font_size() * 0.85,
                 )
-                .with_color(blended_colors::text_sub(theme, theme.surface_2()))
+                .with_color(internal_colors::text_sub(theme, theme.surface_2()))
                 .finish(),
             )
             .finish();
@@ -312,7 +311,7 @@ impl UpdateModalBody {
         let background_color = if is_selected {
             theme.accent().with_opacity(5)
         } else {
-            blended_colors::neutral_2(theme).into()
+            internal_colors::neutral_2(theme).into()
         };
 
         let border_color = if is_selected {

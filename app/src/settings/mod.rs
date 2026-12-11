@@ -22,8 +22,6 @@ mod input_mode;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 mod local_control;
-pub mod macros;
-pub mod manager;
 pub mod native_preference;
 mod onboarding;
 mod pane;
@@ -143,14 +141,15 @@ use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::theme::WarpTheme;
+use warp_features::FeatureFlag;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::keymap::Keystroke;
 use warpui::{AppContext, DisplayIdx, SingletonEntity};
 
 use crate::root_view::QuakeModePinPosition;
 use crate::terminal::{BlockListSettings, BlockPadding};
-use crate::themes::theme::{ThemeKind, WarpTheme};
+use crate::themes::theme::ThemeKind;
 use crate::user_config::WarpConfig;
 
 // The following are user preferences keys.

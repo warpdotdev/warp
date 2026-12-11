@@ -6,11 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::anyhow;
 use rangemap::{RangeInclusiveMap, StepLite};
-pub use secret_redaction::{
-    RegexDisplayInfo, RegexLevelMetadata, SECRETS_REGEX, SecretLevel, SecretsRegex,
-    find_secrets_in_text_with_levels_using_regex, merge_sorted_ranges_with_levels, regexes,
-    set_user_and_enterprise_secret_regexes,
-};
+use secret_redaction::SecretLevel;
 
 use super::RangeInModel;
 use super::grid::grid_handler::GridHandler;

@@ -43,11 +43,11 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         use pathfinder_geometry::vector::vec2f;
+        use warp_terminal::event_listener::ChannelEventListener;
         use warpui::units::{IntoPixels as _, Pixels};
 
         use crate::server::server_api::ServerApiProvider;
         use crate::terminal::BlockPadding;
-        use crate::terminal::event_listener::ChannelEventListener;
         use crate::terminal::model::block::BlockSize;
         use crate::themes::default_themes::dark_theme;
         let size_info = SizeInfo::new(

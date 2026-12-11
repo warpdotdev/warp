@@ -22,10 +22,12 @@ pub struct PreparedRecording {
 /// Trims idle time from `output`'s capture and annotates it with `entries`, falling back to the
 /// untouched capture when that fails or `entries` is empty. When no valid video results, the
 /// capture's files are deleted.
+/// `end_card_enabled` appends a fading brand card on platforms with overlay support.
 pub async fn prepare_recording(
     output: &RecordingOutput,
     entries: &[ActionLogEntry],
     frame_rate: u32,
+    end_card_enabled: bool,
 ) -> Result<PreparedRecording, RecordingError> {
     let raw = &output.path;
     let capture_log = raw.with_extension("log");
@@ -38,6 +40,7 @@ pub async fn prepare_recording(
             (output.width, output.height),
             output.duration,
             frame_rate,
+            end_card_enabled,
         )
         .await
         {
