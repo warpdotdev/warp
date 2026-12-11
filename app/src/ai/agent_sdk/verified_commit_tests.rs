@@ -1,4 +1,4 @@
-use git2::Signature;
+use git2::{Repository, Signature};
 use mockito::{Matcher, ServerGuard};
 use serde_json::json;
 use tempfile::TempDir;
@@ -10,7 +10,7 @@ const CREATED: &str = "1234567890abcdef1234567890abcdef12345678";
 const ROOT: &str = "/repositories/123/git";
 
 struct Staged {
-    _dir: TempDir,
+    dir: TempDir,
     repo: Repository,
     git: LocalIndex,
     blob: Oid,
@@ -60,9 +60,9 @@ impl Staged {
         }
         index.write().unwrap();
         fs::write(dir.path().join("binary"), "not staged").unwrap();
-        let git = LocalIndex::capture(&repo).unwrap();
+        let git = LocalIndex::capture(dir.path()).unwrap();
         Self {
-            _dir: dir,
+            dir,
             repo,
             git,
             blob,
@@ -73,7 +73,7 @@ impl Staged {
     async fn publish(&self, server: &ServerGuard, base: Option<&str>) -> Result<Oid> {
         Github::new(server.url().parse().unwrap(), "mock-token")
             .unwrap()
-            .publish(&self.repo, &self.git, "warp", "example", base, MESSAGE)
+            .publish(self.dir.path(), &self.git, "warp", "example", base, MESSAGE)
             .await
     }
 
@@ -174,7 +174,7 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
     let oid = Github::new(server.url().parse().unwrap(), "mock-token")
         .unwrap()
         .publish(
-            &staged.repo,
+            staged.dir.path(),
             &staged.git,
             "warp",
             "example",
@@ -314,10 +314,10 @@ async fn rejects_a_different_remote_head_before_uploading_objects() {
 fn rejects_intent_to_add_entries_instead_of_publishing_empty_files() {
     let staged = Staged::new();
     let workdir = staged.repo.workdir().unwrap();
-    fs::write(workdir.join("intent"), "unstaged").unwrap();
-    git_output(workdir, &["add", "--intent-to-add", "--", "intent"]).unwrap();
+    fs::write(workdir.join("gone"), "unstaged").unwrap();
+    git_output(workdir, &["add", "--intent-to-add", "--", "gone"]).unwrap();
 
-    let result = LocalIndex::capture(&staged.repo);
+    let result = LocalIndex::capture(workdir);
     assert!(matches!(result, Err(error) if error.to_string().contains("intent-to-add")));
 }
 
@@ -347,15 +347,135 @@ fn reconciles_exact_commit_without_overwriting_unstaged_files() {
     .unwrap();
     let oid = Oid::from_str(commit.trim()).unwrap();
     git_output(
-        workdir,
-        &["push", remote_path, &format!("{oid}:refs/heads/topic")],
+        bare.path(),
+        &[
+            "fetch",
+            workdir.to_str().unwrap(),
+            &format!("{oid}:refs/heads/topic"),
+        ],
     )
     .unwrap();
     assert_eq!(remote.refname_to_id("refs/heads/topic").unwrap(), oid);
 
-    staged.git.reconcile(&staged.repo, workdir, oid).unwrap();
-    let local = LocalIndex::capture(&staged.repo).unwrap();
+    staged.git.reconcile(workdir, oid).unwrap();
+    let local = LocalIndex::capture(workdir).unwrap();
     assert_eq!(local.parent, oid);
     assert_eq!(local.tree, staged.git.tree);
     assert_eq!(fs::read(workdir.join("binary")).unwrap(), b"not staged");
+}
+
+#[test]
+fn reads_the_staged_tree_and_reconciles_a_commit_in_a_blobless_clone() {
+    let source = TempDir::new().unwrap();
+    let origin = Repository::init_bare(source.path()).unwrap();
+    origin.set_head("refs/heads/topic").unwrap();
+    origin
+        .config()
+        .unwrap()
+        .set_bool("uploadpack.allowFilter", true)
+        .unwrap();
+    let author = Signature::now("Test", "test@example.com").unwrap();
+    let mut tree = origin.treebuilder(None).unwrap();
+    let omitted = origin.blob(b"historical and not checked out").unwrap();
+    tree.insert("historical", omitted, 0o100644).unwrap();
+    let old_tree = origin.find_tree(tree.write().unwrap()).unwrap();
+    let old = origin
+        .commit(Some("HEAD"), &author, &author, "history", &old_tree, &[])
+        .unwrap();
+    let empty = origin
+        .find_tree(origin.treebuilder(None).unwrap().write().unwrap())
+        .unwrap();
+    let parent = origin
+        .commit(
+            Some("HEAD"),
+            &author,
+            &author,
+            "parent",
+            &empty,
+            &[&origin.find_commit(old).unwrap()],
+        )
+        .unwrap();
+
+    let checkout = TempDir::new().unwrap();
+    let workdir = checkout.path();
+    // The file transport negotiates the filter; Git ignores it for local clone optimization.
+    let url = Url::from_directory_path(source.path()).unwrap();
+    let output = Command::new("git")
+        .args(["clone", "--filter=blob:none", url.as_str()])
+        .arg(workdir)
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    git_output(
+        workdir,
+        &["config", "--local", "extensions.partialClone", "origin"],
+    )
+    .unwrap();
+    assert!(git_bytes(workdir, &["cat-file", "-e", &omitted.to_string()]).is_err());
+
+    fs::create_dir(workdir.join("nested")).unwrap();
+    fs::write(workdir.join("nested/staged"), b"\x00\xff").unwrap();
+    git_output(workdir, &["add", "--", "nested/staged"]).unwrap();
+    fs::write(workdir.join("nested/staged"), "unstaged").unwrap();
+    let root = git_path(workdir, "--show-toplevel").unwrap();
+    let staged = LocalIndex::capture(&root).unwrap();
+    let mut objects = ObjectWrites::default();
+    objects
+        .compare(&root, Some(empty.id()), staged.tree)
+        .unwrap();
+    assert_eq!(staged.parent, parent);
+    assert_eq!(
+        objects.blobs,
+        BTreeSet::from([origin.blob(b"\x00\xff").unwrap()])
+    );
+    assert_eq!(objects.trees.len(), 2);
+    assert_eq!(objects.trees[0].entries[0].path, "staged");
+    assert_eq!(objects.trees[1].entries[0].path, "nested");
+
+    let oid = git_output(
+        workdir,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit-tree",
+            &staged.tree.to_string(),
+            "-p",
+            &parent.to_string(),
+            "-m",
+            MESSAGE,
+        ],
+    )
+    .unwrap();
+    let oid = parse_oid(oid.trim_end()).unwrap();
+    git_output(
+        source.path(),
+        &[
+            "fetch",
+            workdir.to_str().unwrap(),
+            &format!("{oid}:refs/heads/topic"),
+        ],
+    )
+    .unwrap();
+    staged.reconcile(workdir, oid).unwrap();
+    let after = LocalIndex::capture(workdir).unwrap();
+    assert_eq!(after.parent, oid);
+    assert_eq!(after.tree, staged.tree);
+    assert_eq!(
+        fs::read(workdir.join("nested/staged")).unwrap(),
+        b"unstaged"
+    );
+    assert_eq!(
+        git_output(
+            workdir,
+            &["config", "--local", "--get", "extensions.partialClone"]
+        )
+        .unwrap()
+        .trim_end(),
+        "origin"
+    );
 }
