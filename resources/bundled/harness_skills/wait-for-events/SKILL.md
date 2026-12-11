@@ -1,6 +1,6 @@
 ---
 name: wait-for-events
-description: Wait for messages from other agent runs when no independent work remains and you expect a reply. Use after spawning another agent run whose report you are waiting for, or after asking the agent a question when you expect its reply. Do not use when your assigned task is complete or cannot be completed; use oz-finish-task instead.
+description: Wait for other agent runs when no independent work remains and you expect an agent's own reply or report. Use oz-finish-task instead when work is complete or blocked on human input or action.
 ---
 # Wait for events
 
@@ -8,7 +8,7 @@ Wait for inbound lifecycle or message events from other agents.
 
 ## When to use
 - Use this skill when you have spawned a child agent run through the `oz-child-agent-orchestration` skill and cannot make further progress until they reply.
-- As a child, wait only when you expect a response from your parent, for example immediately after sending it a question. Do not wait merely to remain available after completing your assigned task.
+- As a child, wait for your active parent's own reply, for example if you asked whether it can clarify the scope. If the parent says it is asking the human, or you already know only a human can unblock you, stop as blocked with `oz-finish-task` (`--status failure`). Do not register another wait, poll, or retry while the human decision is outstanding.
 - Drain your inbox first. Do not wait while there are unread messages or lifecycle events. Follow `oz-child-agent-orchestration` for listing, reading, and acknowledging messages.
 - Do not use this skill as a substitute for `oz-finish-task`. Use `oz-finish-task` when your overall assigned task is complete, or when you are stopping with a blocker rather than waiting for an expected response.
 
