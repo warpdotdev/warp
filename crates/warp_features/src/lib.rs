@@ -1031,6 +1031,10 @@ pub enum FeatureFlag {
     /// Refreshes the short-lived proxy credentials of managed MCP servers during an agent run,
     /// before they expire and on first use after they have expired.
     ManagedMcpCredentialRefresh,
+
+    /// Uploads clipboard images over the SSH connection when pasting into a CLI agent running on
+    /// a remote host, which can't read the local clipboard itself.
+    RemoteImagePaste,
 }
 
 static FLAG_STATES: [AtomicBool; cardinality::<FeatureFlag>()] =
@@ -1112,6 +1116,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::GitMirrorCache,
     FeatureFlag::AgentPromptSteering,
     FeatureFlag::SessionAgentMessages,
+    FeatureFlag::RemoteImagePaste,
     FeatureFlag::SessionLifecycleEvents,
 ];
 
