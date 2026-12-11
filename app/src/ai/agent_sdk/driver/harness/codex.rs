@@ -572,6 +572,10 @@ const CODEX_HOME_ENV: &str = "CODEX_HOME";
 const CODEX_AGENTS_OVERRIDE_FILE_NAME: &str = "AGENTS.override.md";
 const CODEX_AUTH_FILE_NAME: &str = "auth.json";
 const CODEX_CONFIG_TOML_FILE_NAME: &str = "config.toml";
+const CODEX_GATEWAY_MODEL_CATALOG_FILE_NAME: &str = "warp-gateway-models.json";
+const CODEX_MODEL_CATALOG_KEY: &str = "model_catalog_json";
+// A matching catalog entry suppresses Codex's fallback instructions. Preserve the 0.172.0 template.
+const CODEX_FALLBACK_PROMPT: &str = include_str!("codex_fallback_prompt.txt");
 const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
 const CODEX_AUTH_MODE_API_KEY: &str = "apikey";
 /// Lowercase string Codex's `TrustLevel` enum serializes to (codex
@@ -632,7 +636,72 @@ pub(super) fn prepare_codex_environment_config(
         openai_base_url.as_deref(),
         transport,
     )?;
+    prepare_codex_gateway_model_catalog(
+        &codex_dir,
+        third_party_harness_model_config,
+        gateway,
+        transport,
+    )?;
     Ok(())
+}
+
+fn prepare_codex_gateway_model_catalog(
+    codex_dir: &Path,
+    model_config: Option<&HarnessModelConfig>,
+    gateway: Option<&ResolvedGateway>,
+    transport: HarnessTransport,
+) -> Result<()> {
+    let catalog_path = codex_dir.join(CODEX_GATEWAY_MODEL_CATALOG_FILE_NAME);
+    let config_path = codex_dir.join(CODEX_CONFIG_TOML_FILE_NAME);
+    let mut doc: toml_edit::DocumentMut = fs::read_to_string(&config_path)
+        .context("Failed to read Codex config for gateway model metadata")?
+        .parse()
+        .context("Failed to parse Codex config for gateway model metadata")?;
+    let model_config = model_config.filter(|config| {
+        gateway.is_some()
+            && transport == HarnessTransport::Acp
+            && !config.model_id.is_empty()
+            && config.model_id != "default"
+            && config
+                .reasoning_level
+                .as_deref()
+                .is_some_and(|effort| !effort.is_empty())
+    });
+    if let Some(config) = model_config {
+        let effort = config.reasoning_level.as_deref().unwrap();
+        // Gateways do not expose Codex capability metadata; let the provider validate the effort.
+        let catalog = serde_json::json!({"models": [{
+            "slug": config.model_id,
+            "display_name": config.model_id,
+            "description": null,
+            "default_reasoning_level": effort,
+            "supported_reasoning_levels": [{"effort": effort, "description": effort}],
+            "shell_type": "unified_exec",
+            "visibility": "list",
+            "supported_in_api": true,
+            "priority": 0,
+            "support_verbosity": false,
+            "default_verbosity": null,
+            "apply_patch_tool_type": null,
+            "truncation_policy": {"mode": "bytes", "limit": 10000},
+            "experimental_supported_tools": [],
+            "model_messages": {"instructions_template": CODEX_FALLBACK_PROMPT}
+        }]});
+        fs::write(&catalog_path, serde_json::to_vec(&catalog)?)
+            .context("Failed to write Codex gateway model catalog")?;
+        doc[CODEX_MODEL_CATALOG_KEY] =
+            toml_edit::value(catalog_path.to_string_lossy().into_owned());
+    } else if doc
+        .get(CODEX_MODEL_CATALOG_KEY)
+        .and_then(toml_edit::Item::as_str)
+        == Some(catalog_path.to_string_lossy().as_ref())
+    {
+        doc.remove(CODEX_MODEL_CATALOG_KEY);
+    } else {
+        return Ok(());
+    }
+    fs::write(&config_path, doc.to_string())
+        .context("Failed to write Codex gateway model catalog configuration")
 }
 
 /// Publish configured and eligible bundled skills under
