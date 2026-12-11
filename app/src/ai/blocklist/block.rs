@@ -1492,7 +1492,7 @@ impl AIBlock {
                     && view.as_ref(ctx).selected_text(ctx).is_some()
                 {
                     me.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                    ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                    ctx.emit(AIBlockEvent::ChildViewTextSelected { is_complete: false });
                 }
             });
             comment_states.insert(id, state);
@@ -3137,7 +3137,7 @@ impl AIBlock {
                         // (i.e. when a text selection is made outside the `CodeEditorView`).
                         if view.as_ref(ctx).selected_text(ctx).is_some() {
                             me.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                            ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                            ctx.emit(AIBlockEvent::ChildViewTextSelected { is_complete: false });
                         }
                     }
                     CodeEditorEvent::CopiedEmptyText => {
@@ -3329,7 +3329,7 @@ impl AIBlock {
                     // If there's an ongoing text selection, clear all other selections within the
                     // `AIBlock`'s view sub-hierarchy to ensure only one component has a selection at a time.
                     me.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                    ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                    ctx.emit(AIBlockEvent::ChildViewTextSelected { is_complete: false });
                 }
                 CodeDiffViewEvent::CopiedEmptyText => {
                     ctx.emit(AIBlockEvent::CopiedEmptyText);
@@ -3628,11 +3628,13 @@ impl AIBlock {
                 });
                 ctx.notify();
             }
-            RequestedCommandViewEvent::TextSelected => {
+            RequestedCommandViewEvent::TextSelected { is_complete } => {
                 // If there's an ongoing text selection, clear all other selections within the
                 // `AIBlock`'s view sub-hierarchy to ensure only one component has a selection at a time.
                 self.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                ctx.emit(AIBlockEvent::ChildViewTextSelected {
+                    is_complete: *is_complete,
+                });
             }
             RequestedCommandViewEvent::CopiedEmptyText => {
                 ctx.emit(AIBlockEvent::CopiedEmptyText);
@@ -3742,11 +3744,13 @@ impl AIBlock {
                 self.cancel_action(action_id, ctx);
                 self.yield_requested_action_focus_if_focused(&view, ctx);
             }
-            RequestedCommandViewEvent::TextSelected => {
+            RequestedCommandViewEvent::TextSelected { is_complete } => {
                 // If there's an ongoing text selection, clear all other selections within the
                 // `AIBlock`'s view sub-hierarchy to ensure only one component has a selection at a time.
                 self.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                ctx.emit(AIBlockEvent::ChildViewTextSelected {
+                    is_complete: *is_complete,
+                });
             }
             RequestedCommandViewEvent::CopiedEmptyText => {
                 ctx.emit(AIBlockEvent::CopiedEmptyText);
@@ -4099,9 +4103,11 @@ impl AIBlock {
                     target_override: me.detected_file_path_target_override(absolute_path),
                 });
             }
-            SearchCodebaseViewEvent::TextSelected => {
+            SearchCodebaseViewEvent::TextSelected { is_complete } => {
                 me.clear_other_selections(Some(view.id()), ctx.window_id(), ctx);
-                ctx.emit(AIBlockEvent::ChildViewTextSelected);
+                ctx.emit(AIBlockEvent::ChildViewTextSelected {
+                    is_complete: *is_complete,
+                });
             }
         });
 
@@ -5179,7 +5185,7 @@ impl AIBlock {
         ctx: &mut ViewContext<Self>,
     ) {
         *self.selected_text.write() = text;
-        ctx.emit(AIBlockEvent::SelectionChanged);
+        ctx.emit(AIBlockEvent::SelectionChanged { is_complete: true });
     }
 
     /// Start a selection at the top left corner of the block's SelectableArea.
@@ -6282,13 +6288,17 @@ pub enum AIBlockEvent {
     /// etc.) but not selections at the `AIBlock` level itself. Providing this distinction is
     /// important because selecting across multiple blocks only supports text selections at the
     /// `AIBlock` level.
-    ChildViewTextSelected,
+    ChildViewTextSelected {
+        is_complete: bool,
+    },
     /// Emitted when the `AIBlock`'s own (block-level) text selection state may
     /// have changed. The terminal view uses this to keep the model's record of
     /// which rich content block has an active selection in sync, so copy/insert
     /// paths can find the selected text. Rich content selections are not tied to
     /// the point-based model selection, so this signal is required.
-    SelectionChanged,
+    SelectionChanged {
+        is_complete: bool,
+    },
     CopiedEmptyText,
     OpenSettings,
     #[cfg(feature = "local_fs")]
@@ -6349,7 +6359,9 @@ pub enum RequestedEditResolution {
 pub enum AIBlockAction {
     /// Only applies to text selections made at the `AIBlock` level. Child views of the `AIBlock`
     /// are responsible for managing their own text selection states.
-    SelectText,
+    SelectText {
+        is_complete: bool,
+    },
 
     CopyAIBlockCodeSnippet(String),
 
@@ -6612,7 +6624,7 @@ impl TypedActionView for AIBlock {
                 }
                 ctx.notify();
             }
-            AIBlockAction::SelectText => {
+            AIBlockAction::SelectText { is_complete } => {
                 // A plain click (no drag) produces an empty selection, but the enclosing
                 // `SelectableArea` still dispatches `SelectText` for it. Only treat it as a real
                 // selection — and, crucially, only dismiss any open link/secret tooltip — when there
@@ -6631,7 +6643,9 @@ impl TypedActionView for AIBlock {
                 // Notify the terminal view so it can keep the model's record of which rich
                 // content block has an active selection in sync (rich content selections are
                 // not tied to the point-based model selection used for regular blocks).
-                ctx.emit(AIBlockEvent::SelectionChanged);
+                ctx.emit(AIBlockEvent::SelectionChanged {
+                    is_complete: *is_complete,
+                });
             }
             AIBlockAction::CopyAIBlockCodeSnippet(text) | AIBlockAction::CopyText(text) => {
                 ctx.clipboard()

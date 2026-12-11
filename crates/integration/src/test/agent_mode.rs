@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use lazy_static::lazy_static;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
-use settings::ToggleableSetting;
+use settings::{Setting, ToggleableSetting};
 use warp::cmd_or_ctrl_shift;
 use warp::integration_testing::clipboard::assert_clipboard_contains_string;
 use warp::integration_testing::step::new_step_with_default_assertions;
@@ -402,6 +402,20 @@ const AI_BLOCK_SELECTED_TEXT: &str = "agent mode and this is my dummy output";
 pub fn test_copy_selection_within_ai_block() -> Builder {
     builder_with_setup()
         .with_step(
+            new_step_with_default_assertions("Disable copy on select").add_named_assertion(
+                "copy_on_select is disabled",
+                |app, _| {
+                    SelectionSettings::handle(app).update(app, |settings, ctx| {
+                        settings
+                            .copy_on_select
+                            .set_value(false, ctx)
+                            .expect("can disable copy_on_select");
+                        async_assert!(!settings.copy_on_select_enabled())
+                    })
+                },
+            ),
+        )
+        .with_step(
             new_step_with_default_assertions("Select text within the AI block").with_action(
                 |app, _, _| {
                     let window_id = app.window_ids()[0];
@@ -424,6 +438,47 @@ pub fn test_copy_selection_within_ai_block() -> Builder {
                 .add_assertion(assert_clipboard_contains_string(
                     AI_BLOCK_SELECTED_TEXT.to_owned(),
                 )),
+        )
+}
+
+/// Regression test for copy-on-select within an AI block: completing a text
+/// selection inside an AI response must immediately copy the selection to the
+/// clipboard without requiring a manual copy shortcut.
+pub fn test_copy_on_select_within_ai_block() -> Builder {
+    builder_with_setup()
+        .with_step(
+            new_step_with_default_assertions("Enable copy on select").add_named_assertion(
+                "copy_on_select is enabled",
+                |app, _| {
+                    SelectionSettings::handle(app).update(app, |settings, ctx| {
+                        settings
+                            .copy_on_select
+                            .set_value(true, ctx)
+                            .expect("can enable copy_on_select");
+                        async_assert!(settings.copy_on_select_enabled())
+                    })
+                },
+            ),
+        )
+        .with_step(
+            new_step_with_default_assertions("Select text within the AI block")
+                .with_action(|app, _, _| {
+                    let window_id = app.window_ids()[0];
+                    let terminal_view = single_terminal_view_for_tab(app, window_id, 0);
+                    let ai_block = terminal_view
+                        .read(app, |view, _| view.last_ai_block())
+                        .expect("AI block exists");
+                    ai_block.update(app, |block, ctx| {
+                        block.simulate_text_selection_for_test(
+                            Some(AI_BLOCK_SELECTED_TEXT.to_owned()),
+                            ctx,
+                        );
+                    });
+                })
+                .add_named_assertion(
+                    "clipboard contains selected AI block text via copy-on-select",
+                    assert_clipboard_contains_string(AI_BLOCK_SELECTED_TEXT.to_owned()),
+                ),
         )
 }
 

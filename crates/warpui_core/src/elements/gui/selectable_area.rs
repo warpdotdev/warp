@@ -171,6 +171,8 @@ impl SelectionBound {
 
 pub struct SelectionUpdateArgs {
     pub selection: Option<String>,
+    /// True only when an active selection in this `SelectableArea` just ended on `LeftMouseUp`.
+    pub is_selection_complete: bool,
 }
 
 lazy_static! {
@@ -582,12 +584,18 @@ impl SelectableArea {
             .is_empty()
     }
 
-    fn invoke_selection_handler(&mut self, ctx: &mut EventContext, app: &AppContext) {
+    fn invoke_selection_handler(
+        &mut self,
+        is_selection_complete: bool,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) {
         let text_fragments = self.get_current_selection_text_fragments();
         let update_args = SelectionUpdateArgs {
             // If `text_fragments` is `None`, we still need to invoke the selection_handler accordingly.
             // Otherwise, clicking away from text within an AIBlock won't clear the underlying selected_text state.
             selection: text_fragments.map(order_and_concatenate_fragments),
+            is_selection_complete,
         };
         (self.selection_handler)(update_args, ctx, app);
         ctx.notify();
@@ -701,7 +709,7 @@ impl Element for SelectableArea {
 
                 // Invoking the selection handler is necessary to notify parent views that we've
                 // cleared the internal selection state of the `SelectableArea`.
-                self.invoke_selection_handler(ctx, app);
+                self.invoke_selection_handler(false, ctx, app);
                 selection_started
             }
             Event::LeftMouseDragged { position, .. } => {
@@ -727,7 +735,7 @@ impl Element for SelectableArea {
                 if origin.y() < 0.
                     || origin.y() + size.y() > app.windows().active_display_bounds().height()
                 {
-                    self.invoke_selection_handler(ctx, app)
+                    self.invoke_selection_handler(false, ctx, app)
                 }
 
                 // Returning true ensures that this SelectableArea's ongoing selections won't
@@ -736,12 +744,15 @@ impl Element for SelectableArea {
                 true
             }
             Event::LeftMouseUp { position, .. } => {
-                self.selectable_area_state
-                    .selection
-                    .lock()
-                    .expect("Should not be poisoned.")
-                    .is_selecting = false;
-                self.invoke_selection_handler(ctx, app);
+                let was_selecting = {
+                    let mut selection = self
+                        .selectable_area_state
+                        .selection
+                        .lock()
+                        .expect("Should not be poisoned.");
+                    std::mem::replace(&mut selection.is_selecting, false)
+                };
+                self.invoke_selection_handler(was_selecting, ctx, app);
 
                 // If the mouse is inside this element no other element needs to handle this event
                 // because this is the "lowest level" element so we return `true`. If the mouse is
