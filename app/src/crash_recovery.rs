@@ -171,14 +171,17 @@ pub struct CrashRecovery {
 }
 
 impl CrashRecovery {
-    pub fn new(launch_mode: &crate::LaunchMode, user_preferences: &dyn UserPreferences) -> Self {
+    pub fn new(
+        args: &warp_cli::AppArgs,
+        user_preferences: &dyn UserPreferences,
+        should_spawn_recovery_process: bool,
+    ) -> Self {
         let mut should_notify_user_about_crash = None;
 
-        let args = launch_mode.args();
-        if let Some(recovery_mechanism) = args.as_ref().crash_recovery_mechanism {
+        if let Some(recovery_mechanism) = args.crash_recovery_mechanism {
             // If we're a crash recovery process, wait for the parent to crash
             // before letting execution continue.
-            wait_for_parent_crash(args.as_ref());
+            wait_for_parent_crash(args);
 
             // If we get to this point, the parent crashed. Handle the crash and then continue
             // execution, allowing another crash recovery process to start if necessary.
@@ -190,7 +193,7 @@ impl CrashRecovery {
         // If we want automated recovery from a crash in this process, spawn a
         // a child recovery process that uses the given crash recovery
         // mechanism.
-        if launch_mode.crash_recovery_enabled()
+        if should_spawn_recovery_process
             && let Some(recovery_mechanism) = choose_crash_recovery_mechanism(user_preferences)
         {
             let child_process = match spawn_recovery_process(recovery_mechanism) {
@@ -227,11 +230,7 @@ impl CrashRecovery {
         app.update(|ctx| {
             ctx.add_singleton_model(|ctx| {
                 let user_preferences = ctx.private_user_preferences();
-                let launch_mode = crate::LaunchMode::App {
-                    args: warp_cli::AppArgs::default(),
-                    api_key: None,
-                };
-                crate::crash_recovery::CrashRecovery::new(&launch_mode, user_preferences)
+                CrashRecovery::new(&warp_cli::AppArgs::default(), user_preferences, true)
             })
         });
     }

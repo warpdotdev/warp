@@ -649,7 +649,7 @@ impl LaunchMode {
 
     /// Whether or not to start a crash recovery process (on platforms that support it).
     #[cfg(enable_crash_recovery)]
-    pub(crate) fn crash_recovery_enabled(&self) -> bool {
+    fn crash_recovery_enabled(&self) -> bool {
         match self {
             LaunchMode::App { .. } => true,
             LaunchMode::CommandLine { .. }
@@ -1117,6 +1117,34 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     let _enter = span.enter();
 
     let log_destination = launch_mode.log_destination();
+    #[cfg(all(feature = "release_bundle", windows))]
+    let (log_destination, windows_forwarding_error) = if let LaunchMode::App { args, .. } =
+        &launch_mode
+    {
+        use app_services::windows::{
+            StartupArgsForwardingError, pass_startup_args_to_existing_instance,
+        };
+
+        // Initializing file logging would rotate the running instance's log.
+        match pass_startup_args_to_existing_instance(args) {
+            Ok(()) => std::process::exit(0),
+            Err(
+                StartupArgsForwardingError::NoExistingInstance
+                | StartupArgsForwardingError::IgnoredAfterAutoUpdate
+                | StartupArgsForwardingError::IgnoredForCrashRecoveryProcess,
+            ) => (log_destination, None),
+            Err(
+                err @ (StartupArgsForwardingError::CouldNotCreateUrl(_)
+                | StartupArgsForwardingError::IpcError(_)),
+            ) => {
+                // The other instance owns the log even if we could not reach its URI server.
+                (Some(LogDestination::Stderr), Some(err))
+            }
+            Err(err @ StartupArgsForwardingError::WindowsError(_)) => (log_destination, Some(err)),
+        }
+    } else {
+        (log_destination, None)
+    };
 
     cfg_if::cfg_if! {
         if #[cfg(enable_crash_recovery)] {
@@ -1212,29 +1240,10 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     }
 
     #[cfg(all(feature = "release_bundle", windows))]
-    if let LaunchMode::App { .. } = launch_mode {
-        match app_services::windows::pass_startup_args_to_existing_instance(
-            launch_mode.args().as_ref(),
-        ) {
-            // If we were able to contact an existing application instance, quit -
-            // we only want to run a single instance of Warp at a time.
-            Ok(_) => std::process::exit(0),
-            // If Warp isn't already running, we're good to go.
-            Err(app_services::windows::StartupArgsForwardingError::NoExistingInstance) => {}
-            // If we just finished an auto-update, we should continue running.
-            Err(app_services::windows::StartupArgsForwardingError::IgnoredAfterAutoUpdate) => {}
-            Err(
-                app_services::windows::StartupArgsForwardingError::IgnoredForCrashRecoveryProcess,
-            ) => {}
-            // If we were unable to perform the forwarding for an unknown reason,
-            // it's better to run a second instance than potentially end up in a
-            // state where Warp refuses to run even a first instance.
-            Err(err) => {
-                let err = anyhow::Error::from(err).context("Failed to forward startup args");
-                report_error!(&err);
-                pre_sentry_errors.push(err);
-            }
-        }
+    if let Some(err) = windows_forwarding_error {
+        let err = anyhow::Error::from(err).context("Failed to forward startup args");
+        report_error!(&err);
+        pre_sentry_errors.push(err);
     }
 
     // Sets up a Job Object that we associate with the Warp process to handle
@@ -1271,8 +1280,16 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
         };
 
     #[cfg(enable_crash_recovery)]
-    let crash_recovery =
-        crash_recovery::CrashRecovery::new(&launch_mode, prefs_for_public_settings);
+    let crash_recovery = {
+        // A recovery watcher for a fallback launch could rotate the running instance's log.
+        let should_spawn_recovery_process =
+            launch_mode.crash_recovery_enabled() && log_destination != Some(LogDestination::Stderr);
+        crash_recovery::CrashRecovery::new(
+            launch_mode.args().as_ref(),
+            prefs_for_public_settings,
+            should_spawn_recovery_process,
+        )
+    };
 
     // Set up the pty spawner before doing any meaningful work. We want to
     // ensure that the process is in the cleanest possible state (minimal opened
