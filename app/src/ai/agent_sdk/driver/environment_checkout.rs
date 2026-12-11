@@ -25,8 +25,8 @@ use warp_features::FeatureFlag;
 use super::cache_setup;
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
-    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, parse_resolved_head_sha,
-    sanitize_git_author_name, sanitize_git_credential_username,
+    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
+    parse_resolved_head_sha, sanitize_git_author_name, sanitize_git_credential_username,
 };
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
@@ -42,6 +42,7 @@ const MIRRORS_VERSION: &str = "v2";
 const MIRROR_PACK_LIMIT: usize = 20;
 const IDENTITY_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const HEAD_CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
+const WORKSPACE_REUSE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Runs the environment checkout command to completion.
 pub(crate) fn run(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
@@ -130,6 +131,14 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     } else {
         None
     };
+    if batch
+        .repositories
+        .iter()
+        .any(|request| request.reuse_objects_from.is_some())
+        && (!args.legacy_preparation || args.remove_origins_only)
+    {
+        return Err(anyhow!("workspace object reuse requires a legacy checkout"));
+    }
     let mirror_root = (!args.remove_origins_only)
         .then(optional_mirror_root)
         .flatten();
@@ -844,6 +853,26 @@ async fn checkout(
         if existing {
             return checkout_existing(request, &url, &target, git).await;
         }
+        if let Some(workspace) = &request.reuse_objects_from {
+            let mut reuse_git = Git::default();
+            if tokio::time::timeout(
+                WORKSPACE_REUSE_TIMEOUT,
+                checkout_from_workspace(
+                    request.head.as_ref(),
+                    &url,
+                    workspace,
+                    &target,
+                    &mut reuse_git,
+                ),
+            )
+            .await
+            .is_ok_and(|result| result.is_ok())
+            {
+                cache_hit = true;
+                cache_path = "workspace_objects";
+                return Ok(());
+            }
+        }
         let mirror = mirror_root
             .filter(|_| request.expected_sha.is_none() && !request.fetch_branch_only)
             .map(|root| root.join(mirror_key(request).as_str()));
@@ -900,6 +929,201 @@ async fn checkout(
     tracing::Span::current().record("cache_hit", cache_hit);
     tracing::Span::current().record("cache_path", cache_path);
     result
+}
+
+async fn workspace_objects(workspace: &Path) -> Option<PathBuf> {
+    let git_dir = workspace.join(".git");
+    let objects = git_dir.join("objects");
+    for path in [workspace, &git_dir, &objects] {
+        if !fs::symlink_metadata(path).await.ok()?.is_dir() {
+            return None;
+        }
+    }
+    let objects = dunce::canonicalize(objects).ok()?;
+    let path = objects.clone();
+    tokio::task::spawn_blocking(move || {
+        for entry in walkdir::WalkDir::new(&path).follow_links(false) {
+            let entry = entry.ok()?;
+            if !(entry.file_type().is_dir() || entry.file_type().is_file()) {
+                return None;
+            }
+        }
+        for name in ["info/alternates", "info/http-alternates"] {
+            if path.join(name).try_exists().ok()? {
+                return None;
+            }
+        }
+        Some(())
+    })
+    .await
+    .ok()??;
+    Some(objects)
+}
+
+struct AdvertisedRevision {
+    sha: String,
+    default_branch: Option<String>,
+}
+
+async fn advertised_revision(
+    head: Option<&RepositoryHeadRef>,
+    url: &str,
+    cwd: &Path,
+    git: &mut Git,
+) -> Option<AdvertisedRevision> {
+    let mut args = vec!["ls-remote", "--symref", "--", url];
+    let named_refs = match head {
+        Some(RepositoryHeadRef::Branch(name)) => Some([
+            format!("refs/heads/{name}"),
+            format!("refs/tags/{name}^{{}}"),
+            format!("refs/tags/{name}"),
+        ]),
+        Some(RepositoryHeadRef::CommitSha(_)) | None => None,
+    };
+    if let Some(names) = &named_refs {
+        args.extend(names.iter().map(String::as_str));
+    } else if head.is_none() {
+        args.push("HEAD");
+    }
+    let advertised = git.run("skill source ref lookup", cwd, &args).await.ok()?;
+    let refs = advertised
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(value, _)| is_valid_git_object_id(value))
+        .map(|(value, name)| (name, value))
+        .collect::<HashMap<_, _>>();
+    let (sha, default_branch) = match head {
+        Some(RepositoryHeadRef::Branch(_)) => {
+            let sha = named_refs?
+                .iter()
+                .find_map(|name| refs.get(name.as_str()))?;
+            (*sha, None)
+        }
+        // Unadvertised pins need the existing exact-SHA fetch to prove access to that commit.
+        Some(RepositoryHeadRef::CommitSha(sha)) => {
+            let advertised = refs.values().any(|value| *value == sha.as_str());
+            (advertised.then_some(sha.as_str())?, None)
+        }
+        None => {
+            let branch = advertised.lines().find_map(|line| {
+                line.strip_prefix("ref: refs/heads/")
+                    .and_then(|value| value.strip_suffix("\tHEAD"))
+            })?;
+            if branch.starts_with('-') {
+                return None;
+            }
+            (*refs.get("HEAD")?, Some(branch.to_owned()))
+        }
+    };
+    Some(AdvertisedRevision {
+        sha: parse_resolved_head_sha(sha)?,
+        default_branch,
+    })
+}
+
+async fn checkout_from_workspace(
+    head: Option<&RepositoryHeadRef>,
+    url: &str,
+    workspace: &Path,
+    target: &Path,
+    git: &mut Git,
+) -> Result<(), ()> {
+    let objects = workspace_objects(workspace).await.ok_or(())?;
+    let objects = objects
+        .to_str()
+        .filter(|path| !path.contains(['\r', '\n']))
+        .ok_or(())?;
+    let staging = tempfile::tempdir_in(target.parent().ok_or(())?).map_err(|_| ())?;
+    let revision = advertised_revision(head, url, staging.path(), git)
+        .await
+        .ok_or(())?;
+    let source = staging.path().join("source");
+    let checkout = staging.path().join("checkout");
+    fs::create_dir(&source).await.map_err(|_| ())?;
+    fs::create_dir(&checkout).await.map_err(|_| ())?;
+    let empty_config = staging.path().join("empty-config");
+    let local_env = [
+        ("GIT_ALLOW_PROTOCOL", OsStr::new("file")),
+        ("GIT_CONFIG_GLOBAL", empty_config.as_os_str()),
+        ("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
+        ("GIT_NO_REPLACE_OBJECTS", OsStr::new("1")),
+    ];
+    let local_url = url::Url::from_file_path(&source).map_err(|_| ())?;
+
+    // Read only workspace objects, never its refs or Git config. The receiving Git process
+    // validates the transferred pack and the result does not retain the alternate.
+    git.run_with_env(
+        "init workspace object view",
+        &source,
+        &["init", "--bare", "--quiet", "--template="],
+        &local_env,
+    )
+    .await?;
+    fs::write(
+        source.join("objects/info/alternates"),
+        format!("{objects}\n"),
+    )
+    .await
+    .map_err(|_| ())?;
+    git.run_with_env(
+        "select workspace commit",
+        &source,
+        &["update-ref", "refs/heads/skill-source", &revision.sha],
+        &local_env,
+    )
+    .await?;
+    git.run_with_env(
+        "init skill source checkout",
+        &checkout,
+        &["init", "--quiet", "--template="],
+        &local_env,
+    )
+    .await?;
+    git.run_with_env(
+        "transfer workspace objects",
+        &checkout,
+        &[
+            "-c",
+            "fetch.fsckObjects=true",
+            "fetch",
+            "--depth=1",
+            "--no-tags",
+            "--no-auto-maintenance",
+            "--no-recurse-submodules",
+            "--",
+            local_url.as_str(),
+            "refs/heads/skill-source",
+        ],
+        &local_env,
+    )
+    .await?;
+    let received = git
+        .run_with_env(
+            "verify workspace commit",
+            &checkout,
+            &["rev-parse", "--verify", "FETCH_HEAD"],
+            &local_env,
+        )
+        .await?;
+    if received.trim() != revision.sha {
+        return Err(());
+    }
+    let mut args = vec!["checkout", "--quiet"];
+    match &revision.default_branch {
+        Some(branch) => args.extend(["-B", branch]),
+        None => args.push("--detach"),
+    }
+    args.push(&revision.sha);
+    git.run("materialize workspace commit", &checkout, &args)
+        .await?;
+    git.run(
+        "record skill source remote",
+        &checkout,
+        &["remote", "add", "origin", url],
+    )
+    .await?;
+    // Cancellation during the local attempt must not expose a partial working tree to fallback.
+    std::fs::rename(checkout, target).map_err(|_| ())
 }
 
 /// Result of trying to build a checkout from the mirror.

@@ -49,6 +49,9 @@ pub struct CheckoutRequest {
     pub expected_sha: Option<String>,
     #[serde(default)]
     pub remove_origin: bool,
+    /// Optional object source for a legacy checkout after the forge confirms the revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_objects_from: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +277,11 @@ impl CheckoutRequest {
         }
         if self.fetch_branch_only && !matches!(self.head, Some(RepositoryHeadRef::Branch(_))) {
             return Err("branch-only checkout requires a branch");
+        }
+        if self.reuse_objects_from.as_ref().is_some_and(|path| {
+            !path.is_absolute() || self.fetch_branch_only || self.expected_sha.is_some()
+        }) {
+            return Err("invalid checkout object reuse request");
         }
         if let Some(expected) = &self.expected_sha {
             if !is_valid_git_object_id(expected) || self.head.is_none() {

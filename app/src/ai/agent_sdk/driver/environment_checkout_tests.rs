@@ -27,6 +27,152 @@ use super::super::environment_checkout_protocol::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::{CachedCheckout, attempt_cached_checkout};
 use super::{Git, capture, mirror_key, optional_mirror_root, run};
+
+#[test]
+fn skill_sources_reuse_committed_objects_without_remote_pack_transfer() {
+    fixture_test(
+        "skill_sources_reuse_committed_objects_without_remote_pack_transfer",
+        |fixture| {
+            let old = git(&fixture.origin(), &["rev-parse", "main^"]);
+            git(
+                &fixture.origin(),
+                &["update-ref", "refs/heads/shared", &fixture.pinned()],
+            );
+            git(
+                &fixture.origin(),
+                &["update-ref", "refs/tags/shared", &fixture.base()],
+            );
+            git(
+                &fixture.origin(),
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.com",
+                    "tag",
+                    "-a",
+                    "-m",
+                    "tagged commit",
+                    "release",
+                    &old,
+                ],
+            );
+            let workspace = fixture.seed();
+            fs::write(workspace.join("README"), "edited by setup\n").unwrap();
+            fs::write(workspace.join("LOCAL"), "untracked\n").unwrap();
+            git(
+                &fixture.root,
+                &[
+                    "config",
+                    "--file",
+                    fixture.root.join("gitconfig").to_str().unwrap(),
+                    "uploadpack.packObjectsHook",
+                    "false",
+                ],
+            );
+            let cases = [
+                ("default", None, "main", fixture.base(), "current blob\n"),
+                (
+                    "branch",
+                    Some(RepositoryHeadRef::Branch("shared".into())),
+                    "HEAD",
+                    fixture.pinned(),
+                    "current blob\n",
+                ),
+                (
+                    "tag",
+                    Some(RepositoryHeadRef::Branch("release".into())),
+                    "HEAD",
+                    old.clone(),
+                    "old blob\n",
+                ),
+                (
+                    "pin",
+                    Some(RepositoryHeadRef::CommitSha(old.clone())),
+                    "HEAD",
+                    old,
+                    "old blob\n",
+                ),
+            ];
+            let requests = cases
+                .iter()
+                .map(|(name, head, _, _, _)| {
+                    let mut request = fixture.request(name, head.clone());
+                    request.reuse_objects_from = Some(workspace.clone());
+                    request
+                })
+                .collect();
+
+            let outcomes = checkout_batch(&fixture.batch(requests), None).unwrap();
+
+            assert_succeeded(&outcomes);
+            for (name, _, head, sha, readme) in cases {
+                let target = fixture.work().join(name);
+                assert_eq!(git(&target, &["rev-parse", "HEAD"]), sha);
+                assert_eq!(git(&target, &["rev-parse", "--abbrev-ref", "HEAD"]), head);
+                assert_eq!(fs::read_to_string(target.join("README")).unwrap(), readme);
+                assert!(!target.join("LOCAL").exists());
+                assert!(!target.join(".git/objects/info/alternates").exists());
+            }
+            assert_eq!(
+                fs::read_to_string(workspace.join("README")).unwrap(),
+                "edited by setup\n"
+            );
+            assert_eq!(git(&workspace, &["rev-parse", "HEAD"]), fixture.pinned());
+        },
+    );
+}
+
+#[test]
+fn skill_source_falls_back_when_the_branch_moves_past_workspace_objects() {
+    fixture_test(
+        "skill_source_falls_back_when_the_branch_moves_past_workspace_objects",
+        |fixture| {
+            fixture.prepare(fixture.request("workspace", None), false);
+            let old = fixture.base();
+            git(&fixture.seed(), &["push", "origin", "HEAD:refs/heads/main"]);
+            let workspace = fixture.work().join("workspace");
+            let mut request = fixture.request(
+                "skill-source",
+                Some(RepositoryHeadRef::Branch("main".into())),
+            );
+            request.reuse_objects_from = Some(workspace.clone());
+
+            let outcomes = checkout_batch(&fixture.batch(vec![request]), None).unwrap();
+
+            assert_succeeded(&outcomes);
+            let target = fixture.work().join("skill-source");
+            assert_eq!(git(&target, &["rev-parse", "HEAD"]), fixture.pinned());
+            assert_eq!(
+                fs::read_to_string(target.join("PINNED")).unwrap(),
+                "hidden object\n"
+            );
+            assert_eq!(git(&workspace, &["rev-parse", "HEAD"]), old);
+        },
+    );
+}
+
+#[test]
+fn skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision() {
+    fixture_test(
+        "skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision",
+        |fixture| {
+            fixture.prepare(fixture.request("workspace", None), false);
+            let mut request = fixture.request(
+                "skill-source",
+                Some(RepositoryHeadRef::CommitSha(fixture.base())),
+            );
+            request.reuse_objects_from = Some(fixture.work().join("workspace"));
+            fs::rename(fixture.origin(), fixture.root.join("unavailable")).unwrap();
+
+            let outcomes = checkout_batch(&fixture.batch(vec![request]), None).unwrap();
+
+            assert_eq!(outcomes[0].failure, Some(CheckoutFailureKind::Clone));
+            assert!(!fixture.work().join("skill-source").exists());
+        },
+    );
+}
+
 #[test]
 fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
     fixture_test(
@@ -2216,6 +2362,7 @@ impl Fixture {
         CheckoutRequest {
             expected_sha: None,
             remove_origin: false,
+            reuse_objects_from: None,
 
             source: RepositoryIdentity {
                 code_forge: RepositoryForge::GitHub,

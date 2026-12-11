@@ -2841,7 +2841,11 @@ impl AgentDriver {
                 let report = setup_events
                     .record_value_with_error_flag(
                         SetupStep::SkillReferenceResolution,
-                        Self::resolve_skill_references(discovery, &foreground),
+                        Self::resolve_skill_references(
+                            discovery,
+                            &cloned_repositories,
+                            &foreground,
+                        ),
                         |report| report.warning_count() > 0,
                     )
                     .await;

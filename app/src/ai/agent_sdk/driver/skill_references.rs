@@ -13,6 +13,7 @@ use ai::skills::{
     SkillReferenceParseError, SkillSource, SkillSourceRef, is_skill_reference_file_name,
     parse_code_forge, parse_skill, parse_skill_reference_file, read_skills, resolve_skills_dirs,
 };
+use cloud_object_models::SourceRepo;
 use serde::Serialize;
 use serde_json::{Value, json};
 use walkdir::WalkDir;
@@ -172,9 +173,36 @@ pub(crate) struct UnresolvedEntry {
 pub(super) struct SkillReferenceDiscovery {
     /// Holds the source checkouts and generated skill folders.
     root: PathBuf,
+    workspace_root: PathBuf,
     configured_dirs: Vec<PathBuf>,
     resolved_dirs: Vec<PathBuf>,
     levels: Vec<Level>,
+}
+
+impl SkillReferenceDiscovery {
+    fn plan_sources(&self, workspace_repositories: &[SourceRepo]) -> (CheckoutBatch, Planned) {
+        let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join("sources"));
+        if self.workspace_root.is_absolute() {
+            let workspace_paths: HashMap<_, _> = workspace_repositories
+                .iter()
+                .filter_map(|repo| {
+                    let forge = environment::repository_forge_for_repo(repo)?;
+                    let name = OsStr::new(&repo.repo);
+                    (Path::new(name).file_name() == Some(name)).then(|| {
+                        (
+                            (forge, repo.owner.to_lowercase(), repo.repo.to_lowercase()),
+                            self.workspace_root.join(name),
+                        )
+                    })
+                })
+                .collect();
+            for request in &mut batch.repositories {
+                request.reuse_objects_from =
+                    workspace_paths.get(&request.source.identity()).cloned();
+            }
+        }
+        (batch, sources)
+    }
 }
 
 /// The reference files directly in one skill folder, in file-name order.
@@ -235,6 +263,7 @@ impl AgentDriver {
             root: std::env::temp_dir()
                 .join("oz-skill-sources")
                 .join(task_id.to_string()),
+            workspace_root: working_dir,
             configured_dirs,
             resolved_dirs,
             levels,
@@ -245,11 +274,12 @@ impl AgentDriver {
     /// folders to this run's skill folders.
     pub(super) async fn resolve_skill_references(
         discovery: SkillReferenceDiscovery,
+        workspace_repositories: &[SourceRepo],
         foreground: &ModelSpawner<Self>,
     ) -> SkillSourcesReport {
         // Starts empty so nothing from an earlier attempt in the same sandbox is reused.
         let _ = fs::remove_dir_all(&discovery.root);
-        let (batch, sources) = plan_checkouts(&discovery.levels, &discovery.root.join("sources"));
+        let (batch, sources) = discovery.plan_sources(workspace_repositories);
         let report = match fs::create_dir_all(&batch.working_dir) {
             Ok(()) if !batch.repositories.is_empty() => {
                 let request = batch.clone();
@@ -411,6 +441,7 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
             fetch_branch_only: false,
             expected_sha: None,
             remove_origin: false,
+            reuse_objects_from: None,
         };
         // An invalid request would fail the helper's whole batch, so it's rejected here alone.
         slot.insert(match request.validate() {
