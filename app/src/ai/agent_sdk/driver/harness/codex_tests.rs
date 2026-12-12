@@ -639,7 +639,7 @@ fn run_scoped_mcp_servers_are_not_written_to_config_toml() {
 
 #[test]
 fn run_scoped_mcp_servers_become_config_overrides() {
-    let overrides = codex_config_overrides(&run_scoped_computer_use_servers());
+    let overrides = codex_config_overrides(&run_scoped_computer_use_servers(), None);
     let [config_override] = overrides.as_slice() else {
         panic!("expected one override, got {overrides:?}");
     };
@@ -1237,4 +1237,16 @@ fn codex_command_passes_config_overrides_to_new_and_resumed_sessions() {
         };
         assert_eq!(&words[..flag], expected_prefix, "{cmd}");
     }
+}
+
+#[test]
+fn gateway_context_override_is_scoped_to_the_codex_invocation() {
+    let gateway: ResolvedGateway = serde_json::from_value(serde_json::json!({
+        "version": 1, "modelId": Uuid::new_v4(), "protocol": "OPENAI_RESPONSES", "baseUrl": "https://gateway.example/v1", "model": "deployment", "credential": {"type":"api_key", "apiKey":"test-key"},
+        "modelConfiguration": {"contextWindow":272000, "maxOutputTokens":128000, "vision":true}
+    })).unwrap();
+    let overrides = codex_config_overrides(&ResolvedMCPServers::default(), Some(&gateway));
+    let command = codex_command("codex", &overrides, None, "/tmp/prompt", ShellType::Bash);
+    assert!(command.contains("model_context_window=272000"));
+    assert!(codex_config_overrides(&ResolvedMCPServers::default(), None).is_empty());
 }

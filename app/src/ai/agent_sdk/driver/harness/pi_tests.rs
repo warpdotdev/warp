@@ -11,8 +11,8 @@ use warp_managed_secrets::ManagedSecretValue;
 
 use super::super::{HarnessMcpSettings, ResolvedMCPServers, harness_env_vars};
 use super::{
-    PI_CODING_AGENT_DIR_ENV, pi_mcp_config, prepare_pi_environment_config, prepare_pi_settings,
-    prepare_pi_system_prompt, publish_skills_for_pi,
+    PI_CODING_AGENT_DIR_ENV, ResolvedGateway, pi_mcp_config, prepare_pi_environment_config,
+    prepare_pi_settings, prepare_pi_system_prompt, publish_skills_for_pi,
 };
 
 struct EnvVarGuard {
@@ -581,6 +581,42 @@ fn gateway_registers_and_selects_model_without_internal_environment_carriers() {
                 .unwrap()
                 .trim(),
             "{}"
+        );
+    }
+}
+
+#[test]
+fn gateway_equivalent_profile_configures_model_capabilities() {
+    for capable in [true, false] {
+        let gateway: ResolvedGateway = serde_json::from_value(json!({
+            "version": 1, "modelId": uuid::Uuid::new_v4(), "protocol": "OPENAI_CHAT_COMPLETIONS", "baseUrl": "https://gateway.example/v1", "model": "deployment", "credential": {"type":"api_key", "apiKey":"test-key"},
+            "modelConfiguration": {"contextWindow":272000, "maxOutputTokens":128000, "vision":capable}
+        })).unwrap();
+        let (env, _dir) = harness_env_vars(Harness::Pi, HarnessTransport::Acp, None).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let agent_dir = prepare_pi_environment_config(
+            root.path(),
+            None,
+            &env,
+            &no_servers(),
+            &HashMap::new(),
+            None,
+            Some(&gateway),
+        )
+        .unwrap();
+        let models: Value =
+            serde_json::from_slice(&fs::read(agent_dir.join("models.json")).unwrap()).unwrap();
+        let model = &models["providers"]["warp-gateway"]["models"][0];
+        assert_eq!(model["id"], "deployment");
+        assert_eq!(model["contextWindow"], 272000);
+        assert_eq!(model["maxTokens"], 128000);
+        assert_eq!(
+            model["input"],
+            if capable {
+                json!(["text", "image"])
+            } else {
+                json!(["text"])
+            }
         );
     }
 }

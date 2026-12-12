@@ -7,6 +7,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 fn gateway(protocol: GatewayProtocol) -> ResolvedGateway {
     ResolvedGateway {
         version: 1,
+        model_configuration: None,
         model_id: uuid::Uuid::new_v4(),
         protocol,
         base_url: "https://gateway.example/v1/responses".into(),
@@ -141,4 +142,53 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
         "worker-key"
     );
     assert!(config.gateway.is_none());
+}
+
+fn profile() -> GatewayModelConfiguration {
+    GatewayModelConfiguration {
+        context_window: 272_000,
+        max_output_tokens: 128_000,
+        vision: true,
+    }
+}
+
+#[test]
+fn codex_gateway_applies_equivalent_context_without_changing_route() {
+    let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
+    gateway.model_configuration = Some(profile());
+    let settings = config(Harness::Codex, &gateway).unwrap();
+    let value: serde_json::Value = serde_json::from_str(
+        settings.env[&OsString::from("CODEX_CONFIG")]
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(value["model_context_window"], 272_000);
+    assert_eq!(value["model"], "deployment");
+    assert_eq!(
+        value["model_providers"]["warp-gateway"]["base_url"],
+        "https://gateway.example/v1"
+    );
+}
+
+#[test]
+fn claude_gateway_applies_equivalent_limits() {
+    let mut gateway = gateway(GatewayProtocol::AnthropicMessages);
+    gateway.model_configuration = Some(profile());
+    let settings = config(Harness::Claude, &gateway).unwrap();
+    for (key, expected) in [
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "272000"),
+        ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "128000"),
+        ("ANTHROPIC_MODEL", "deployment"),
+    ] {
+        assert_eq!(settings.env[&OsString::from(key)], expected);
+    }
+}
+
+#[test]
+fn invalid_equivalent_limits_are_rejected_at_startup() {
+    let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
+    gateway.model_configuration = Some(profile());
+    gateway.model_configuration.as_mut().unwrap().context_window = 0;
+    assert!(gateway.validate().is_err());
 }

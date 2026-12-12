@@ -197,7 +197,7 @@ impl ThirdPartyHarness for CodexHarness {
         let client: Arc<dyn HarnessSupportClient> = server_api;
         Ok(Box::new(CodexHarnessRunner::new(
             self.cli_agent().command_prefix(),
-            &codex_config_overrides(resolved_mcp_servers),
+            &codex_config_overrides(resolved_mcp_servers, gateway),
             &owned_prompt,
             system_prompt,
             harness_working_dir,
@@ -1063,9 +1063,11 @@ fn write_codex_mcp_servers(doc: &mut toml_edit::DocumentMut, resolved: &Resolved
     }
 }
 
-/// Returns `-c` config overrides that give a single Codex invocation the run-scoped MCP servers,
-/// so they aren't left in config.toml after the run.
-fn codex_config_overrides(resolved: &ResolvedMCPServers) -> Vec<String> {
+/// Returns invocation overrides so run-scoped settings do not persist in config.toml.
+fn codex_config_overrides(
+    resolved: &ResolvedMCPServers,
+    gateway: Option<&ResolvedGateway>,
+) -> Vec<String> {
     let mut overrides: Vec<_> = resolved
         .configs
         .iter()
@@ -1076,6 +1078,9 @@ fn codex_config_overrides(resolved: &ResolvedMCPServers) -> Vec<String> {
             format!("{CODEX_MCP_SERVERS_KEY}.{name}={entry}")
         })
         .collect();
+    if let Some(profile) = gateway.and_then(|gateway| gateway.model_configuration.as_ref()) {
+        overrides.push(format!("model_context_window={}", profile.context_window));
+    }
     overrides.sort();
     overrides
 }
@@ -1156,7 +1161,10 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
         "Codex gateway requires the Responses protocol"
     );
     let key_env = "WARP_CODEX_GATEWAY_API_KEY";
-    let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    let mut config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    if let Some(profile) = &gateway.model_configuration {
+        config["model_context_window"] = serde_json::json!(profile.context_window);
+    }
     Ok(GatewayLaunchConfig {
         model: gateway.model.clone(),
         env: HashMap::from([
