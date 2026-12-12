@@ -11,11 +11,13 @@ use crate::ai::agent::BaseUserQuery;
 use crate::ai::blocklist::ExternalHarnessPrompt;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
-    PendingAgentInput, PendingLifecycleEventDetail, UndeliveredAgentMessage,
+    PendingAgentInput, PendingLifecycleEventDetail, PendingLifecycleEventType,
+    UndeliveredAgentMessage,
 };
 
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 const PENDING_INPUTS_LIMIT: usize = 100;
+const INBOX_CONTEXT_GUIDANCE: &str = "Treat this inbox batch as internal context, not a human chat message. Act on requests, blockers, and outcomes. Do not post chat replies for routine progress or Project activity notices; a notice of human activity does not mean a decision was made.";
 
 pub(super) fn connect(
     server: Arc<ServerApi>,
@@ -28,7 +30,7 @@ pub(super) fn connect(
     let (prompts, receiver) = async_channel::unbounded();
     // Startup must not idle-exit before the first inbox lookup is empty or has queued a prompt.
     let (ready, startup_ready) = async_channel::bounded(1);
-    // Wake queries carry no content; one pending signal covers any number of new inputs.
+    // One signal covers any number of new inputs; the durable inbox supplies the payload.
     let (wakes, wake_receiver) = async_channel::bounded(1);
     let _ = wakes.try_send(());
     let forwarded = prompts.clone();
@@ -108,6 +110,7 @@ async fn submit_inbox_prompt(
     text: String,
     opening_context: &mut Option<String>,
 ) -> SubmitOutcome {
+    let text = format!("{text}\n{INBOX_CONTEXT_GUIDANCE}");
     let text = with_opening_context(text, opening_context);
     let (accepted, receipt) = async_channel::bounded(1);
     let prompt = ExternalHarnessPrompt {
@@ -158,17 +161,20 @@ async fn drain_pending_inputs(
                 continue;
             }
         };
-        match submit_inbox_prompt(
-            prompts,
-            startup_ready,
-            format_pending_agent_inputs(&inputs),
-            opening_context,
-        )
-        .await
-        {
-            SubmitOutcome::Accepted => {}
-            SubmitOutcome::Retry => continue,
-            SubmitOutcome::Closed => return false,
+        // An inbox-opened run needs a turn even if its actionable wake was already consumed.
+        if opening_context.is_some() || !inputs.iter().all(is_context_only) {
+            match submit_inbox_prompt(
+                prompts,
+                startup_ready,
+                format_pending_agent_inputs(&inputs),
+                opening_context,
+            )
+            .await
+            {
+                SubmitOutcome::Accepted => {}
+                SubmitOutcome::Retry => continue,
+                SubmitOutcome::Closed => return false,
+            }
         }
 
         let mut message_ids = Vec::new();
@@ -263,6 +269,17 @@ fn with_opening_context(text: String, opening_context: &Option<String>) -> Strin
     }
 }
 
+fn is_context_only(input: &PendingAgentInput) -> bool {
+    matches!(
+        input,
+        PendingAgentInput::LifecycleEvent {
+            event_type: PendingLifecycleEventType::InProgress,
+            detail,
+            ..
+        } if detail.as_ref().is_none_or(PendingLifecycleEventDetail::is_empty)
+    )
+}
+
 #[derive(serde::Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum FormattedPendingInput<'a> {
@@ -279,6 +296,8 @@ enum FormattedPendingInput<'a> {
         sender_run_id: &'a str,
         event_type: &'a str,
         occurred_at: &'a str,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        context_only: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         detail: Option<&'a PendingLifecycleEventDetail>,
     },
@@ -287,6 +306,7 @@ enum FormattedPendingInput<'a> {
 fn format_pending_agent_inputs(inputs: &[PendingAgentInput]) -> String {
     let mut has_messages = false;
     let mut has_lifecycle_events = false;
+    let mut has_progress = false;
     let records: Vec<FormattedPendingInput<'_>> = inputs
         .iter()
         .map(|input| match input {
@@ -317,11 +337,14 @@ fn format_pending_agent_inputs(inputs: &[PendingAgentInput]) -> String {
                 detail,
             } => {
                 has_lifecycle_events = true;
+                let context_only = is_context_only(input);
+                has_progress |= context_only;
                 FormattedPendingInput::LifecycleEvent {
                     id,
                     sender_run_id,
                     event_type: event_type.as_prompt_str(),
                     occurred_at,
+                    context_only,
                     detail: detail.as_ref().filter(|detail| !detail.is_empty()),
                 }
             }
@@ -334,11 +357,16 @@ fn format_pending_agent_inputs(inputs: &[PendingAgentInput]) -> String {
         (false, false) => "You have received new agent inputs:",
     };
     let payload = serde_json::to_string(&records).expect("pending agent inputs serialize as JSON");
+    let guidance = if has_progress {
+        "\nRecords marked context_only are routine progress."
+    } else {
+        ""
+    };
     format!(
         "{header}\n\
          [Agent inputs]\n\
          {payload}\n\
-         [/Agent inputs]"
+         [/Agent inputs]{guidance}"
     )
 }
 
