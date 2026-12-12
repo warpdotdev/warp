@@ -4197,6 +4197,12 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
         else {
             panic!("expected an ACP harness");
         };
+        let setup_events = app.update(|ctx| {
+            SetupClientEventReporter::noop(
+                ServerApiProvider::as_ref(ctx).get_ai_client(),
+                ctx.background_executor().clone(),
+            )
+        });
         let runner = AgentDriver::prepare_harness(
             &AgentRunPrompt::ServerSide {
                 skill: None,
@@ -4205,6 +4211,7 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
             &[],
             harness.as_ref(),
             &foreground,
+            &setup_events,
         )
         .await
         .unwrap();
@@ -4360,11 +4367,18 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                     else {
                         panic!("expected a third-party harness");
                     };
+                    let setup_events = app.update(|ctx| {
+                        SetupClientEventReporter::noop(
+                            ServerApiProvider::as_ref(ctx).get_ai_client(),
+                            ctx.background_executor().clone(),
+                        )
+                    });
                     let result = AgentDriver::prepare_harness(
                         &AgentRunPrompt::Local("do the task".into()),
                         &[],
                         harness.as_ref(),
                         &foreground,
+                        &setup_events,
                     )
                     .await;
                     if should_activate {

@@ -43,7 +43,9 @@ use super::protocol::{
     SteeringParams, SteeringResponse, StopReason,
 };
 use super::turn_failure::{PromptErrorReading, classify_turn_failure, read_prompt_error};
-use crate::ai::agent_sdk::setup_observability::{AcpActionEvent, SetupClientEventReporter};
+use crate::ai::agent_sdk::setup_observability::{
+    AcpActionEvent, SetupClientEventReporter, SetupTimestamp,
+};
 use crate::ai::attachment_utils::DownloadedAttachment;
 use crate::ai::blocklist::{
     ExternalHarnessCancel, ExternalHarnessPrompt, ExternalHarnessTurn, QueuedQueryId,
@@ -128,6 +130,10 @@ pub(super) trait TurnTelemetry: Send + Sync {
         started: DateTime<Utc>,
         is_error: bool,
     );
+
+    fn initial_prompt_prepared(&self, _start: SetupTimestamp, _is_error: bool) {}
+
+    fn initial_prompt_sent(&self, _sent: SetupTimestamp) {}
 }
 
 impl TurnTelemetry for SetupClientEventReporter {
@@ -139,6 +145,21 @@ impl TurnTelemetry for SetupClientEventReporter {
         is_error: bool,
     ) {
         self.post_action_event(event, outcome, started, is_error);
+    }
+
+    fn initial_prompt_prepared(&self, start: SetupTimestamp, is_error: bool) {
+        self.post_timing(
+            "setup_acp_first_prompt_prepare",
+            start,
+            SetupTimestamp::now(),
+            is_error,
+            None,
+            Vec::new(),
+        );
+    }
+
+    fn initial_prompt_sent(&self, sent: SetupTimestamp) {
+        self.post_first_turn_send("setup_acp_first_prompt_send", sent);
     }
 }
 
@@ -338,6 +359,7 @@ impl CancelState {
 
 enum PromptInput {
     Initial,
+    OpeningInbox,
     FollowUps { interrupted: bool },
 }
 
@@ -479,8 +501,7 @@ impl TurnDriver {
                 .await;
                 Ok(TurnOutcome::Stopped(StopReason::EndTurn))
             } else {
-                self.run_turn(mapper, PromptInput::FollowUps { interrupted: false })
-                    .await
+                self.run_turn(mapper, PromptInput::OpeningInbox).await
             }
         } else {
             self.run_turn(mapper, PromptInput::Initial).await
@@ -603,6 +624,7 @@ impl TurnDriver {
                     .await,
                 false,
             ),
+            PromptInput::OpeningInbox => (Vec::new(), false),
             PromptInput::FollowUps { interrupted } => (Vec::new(), interrupted),
         };
         let mut prepared = 0;
@@ -640,6 +662,8 @@ impl TurnDriver {
     ) -> Result<TurnOutcome> {
         let started = Utc::now();
         self.state.set_in_turn(true);
+        let initial = matches!(input, PromptInput::Initial | PromptInput::OpeningInbox);
+        let preparation_start = initial.then(SetupTimestamp::now);
         let cancels = self.cancels.clone();
         let prepared = {
             let prepare = self.prepare_prompt(mapper, input).fuse();
@@ -655,8 +679,12 @@ impl TurnDriver {
                 result = prepare => result.map(Some),
             }
         };
+        if let Some(start) = preparation_start {
+            self.telemetry
+                .initial_prompt_prepared(start, !matches!(&prepared, Ok(Some(_))));
+        }
         let turn_result = match prepared {
-            Ok(Some((prompt, accepted))) => self.prompt(mapper, prompt, accepted).await,
+            Ok(Some((prompt, accepted))) => self.prompt(mapper, prompt, accepted, initial).await,
             Ok(None) => Ok(TurnOutcome::Cancelled),
             Err(error) => Err(error),
         };
@@ -764,6 +792,7 @@ impl TurnDriver {
         mapper: &mut AcpTurnMapper,
         prompt: Vec<ContentBlock>,
         accepted: Vec<async_channel::Sender<()>>,
+        initial: bool,
     ) -> Result<TurnOutcome> {
         let connection = self.connection.clone();
         self.host.on_prompt_submitted().await;
@@ -778,6 +807,9 @@ impl TurnDriver {
             )
             .await?
             .fuse();
+        if initial {
+            self.telemetry.initial_prompt_sent(SetupTimestamp::now());
+        }
         pin_mut!(prompt_fut);
         let mut cancel = CancelState::none();
         let mut steer_fut = self.steer_held_overflow().await;

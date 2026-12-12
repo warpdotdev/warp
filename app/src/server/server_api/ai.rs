@@ -844,6 +844,7 @@ pub struct AgentRunClientSetupMetricPayload {
     pub start_ts: DateTime<Utc>,
     pub finish_ts: DateTime<Utc>,
     pub latency_ms: i64,
+    pub monotonic: bool,
     pub is_error: bool,
     /// A bounded, event-specific label for how the step turned out.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -851,7 +852,18 @@ pub struct AgentRunClientSetupMetricPayload {
     /// `acp` or `pty`, when the step belongs to a third-party harness transport.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transport: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mcp_waits: Vec<AgentRunClientMcpWait>,
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AgentRunClientMcpWait {
+    pub installation_id: uuid::Uuid,
+    pub latency_ms: i64,
+    pub required: bool,
+    pub outcome: &'static str,
+}
+
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct AgentRunEnvironmentSnapshotRequest {
     pub captured_at: DateTime<Utc>,
@@ -881,29 +893,13 @@ impl AgentRunClientEventRequest {
 
     pub fn setup_metric_event(
         event_name: impl Into<String>,
-        start_timestamp: DateTime<Utc>,
-        finish_timestamp: DateTime<Utc>,
-        is_error: bool,
-        outcome: Option<String>,
-        transport: Option<String>,
+        payload: AgentRunClientSetupMetricPayload,
     ) -> Self {
         Self {
             event_uuid: uuid::Uuid::new_v4().to_string(),
             event_name: event_name.into(),
-            timestamp: finish_timestamp,
-            payload: Some(AgentRunClientEventPayload::SetupMetric(
-                AgentRunClientSetupMetricPayload {
-                    start_ts: start_timestamp,
-                    finish_ts: finish_timestamp,
-                    latency_ms: finish_timestamp
-                        .signed_duration_since(start_timestamp)
-                        .num_milliseconds()
-                        .max(0),
-                    is_error,
-                    outcome,
-                    transport,
-                },
-            )),
+            timestamp: payload.finish_ts,
+            payload: Some(AgentRunClientEventPayload::SetupMetric(payload)),
         }
     }
 }

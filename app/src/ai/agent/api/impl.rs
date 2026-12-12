@@ -150,12 +150,16 @@ pub async fn generate_multi_agent_output(
         mcp_context: params.mcp_context.map(Into::into),
     };
 
-    let response_stream = warp_multi_agent_client::generate_multi_agent_output(
-        server_api.as_ref(),
-        &request,
-        team_scope.team_uid().map(|uid| uid.uid()),
-    )
-    .await;
+    let response_stream =
+        warp_multi_agent_client::generate_multi_agent_output_with_dispatch_observer(
+            server_api.as_ref(),
+            &request,
+            team_scope.team_uid().map(|uid| uid.uid()),
+            params
+                .native_first_turn_send
+                .map(|observer| move || observer.record()),
+        )
+        .await;
     match response_stream {
         Ok(stream) => {
             let output_stream = stream

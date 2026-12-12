@@ -1,19 +1,70 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 use enum_iterator::Sequence;
 use futures::FutureExt as _;
 use futures::future::lazy;
+use instant::Instant;
 use tracing::Instrument as _;
 use warp_cli::agent::HarnessTransport;
 use warpui::r#async::executor::Background;
 
 use crate::server::server_api::ai::{
-    AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest,
+    AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest, AgentRunClientMcpWait,
+    AgentRunClientSetupMetricPayload,
 };
+
+#[derive(Clone, Copy)]
+pub(crate) struct SetupTimestamp {
+    pub(crate) wall: DateTime<Utc>,
+    pub(crate) monotonic: Instant,
+}
+
+impl SetupTimestamp {
+    pub(crate) fn now() -> Self {
+        Self {
+            wall: Utc::now(),
+            monotonic: Instant::now(),
+        }
+    }
+
+    pub(crate) fn elapsed_ms(self, finish: Self) -> i64 {
+        i64::try_from(
+            finish
+                .monotonic
+                .saturating_duration_since(self.monotonic)
+                .as_millis(),
+        )
+        .unwrap_or(i64::MAX)
+    }
+}
+
+/// A first-turn observation shared between clones of a native request, including retries.
+#[derive(Clone)]
+pub(crate) struct NativeFirstTurnSend {
+    reporter: SetupClientEventReporter,
+    sent: Arc<AtomicBool>,
+}
+
+impl std::fmt::Debug for NativeFirstTurnSend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeFirstTurnSend")
+            .finish_non_exhaustive()
+    }
+}
+
+impl NativeFirstTurnSend {
+    pub(crate) fn record(self) {
+        if !self.sent.swap(true, Ordering::Relaxed) {
+            self.reporter
+                .post_first_turn_send("setup_native_first_turn_send", SetupTimestamp::now());
+        }
+    }
+}
 
 /// Records setup spans and optional run events, with an agent-only scope for standby.
 #[derive(Clone)]
@@ -23,6 +74,7 @@ pub(crate) struct SetupClientEventReporter {
     scope: SetupScope,
     /// Stamped on every metric event, so harness steps can be split by how the harness is driven.
     transport: Option<HarnessTransport>,
+    shared_session_start: Option<SetupTimestamp>,
     ai_client: Arc<dyn AIClient>,
     background: Arc<Background>,
 }
@@ -38,6 +90,7 @@ impl SetupClientEventReporter {
             run_id: Some(run_id),
             scope: SetupScope::Run,
             transport: None,
+            shared_session_start: None,
             ai_client,
             background,
         }
@@ -49,6 +102,7 @@ impl SetupClientEventReporter {
             run_id: None,
             scope: SetupScope::Run,
             transport: None,
+            shared_session_start: None,
             ai_client,
             background,
         }
@@ -59,6 +113,25 @@ impl SetupClientEventReporter {
         Self {
             transport: Some(transport),
             ..self.clone()
+        }
+    }
+
+    pub(crate) fn set_shared_session_start(&mut self, start: Option<SetupTimestamp>) {
+        self.shared_session_start = start;
+    }
+
+    pub(crate) fn native_first_turn_send(&self) -> Option<NativeFirstTurnSend> {
+        (self.run_id.is_some() && self.shared_session_start.is_some()).then(|| {
+            NativeFirstTurnSend {
+                reporter: self.clone(),
+                sent: Arc::new(AtomicBool::new(false)),
+            }
+        })
+    }
+
+    pub(crate) fn post_first_turn_send(&self, event_name: &'static str, sent: SetupTimestamp) {
+        if let Some(start) = self.shared_session_start {
+            self.post_timing(event_name, start, sent, false, None, Vec::new());
         }
     }
 
@@ -138,17 +211,11 @@ impl SetupClientEventReporter {
     ) -> impl Future<Output = T> {
         let (step_name, span) = self.start_step(step);
         let instrumented = future.instrument(span);
-        lazy(|_| Utc::now()).then(move |start_timestamp| {
+        lazy(|_| SetupTimestamp::now()).then(move |start| {
             instrumented.map(move |value| {
-                let finish_timestamp = Utc::now();
+                let finish = SetupTimestamp::now();
                 let (is_error, outcome) = classify(&value);
-                self.post_metric_event_best_effort(
-                    step_name,
-                    start_timestamp,
-                    finish_timestamp,
-                    is_error,
-                    outcome,
-                );
+                self.post_timing(step_name, start, finish, is_error, outcome, Vec::new());
                 value
             })
         })
@@ -167,15 +234,15 @@ impl SetupClientEventReporter {
         let reporter = self.clone();
         self.background
             .spawn(async move {
-                let start_timestamp = Utc::now();
+                let start = SetupTimestamp::now();
                 future.instrument(span).await;
-                let finish_timestamp = Utc::now();
-                reporter.post_metric_event_best_effort(
+                reporter.post_timing(
                     step_name,
-                    start_timestamp,
-                    finish_timestamp,
+                    start,
+                    SetupTimestamp::now(),
                     false,
                     None,
+                    Vec::new(),
                 );
             })
             .detach();
@@ -191,12 +258,19 @@ impl SetupClientEventReporter {
     ) {
         let event_name = event.as_event_name();
         tracing::info!(event_name, outcome, is_error, tags.cloud_agent = true);
+        let finish = Utc::now();
         self.post_metric_event_best_effort(
             event_name,
-            started,
-            Utc::now(),
-            is_error,
-            Some(outcome),
+            AgentRunClientSetupMetricPayload {
+                start_ts: started,
+                finish_ts: finish,
+                latency_ms: (finish - started).num_milliseconds().max(0),
+                monotonic: false,
+                is_error,
+                outcome: Some(outcome.to_owned()),
+                transport: self.transport.map(transport_label).map(str::to_owned),
+                mcp_waits: Vec::new(),
+            },
         );
     }
 
@@ -230,30 +304,43 @@ impl SetupClientEventReporter {
         self.background.spawn(post).detach();
     }
 
+    pub(crate) fn post_timing(
+        &self,
+        event_name: &'static str,
+        start: SetupTimestamp,
+        finish: SetupTimestamp,
+        is_error: bool,
+        outcome: Option<&'static str>,
+        mcp_waits: Vec<AgentRunClientMcpWait>,
+    ) {
+        self.post_metric_event_best_effort(
+            event_name,
+            AgentRunClientSetupMetricPayload {
+                start_ts: start.wall,
+                finish_ts: finish.wall,
+                latency_ms: start.elapsed_ms(finish),
+                monotonic: true,
+                is_error,
+                outcome: outcome.map(str::to_owned),
+                transport: self.transport.map(transport_label).map(str::to_owned),
+                mcp_waits,
+            },
+        );
+    }
+
     fn post_metric_event_best_effort(
         &self,
         event_name: &'static str,
-        start_timestamp: DateTime<Utc>,
-        finish_timestamp: DateTime<Utc>,
-        is_error: bool,
-        outcome: Option<&'static str>,
+        payload: AgentRunClientSetupMetricPayload,
     ) {
         let Some(run_id) = self.run_id else {
             return;
         };
 
         let ai_client = self.ai_client.clone();
-        let transport = self.transport.map(transport_label);
         self.background
             .spawn(async move {
-                let request = AgentRunClientEventRequest::setup_metric_event(
-                    event_name,
-                    start_timestamp,
-                    finish_timestamp,
-                    is_error,
-                    outcome.map(str::to_owned),
-                    transport.map(str::to_owned),
-                );
+                let request = AgentRunClientEventRequest::setup_metric_event(event_name, payload);
                 Self::post_client_event(run_id, ai_client, event_name, request).await;
             })
             .detach();
@@ -349,6 +436,7 @@ pub(crate) enum SetupStep {
     TerminalBootstrap,
     CloudProviderSetup,
     McpServerStartup,
+    McpConfigResolution,
     AgentProfileConfiguration,
     SharedSessionEstablishment,
     GlobalSkillResolution,
@@ -394,6 +482,10 @@ pub(crate) enum SetupStep {
     AcpSessionOpen,
     AcpModelConfig,
     AcpBeginTurn,
+    EnvironmentVarsInitialize,
+    EnvironmentVarsHydrate,
+    RunHooks,
+    NativeSubtreePrepare,
 }
 
 macro_rules! span_and_name {
@@ -414,6 +506,7 @@ impl SetupStep {
             | Self::TerminalBootstrap
             | Self::CloudProviderSetup
             | Self::McpServerStartup
+            | Self::McpConfigResolution
             | Self::AgentProfileConfiguration
             | Self::GlobalSkillResolution
             | Self::GlobalSkillRepoClone
@@ -456,7 +549,11 @@ impl SetupStep {
             | Self::AcpInitialize
             | Self::AcpSessionOpen
             | Self::AcpModelConfig
-            | Self::AcpBeginTurn => SetupScope::Run,
+            | Self::AcpBeginTurn
+            | Self::EnvironmentVarsInitialize
+            | Self::EnvironmentVarsHydrate
+            | Self::RunHooks
+            | Self::NativeSubtreePrepare => SetupScope::Run,
         }
     }
 
@@ -487,6 +584,7 @@ impl SetupStep {
             Self::CloudProviderSetup => {
                 span_and_name!("setup_cloud_provider_setup")
             }
+            Self::McpConfigResolution => span_and_name!("setup_mcp_config_resolution"),
             Self::McpServerStartup => {
                 span_and_name!("setup_mcp_server_startup")
             }
@@ -579,6 +677,10 @@ impl SetupStep {
             Self::AcpSessionOpen => span_and_name!("setup_acp_session_open"),
             Self::AcpModelConfig => span_and_name!("setup_acp_model_config"),
             Self::AcpBeginTurn => span_and_name!("setup_acp_begin_turn"),
+            Self::EnvironmentVarsInitialize => span_and_name!("setup_environment_vars_initialize"),
+            Self::EnvironmentVarsHydrate => span_and_name!("setup_environment_vars_hydrate"),
+            Self::RunHooks => span_and_name!("setup_run_hooks"),
+            Self::NativeSubtreePrepare => span_and_name!("setup_native_subtree_prepare"),
         }
     }
 }

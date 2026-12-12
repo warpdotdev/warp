@@ -383,6 +383,7 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
             driver.github_credential_mode = GitHubCredentialMode::RestrictedInstallation;
             ctx.spawner()
         });
+        let setup_events = driver.update(&mut app, |_, ctx| noop_setup_events(ctx));
         let mut client = MockManagedMcpClient::new();
         client.expect_create_managed_mcp_client_configs().never();
         start_task_and_profile_mcp_servers(
@@ -391,6 +392,7 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
             McpStartupMode::Standby,
             None,
             &foreground,
+            &setup_events,
         )
         .await
         .unwrap();
