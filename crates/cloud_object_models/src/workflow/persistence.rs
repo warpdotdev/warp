@@ -39,9 +39,9 @@ pub fn upsert_workflows(
                             .first(conn)?;
                         Ok(workflow_id)
                     }),
-                    Box::new(move |conn, workflow_id| {
+                    Box::new(move |conn, workflow_ids| {
                         diesel::update(
-                            workflows.filter(schema::workflows::dsl::id.eq(workflow_id)),
+                            workflows.filter(schema::workflows::dsl::id.eq_any(workflow_ids)),
                         )
                         .set((data.eq(serialized_workflow_clone),))
                         .execute(conn)?;
