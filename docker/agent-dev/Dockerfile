@@ -123,7 +123,7 @@ RUN set -eux; \
 
 # Install all dependencies needed to build, run, and test Warp
 COPY ./script ./setup/script
-RUN cd ./setup && ./script/linux/install_test_deps
+RUN apt-get update && cd ./setup && ./script/linux/install_test_deps
 
 # Add the Google Cloud SDK repository and install:
 # - The gcloud CLI
