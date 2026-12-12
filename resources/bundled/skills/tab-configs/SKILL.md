@@ -35,6 +35,7 @@ Use this skill as shared context:
 - `name` (required, string): Display name shown in the `+` menu.
 - `title` (optional, string): Custom tab title. Supports `{{param}}` template variables.
 - `color` (optional, string): Tab color. One of: `"black"`, `"red"`, `"green"`, `"yellow"`, `"blue"`, `"magenta"`, `"cyan"`, `"white"`.
+- `group` (optional, string): Name of the tab group to open the tab in. Tabs opened by configs with the same `group` value share one group, and the group is created if no group has that name. Requires the grouped tabs feature.
 
 ### Pane list
 
