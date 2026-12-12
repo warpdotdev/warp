@@ -1,6 +1,6 @@
 ---
 name: factory-mcp
-description: Use the Warp Factory MCP to hand work to a software factory and collaborate with it — bundle local work and send it to the cloud, find factory tasks from a Slack thread / Linear ticket / description, and pull a task down to test or iterate locally and hand it back
+description: Use the Warp Factory MCP to hand work to a software factory and collaborate with it — send local work to the cloud, find Factory runs from a Slack thread, Linear ticket, or description, and pull work down to test or iterate locally and hand it back
 ---
 
 # Factory MCP
@@ -17,4 +17,7 @@ Before invoking a Factory MCP tool:
    its referenced resources. If the skill cannot be read, use the server
    instructions and live tool descriptions.
 
-Treat live tool descriptions and input schemas as authoritative.
+Use the runs-based tools for discovery, status, conversation history, and
+handoff. Keep the `run_id` returned by the server to refer to the same run
+when you hand work back. Treat live tool descriptions and input schemas as
+authoritative.
