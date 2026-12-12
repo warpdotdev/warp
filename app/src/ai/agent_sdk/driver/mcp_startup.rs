@@ -40,7 +40,9 @@ use super::harness::{HarnessMcpSettings, ResolvedMCPServers};
 use super::managed_mcp_refresh::{self, ManagedMcpLease, ManagedMcpRefresh};
 use super::{AgentDriver, AgentDriverError, git_credentials};
 use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
-use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
+use crate::ai::agent_sdk::setup_observability::{
+    SetupClientEventReporter, SetupStep, SetupTimestamp,
+};
 use crate::ai::blocklist::{BlocklistAIPermissions, video_recording_enabled};
 use crate::ai::mcp::file_based_manager::{FileBasedMCPManager, FileBasedMCPManagerEvent};
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, normalize_mcp_json, resolve_json};
@@ -50,7 +52,7 @@ use crate::ai::mcp::{
     builtin,
 };
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::TaskStatusUpdate;
+use crate::server::server_api::ai::{AgentRunClientMcpWait, TaskStatusUpdate};
 use crate::server::server_api::managed_mcp::ManagedMcpClient;
 
 /// Default readiness timeout when driver options do not supply an override.
@@ -173,6 +175,94 @@ enum ModelEventWaitError {
     /// The subscription was torn down before the predicate matched.
     SubscriptionDropped,
     TimedOut,
+}
+
+const MAX_REPORTED_MCP_WAITS: usize = 64;
+
+struct McpWaitTiming {
+    reporter: SetupClientEventReporter,
+    start: SetupTimestamp,
+    observations: Mutex<McpWaitObservations>,
+}
+
+struct McpWaitObservations {
+    failed: bool,
+    waits: Vec<AgentRunClientMcpWait>,
+}
+
+impl McpWaitTiming {
+    fn begin(
+        driver: &AgentDriver,
+        ids: impl Iterator<Item = Uuid>,
+        required: bool,
+        ctx: &ModelContext<AgentDriver>,
+    ) -> Option<Arc<Self>> {
+        let task_id = driver.task_id?;
+        let waits = ids
+            .k_smallest(MAX_REPORTED_MCP_WAITS)
+            .map(|installation_id| AgentRunClientMcpWait {
+                installation_id,
+                required,
+                latency_ms: 0,
+                outcome: "",
+            })
+            .collect();
+        Some(Arc::new(Self {
+            reporter: SetupClientEventReporter::new(
+                task_id,
+                ServerApiProvider::as_ref(ctx).get_ai_client(),
+                ctx.background_executor(),
+            ),
+            start: SetupTimestamp::now(),
+            observations: Mutex::new(McpWaitObservations {
+                failed: false,
+                waits,
+            }),
+        }))
+    }
+
+    fn record(&self, id: Uuid, outcome: &'static str) {
+        let Ok(mut observations) = self.observations.lock() else {
+            return;
+        };
+        observations.failed |= outcome == "failed";
+        if let Some(wait) = observations
+            .waits
+            .iter_mut()
+            .find(|wait| wait.installation_id == id)
+        {
+            wait.latency_ms = self.start.elapsed_ms(SetupTimestamp::now());
+            wait.outcome = outcome;
+        }
+    }
+
+    fn finish(&self, event: &'static str, result: &Result<(), ModelEventWaitError>) {
+        let Ok(mut observations) = self.observations.lock() else {
+            return;
+        };
+        let finish = SetupTimestamp::now();
+        let pending_outcome = match result {
+            Ok(()) => None,
+            Err(ModelEventWaitError::TimedOut) => Some("timeout"),
+            Err(ModelEventWaitError::SubscriptionDropped) => Some("dropped"),
+        };
+        observations.waits.retain_mut(|wait| {
+            if !wait.outcome.is_empty() {
+                return true;
+            }
+            if let Some(outcome) = pending_outcome {
+                wait.latency_ms = self.start.elapsed_ms(finish);
+                wait.outcome = outcome;
+                return true;
+            }
+            false
+        });
+        let is_error = result.is_err() || observations.failed;
+        let waits = mem::take(&mut observations.waits);
+        drop(observations);
+        self.reporter
+            .post_timing(event, self.start, finish, is_error, None, waits);
+    }
 }
 
 /// Resolves with the first value `on_event` produces for an event from `handle`, or an
@@ -380,6 +470,7 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
     mode: McpStartupMode,
     task_id: Option<AmbientAgentTaskId>,
     foreground: &ModelSpawner<AgentDriver>,
+    setup_events: &SetupClientEventReporter,
 ) -> Result<(), AgentDriverError> {
     let mcp_specs = mcp_specs
         .iter()
@@ -389,8 +480,13 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
         })
         .cloned()
         .collect::<Vec<_>>();
-    let resolved_mcp_specs =
-        resolve_mcp_specs(&mcp_specs, managed_mcp_client.clone(), task_id, foreground).await?;
+    let resolved_mcp_specs = setup_events
+        .record_value_with_error_flag(
+            SetupStep::McpConfigResolution,
+            resolve_mcp_specs(&mcp_specs, managed_mcp_client.clone(), task_id, foreground),
+            Result::is_err,
+        )
+        .await?;
     if matches!(mode, McpStartupMode::Standby)
         && !resolved_mcp_specs
             .unrefreshable_managed_credentials
@@ -607,7 +703,17 @@ fn start_mcp_servers_concurrently(
     }
     me.managed_mcp_refresh = refresh;
 
-    let wait = wait_for_mcp_servers_started(me, named_servers, ctx);
+    let timing = matches!(mode, McpStartupMode::Run)
+        .then(|| {
+            McpWaitTiming::begin(
+                me,
+                named_servers.keys().copied(),
+                me.strict_mcp_startup,
+                ctx,
+            )
+        })
+        .flatten();
+    let wait = wait_for_mcp_servers_started(me, named_servers, timing, ctx);
     TemplatableMCPServerManager::handle(ctx).update(ctx, move |manager, ctx| {
         for uuid in persistent_servers {
             manager.spawn_server(uuid, ctx);
@@ -671,6 +777,7 @@ fn get_mcp_servers_to_start(
 fn wait_for_mcp_servers_started(
     me: &AgentDriver,
     servers: HashMap<Uuid, String>,
+    timing: Option<Arc<McpWaitTiming>>,
     ctx: &mut ModelContext<AgentDriver>,
 ) -> impl Future<Output = Result<(), AgentDriverError>> + use<> {
     if servers.is_empty() {
@@ -681,6 +788,7 @@ fn wait_for_mcp_servers_started(
     let timeout = me.mcp_startup_timeout;
     let pending = Arc::new(Mutex::new(servers));
     let failed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let timing_for_subscription = timing.clone();
     let pending_for_subscription = Arc::clone(&pending);
     let failed_for_subscription = Arc::clone(&failed);
 
@@ -694,9 +802,15 @@ fn wait_for_mcp_servers_started(
         let name = pending_servers.get(uuid).cloned()?;
         match state {
             MCPServerState::Running => {
+                if let Some(timing) = &timing_for_subscription {
+                    timing.record(*uuid, "ready");
+                }
                 pending_servers.remove(uuid);
             }
             MCPServerState::FailedToStart => {
+                if let Some(timing) = &timing_for_subscription {
+                    timing.record(*uuid, "failed");
+                }
                 pending_servers.remove(uuid);
                 let error = TemplatableMCPServerManager::as_ref(ctx)
                     .get_server_error_message(*uuid)
@@ -721,8 +835,12 @@ fn wait_for_mcp_servers_started(
     });
 
     Either::Left(async move {
+        let result = wait.await;
+        if let Some(timing) = timing {
+            timing.finish("setup_configured_mcp_wait", &result);
+        }
         let mut still_starting: Vec<String> = Vec::new();
-        match wait.await {
+        match result {
             Ok(()) => {}
             Err(ModelEventWaitError::SubscriptionDropped) => {
                 log::error!("Subscription dropped before MCP servers started");
@@ -814,7 +932,7 @@ impl AgentDriver {
     ) -> Result<(), AgentDriverError> {
         foreground
             .spawn(move |me, ctx| {
-                let names = retained
+                let names: HashMap<_, _> = retained
                     .iter()
                     .map(|installation| {
                         (
@@ -823,7 +941,17 @@ impl AgentDriver {
                         )
                     })
                     .collect();
-                let wait = wait_for_mcp_servers_started(me, names, ctx);
+                let timing = if me
+                    .terminal_driver
+                    .as_ref(ctx)
+                    .shared_session_start()
+                    .is_some()
+                {
+                    McpWaitTiming::begin(me, names.keys().copied(), me.strict_mcp_startup, ctx)
+                } else {
+                    None
+                };
+                let wait = wait_for_mcp_servers_started(me, names, timing, ctx);
                 TemplatableMCPServerManager::handle(ctx).update(ctx, |manager, ctx| {
                     for installation in retained {
                         manager.spawn_ephemeral_server(installation, ctx);
@@ -1530,6 +1658,8 @@ impl AgentDriver {
         );
 
         let manager = TemplatableMCPServerManager::handle(ctx);
+        let timing = McpWaitTiming::begin(self, pending_uuids.iter().copied(), false, ctx);
+        let timing_for_subscription = timing.clone();
         let pending_state_details_for_subscription = Arc::clone(&pending_state_details);
         let wait = await_model_event(&manager, timeout, ctx, move |event, ctx| {
             let TemplatableMCPServerManagerEvent::StateChanged { uuid, state } = event else {
@@ -1553,6 +1683,14 @@ impl AgentDriver {
                 MCPServerState::Running
                 | MCPServerState::FailedToStart
                 | MCPServerState::NotRunning => {
+                    if let Some(timing) = &timing_for_subscription {
+                        let outcome = match state {
+                            MCPServerState::Running => "ready",
+                            MCPServerState::FailedToStart => "failed",
+                            _ => "removed",
+                        };
+                        timing.record(*uuid, outcome);
+                    }
                     pending_uuids.remove(uuid);
                     if let Ok(mut details) = pending_state_details_for_subscription.lock() {
                         details.remove(uuid);
@@ -1570,7 +1708,11 @@ impl AgentDriver {
         });
 
         Either::Left(async move {
-            match wait.await {
+            let result = wait.await;
+            if let Some(timing) = timing {
+                timing.finish("setup_file_based_mcp_wait", &result);
+            }
+            match result {
                 Ok(()) => {}
                 Err(ModelEventWaitError::SubscriptionDropped) => {
                     log::warn!(

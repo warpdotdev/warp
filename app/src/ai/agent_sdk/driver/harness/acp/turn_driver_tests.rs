@@ -571,6 +571,7 @@ struct ReportedAction {
 #[derive(Default)]
 struct RecordingTelemetry {
     actions: Mutex<Vec<ReportedAction>>,
+    opening_sends: Mutex<usize>,
 }
 
 impl RecordingTelemetry {
@@ -586,6 +587,10 @@ impl RecordingTelemetry {
 }
 
 impl TurnTelemetry for RecordingTelemetry {
+    fn initial_prompt_sent(&self, _sent: SetupTimestamp) {
+        *self.opening_sends.lock() += 1;
+    }
+
     fn action(
         &self,
         event: AcpActionEvent,
@@ -1825,7 +1830,7 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
     let (driver, mut mapper, mut fixture) = start_default();
     let (release, blocked) = oneshot::channel();
     *fixture.flush_gate.lock() = Some(blocked);
-    let (host, state) = block_on(async {
+    let (host, state, telemetry) = block_on(async {
         let run = driver.run(&mut mapper);
         futures::pin_mut!(run);
         assert!(futures::poll!(run.as_mut()).is_pending());
@@ -1834,10 +1839,12 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
         assert!(futures::poll!(run.as_mut()).is_pending());
         assert!(fixture.host.queued_rows.lock().is_empty());
         assert!(!fixture.state.is_settling());
+        assert_eq!(*fixture.telemetry.opening_sends.lock(), 0);
         release.send(()).unwrap();
 
         let script = async {
             fixture.agent.expect_cancel().await;
+            assert_eq!(*fixture.telemetry.opening_sends.lock(), 1);
             fixture.agent.respond(&first, "cancelled").await;
             let second = fixture.agent.next_prompt().await;
             assert_eq!(
@@ -1846,13 +1853,14 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
             );
             fixture.agent.respond(&second, "end_turn").await;
             fixture.host.wait_for_finished(1).await;
-            fixture.unbind()
+            fixture.unbind_with_telemetry()
         };
         let (result, ()) = join(script, run).await;
         result
     });
     assert_eq!(host.streams().len(), 2, "{:?}", host.events());
     assert!(!state.is_settling());
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]
@@ -2279,10 +2287,11 @@ fn opening_inbox_batch_runs_on_the_initial_stream_without_an_idle_boundary() {
         assert_eq!(ended_count(&fixture.host.events()), 0);
         fixture.agent.respond(&prompt, "end_turn").await;
         fixture.host.wait_for_finished(1).await;
-        fixture.unbind()
+        fixture.unbind_with_telemetry()
     };
-    let ((host, _), ()) = block_on(join(script, driver.run(&mut mapper)));
+    let ((host, _, telemetry), ()) = block_on(join(script, driver.run(&mut mapper)));
     assert_eq!(host.streams().len(), 1);
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]

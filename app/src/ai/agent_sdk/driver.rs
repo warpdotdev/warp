@@ -2553,7 +2553,7 @@ impl AgentDriver {
             use_factory_repositories,
             bedrock_config_for_refresh,
         ) = async {
-            let (setup_events, environment_snapshot_reporter) = foreground
+            let (mut setup_events, environment_snapshot_reporter) = foreground
                 .spawn(|me, ctx| {
                     let ai_client = ServerApiProvider::as_ref(ctx).get_ai_client().clone();
                     let background = ctx.background_executor();
@@ -2650,17 +2650,20 @@ impl AgentDriver {
             // terminal's cwd into a single environment repo.
             // We do this for all harnesses, so that the skills *may* be discovered by third-party
             // harnesses if appropriate.
-            let (workspace, factory_repository_contract, session_shell_type) = foreground
-                .spawn(|me, ctx| {
-                    (
-                        me.workspace.take(),
-                        me.factory_repository_contract,
-                        me.terminal_driver
-                            .as_ref(ctx)
-                            .active_session_shell_type(ctx),
-                    )
-                })
-                .await?;
+            let (workspace, factory_repository_contract, session_shell_type, shared_session_start) =
+                foreground
+                    .spawn(|me, ctx| {
+                        (
+                            me.workspace.take(),
+                            me.factory_repository_contract,
+                            me.terminal_driver
+                                .as_ref(ctx)
+                                .active_session_shell_type(ctx),
+                            me.terminal_driver.as_ref(ctx).shared_session_start(),
+                        )
+                    })
+                    .await?;
+            setup_events.set_shared_session_start(shared_session_start);
             let workspace = workspace.ok_or(AgentDriverError::InvalidRuntimeState)?;
             let assignment_commands = match &workspace {
                 WorkspaceState::Prepared(prepared) => {
@@ -2690,7 +2693,13 @@ impl AgentDriver {
                         HarnessKind::Oz | HarnessKind::Unsupported(_) => None,
                     };
                     if !runner_preparation {
-                        Self::initialize_setup_vars(&foreground, true).await?;
+                        setup_events
+                            .record_value_with_error_flag(
+                                SetupStep::EnvironmentVarsInitialize,
+                                Self::initialize_setup_vars(&foreground, true),
+                                Result::is_err,
+                            )
+                            .await?;
                     }
                     let global_skill_resolution =
                         agent_setup::prepare_global_skills(&foreground, &setup_events).await?;
@@ -2776,12 +2785,17 @@ impl AgentDriver {
                     if let Some(warmup) = &launch_file_warmup {
                         warmup.stop();
                     }
-                    Self::read_setup_vars(
-                        &foreground,
-                        true,
-                        matches!(&task.harness, HarnessKind::Oz),
-                    )
-                    .await?;
+                    setup_events
+                        .record_value_with_error_flag(
+                            SetupStep::EnvironmentVarsHydrate,
+                            Self::read_setup_vars(
+                                &foreground,
+                                true,
+                                matches!(&task.harness, HarnessKind::Oz),
+                            ),
+                            Result::is_err,
+                        )
+                        .await?;
                     let harness_working_dir = prepared.harness_working_dir.clone();
                     foreground
                         .spawn(move |me, _| me.harness_working_dir = harness_working_dir)
@@ -2812,7 +2826,16 @@ impl AgentDriver {
             if !assignment_commands.is_empty() {
                 Self::run_assignment_commands(&foreground, assignment_commands, &setup_events)
                     .await?;
-                Self::read_setup_vars(&foreground, true, matches!(&task.harness, HarnessKind::Oz))
+                setup_events
+                    .record_value_with_error_flag(
+                        SetupStep::EnvironmentVarsHydrate,
+                        Self::read_setup_vars(
+                            &foreground,
+                            true,
+                            matches!(&task.harness, HarnessKind::Oz),
+                        ),
+                        Result::is_err,
+                    )
                     .await?;
             }
             if matches!(&task.harness, HarnessKind::Oz) {
@@ -2829,6 +2852,7 @@ impl AgentDriver {
                             mcp_startup::McpStartupMode::Run,
                             task_id,
                             &foreground,
+                            &setup_events,
                         ),
                     )
                     .await;
@@ -2869,7 +2893,13 @@ impl AgentDriver {
                     if factory_repository_contract {
                         agent_setup::load_factory_deferred_repositories_skill(&foreground).await;
                     }
-                    agent_setup::setup_hooks_for_run(&foreground, cloned_repositories).await?;
+                    setup_events
+                        .record_value_with_error_flag(
+                            SetupStep::RunHooks,
+                            agent_setup::setup_hooks_for_run(&foreground, cloned_repositories),
+                            Result::is_err,
+                        )
+                        .await?;
                 }
                 HarnessKind::ThirdParty(_) | HarnessKind::Unsupported(_) => {}
             }
@@ -2940,9 +2970,30 @@ impl AgentDriver {
                 )
                 .await?;
 
-                Self::prepare_local_subtree(&foreground).await?;
+                setup_events
+                    .record_value_with_error_flag(
+                        SetupStep::NativeSubtreePrepare,
+                        Self::prepare_local_subtree(&foreground),
+                        Result::is_err,
+                    )
+                    .await?;
+                let first_turn_send = setup_events.native_first_turn_send();
                 let status_rx = foreground
-                    .spawn(move |me, ctx| me.execute_run(task.prompt, ctx))
+                    .spawn(move |me, ctx| {
+                        if let Some(first_turn_send) = first_turn_send {
+                            let controller = me
+                                .terminal_driver
+                                .as_ref(ctx)
+                                .terminal_view()
+                                .as_ref(ctx)
+                                .ai_controller()
+                                .clone();
+                            controller.update(ctx, |controller, _| {
+                                controller.set_native_first_turn_send(first_turn_send);
+                            });
+                        }
+                        me.execute_run(task.prompt, ctx)
+                    })
                     .await?;
 
                 let conversation_status = with_credential_refreshes(
@@ -2998,6 +3049,7 @@ impl AgentDriver {
                             &task.mcp_specs,
                             harness.as_ref(),
                             &foreground,
+                            &harness_setup_events,
                         )
                         .await?;
 
@@ -3695,6 +3747,7 @@ impl AgentDriver {
         mcp_specs: &[MCPSpec],
         harness: &dyn ThirdPartyHarness,
         foreground: &ModelSpawner<Self>,
+        setup_events: &SetupClientEventReporter,
     ) -> Result<Arc<dyn harness::HarnessRunner>, AgentDriverError> {
         let (
             workspace_root,
@@ -3791,9 +3844,18 @@ impl AgentDriver {
 
         // Resolve MCP specs into harness-native JSON format.
         let mcp_specs = mcp_specs.to_vec();
-        let resolved_mcp_servers =
-            Self::resolve_mcp_specs_to_json(&mcp_specs, secrets, managed_mcp_client, foreground)
-                .await?;
+        let resolved_mcp_servers = setup_events
+            .record_value_with_error_flag(
+                SetupStep::McpConfigResolution,
+                Self::resolve_mcp_specs_to_json(
+                    &mcp_specs,
+                    secrets,
+                    managed_mcp_client,
+                    foreground,
+                ),
+                Result::is_err,
+            )
+            .await?;
         let harness_kind = harness.harness();
         let resolved_mcp_servers = foreground
             .spawn(move |me, ctx| {
