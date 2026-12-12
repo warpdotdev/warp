@@ -76,6 +76,7 @@ use crate::ai::agent::{
 use crate::ai::agent_events::AgentMessageEventMetadata;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::ClaudeHarness;
+#[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::setup_observability::NativeFirstTurnSend;
 use crate::ai::document::ai_document_model::{
     AIDocumentModel, AIDocumentUserEditStatus, DirtyOrchestrationEvent,
@@ -345,6 +346,7 @@ impl RequestInput {
 ///
 /// This is responsible for managing and updating blocklist AI state for a single terminal surface.
 pub struct BlocklistAIController {
+    #[cfg(not(target_family = "wasm"))]
     native_first_turn_send: Option<NativeFirstTurnSend>,
     active_session: ModelHandle<ActiveSession>,
     input_model: ModelHandle<BlocklistAIInputModel>,
@@ -806,6 +808,7 @@ impl BlocklistAIController {
             harness_commit_attribution: false,
             external_harness_cancel_sink: None,
             ambient_agent_task_id: None,
+            #[cfg(not(target_family = "wasm"))]
             native_first_turn_send: None,
             attachments_download_dir: None,
             pending_auto_resume_handles: HashMap::new(),
@@ -3338,6 +3341,7 @@ impl BlocklistAIController {
         self.attachments_download_dir = Some(dir);
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn set_native_first_turn_send(&mut self, observer: NativeFirstTurnSend) {
         self.native_first_turn_send = Some(observer);
     }
@@ -3520,6 +3524,7 @@ impl BlocklistAIController {
         );
         request_params.parent_agent_id = parent_agent_id;
         request_params.agent_name = agent_name;
+        #[cfg(not(target_family = "wasm"))]
         if self.native_first_turn_send.is_some()
             && request_input
                 .all_inputs()

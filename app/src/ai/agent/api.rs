@@ -30,6 +30,7 @@ use warp_features::FeatureFlag;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
 use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId, Suggestions};
+#[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::setup_observability::NativeFirstTurnSend;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
 use crate::ai::execution_profiles::AIExecutionProfileAppExt;
@@ -136,6 +137,7 @@ impl TryFrom<ServerConversationToken>
 
 #[derive(Debug, Clone)]
 pub struct RequestParams {
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) native_first_turn_send: Option<NativeFirstTurnSend>,
     pub input: Vec<AIAgentInput>,
     pub conversation_token: Option<ServerConversationToken>,
@@ -249,6 +251,7 @@ impl RequestParams {
             supported_tools_override: None,
             parent_agent_id: None,
             agent_name: None,
+            #[cfg(not(target_family = "wasm"))]
             native_first_turn_send: None,
         }
     }
@@ -462,6 +465,7 @@ impl RequestParams {
             supported_tools_override: request_input.supported_tools_override.clone(),
             parent_agent_id: None,
             agent_name: None,
+            #[cfg(not(target_family = "wasm"))]
             native_first_turn_send: None,
         }
     }

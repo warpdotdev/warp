@@ -150,14 +150,19 @@ pub async fn generate_multi_agent_output(
         mcp_context: params.mcp_context.map(Into::into),
     };
 
+    #[cfg(not(target_family = "wasm"))]
+    let on_dispatch = params
+        .native_first_turn_send
+        .map(|observer| move || observer.record());
+    #[cfg(target_family = "wasm")]
+    let on_dispatch = None::<fn()>;
+
     let response_stream =
         warp_multi_agent_client::generate_multi_agent_output_with_dispatch_observer(
             server_api.as_ref(),
             &request,
             team_scope.team_uid().map(|uid| uid.uid()),
-            params
-                .native_first_turn_send
-                .map(|observer| move || observer.record()),
+            on_dispatch,
         )
         .await;
     match response_stream {
