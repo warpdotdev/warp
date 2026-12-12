@@ -7,6 +7,7 @@ use warp::integration_testing::command_search::{
 };
 use warp::integration_testing::input::assert_workflow_info_box_is_open;
 use warp::integration_testing::step::new_step_with_default_assertions;
+use warp::integration_testing::terminal::util::current_shell_starter_and_version;
 use warp::integration_testing::terminal::{
     assert_input_editor_contents, wait_until_bootstrapped_single_pane_for_tab,
 };
@@ -15,13 +16,14 @@ use warp::integration_testing::{self};
 use warp::search::command_search::settings::ShowGlobalWorkflowsInUniversalSearch;
 use warp::sqlite_testing::set_user_and_hostname_for_commands;
 use warp::terminal::input::Input;
+use warp_features::FeatureFlag;
 use warp_terminal::model::session::get_local_hostname;
 use warp_terminal::shell::ShellType;
 use warpui_core::{ViewHandle, async_assert};
 
 use super::{TEST_ONLY_ASSETS, new_builder};
 use crate::Builder;
-use crate::util::{get_local_user, write_histfiles_for_test};
+use crate::util::{ShellRcType, get_local_user, write_histfiles_for_test, write_rc_files_for_test};
 
 /// The `history_with_metadata.sqlite` table looks like the following:
 ///
@@ -37,6 +39,39 @@ use crate::util::{get_local_user, write_histfiles_for_test};
 /// user and host values for the machine on which this test is running -- this is necessary because
 /// app logic depends on user and host values to match persisted commands to live sessions.
 const FAKE_HISTORY_SQLITE_FILE: &str = "history_with_metadata.sqlite";
+
+pub fn test_bash_fzf_history_query() -> Builder {
+    new_builder()
+        .set_should_run_test(|| {
+            current_shell_starter_and_version().0.shell_type() == ShellType::Bash
+        })
+        .with_setup(|utils| {
+            utils.set_env("HISTFILE", Some("/dev/null"));
+            FeatureFlag::ShellWidgetHandoff.set_enabled(true);
+            write_rc_files_for_test(
+                utils.test_dir(),
+                r#"
+__fzf_history__() { printf 'echo recalled %s\n' "${READLINE_LINE-}"; }
+bind '"\C-r": "`__fzf_history__`"'
+"#,
+                [ShellRcType::Bash],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            new_step_with_default_assertions("Type a query with the cursor inside the draft")
+                .with_typed_characters(&["git status"])
+                .with_keystrokes(&["left"]),
+        )
+        .with_step(
+            new_step_with_default_assertions("Recall the command using fzf")
+                .with_keystrokes(&["ctrl-r"])
+                .add_named_assertion(
+                    "Bash's fzf widget receives the full draft",
+                    assert_input_editor_contents(0, "echo recalled git status"),
+                ),
+        )
+}
 
 pub fn test_up_arrow_history() -> Builder {
     new_builder()
