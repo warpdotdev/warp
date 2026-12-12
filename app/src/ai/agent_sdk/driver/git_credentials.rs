@@ -51,7 +51,7 @@ const GIT_CREDENTIALS_REFRESH_BACKOFF: [Duration; 3] = [
 
 const DEFAULT_GIT_NAME: &str = "Warp";
 const DEFAULT_GIT_EMAIL: &str = "agent@warp.dev";
-const READ_ONLY_CREDENTIAL_HELPER: &str =
+pub(super) const READ_ONLY_CREDENTIAL_HELPER: &str =
     r#"!f() { test "$1" = get && exec git credential-store get; }; f"#;
 const GITHUB_HOST: &str = "github.com";
 const GH_HOSTS_FILENAME: &str = "hosts.yml";
@@ -973,6 +973,14 @@ fn select_host_identity<'a>(
         .iter()
         .find(|identity| identity.host == host)
         .or_else(|| identities.first())
+}
+
+pub(super) fn has_managed_azure_devops_credentials() -> bool {
+    HOST_IDENTITIES.read().is_ok_and(|identities| {
+        identities
+            .iter()
+            .any(|identity| identity.host == AZURE_DEVOPS_HOST)
+    })
 }
 
 fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
