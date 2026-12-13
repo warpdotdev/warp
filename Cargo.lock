@@ -3584,7 +3584,7 @@ dependencies = [
 [[package]]
 name = "cosmic-text"
 version = "0.12.0"
-source = "git+https://github.com/warpdotdev/cosmic-text.git?rev=a7c7b71497542758e08f77390b8efce543b3181f#a7c7b71497542758e08f77390b8efce543b3181f"
+source = "git+https://github.com/warpdotdev/cosmic-text.git?rev=a054d9ec512d21150a954eb77336b26c10253426#a054d9ec512d21150a954eb77336b26c10253426"
 dependencies = [
  "bitflags 2.13.0",
  "fontdb",

@@ -153,7 +153,7 @@ font-kit.workspace = true
 bimap = "0.6.2"
 bytemuck.workspace = true
 command.workspace = true
-cosmic-text = { git = "https://github.com/warpdotdev/cosmic-text.git", rev = "a7c7b71497542758e08f77390b8efce543b3181f" }
+cosmic-text = { git = "https://github.com/warpdotdev/cosmic-text.git", rev = "a054d9ec512d21150a954eb77336b26c10253426" }
 derivative.workspace = true
 fontdb = "0.23.0"
 memmap2 = "0.9.3"

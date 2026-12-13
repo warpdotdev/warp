@@ -853,3 +853,70 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
 
     Ok(())
 }
+
+/// Most CJK fonts have no italic face, so italic CJK text has to be drawn with an upright fallback
+/// font instead of coming out as tofu (https://github.com/warpdotdev/warp/issues/3505). The bundled
+/// RobotoFlex stands in for such a font here: it only has an upright face, and it has arrows, which
+/// none of the Roboto faces do.
+#[test]
+fn test_italic_text_falls_back_to_an_upright_font() -> Result<()> {
+    use crate::fonts::Style;
+    use std::path::PathBuf;
+
+    let (mut font_db, roboto) = init_fonts();
+    let roboto_flex_path: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "..",
+        "app",
+        "assets",
+        "bundled",
+        "fonts",
+        "roboto",
+        "RobotoFlex-Semibold.ttf",
+    ]
+    .iter()
+    .collect();
+    let roboto_flex =
+        font_db.load_from_bytes("RobotoFlex", vec![std::fs::read(roboto_flex_path)?])?;
+    let roboto_flex = font_db.select_font(roboto_flex, Properties::default());
+
+    let italic = Properties {
+        style: Style::Italic,
+        ..Default::default()
+    };
+    let roboto_italic = font_db.select_font(roboto, italic);
+
+    let text = "a \u{2192} b";
+    let line = font_db.text_layout_system().layout_line(
+        text,
+        LineStyle {
+            font_size: FONT_SIZE,
+            line_height_ratio: DEFAULT_UI_LINE_HEIGHT_RATIO,
+            baseline_ratio: DEFAULT_TOP_BOTTOM_RATIO,
+            fixed_width_tab_size: None,
+        },
+        &[(
+            0..text.chars().count(),
+            StyleAndFont::new(roboto, italic, TextStyle::new()),
+        )],
+        f32::MAX,
+        crate::text_layout::ClipConfig::default(),
+    );
+
+    assert!(
+        line.chars_with_missing_glyphs.is_empty(),
+        "no glyph for {:?}",
+        line.chars_with_missing_glyphs
+    );
+    let font_for_char = |index| {
+        line.runs
+            .iter()
+            .find(|run| run.glyphs.iter().any(|glyph| glyph.index == index))
+            .map(|run| run.font_id)
+    };
+    assert_eq!(font_for_char(0), Some(roboto_italic));
+    assert_eq!(font_for_char(2), Some(roboto_flex));
+
+    Ok(())
+}
