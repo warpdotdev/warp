@@ -1720,7 +1720,10 @@ fn redetermine_terminal_focus_preserves_focused_queued_prompt_editor() {
 }
 
 #[test]
-fn draft_explains_when_enter_sends_without_disabling_send_now() {
+fn can_send_prompt_gates_buttons_and_hint_while_nonempty_input_gates_only_the_hint() {
+    // When the host reports prompts cannot be sent (read-only shared-session viewer), every
+    // row's send-now button is disabled and the enter hint hides. A non-empty input hides the
+    // hint but leaves the buttons alone.
     App::test((), |mut app| async move {
         let _queue_flag = FeatureFlag::QueueSlashCommand.override_enabled(true);
         initialize_app_for_terminal_view(&mut app);
@@ -1730,27 +1733,16 @@ fn draft_explains_when_enter_sends_without_disabling_send_now() {
             model.append(conversation_id, user_query("send me"), ctx)
         });
 
-        panel.read(&app, |panel, ctx| {
-            assert_eq!(
-                panel.enter_hint_for_test(ctx),
-                Some("to send next queued item")
-            );
-        });
-
-        input.update(&mut app, |input, ctx| {
-            input.replace_buffer_content("draft", ctx);
-        });
+        // Default: sendable, hint shown.
         panel.read(&app, |panel, ctx| {
             assert_eq!(
                 panel.send_now_button_disabled_for_test(row_id, ctx),
                 Some(false)
             );
-            assert_eq!(
-                panel.enter_hint_for_test(ctx),
-                Some("to send when input is empty")
-            );
+            assert!(panel.enter_hint_shown_for_test(ctx));
         });
 
+        // Sending unavailable: button disabled and hint hidden.
         panel.update(&mut app, |panel, ctx| {
             panel.set_can_send_prompt(false, ctx);
         });
@@ -1759,20 +1751,32 @@ fn draft_explains_when_enter_sends_without_disabling_send_now() {
                 panel.send_now_button_disabled_for_test(row_id, ctx),
                 Some(true)
             );
-            assert_eq!(panel.enter_hint_for_test(ctx), None);
+            assert!(!panel.enter_hint_shown_for_test(ctx));
         });
 
+        // Sending available again: button re-enabled and hint restored.
         panel.update(&mut app, |panel, ctx| {
             panel.set_can_send_prompt(true, ctx);
         });
+        panel.read(&app, |panel, ctx| {
+            assert_eq!(
+                panel.send_now_button_disabled_for_test(row_id, ctx),
+                Some(false)
+            );
+            assert!(panel.enter_hint_shown_for_test(ctx));
+        });
+
+        // Non-empty input: hint hidden, button stays enabled. The panel reads the host
+        // editor's emptiness live, so writing into the input buffer is enough.
         input.update(&mut app, |input, ctx| {
-            input.replace_buffer_content("", ctx);
+            input.replace_buffer_content("draft", ctx);
         });
         panel.read(&app, |panel, ctx| {
             assert_eq!(
-                panel.enter_hint_for_test(ctx),
-                Some("to send next queued item")
+                panel.send_now_button_disabled_for_test(row_id, ctx),
+                Some(false)
             );
+            assert!(!panel.enter_hint_shown_for_test(ctx));
         });
     });
 }
@@ -1791,7 +1795,7 @@ fn enter_hint_hidden_during_inline_edit_and_for_locked_head() {
         });
 
         panel.read(&app, |panel, ctx| {
-            assert!(panel.enter_hint_for_test(ctx).is_some());
+            assert!(panel.enter_hint_shown_for_test(ctx));
         });
 
         // Inline edit hides the hint; cancelling restores it.
@@ -1799,13 +1803,13 @@ fn enter_hint_hidden_during_inline_edit_and_for_locked_head() {
             model.enter_edit_mode(conversation_id, row_id, ctx);
         });
         panel.read(&app, |panel, ctx| {
-            assert!(panel.enter_hint_for_test(ctx).is_none());
+            assert!(!panel.enter_hint_shown_for_test(ctx));
         });
         QueuedQueryModel::handle(&app).update(&mut app, |model, ctx| {
             model.cancel_edit(conversation_id, ctx);
         });
         panel.read(&app, |panel, ctx| {
-            assert!(panel.enter_hint_for_test(ctx).is_some());
+            assert!(panel.enter_hint_shown_for_test(ctx));
         });
 
         // A locked initial cloud-mode head row hides the hint.
@@ -1818,7 +1822,7 @@ fn enter_hint_hidden_during_inline_edit_and_for_locked_head() {
             );
         });
         panel.read(&app, |panel, ctx| {
-            assert!(panel.enter_hint_for_test(ctx).is_none());
+            assert!(!panel.enter_hint_shown_for_test(ctx));
         });
     });
 }
