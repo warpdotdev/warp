@@ -403,13 +403,13 @@ pub trait FontDB: 'static {
     /// font is lacking a glyph for a character.
     fn fallback_fonts(&self, character: char, font_id: FontId) -> Vec<FontId>;
 
-    /// Returns the ordered list of fonts which should be checked when the given font is lacking a
-    /// glyph for a character that must be drawn in text presentation, i.e. one followed by U+FE0E
-    /// VARIATION SELECTOR-15. None of the returned fonts may have color glyphs.
+    /// Returns, in order of preference, the fonts that can draw `character` in text presentation,
+    /// as asked for by a following U+FE0E VARIATION SELECTOR-15. The given font comes first when
+    /// it qualifies. None of the returned fonts may draw `character` as a color glyph.
     ///
     /// The default is an empty list, which leaves font selection for these sequences to text
     /// layout.
-    fn text_presentation_fallback_fonts(&self, _character: char, _font_id: FontId) -> Vec<FontId> {
+    fn text_presentation_fonts(&self, _character: char, _font_id: FontId) -> Vec<FontId> {
         Vec::new()
     }
 

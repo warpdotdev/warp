@@ -500,8 +500,8 @@ impl Cache {
     /// comes from. Text presentation is what U+FE0E VARIATION SELECTOR-15 asks for after a
     /// character that can also be drawn as a color emoji, e.g. U+23F8 (⏸).
     ///
-    /// The given font is used when it has a glyph for the character. Otherwise the platform's
-    /// monochrome fallback fonts are checked in order. Returns `None` if none of them has one.
+    /// The platform decides which fonts qualify, starting with the given font (see
+    /// [`platform::FontDB::text_presentation_fonts`]). Returns `None` if none of them has a glyph.
     pub fn glyph_for_char_in_text_presentation(
         &self,
         font: FontId,
@@ -516,17 +516,12 @@ impl Cache {
         // the fallback fonts.
         let glyph_and_font = self
             .platform
-            .glyph_for_char(font, char)
-            .map(|glyph_id| (glyph_id, font))
-            .or_else(|| {
+            .text_presentation_fonts(char, font)
+            .into_iter()
+            .find_map(|candidate| {
                 self.platform
-                    .text_presentation_fallback_fonts(char, font)
-                    .into_iter()
-                    .find_map(|fallback_font| {
-                        self.platform
-                            .glyph_for_char(fallback_font, char)
-                            .map(|glyph_id| (glyph_id, fallback_font))
-                    })
+                    .glyph_for_char(candidate, char)
+                    .map(|glyph_id| (glyph_id, candidate))
             });
 
         self.text_presentation_glyphs_by_char

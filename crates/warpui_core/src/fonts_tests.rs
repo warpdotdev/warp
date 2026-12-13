@@ -196,16 +196,16 @@ struct PresentationFontDB {
     /// The fonts that have a glyph for each character. The glyph ID is the font's index plus 100.
     coverage: HashMap<char, Vec<FontId>>,
     /// What the platform offers for text (monochrome) presentation.
-    text_presentation_fallbacks: Vec<FontId>,
+    text_presentation_fonts: Vec<FontId>,
     /// What ordinary fallback offers, emoji fonts included.
     fallbacks: Vec<FontId>,
-    text_presentation_fallback_calls: Arc<AtomicUsize>,
+    text_presentation_font_calls: Arc<AtomicUsize>,
 }
 
 impl PresentationFontDB {
     fn cache(
         coverage: &[(char, &[FontId])],
-        text_presentation_fallbacks: &[FontId],
+        text_presentation_fonts: &[FontId],
         fallbacks: &[FontId],
     ) -> (Cache, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
@@ -214,9 +214,9 @@ impl PresentationFontDB {
                 .iter()
                 .map(|(ch, fonts)| (*ch, fonts.to_vec()))
                 .collect(),
-            text_presentation_fallbacks: text_presentation_fallbacks.to_vec(),
+            text_presentation_fonts: text_presentation_fonts.to_vec(),
             fallbacks: fallbacks.to_vec(),
-            text_presentation_fallback_calls: calls.clone(),
+            text_presentation_font_calls: calls.clone(),
         };
         (Cache::new(Box::new(font_db)), calls)
     }
@@ -255,10 +255,10 @@ impl platform::FontDB for PresentationFontDB {
         self.fallbacks.clone()
     }
 
-    fn text_presentation_fallback_fonts(&self, _character: char, _font_id: FontId) -> Vec<FontId> {
-        self.text_presentation_fallback_calls
+    fn text_presentation_fonts(&self, _character: char, _font_id: FontId) -> Vec<FontId> {
+        self.text_presentation_font_calls
             .fetch_add(1, Ordering::SeqCst);
-        self.text_presentation_fallbacks.clone()
+        self.text_presentation_fonts.clone()
     }
 
     fn select_font(&self, _family_id: FamilyId, _properties: Properties) -> FontId {
@@ -322,10 +322,10 @@ impl platform::FontDB for PresentationFontDB {
 }
 
 #[test]
-fn text_presentation_uses_the_requested_font_when_it_has_the_glyph() {
-    let (cache, calls) = PresentationFontDB::cache(
+fn text_presentation_uses_the_requested_font_when_the_platform_offers_it() {
+    let (cache, _) = PresentationFontDB::cache(
         &[(PAUSE, &[TERMINAL_FONT, MONOCHROME_SYMBOL_FONT])],
-        &[MONOCHROME_SYMBOL_FONT],
+        &[TERMINAL_FONT, MONOCHROME_SYMBOL_FONT],
         &[COLOR_EMOJI_FONT],
     );
 
@@ -333,7 +333,22 @@ fn text_presentation_uses_the_requested_font_when_it_has_the_glyph() {
         cache.glyph_for_char_in_text_presentation(TERMINAL_FONT, PAUSE),
         Some(glyph_in(TERMINAL_FONT))
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn text_presentation_skips_the_requested_font_when_the_platform_does_not_offer_it() {
+    // The requested font has a glyph, but the platform leaves it out, e.g. because the glyph is
+    // in color.
+    let (cache, _) = PresentationFontDB::cache(
+        &[(PAUSE, &[TERMINAL_FONT, MONOCHROME_SYMBOL_FONT])],
+        &[MONOCHROME_SYMBOL_FONT],
+        &[COLOR_EMOJI_FONT],
+    );
+
+    assert_eq!(
+        cache.glyph_for_char_in_text_presentation(TERMINAL_FONT, PAUSE),
+        Some(glyph_in(MONOCHROME_SYMBOL_FONT))
+    );
 }
 
 #[test]

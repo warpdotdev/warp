@@ -857,29 +857,48 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
 /// U+23F8 (⏸), a symbol with both a text and an emoji form.
 const PAUSE: char = '\u{23F8}';
 
-fn is_color_font(font_db: &FontDB, font_id: FontId) -> bool {
+/// Whether the font has a glyph for `character` and draws it in color. Panics without a glyph.
+fn has_color_glyph(font_db: &FontDB, font_id: FontId, character: char) -> bool {
     font_db
         .text_layout_system
-        .try_read_font_face(font_id, |font_face| has_color_glyphs(&font_face))
+        .try_read_font_face(font_id, |font_face| {
+            let glyph_id = font_face
+                .glyph_index(character)
+                .unwrap_or_else(|| panic!("font {font_id:?} has no glyph for {character:?}"));
+            is_color_glyph(&font_face, glyph_id)
+        })
         .expect("font should be readable")
 }
 
 #[test]
-fn test_text_font_has_no_color_glyphs() {
+fn test_text_font_glyphs_are_monochrome() {
     let (font_db, roboto) = init_fonts();
     let font_id = font_db.select_font(roboto, Properties::default());
 
-    assert!(!is_color_font(&font_db, font_id));
+    assert!(!has_color_glyph(&font_db, font_id, 'A'));
+}
+
+#[test]
+fn test_text_presentation_fonts_start_with_the_requested_font() {
+    let (font_db, roboto) = init_fonts();
+    let font_id = font_db.select_font(roboto, Properties::default());
+
+    assert_eq!(
+        font_db.text_presentation_fonts('A', font_id).first(),
+        Some(&font_id)
+    );
 }
 
 #[cfg(target_os = "windows")]
 #[test]
-fn test_emoji_font_has_color_glyphs() -> Result<()> {
+fn test_emoji_font_has_color_and_monochrome_glyphs() -> Result<()> {
     let (mut font_db, _) = init_fonts();
     let emoji = font_db.load_from_system("Segoe UI Emoji")?;
     let font_id = font_db.select_font(emoji, Properties::default());
 
-    assert!(is_color_font(&font_db, font_id));
+    assert!(has_color_glyph(&font_db, font_id, PAUSE));
+    // The digits that keycap sequences are built from are plain outlines.
+    assert!(!has_color_glyph(&font_db, font_id, '1'));
     Ok(())
 }
 
@@ -887,19 +906,36 @@ fn test_emoji_font_has_color_glyphs() -> Result<()> {
 /// must offer a monochrome font with the glyph instead.
 #[cfg(target_os = "windows")]
 #[test]
-fn test_text_presentation_fallback_fonts_are_monochrome() {
+fn test_text_presentation_fonts_are_monochrome() {
     let (font_db, roboto) = init_fonts();
     let font_id = font_db.select_font(roboto, Properties::default());
     assert_eq!(font_db.glyph_for_char(font_id, PAUSE), None);
 
-    let fallbacks = font_db.text_presentation_fallback_fonts(PAUSE, font_id);
+    let fonts = font_db.text_presentation_fonts(PAUSE, font_id);
 
     assert!(
-        !fallbacks.is_empty(),
-        "expected a monochrome fallback font for {PAUSE:?}"
+        !fonts.is_empty(),
+        "expected a monochrome font for {PAUSE:?}"
     );
-    for fallback in fallbacks {
-        assert!(font_db.glyph_for_char(fallback, PAUSE).is_some());
-        assert!(!is_color_font(&font_db, fallback));
+    for font in fonts {
+        assert!(!has_color_glyph(&font_db, font, PAUSE));
     }
+}
+
+/// A requested font that draws the character in color is skipped, not used as is.
+#[cfg(target_os = "windows")]
+#[test]
+fn test_text_presentation_fonts_skip_a_color_requested_font() -> Result<()> {
+    let (mut font_db, _) = init_fonts();
+    let emoji = font_db.load_from_system("Segoe UI Emoji")?;
+    let font_id = font_db.select_font(emoji, Properties::default());
+
+    let fonts = font_db.text_presentation_fonts(PAUSE, font_id);
+
+    assert!(!fonts.contains(&font_id));
+    assert!(
+        !fonts.is_empty(),
+        "expected a monochrome font for {PAUSE:?}"
+    );
+    Ok(())
 }
