@@ -367,8 +367,90 @@ fn test_totally_unrelated_search() {
     assert_eq!(failures.fuzzy_match_failures, 1);
     assert_eq!(
         failures.fuzzy_match_failure_details,
-        vec![DiffMatchFailure { block_number: 2 }]
+        vec![DiffMatchFailure {
+            block_number: 2,
+            reason: DiffMatchFailureReason::NotFound,
+        }]
     );
+}
+
+/// A needle that begins mid-line only matches when a fuzzy tier absorbs it; when every tier fails,
+/// the failure must be classified as `MidLineStart` so the agent-facing error names the
+/// line-boundary constraint instead of implying the text is absent.
+#[test]
+fn test_mid_line_start_classification() {
+    let file_content = "first line: alpha beta gamma\nsecond line: delta epsilon\n";
+    let failures_for = |search: &str| {
+        let diffs = [SearchAndReplace {
+            search: search.to_string(),
+            replace: "replacement".to_string(),
+        }];
+        fuzzy_match_file_diffs(&diffs, file_content).1
+    };
+
+    for search in ["alpha beta", "beta gamma"] {
+        let failures = failures_for(search);
+        assert_eq!(failures.fuzzy_match_failures, 1, "{search}");
+        assert_eq!(
+            failures.fuzzy_match_failure_details,
+            vec![DiffMatchFailure {
+                block_number: 1,
+                reason: DiffMatchFailureReason::MidLineStart,
+            }],
+            "{search}"
+        );
+    }
+
+    // Line-start needles keep matching; the end boundary is already handled separately.
+    assert_eq!(failures_for("first line: alpha").fuzzy_match_failures, 0);
+    assert_eq!(
+        failures_for("first line: alpha beta gamma").fuzzy_match_failures,
+        0
+    );
+
+    // Text that is genuinely absent must not claim the mid-line reason.
+    let failures = failures_for("not in the file");
+    assert_eq!(
+        failures.fuzzy_match_failure_details,
+        vec![DiffMatchFailure {
+            block_number: 1,
+            reason: DiffMatchFailureReason::NotFound,
+        }]
+    );
+}
+
+#[test]
+fn test_occurs_only_mid_line_helper() {
+    let file = "first line: alpha beta gamma\nsecond line: delta epsilon\n";
+
+    // Absent or empty text is never classified as mid-line.
+    assert!(!occurs_only_mid_line("", file));
+    assert!(!occurs_only_mid_line("not in the file", file));
+
+    // An occurrence at byte 0 or right after a newline is a line start.
+    assert!(!occurs_only_mid_line("first line", file));
+    assert!(!occurs_only_mid_line("second line", file));
+
+    // A single line-start occurrence disqualifies the mid-line classification.
+    assert!(!occurs_only_mid_line("alpha", "alpha\nx alpha\n"));
+
+    // Multi-line block that begins mid-line.
+    assert!(occurs_only_mid_line(
+        "alpha beta gamma\nsecond line: delta epsilon",
+        file
+    ));
+
+    // The matcher sees CRLF files as `\n`-separated lines; the helper must agree.
+    assert!(occurs_only_mid_line(
+        "alpha beta gamma\nsecond line: delta epsilon",
+        "first line: alpha beta gamma\r\nsecond line: delta epsilon\r\n"
+    ));
+
+    // A trailing newline does not change the matcher's view of the search.
+    assert!(occurs_only_mid_line("alpha beta\n", file));
+
+    // Multi-byte UTF-8 before the match must not panic or misclassify.
+    assert!(occurs_only_mid_line("alpha", "héllo alpha\n"));
 }
 
 /// The agent sometimes emits a search whose final line is a prefix of the actual file line.
@@ -600,7 +682,10 @@ fn test_v4a_no_match() {
     assert_eq!(failures.fuzzy_match_failures, 1);
     assert_eq!(
         failures.fuzzy_match_failure_details,
-        vec![DiffMatchFailure { block_number: 1 }]
+        vec![DiffMatchFailure {
+            block_number: 1,
+            reason: DiffMatchFailureReason::NotFound,
+        }]
     );
 }
 
@@ -633,7 +718,10 @@ fn test_v4a_failure_preserves_original_block_ordinal() {
     assert_eq!(failures.fuzzy_match_failures, 1);
     assert_eq!(
         failures.fuzzy_match_failure_details,
-        vec![DiffMatchFailure { block_number: 2 }]
+        vec![DiffMatchFailure {
+            block_number: 2,
+            reason: DiffMatchFailureReason::NotFound,
+        }]
     );
 }
 
