@@ -36,12 +36,13 @@ struct AssignmentInstallationContext {
 }
 
 struct AssignmentStartupData {
+    github_refresh_seed: Option<GitHubRefreshSeed>,
     secrets: RemoteHandle<Result<TaskStartupData, AgentDriverError>>,
     attachments: RemoteHandle<anyhow::Result<Vec<TaskAttachment>>>,
 }
 
 async fn complete_assignment_with_prefetch<T>(
-    git: impl Future<Output = Result<(), AgentDriverError>>,
+    git: impl Future<Output = Result<Option<GitHubRefreshSeed>, AgentDriverError>>,
     team: impl Future<Output = Result<(), AgentDriverError>>,
     secrets: impl Future<Output = Result<TaskStartupData, AgentDriverError>>,
     attachments: impl Future<Output = anyhow::Result<Vec<TaskAttachment>>>,
@@ -52,10 +53,11 @@ async fn complete_assignment_with_prefetch<T>(
     let (secrets, secrets_result) = secrets.remote_handle();
     let (attachments, attachments_result) = attachments.remote_handle();
     let assignment = async move {
-        git.await?;
+        let github_refresh_seed = git.await?;
         let installation = async move {
             team_result.await?;
             finish(AssignmentStartupData {
+                github_refresh_seed,
                 secrets: secrets_result,
                 attachments: attachments_result,
             })
@@ -377,9 +379,10 @@ impl AgentDriver {
                     &repositories,
                 )
                 .await
+                .map(|()| None)
                 .map_err(AgentDriverError::GitCredentialsFetchFailed)
             } else {
-                let credentials = AgentDriverRunner::fetch_task_git_credentials(
+                let (credentials, seed) = AgentDriverRunner::fetch_task_git_credentials(
                     task_id.to_string(),
                     ai_client.clone(),
                     use_factory_repositories,
@@ -387,7 +390,8 @@ impl AgentDriver {
                 .await
                 .map_err(AgentDriverError::GitCredentialsFetchFailed)?;
                 git_credentials::configure_assignment_git_credentials(&credentials, &repositories)
-                    .map_err(AgentDriverError::ConfigBuildFailed)
+                    .map_err(AgentDriverError::ConfigBuildFailed)?;
+                Ok(seed)
             }
         };
         let secrets = async {
@@ -524,6 +528,7 @@ impl AgentDriver {
         }
         options.team_scope = Some(team_scope);
         options.github_credential_mode = assigned_mode;
+        options.github_refresh_seed = startup_data.github_refresh_seed;
         // MCP servers get only the runtime environment, because in a normal run they inherit the
         // worker environment that it replaces and never the terminal's managed secrets.
         let mut mcp_environment = runtime_env.clone();

@@ -143,7 +143,7 @@ pub(crate) mod terminal;
 mod termination;
 
 use environment::PrepareEnvironmentError;
-use git_credentials::ManagedStoreOwner;
+use git_credentials::{GitHubRefreshSeed, ManagedStoreOwner};
 pub(crate) use mcp_startup::MCP_SERVER_STARTUP_TIMEOUT;
 use preview_retention::PreviewRetention;
 pub(crate) use snapshot::upload_snapshot_for_handoff;
@@ -172,15 +172,36 @@ where
     F: Future<Output = Result<T, AgentDriverError>>,
     M: Future<Output = ()>,
 {
-    let mode = foreground
-        .spawn(|me, _| me.github_credential_mode)
+    let (mode, use_legacy_schedule, github_refresh_seed) = foreground
+        .spawn(|me, _| {
+            let use_legacy_schedule = me.github_credential_mode == GitHubCredentialMode::Legacy
+                && git_credentials::hosted_schedule_supported()
+                && !git_credentials::overrides_github_auth(|key| {
+                    me.resolved_env_vars
+                        .get(key)
+                        .cloned()
+                        .or_else(|| std::env::var_os(key))
+                });
+            (
+                me.github_credential_mode,
+                use_legacy_schedule,
+                me.github_refresh_seed.take(),
+            )
+        })
         .await
-        .unwrap_or(GitHubCredentialMode::RestrictedInstallation);
+        .unwrap_or((GitHubCredentialMode::RestrictedInstallation, false, None));
     let git_refresh = async move {
         match git_task_id {
             Some(task_id) => {
-                git_credentials::refresh_loop(task_id, ai_client, use_factory_repositories, mode)
-                    .await
+                git_credentials::refresh_loop(
+                    task_id,
+                    ai_client,
+                    use_factory_repositories,
+                    mode,
+                    use_legacy_schedule,
+                    github_refresh_seed,
+                )
+                .await
             }
             None => future::pending::<Result<(), TaskGitCredentialsError>>().await,
         }
@@ -786,6 +807,7 @@ pub struct AgentDriverOptions {
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
     pub github_credential_mode: GitHubCredentialMode,
+    pub(crate) github_refresh_seed: Option<GitHubRefreshSeed>,
     pub(crate) credential_store_owner: Option<ManagedStoreOwner>,
     /// Server-provided experiments for this run.
     pub experimental: Option<serde_json::Map<String, serde_json::Value>>,
@@ -859,6 +881,7 @@ struct RunConfiguration {
     execution_id: Option<String>,
     use_factory_repositories: bool,
     github_credential_mode: GitHubCredentialMode,
+    github_refresh_seed: Option<GitHubRefreshSeed>,
     credential_store_owner: Option<ManagedStoreOwner>,
     experimental: Option<serde_json::Map<String, serde_json::Value>>,
     parent_run_id: Option<String>,
@@ -902,6 +925,7 @@ fn split_run_options(
         execution_id,
         use_factory_repositories,
         github_credential_mode,
+        github_refresh_seed,
         credential_store_owner,
         experimental,
         parent_run_id,
@@ -1091,6 +1115,7 @@ fn split_run_options(
             execution_id,
             use_factory_repositories,
             github_credential_mode,
+            github_refresh_seed,
             credential_store_owner,
             experimental,
             parent_run_id,
@@ -1176,6 +1201,7 @@ pub struct AgentDriver {
     preview_proxy: Option<preview_proxy::Manager>,
     use_factory_repositories: bool,
     github_credential_mode: GitHubCredentialMode,
+    github_refresh_seed: Option<GitHubRefreshSeed>,
     credential_store_owner: Option<ManagedStoreOwner>,
     #[allow(
         dead_code,
@@ -1788,6 +1814,7 @@ impl AgentDriver {
             preview_proxy: None,
             use_factory_repositories: false,
             github_credential_mode: GitHubCredentialMode::Legacy,
+            github_refresh_seed: None,
             credential_store_owner: None,
             experimental: None,
             team_scope: None,
@@ -1845,6 +1872,7 @@ impl AgentDriver {
             execution_id,
             use_factory_repositories,
             github_credential_mode,
+            github_refresh_seed,
             credential_store_owner,
             experimental,
             parent_run_id,
@@ -1899,6 +1927,7 @@ impl AgentDriver {
         }
         self.use_factory_repositories = use_factory_repositories;
         self.github_credential_mode = github_credential_mode;
+        self.github_refresh_seed = github_refresh_seed;
         self.credential_store_owner = credential_store_owner;
         self.factory_repository_contract = use_factory_repositories;
         self.experimental = experimental;

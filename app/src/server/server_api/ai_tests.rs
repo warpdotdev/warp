@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ai_types::AmbientAgentTaskId;
 use chrono::{TimeZone, Utc};
 use cloud_object_models::NotebookId;
@@ -9,6 +11,7 @@ use serde_json::{Value, json};
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
 use warp_graphql::queries::execution_config::CodeForge;
+use warp_graphql::queries::task_restricted_git_credentials::TaskGitCredentialProvider;
 use warp_server_client::base_client::{
     AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER, TEAM_UID_HEADER,
 };
@@ -750,6 +753,79 @@ fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
     assert!(response.credentials.is_empty());
     request.assert();
     fallback.assert();
+}
+
+#[test]
+fn scheduled_git_credentials_preserve_due_timing_and_selected_provider() {
+    let request = mock_git_credentials(
+        json!({
+            "taskId": "task-one",
+            "workloadToken": "token-request",
+            "acceptsPartialRefresh": true,
+            "useFactoryRepositories": true,
+            "providers": ["GITHUB"]
+        }),
+        json!({"data": {"taskGitCredentials": {
+            "__typename": "TaskGitCredentialsOutput",
+            "credentials": [{
+                "host": "github.com", "token": "test-access-token",
+                "username": null, "email": null,
+                "expiresAt": "2026-12-14T19:00:00Z", "refreshAfter": 0
+            }],
+            "failedHosts": []
+        }}}),
+        "ScheduledTaskGitCredentials",
+    );
+    let result = block_on(
+        execution_bootstrap_server_api().get_scheduled_task_git_credentials(
+            "task-one".into(),
+            "token-request".into(),
+            true,
+            true,
+            Some(vec![TaskGitCredentialProvider::Github]),
+        ),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(result.github_refresh_after, Some(Duration::ZERO));
+    assert_eq!(result.response.credentials[0].token, "test-access-token");
+    request.assert();
+}
+
+#[test]
+fn scheduled_git_credentials_only_offer_fallback_on_schema_errors() {
+    for (message, unsupported) in [
+        (
+            "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\"",
+            true,
+        ),
+        ("Access denied", false),
+    ] {
+        let request = mock_git_credentials(
+            json!({
+                "taskId": "task-one", "workloadToken": "token-request",
+                "acceptsPartialRefresh": false
+            }),
+            json!({"errors": [{"message": message}]}),
+            "ScheduledTaskGitCredentials",
+        );
+        let result = block_on(
+            execution_bootstrap_server_api().get_scheduled_task_git_credentials(
+                "task-one".into(),
+                "token-request".into(),
+                false,
+                false,
+                None,
+            ),
+        );
+        if unsupported {
+            assert!(matches!(result, Ok(None)));
+        } else {
+            assert!(matches!(result, Err(TaskGitCredentialsError::Request(_))));
+        }
+        request.assert();
+    }
 }
 
 #[test]

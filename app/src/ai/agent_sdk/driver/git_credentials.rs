@@ -30,9 +30,14 @@ use crate::server::server_api::ai::{
 };
 
 pub(crate) mod restricted;
+mod scheduled;
 pub(crate) use restricted::{
     ManagedStoreOwner, bootstrap_restricted_credentials, close_restricted_credentials,
     credential_mode, restricted_child_environment, validate_restricted_child_environment,
+};
+pub(crate) use scheduled::{
+    GitHubRefreshSeed, fetch_bootstrap_credentials, hosted_schedule_supported,
+    overrides_github_auth,
 };
 
 /// How long to wait between credential refresh attempts (~50 minutes, staying
@@ -1199,7 +1204,18 @@ pub(crate) async fn refresh_loop(
     ai_client: Arc<dyn AIClient>,
     use_factory_repositories: bool,
     mode: GitHubCredentialMode,
+    use_legacy_schedule: bool,
+    github_refresh_seed: Option<GitHubRefreshSeed>,
 ) -> Result<(), TaskGitCredentialsError> {
+    if mode == GitHubCredentialMode::Legacy && use_legacy_schedule {
+        return scheduled::refresh_loop(
+            &task_id,
+            ai_client.as_ref(),
+            use_factory_repositories,
+            github_refresh_seed,
+        )
+        .await;
+    }
     let owner = ManagedStoreOwner::Task(task_id.clone());
     loop {
         let interval = if mode == GitHubCredentialMode::RestrictedInstallation {

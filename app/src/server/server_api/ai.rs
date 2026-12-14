@@ -137,9 +137,11 @@ use warp_graphql::queries::task_attachments::{
     Task as TaskAttachmentsQuery, TaskInput, TaskResult, TaskVariables,
 };
 use warp_graphql::queries::task_git_credentials::{
-    TaskGitCredentials, TaskGitCredentialsInput, TaskGitCredentialsLegacy,
-    TaskGitCredentialsLegacyInput, TaskGitCredentialsLegacyResult,
-    TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult, TaskGitCredentialsVariables,
+    ScheduledTaskGitCredentials, ScheduledTaskGitCredentialsInput,
+    ScheduledTaskGitCredentialsResult, ScheduledTaskGitCredentialsVariables, TaskGitCredentials,
+    TaskGitCredentialsInput, TaskGitCredentialsLegacy, TaskGitCredentialsLegacyInput,
+    TaskGitCredentialsLegacyResult, TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult,
+    TaskGitCredentialsVariables,
 };
 use warp_graphql::queries::task_restricted_git_credentials::{
     RestrictedTaskGitCredentials, RestrictedTaskGitCredentialsInput,
@@ -1184,6 +1186,11 @@ pub struct TaskGitCredentialsResponse {
     pub failed_hosts: Vec<String>,
 }
 
+pub struct ScheduledGitCredentials {
+    pub response: TaskGitCredentialsResponse,
+    pub github_refresh_after: Option<Duration>,
+}
+
 /// Filter parameters for listing ambient agent tasks.
 #[derive(Clone, Debug, Default)]
 pub struct TaskListFilter {
@@ -2044,6 +2051,16 @@ pub trait AIClient: 'static + Send + Sync {
         providers: Option<Vec<TaskGitCredentialProvider>>,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError>;
 
+    /// Returns `None` only when the server schema cannot accept the scheduling query.
+    async fn get_scheduled_task_git_credentials(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+        providers: Option<Vec<TaskGitCredentialProvider>>,
+    ) -> Result<Option<ScheduledGitCredentials>, TaskGitCredentialsError>;
+
     /// Authorizes a REMOTE-2661 debug agent prompt against a retained environment-setup-failure
     /// session, called by the sharer with its own workload token. Anything short of `Ok(true)`
     /// means the caller must reject the prompt.
@@ -2492,6 +2509,22 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
+}
+
+fn is_unknown_git_credential_schedule_schema_error(error: &TaskGitCredentialsError) -> bool {
+    if is_unknown_git_credential_schema_error(error) {
+        return true;
+    }
+    let TaskGitCredentialsError::Request(error) = error else {
+        return false;
+    };
+    let message = error.to_string();
+    (message.contains("Cannot query field")
+        && message.contains("TaskGitCredential")
+        && (message.contains("refreshAfter") || message.contains("expiresAt")))
+        || (message.contains("providers")
+            && message.contains("TaskGitCredentialsInput")
+            && message.contains("is not defined by type"))
 }
 
 /// Convert a cynic `FileArtifactUploadField` into the shared [`UploadField`]
@@ -3718,6 +3751,73 @@ impl AIClient for ServerApi {
                     .await
             }
             Err(error) => Err(error),
+        }
+    }
+
+    async fn get_scheduled_task_git_credentials(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+        providers: Option<Vec<TaskGitCredentialProvider>>,
+    ) -> Result<Option<ScheduledGitCredentials>, TaskGitCredentialsError> {
+        let variables = ScheduledTaskGitCredentialsVariables {
+            input: ScheduledTaskGitCredentialsInput {
+                task_id: cynic::Id::new(task_id),
+                workload_token,
+                accepts_partial_refresh: Some(accepts_partial_refresh),
+                use_factory_repositories: use_factory_repositories.then_some(true),
+                providers,
+            },
+            request_context: get_request_context(),
+        };
+        let response = match self
+            .send_graphql_request(ScheduledTaskGitCredentials::build(variables), None)
+            .await
+            .map_err(TaskGitCredentialsError::Request)
+        {
+            Ok(response) => response,
+            Err(error) if is_unknown_git_credential_schedule_schema_error(&error) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        match response.task_git_credentials {
+            ScheduledTaskGitCredentialsResult::TaskGitCredentialsOutput(output) => {
+                let github_refresh_after = output
+                    .credentials
+                    .iter()
+                    .find(|credential| credential.host == "github.com")
+                    .and_then(|credential| {
+                        credential.expires_at.as_ref()?;
+                        Some(Duration::from_secs(
+                            credential.refresh_after?.try_into().ok()?,
+                        ))
+                    });
+                Ok(Some(ScheduledGitCredentials {
+                    response: TaskGitCredentialsResponse {
+                        credentials: output
+                            .credentials
+                            .into_iter()
+                            .map(|credential| GitCredential {
+                                token: credential.token,
+                                username: credential.username,
+                                email: credential.email,
+                                host: credential.host,
+                            })
+                            .collect(),
+                        failed_hosts: output.failed_hosts,
+                    },
+                    github_refresh_after,
+                }))
+            }
+            ScheduledTaskGitCredentialsResult::UserFacingError(error) => {
+                Err(TaskGitCredentialsError::from_user_facing(error))
+            }
+            ScheduledTaskGitCredentialsResult::Unknown => Err(TaskGitCredentialsError::Request(
+                anyhow!("Unknown scheduled taskGitCredentials response"),
+            )),
         }
     }
 
