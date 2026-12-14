@@ -147,6 +147,7 @@ impl ThirdPartyHarness for CodexHarness {
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
+        _: Option<super::acp::CloudClaudeLaunch>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_codex_environment_config(

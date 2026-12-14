@@ -165,6 +165,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
+        _: Option<super::acp::CloudClaudeLaunch>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_claude_environment_config(
@@ -326,9 +327,9 @@ impl ClaudeHarnessRunner {
             Some(ClaudeResumeInfo {
                 conversation_id,
                 session_id,
-                mut envelope,
+                envelope,
             }) => {
-                rehydrate_claude_transcript(&mut envelope, harness_working_dir)
+                rehydrate_claude_transcript(&envelope, harness_working_dir)
                     .map_err(AgentDriverError::ConfigBuildFailed)?;
                 (session_id, Some(conversation_id))
             }
@@ -722,6 +723,7 @@ async fn capture_and_upload_transcript(
                     claude_version,
                     require_main_transcript,
                     identity,
+                    None,
                 )
             })
             .await

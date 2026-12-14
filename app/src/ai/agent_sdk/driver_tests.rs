@@ -4210,6 +4210,7 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
             },
             &[],
             harness.as_ref(),
+            &[],
             &foreground,
             &setup_events,
         )
@@ -4377,6 +4378,7 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                         &AgentRunPrompt::Local("do the task".into()),
                         &[],
                         harness.as_ref(),
+                        &[],
                         &foreground,
                         &setup_events,
                     )

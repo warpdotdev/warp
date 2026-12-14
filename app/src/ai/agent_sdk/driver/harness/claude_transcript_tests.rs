@@ -137,6 +137,7 @@ fn write_envelope_uses_literal_windows_claude_layout() {
     assert!(!Path::new(&key).has_root());
     let session = Uuid::new_v4();
     let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cwd.to_path_buf(),
         uuid: session,
         claude_version: None,
@@ -181,6 +182,7 @@ fn local_continuation_places_windows_files_without_rewriting_cwd() {
     let session = Uuid::new_v4();
     let cloud_cwd = Path::new(r"C:\cloud\workspace");
     let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cloud_cwd.to_path_buf(),
         uuid: session,
         claude_version: None,
@@ -280,6 +282,7 @@ fn write_envelope_creates_files() {
     let todo_stem = format!("{uuid}-agent-{uuid}");
 
     let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cwd.to_path_buf(),
         uuid,
         claude_version: None,
@@ -333,6 +336,7 @@ fn write_envelope_round_trip() {
     let uuid = Uuid::new_v4();
 
     let original = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cwd.to_path_buf(),
         uuid,
         claude_version: None,
@@ -357,7 +361,8 @@ fn rehydrate_claude_transcript_fails_on_cwd_mismatch() {
     unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", config_dir.path()) };
 
     let uuid = Uuid::new_v4();
-    let mut envelope = ClaudeTranscriptEnvelope {
+    let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: Path::new("/original/cwd").to_path_buf(),
         uuid,
         claude_version: None,
@@ -366,7 +371,7 @@ fn rehydrate_claude_transcript_fails_on_cwd_mismatch() {
         todos: HashMap::new(),
     };
 
-    let err = rehydrate_claude_transcript(&mut envelope, Path::new("/different/cwd")).unwrap_err();
+    let err = rehydrate_claude_transcript(&envelope, Path::new("/different/cwd")).unwrap_err();
     assert!(
         err.to_string().contains("Unable to resume Claude session"),
         "unexpected error message: {err:#}"
@@ -398,7 +403,8 @@ fn rehydrate_claude_transcript_succeeds_when_cwd_matches() {
     unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", config_dir.path()) };
 
     let uuid = Uuid::new_v4();
-    let mut envelope = ClaudeTranscriptEnvelope {
+    let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cwd.to_path_buf(),
         uuid,
         claude_version: None,
@@ -407,7 +413,7 @@ fn rehydrate_claude_transcript_succeeds_when_cwd_matches() {
         todos: HashMap::new(),
     };
 
-    let continuation = rehydrate_claude_transcript(&mut envelope, cwd).unwrap();
+    let continuation = rehydrate_claude_transcript(&envelope, cwd).unwrap();
     assert_eq!(continuation.command, format!("claude --resume {uuid}"));
 
     let session_file = config_dir
@@ -446,6 +452,28 @@ fn rehydrate_claude_transcript_succeeds_when_cwd_matches() {
         // SAFETY: See above.
         None => unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") },
     }
+}
+
+#[test]
+fn launch_provenance_is_optional_and_round_trips_both_repository_identities() {
+    let old = serde_json::json!({
+        "cwd": "/workspace/app",
+        "uuid": Uuid::new_v4(),
+        "entries": [],
+        "subagents": {},
+        "todos": {}
+    });
+    let legacy: ClaudeTranscriptEnvelope = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(serde_json::to_value(legacy).unwrap(), old);
+
+    let mut tagged = old;
+    tagged["launch_provenance"] = serde_json::json!({
+        "kind": "managed_checkout",
+        "repository": {"code_forge": "GITHUB", "owner": "org", "repo": "app"},
+        "clone_source": {"code_forge": "GITHUB", "owner": "fork", "repo": "app"}
+    });
+    let current: ClaudeTranscriptEnvelope = serde_json::from_value(tagged.clone()).unwrap();
+    assert_eq!(serde_json::to_value(current).unwrap(), tagged);
 }
 
 #[test]

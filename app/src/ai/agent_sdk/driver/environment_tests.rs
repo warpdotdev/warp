@@ -35,6 +35,7 @@ fn checkout_outcome(
     diagnostics: &str,
 ) -> CheckoutOutcome {
     CheckoutOutcome {
+        directory_identity: None,
         request_index: index,
         failure,
         diagnostics: diagnostics.to_owned(),
@@ -43,6 +44,60 @@ fn checkout_outcome(
             .is_none()
             .then(|| "0123456789abcdef0123456789abcdef01234567".to_owned()),
     }
+}
+
+#[cfg(unix)]
+pub(in crate::ai::agent_sdk::driver) fn prepared_checkout_fixture(
+    root: &Path,
+    logical: SourceRepo,
+    clone_source: SourceRepo,
+) -> super::PreparedCheckout {
+    let mut requests = repository_clone_requests(&[logical], &[], false).unwrap();
+    requests[0].remote = clone_source;
+    let batch = super::checkout_requests_batch(&requests, root).unwrap();
+    let path = root.join(&requests[0].checkout_name);
+    let report = CheckoutReport {
+        requests: batch.repositories.clone(),
+        outcomes: vec![CheckoutOutcome {
+            directory_identity: Some(super::CheckoutDirectoryIdentity::read(&path).unwrap()),
+            ..checkout_outcome(0, None, "")
+        }],
+        ..Default::default()
+    };
+    super::prepared_checkouts(&requests, &batch, &report, Vec::new())
+        .pop()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn preexisting_checkout_only_reuses_evidence_for_the_same_effective_request() {
+    use super::{checkout_requests_batch, prepared_checkouts};
+
+    let root = tempfile::tempdir().unwrap();
+    let source = SourceRepo::new(CodeForge::GitHub, "team".into(), "app".into());
+    fs::create_dir_all(root.path().join("app/.git")).unwrap();
+    let make_evidence = || prepared_checkout_fixture(root.path(), source.clone(), source.clone());
+    let requests = repository_clone_requests(std::slice::from_ref(&source), &[], false).unwrap();
+    let batch = checkout_requests_batch(&requests, root.path()).unwrap();
+    let mut report = CheckoutReport {
+        requests: batch.repositories.clone(),
+        outcomes: vec![checkout_outcome(0, None, "")],
+        ..Default::default()
+    };
+    assert!(prepared_checkouts(&requests, &batch, &report, Vec::new()).is_empty());
+    assert_eq!(
+        prepared_checkouts(&requests, &batch, &report, vec![make_evidence()]).len(),
+        1
+    );
+    let mut other_plan = requests.clone();
+    other_plan[0].remote.owner = "new-team".to_owned();
+    let other_batch = checkout_requests_batch(&other_plan, root.path()).unwrap();
+    report.requests = other_batch.repositories.clone();
+    assert!(
+        prepared_checkouts(&other_plan, &other_batch, &report, vec![make_evidence()]).is_empty()
+    );
+    assert!(prepared_checkouts(&requests, &batch, &report, vec![make_evidence()]).is_empty());
 }
 
 #[test]
@@ -1044,6 +1099,7 @@ fn substitution_override(
 fn clone_request(repo: SourceRepo, checkout: Option<RepositoryHeadRef>) -> RepositoryCloneRequest {
     let checkout_name = repo.repo.clone();
     RepositoryCloneRequest {
+        logical_source: repo.clone(),
         expected_sha: None,
 
         remote: repo,

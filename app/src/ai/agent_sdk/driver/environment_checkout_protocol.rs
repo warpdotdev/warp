@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(any(test, feature = "local_fs"))]
 use anyhow::Context as _;
@@ -14,6 +14,74 @@ pub(super) const MAX_CHECKOUT_REQUESTS: usize = 128;
 pub struct CheckoutBatch {
     pub working_dir: PathBuf,
     pub repositories: Vec<CheckoutRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckoutDirectoryIdentity {
+    checkout: DirectoryIdentity,
+    git: DirectoryIdentity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DirectoryIdentity {
+    device: u64,
+    inode: u64,
+}
+
+impl CheckoutDirectoryIdentity {
+    pub(super) fn read(checkout: &Path) -> Option<Self> {
+        Some(Self {
+            checkout: DirectoryIdentity::read(checkout)?,
+            git: DirectoryIdentity::read(&checkout.join(".git"))?,
+        })
+    }
+
+    #[cfg(unix)]
+    pub(super) fn pin(&self, path: &Path) -> Option<[std::fs::File; 2]> {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        // Keep both inodes allocated even if setup unlinks the directories.
+        let open = |path: &Path, identity: &DirectoryIdentity| {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(path)
+                .ok()?;
+            (DirectoryIdentity::from_metadata(&file.metadata().ok()?).as_ref() == Some(identity))
+                .then_some(file)
+        };
+        Some([
+            open(path, &self.checkout)?,
+            open(&path.join(".git"), &self.git)?,
+        ])
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn pin(&self, _: &Path) -> Option<[std::fs::File; 2]> {
+        None
+    }
+}
+
+impl DirectoryIdentity {
+    #[cfg(unix)]
+    fn read(path: &Path) -> Option<Self> {
+        Self::from_metadata(&std::fs::symlink_metadata(path).ok()?)
+    }
+
+    #[cfg(unix)]
+    fn from_metadata(metadata: &std::fs::Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt as _;
+
+        metadata.is_dir().then(|| Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn read(_: &Path) -> Option<Self> {
+        None
+    }
 }
 
 pub(super) fn sanitize_git_author_name(value: &str) -> Option<String> {
@@ -78,6 +146,8 @@ pub struct CheckoutOutcome {
     pub duration_ms: u64,
     /// Commit the checkout ended on, absent when it was not resolved.
     pub resolved_head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_identity: Option<CheckoutDirectoryIdentity>,
 }
 
 /// Everything the checkout helper reports back about the batch it ran.

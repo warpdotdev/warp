@@ -28,7 +28,7 @@ use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 #[cfg(feature = "local_fs")]
 use super::cache_setup;
 use super::environment_checkout_protocol::{
-    CheckoutBatch, CheckoutFailureKind, CheckoutReport, CheckoutRequest,
+    CheckoutBatch, CheckoutDirectoryIdentity, CheckoutFailureKind, CheckoutReport, CheckoutRequest,
     CloneFailureIdentityDiagnostics, ResolvedHeads, parse_resolved_head_sha,
     sanitize_git_author_name, sanitize_git_credential_username,
 };
@@ -637,7 +637,7 @@ pub(crate) fn validate_repository_preparation_overrides(
 /// 3. Run any setup commands.
 /// 4. If there is only one repository, navigate into it.
 ///
-/// Returns the directory where the harness will run.
+/// Returns the default harness directory and evidence for verified checkouts.
 ///
 /// `is_sandbox` tells the preparer that `working_dir` only exists inside a
 /// Docker sandbox container and therefore the host filesystem can't be used
@@ -645,15 +645,18 @@ pub(crate) fn validate_repository_preparation_overrides(
 /// caller rather than a path-prefix inference, so non-sandbox callers that
 /// happen to pass a path like `/home/agent/...` don't silently flip into
 /// sandbox-only mode.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_environment(
     working_dir: PathBuf,
     is_sandbox: bool,
     harness: Harness,
     workspace: WorkspaceConfiguration,
+    retained_checkouts: Vec<PreparedCheckout>,
     setup_events: SetupClientEventReporter,
     environment_snapshot_reporter: EnvironmentSnapshotReporter,
     ctx: &mut ModelContext<TerminalDriver>,
-) -> impl Future<Output = Result<PathBuf, PrepareEnvironmentError>> + use<> {
+) -> impl Future<Output = Result<(PathBuf, Vec<PreparedCheckout>), PrepareEnvironmentError>> + use<>
+{
     let spawner = ctx.spawner();
     async move {
         let WorkspaceConfiguration {
@@ -685,6 +688,7 @@ pub(crate) fn prepare_environment(
             is_sandbox,
             &source_repos,
             clone_requests,
+            retained_checkouts,
             setup_commands,
             should_index_codebase,
             Arc::clone(&repo_channels),
@@ -839,12 +843,13 @@ async fn prepare_environment_impl(
     is_sandbox: bool,
     source_repos: &[SourceRepo],
     repository_clone_requests: Vec<RepositoryCloneRequest>,
+    retained_checkouts: Vec<PreparedCheckout>,
     setup_commands: Vec<String>,
     should_index_codebase: bool,
     repo_channels: Arc<Mutex<HashMap<PathBuf, oneshot::Sender<()>>>>,
     setup_events: SetupClientEventReporter,
     environment_snapshot_reporter: EnvironmentSnapshotReporter,
-) -> Result<PathBuf, PrepareEnvironmentError> {
+) -> Result<(PathBuf, Vec<PreparedCheckout>), PrepareEnvironmentError> {
     let working_dir_string = working_dir.to_string_lossy().to_string();
 
     // Position the session in `working_dir` before running any probes / clones.
@@ -866,13 +871,19 @@ async fn prepare_environment_impl(
     // claimed that repo's identity, rather than assuming so from forge count.
     let git_identity_baseline = git_credentials::global_git_identity();
 
-    let environment_snapshot = if repository_clone_requests.is_empty() {
-        EnvironmentSnapshot::empty()
+    let (environment_snapshot, mut prepared_checkouts) = if repository_clone_requests.is_empty() {
+        (EnvironmentSnapshot::empty(), Vec::new())
     } else {
         setup_events
             .record_result(SetupStep::EnvironmentRepoClone, async {
-                clone_checkout_requests(&repository_clone_requests, working_dir, spawner, true)
-                    .await
+                clone_checkout_requests(
+                    &repository_clone_requests,
+                    working_dir,
+                    spawner,
+                    true,
+                    retained_checkouts,
+                )
+                .await
             })
             .await?
     };
@@ -993,7 +1004,8 @@ async fn prepare_environment_impl(
     } else {
         working_dir.to_path_buf()
     };
-    Ok(harness_working_dir)
+    prepared_checkouts.retain(|checkout| checkout.is_verified(working_dir));
+    Ok((harness_working_dir, prepared_checkouts))
 }
 
 fn record_codebase_indexing(
@@ -1098,6 +1110,7 @@ fn preparation_override_for_repo<'a>(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RepositoryCloneRequest {
+    logical_source: SourceRepo,
     pub(super) remote: SourceRepo,
     pub(super) checkout_name: String,
     pub(super) checkout: Option<RepositoryHeadRef>,
@@ -1135,6 +1148,7 @@ fn repository_clone_requests(
                 && !preparation_override
                     .is_some_and(|preparation_override| preparation_override.preserve_origin);
             Ok(RepositoryCloneRequest {
+                logical_source: repo.clone(),
                 remote,
                 checkout_name: repo.repo,
                 checkout,
@@ -1170,6 +1184,7 @@ fn resolved_repository_clone_requests(
             let remote = repo.clone_from.as_ref().unwrap_or(&repo.source).clone();
             source_repo_identity(&remote)?;
             Ok(RepositoryCloneRequest {
+                logical_source: repo.source.clone(),
                 remote,
                 checkout_name: repo.source.repo.clone(),
                 checkout: repo.checkout.clone(),
@@ -1232,9 +1247,87 @@ pub(super) async fn clone_repos(
         working_dir,
         spawner,
         false,
+        Vec::new(),
     )
     .await
     .map(|_| ())
+}
+
+/// Evidence tied to an authorized checkout request and the directories the helper created.
+pub(crate) struct PreparedCheckout {
+    request: RepositoryCloneRequest,
+    path: PathBuf,
+    directory_identity: CheckoutDirectoryIdentity,
+    _directories: [std::fs::File; 2],
+}
+
+impl PreparedCheckout {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn logical_source(&self) -> &SourceRepo {
+        &self.request.logical_source
+    }
+
+    pub(super) fn clone_source(&self) -> &SourceRepo {
+        &self.request.remote
+    }
+
+    pub(super) fn is_verified(&self, workspace_root: &Path) -> bool {
+        if self.path != workspace_root.join(&self.request.checkout_name)
+            || CheckoutDirectoryIdentity::read(&self.path).as_ref()
+                != Some(&self.directory_identity)
+        {
+            return false;
+        }
+        dunce::canonicalize(workspace_root).is_ok_and(|root| {
+            dunce::canonicalize(&self.path)
+                .is_ok_and(|path| path == root.join(&self.request.checkout_name))
+        })
+    }
+}
+
+#[cfg(all(test, unix))]
+pub(super) use tests::prepared_checkout_fixture;
+
+fn prepared_checkouts(
+    repos: &[RepositoryCloneRequest],
+    batch: &CheckoutBatch,
+    report: &CheckoutReport,
+    mut retained: Vec<PreparedCheckout>,
+) -> Vec<PreparedCheckout> {
+    if report.requests != batch.repositories {
+        return Vec::new();
+    }
+    report
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.failure.is_none())
+        .filter_map(|outcome| {
+            let request = repos.get(outcome.request_index)?;
+            let path = batch.working_dir.join(&request.checkout_name);
+            let checkout = match &outcome.directory_identity {
+                Some(identity) => {
+                    let directories = identity.pin(&path)?;
+                    PreparedCheckout {
+                        request: request.clone(),
+                        path,
+                        directory_identity: identity.clone(),
+                        _directories: directories,
+                    }
+                }
+                None => {
+                    // Only preparation in this worker can vouch for a pre-existing directory.
+                    let index = retained.iter().position(|checkout| {
+                        checkout.request == *request && checkout.path == path
+                    })?;
+                    retained.swap_remove(index)
+                }
+            };
+            checkout.is_verified(&batch.working_dir).then_some(checkout)
+        })
+        .collect()
 }
 
 /// Construct a command line for the Git checkout helper, executable in the driver's terminal session.
@@ -1519,7 +1612,7 @@ where
         full: ("Retrying environment clones once: repos={names} reason=clone_failure")
     );
     delay.await;
-    let retry = execute(retry_batch).await;
+    let retry = execute(retry_batch.clone()).await;
     let retry_ok = retry
         .as_ref()
         .is_ok_and(|retry| retry.command_result.exit_code == 0.into());
@@ -1527,7 +1620,14 @@ where
         safe: ("Environment clone retry finished: result_ok={retry_ok}"),
         full: ("Environment clone retry finished: repos={names} result_ok={retry_ok}")
     );
-    let retry_report_complete = merge_checkout_retry_report(report, retry?.report, &indexes);
+    let retry_report = retry?.report;
+    if retry_report
+        .as_ref()
+        .is_some_and(|retry_report| retry_report.requests != retry_batch.repositories)
+    {
+        report.requests.clear();
+    }
+    let retry_report_complete = merge_checkout_retry_report(report, retry_report, &indexes);
     annotate_clone_retry_failures(report, batch, &indexes, retry_report_complete);
     if retry_ok
         && retry_report_complete
@@ -1654,9 +1754,10 @@ async fn clone_checkout_requests(
     working_dir: &Path,
     spawner: &ModelSpawner<TerminalDriver>,
     retry_clone_failures: bool,
-) -> Result<EnvironmentSnapshot, PrepareEnvironmentError> {
+    retained_checkouts: Vec<PreparedCheckout>,
+) -> Result<(EnvironmentSnapshot, Vec<PreparedCheckout>), PrepareEnvironmentError> {
     if repos.is_empty() {
-        return Ok(EnvironmentSnapshot::empty());
+        return Ok((EnvironmentSnapshot::empty(), Vec::new()));
     }
     let batch = checkout_requests_batch(repos, working_dir)?;
     let CheckoutHelperResult {
@@ -1693,7 +1794,14 @@ async fn clone_checkout_requests(
         .as_ref()
         .map(|report| reported_resolved_heads(report, &batch))
         .unwrap_or_default();
-    Ok(environment_snapshot(repos, working_dir, &resolved_heads))
+    let prepared = report
+        .as_ref()
+        .map(|report| prepared_checkouts(repos, &batch, report, retained_checkouts))
+        .unwrap_or_default();
+    Ok((
+        environment_snapshot(repos, working_dir, &resolved_heads),
+        prepared,
+    ))
 }
 
 fn checkout_failure_error(

@@ -5,7 +5,7 @@ use chrono::Utc;
 use uuid::Uuid;
 use warp_harness_usage::extract_claude;
 
-use super::claude_transcript::read_envelope_with_diagnostics;
+use super::claude_transcript::{ClaudeLaunchProvenance, read_envelope_with_diagnostics};
 use super::transcript_persistence::{CapturedTranscript, needs_capture_retry};
 use super::usage_reporting::CaptureIdentity;
 
@@ -16,6 +16,7 @@ pub(super) fn capture_transcript_with_usage(
     claude_version: Option<String>,
     require_main_transcript: bool,
     identity: Option<CaptureIdentity>,
+    launch_provenance: Option<ClaudeLaunchProvenance>,
 ) -> Result<CapturedTranscript> {
     let captured_at = Utc::now();
     let (mut envelope, diagnostics) = read_envelope_with_diagnostics(
@@ -25,6 +26,7 @@ pub(super) fn capture_transcript_with_usage(
         require_main_transcript || identity.is_some(),
     )?;
     envelope.claude_version = claude_version;
+    envelope.launch_provenance = launch_provenance;
     let transcript_body =
         serde_json::to_vec(&envelope).context("Failed to serialize transcript envelope")?;
     let usage_request = identity.and_then(|identity| {

@@ -120,7 +120,7 @@ fn pi_fallback_prefers_session_identity_over_newer_same_cwd_files() {
     );
     assert!(kind.locate(dir.path(), cwd, Uuid::new_v4()).is_some());
     let capture = kind
-        .capture(session_id, &transcript, dir.path(), cwd, true, None)
+        .capture(session_id, &transcript, dir.path(), cwd, true, None, None)
         .unwrap();
     assert_eq!(capture.transcript_body, body.as_bytes());
     assert!(capture.usage_request.is_none());

@@ -14,8 +14,9 @@
 //!
 //! The run opens a fresh session, as every run did before, when there is nothing to reopen: the
 //! harness has no restorable transcript, the previous run never uploaded one, or the agent takes
-//! neither method or refuses the one it was sent. A transcript that exists but cannot be
-//! downloaded or written back fails the run instead, as it does on the terminal transport.
+//! neither method or refuses the one it was sent without a directory override. A transcript that
+//! exists but cannot be downloaded or written back fails the run instead, as it does on the
+//! terminal transport.
 //!
 //! Known limitation: when claude-agent-acp restarts a session after a plan is approved, the
 //! transcript upload stops at the restart (see [`super::cli_transcript`]), so a resumed session
@@ -36,6 +37,7 @@ use super::super::claude_transcript::{ClaudeTranscriptEnvelope, rehydrate_claude
 use super::super::codex_transcript::{CodexTranscriptEnvelope, rehydrate_codex_transcript};
 use super::super::pi_transcript::{rehydrate_pi_transcript, session_map_path};
 use super::super::{fetch_transcript_bytes, fetch_transcript_envelope};
+use super::ClaudeResumeFailure;
 use super::cli_transcript::CliTranscriptKind;
 use super::connection::{AcpConnection, RpcError};
 use super::protocol::{
@@ -202,12 +204,12 @@ pub(super) async fn rehydrate_cli_session(
     let cwd = cwd.to_path_buf();
     let written = match kind {
         CliTranscriptKind::Claude => {
-            let mut envelope: ClaudeTranscriptEnvelope =
+            let envelope: ClaudeTranscriptEnvelope =
                 fetch_transcript_envelope("claude", conversation_id, client)
                     .await
                     .map_err(fetch_failure)?;
             tokio::task::spawn_blocking(move || {
-                rehydrate_claude_transcript(&mut envelope, &cwd).map(|_| envelope.uuid.to_string())
+                rehydrate_claude_transcript(&envelope, &cwd).map(|_| envelope.uuid.to_string())
             })
             .await
         }
@@ -234,6 +236,25 @@ pub(super) async fn rehydrate_cli_session(
             .await
         }
     };
+    rehydration_result(written)
+}
+
+pub(super) async fn rehydrate_prepared_claude_session(
+    envelope: Arc<ClaudeTranscriptEnvelope>,
+    cwd: PathBuf,
+) -> Result<String, RehydrateError> {
+    let written = tokio::task::spawn_blocking(move || {
+        rehydrate_claude_transcript(&envelope, &cwd)
+            .map(|_| envelope.uuid.to_string())
+            .map_err(|_| anyhow!("Could not restore native Claude Code files"))
+    })
+    .await;
+    rehydration_result(written)
+}
+
+fn rehydration_result(
+    written: Result<Result<String>, tokio::task::JoinError>,
+) -> Result<String, RehydrateError> {
     match written {
         Ok(Ok(session_id)) => Ok(session_id),
         Ok(Err(error)) => Err(RehydrateError::Failed(AgentDriverError::ConfigBuildFailed(
@@ -264,17 +285,11 @@ pub(super) struct PendingRehydration {
 impl PendingRehydration {
     pub(super) fn spawn(
         background: &Background,
-        kind: CliTranscriptKind,
-        conversation_id: ServerConversationToken,
-        client: Arc<dyn HarnessSupportClient>,
-        cwd: PathBuf,
-        transcript_root: PathBuf,
+        rehydrate: impl Future<Output = Result<String, RehydrateError>> + Send + 'static,
     ) -> Self {
         let (result_tx, result) = oneshot::channel();
         let (task, abort) = background.spawn_abortable(async move {
-            let _ = result_tx.send(
-                rehydrate_cli_session(kind, &conversation_id, client, &cwd, &transcript_root).await,
-            );
+            let _ = result_tx.send(rehydrate.await);
         });
         task.detach();
         Self { result, abort }
@@ -315,9 +330,22 @@ pub(super) enum SessionPlan {
     Reopen {
         method: ReopenMethod,
         session_id: String,
+        require_reopen: bool,
     },
     /// Start a new session because the restored conversation's could not be reopened.
     Missed(ResumeMiss),
+}
+
+impl SessionPlan {
+    pub(super) fn require_reopen(&mut self) -> Result<(), ClaudeResumeFailure> {
+        match self {
+            Self::Reopen { require_reopen, .. } => {
+                *require_reopen = true;
+                Ok(())
+            }
+            Self::Missed(_) | Self::New => Err(ClaudeResumeFailure::OverrideReopenFailed),
+        }
+    }
 }
 
 /// Decides the session plan once `initialize` has said what the agent supports. `rehydration` is
@@ -338,7 +366,11 @@ pub(super) async fn plan_session(
         return Ok(SessionPlan::Missed(ResumeMiss::AgentCannotReopen));
     };
     match pending.wait().await {
-        Ok(session_id) => Ok(SessionPlan::Reopen { method, session_id }),
+        Ok(session_id) => Ok(SessionPlan::Reopen {
+            method,
+            session_id,
+            require_reopen: false,
+        }),
         Err(RehydrateError::Missed(miss)) => Ok(SessionPlan::Missed(miss)),
         Err(RehydrateError::Failed(error)) => Err(error),
     }
@@ -399,12 +431,9 @@ impl PhaseClock {
 pub(super) const FALLBACK_SESSION_PHASE: &str =
     "opening a new session after refusing to reopen its earlier one";
 
-/// Opens the run's ACP session according to `plan`. A reopening the agent answers with an error
-/// falls back to `session/new` with a fresh phase on `clock`; a request that fails for any other
-/// reason (the agent went away, the connection broke) is the handshake's error, since the same
-/// connection cannot open a session either. What a `session/load` replays is discarded whether
-/// the agent then answers with the session or with an error. Every request that opens the
-/// session, the fallback included, carries `meta`.
+/// Opens the run's ACP session. An adapter refusal starts a fresh session only when the plan
+/// permits a fallback and the connection is still usable. Replay from `session/load` is discarded;
+/// every session-open request carries `meta`.
 pub(super) async fn open_session(
     connection: &AcpConnection,
     plan: SessionPlan,
@@ -416,7 +445,11 @@ pub(super) async fn open_session(
     let origin = match plan {
         SessionPlan::New => SessionOrigin::New,
         SessionPlan::Missed(miss) => SessionOrigin::ResumeMissed(miss),
-        SessionPlan::Reopen { method, session_id } => {
+        SessionPlan::Reopen {
+            method,
+            session_id,
+            require_reopen,
+        } => {
             let reopened = match method {
                 ReopenMethod::Resume => {
                     connection
@@ -449,6 +482,9 @@ pub(super) async fn open_session(
                 Ok(reopened) => {
                     let session = reopened.unwrap_or_default().into_session(session_id);
                     return Ok((session, SessionOrigin::Resumed(method)));
+                }
+                Err(_) if require_reopen => {
+                    return Err(ClaudeResumeFailure::OverrideReopenFailed.into());
                 }
                 Err(error) => match error.downcast::<RpcError>() {
                     Ok(refusal) => {

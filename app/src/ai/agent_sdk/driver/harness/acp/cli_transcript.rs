@@ -15,7 +15,9 @@ use anyhow::{Result, anyhow};
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 
-use super::super::claude_transcript::{claude_config_dir, session_transcript_path};
+use super::super::claude_transcript::{
+    ClaudeLaunchProvenance, claude_config_dir, session_transcript_path,
+};
 use super::super::codex_transcript::{codex_sessions_root, find_session_file};
 use super::super::pi::PI_CODING_AGENT_DIR_ENV;
 use super::super::pi_transcript::find_session_file as find_pi_session_file;
@@ -80,6 +82,7 @@ impl CliTranscriptKind {
     }
 
     /// Captures native transcript bytes and any supported usage data.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn capture(
         self,
         session_id: Uuid,
@@ -88,13 +91,20 @@ impl CliTranscriptKind {
         cwd: &Path,
         is_final: bool,
         identity: Option<CaptureIdentity>,
+        launch_provenance: Option<ClaudeLaunchProvenance>,
     ) -> Result<CapturedTranscript> {
         match self {
             Self::Codex => {
                 codex_usage::capture_transcript_with_usage(session_id, path, is_final, identity)
             }
             Self::Claude => claude_usage::capture_transcript_with_usage(
-                session_id, cwd, root, None, is_final, identity,
+                session_id,
+                cwd,
+                root,
+                None,
+                is_final,
+                identity,
+                launch_provenance,
             ),
             Self::Pi => {
                 pi_usage::capture_transcript_with_usage(session_id, path, is_final, identity)

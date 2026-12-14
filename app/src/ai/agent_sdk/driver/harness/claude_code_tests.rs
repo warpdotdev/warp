@@ -869,6 +869,7 @@ fn prepare_local_wake_command_rehydrates_transcript_with_self_managed_listener()
     let remote = ClaudeWakeRemoteContext {
         session_id,
         envelope: ClaudeTranscriptEnvelope {
+            launch_provenance: None,
             cwd: Path::new("/stale/cwd").to_path_buf(),
             uuid: session_id,
             claude_version: None,

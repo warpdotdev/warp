@@ -65,7 +65,7 @@ impl AgentDriver {
                 Some(
                     WorkspaceState::Prepared(_)
                     | WorkspaceState::RunnerPrepared(_)
-                    | WorkspaceState::PendingRunner(_),
+                    | WorkspaceState::PendingRunner(..),
                 )
                 | None => None,
             })
@@ -122,10 +122,12 @@ impl AgentDriver {
         let PreparedWorkspace {
             harness_working_dir,
             repositories,
+            checkouts,
         } = prepare_workspace(
             foreground,
             harness,
             workspace,
+            Vec::new(),
             setup_events,
             snapshot_reporter,
         )
@@ -140,6 +142,7 @@ impl AgentDriver {
                     harness,
                     configuration: prepared_configuration,
                     repositories,
+                    checkouts,
                     skills: PreparedSkills::default(),
                 };
                 me.workspace = Some(if runner_preparation {
@@ -189,6 +192,7 @@ pub(crate) struct PreparedWorkspace {
     pub harness_working_dir: PathBuf,
     /// Identifies workspace repositories to scan for skills, excluding deferred repositories.
     pub repositories: Vec<SourceRepo>,
+    pub checkouts: Vec<environment::PreparedCheckout>,
 }
 
 /// Waits for shell integration before setup can execute terminal commands.
@@ -235,14 +239,16 @@ pub(crate) async fn prepare_workspace(
     foreground: &ModelSpawner<AgentDriver>,
     harness: Harness,
     workspace: environment::WorkspaceConfiguration,
+    retained_checkouts: Vec<environment::PreparedCheckout>,
     setup_events: &SetupClientEventReporter,
     snapshot_reporter: EnvironmentSnapshotReporter,
 ) -> Result<PreparedWorkspace, AgentDriverError> {
     let repositories = workspace.source_repos.clone();
     let mut harness_working_dir = foreground.spawn(|me, _| me.working_dir.clone()).await?;
+    let mut checkouts = Vec::new();
     if workspace.needs_preparation() {
         let setup_events = setup_events.clone();
-        harness_working_dir = foreground
+        (harness_working_dir, checkouts) = foreground
             .spawn(move |me, ctx| {
                 let working_dir = me.working_dir.clone();
                 me.terminal_driver.update(ctx, |_, ctx| {
@@ -251,6 +257,7 @@ pub(crate) async fn prepare_workspace(
                         false,
                         harness,
                         workspace,
+                        retained_checkouts,
                         setup_events,
                         snapshot_reporter,
                         ctx,
@@ -265,6 +272,7 @@ pub(crate) async fn prepare_workspace(
     Ok(PreparedWorkspace {
         harness_working_dir,
         repositories,
+        checkouts,
     })
 }
 

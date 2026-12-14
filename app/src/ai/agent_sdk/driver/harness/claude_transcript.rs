@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
+use warp_cli::agent::RepositoryIdentity;
 use warp_core::safe_warn;
 use warp_harness_usage::{CaptureDiagnostics, JsonlCapture, JsonlDiagnostics, JsonlReadStatus};
 
@@ -39,6 +40,8 @@ use crate::ai::agent::api::ServerConversationToken;
 pub(crate) struct ClaudeTranscriptEnvelope {
     /// The directory that the Claude Code session started in.
     pub(crate) cwd: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) launch_provenance: Option<ClaudeLaunchProvenance>,
     /// Unique session identifier.
     pub(crate) uuid: Uuid,
     /// Claude Code version, if available.
@@ -50,6 +53,17 @@ pub(crate) struct ClaudeTranscriptEnvelope {
     pub(crate) subagents: HashMap<String, Vec<Value>>,
     /// TODO lists for each agent, keyed on the session and agent (e.g. `"<session_uuid>-agent-<agent_id>"`).
     pub(crate) todos: HashMap<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum ClaudeLaunchProvenance {
+    WorkspaceRoot,
+    ManagedCheckout {
+        repository: RepositoryIdentity,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clone_source: Option<RepositoryIdentity>,
+    },
 }
 
 /// Everything needed to resume an existing Claude conversation.
@@ -256,6 +270,7 @@ pub(super) fn read_envelope_with_diagnostics(
     Ok((
         ClaudeTranscriptEnvelope {
             cwd: cwd.to_path_buf(),
+            launch_provenance: None,
             uuid: session_uuid,
             claude_version: None,
             entries,
@@ -326,7 +341,7 @@ pub(crate) fn write_envelope(
 /// transcript with a `cwd` that no longer matches where it's actually running. Both are worse
 /// than failing loudly up front.
 pub(crate) fn rehydrate_claude_transcript(
-    envelope: &mut ClaudeTranscriptEnvelope,
+    envelope: &ClaudeTranscriptEnvelope,
     local_cwd: &Path,
 ) -> Result<ClaudeLocalContinuation> {
     if envelope.cwd != local_cwd {

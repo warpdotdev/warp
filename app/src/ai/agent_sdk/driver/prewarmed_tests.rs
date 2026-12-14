@@ -304,7 +304,7 @@ fn runner_assignment_defers_workspace_and_switches_harness_with_run_values() {
                 .apply_prewarmed_run_configuration(terminal, config, ctx)
                 .unwrap();
             driver.merge_assignment_setup_vars(&mut HashMap::new());
-            let Some(WorkspaceState::PendingRunner(workspace)) = &driver.workspace else {
+            let Some(WorkspaceState::PendingRunner(workspace, _)) = &driver.workspace else {
                 panic!("expected run workspace");
             };
             assert_eq!(workspace.setup_commands, ["run-only-setup"]);
@@ -463,6 +463,7 @@ fn assert_third_party_assignment(
         let (terminal_inputs, run_config) = split_run_options(options).unwrap();
         driver.update(&mut app, |driver, ctx| {
             driver.workspace = Some(WorkspaceState::Prepared(StandbyWorkspace {
+                checkouts: Vec::new(),
                 harness,
                 configuration: prepared_configuration,
                 repositories: Vec::new(),
@@ -918,6 +919,7 @@ fn prepared_workspace_keeps_incoming_assignment_commands() {
 
         driver.update(&mut app, |driver, ctx| {
             driver.workspace = Some(WorkspaceState::Prepared(StandbyWorkspace {
+                checkouts: Vec::new(),
                 harness: Harness::Oz,
                 configuration: prepared_configuration,
                 repositories: Vec::new(),
@@ -1053,6 +1055,7 @@ fn install_resumed_configuration(
     let (terminal_inputs, run_config) = split_run_options(options).unwrap();
     driver.update(app, |driver, ctx| {
         driver.workspace = Some(WorkspaceState::Prepared(StandbyWorkspace {
+            checkouts: Vec::new(),
             harness: Harness::Oz,
             configuration: prepared_configuration,
             repositories: Vec::new(),
