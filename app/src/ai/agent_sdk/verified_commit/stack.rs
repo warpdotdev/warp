@@ -337,6 +337,7 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
     for (index, layer) in plan.layers.iter().enumerate() {
         let response: Response = github
             .graphql(
+                "Read stack PR",
                 STACK_TARGET,
                 json!({"owner":owner,"name":name,"pr":layer.pr,"head":layer.branch}),
             )
@@ -413,6 +414,7 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
             url::form_urlencoded::byte_serialize(layer.branch.as_bytes()).collect::<String>();
         let rules: Vec<serde::de::IgnoredAny> = github
             .request(
+                "Read branch rules (GET /repos/{owner}/{repo}/rules/branches/{branch})",
                 Method::GET,
                 &format!("/repos/{owner}/{name}/rules/branches/{branch}"),
                 None,
