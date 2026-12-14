@@ -1244,6 +1244,7 @@ fn build_checkout_helper_command(
     report_file: &Path,
     remove_origins_only: bool,
     legacy_preparation: bool,
+    managed_azure_devops_credentials: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1270,8 +1271,13 @@ fn build_checkout_helper_command(
     } else {
         ""
     };
+    let credentials = if managed_azure_devops_credentials {
+        " --managed-azure-devops-credentials"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{credentials}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1312,6 +1318,12 @@ fn read_checkout_report(path: &Path, request_count: usize) -> Option<CheckoutRep
                 .username
                 .as_deref()
                 .and_then(sanitize_git_credential_username);
+            if let Some(checkout_name) = &mut credential.checkout_name {
+                *checkout_name = failure_output::prepare_failure_output(
+                    checkout_name,
+                    CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+                );
+            }
         }
     }
     Some(report)
@@ -1457,6 +1469,9 @@ async fn execute_checkout_helper(
         &report_file,
         remove_origins_only,
         legacy_preparation,
+        !remove_origins_only
+            && cfg!(windows)
+            && git_credentials::has_managed_azure_devops_credentials(),
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1572,11 +1587,9 @@ fn merge_clone_failure_identity(
     if let Some(previous) = current.take() {
         latest.author = latest.author.or(previous.author);
         for credential in previous.credentials {
-            if let Some(updated) = latest
-                .credentials
-                .iter_mut()
-                .find(|updated| updated.host == credential.host)
-            {
+            if let Some(updated) = latest.credentials.iter_mut().find(|updated| {
+                updated.host == credential.host && updated.checkout_name == credential.checkout_name
+            }) {
                 if updated.username.is_none() {
                     updated.username = credential.username;
                 }

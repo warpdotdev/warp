@@ -107,6 +107,8 @@ pub type ResolvedHeads = BTreeMap<String, String>;
 #[serde(deny_unknown_fields)]
 pub struct CloneFailureCredentialIdentity {
     pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_name: Option<String>,
     pub username: Option<String>,
 }
 
@@ -123,11 +125,11 @@ impl fmt::Display for CloneFailureIdentityDiagnostics {
         write!(formatter, "\nGit identity diagnostics:\n  Author: {author}")?;
         for credential in &self.credentials {
             let username = credential.username.as_deref().unwrap_or("unavailable");
-            write!(
-                formatter,
-                "\n  Credential username for {}: {username}",
-                credential.host
-            )?;
+            write!(formatter, "\n  Credential username for {}", credential.host)?;
+            if let Some(checkout_name) = &credential.checkout_name {
+                write!(formatter, " (checkout {checkout_name})")?;
+            }
+            write!(formatter, ": {username}")?;
         }
         Ok(())
     }

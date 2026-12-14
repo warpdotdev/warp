@@ -32,6 +32,7 @@ use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
 };
 use super::failure_output;
+use super::git_credentials::READ_ONLY_CREDENTIAL_HELPER;
 
 const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
@@ -148,11 +149,15 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
         args.remove_origins_only,
         args.fail_if_target_exists,
         preparation.as_ref(),
+        args.managed_azure_devops_credentials,
     )
     .await?;
     let failed = outcomes.iter().any(|outcome| outcome.failure.is_some());
     let identity_diagnostics = if failed && !args.remove_origins_only {
-        Some(collect_failure_identity(&batch, &outcomes).await)
+        Some(
+            collect_failure_identity(&batch, &outcomes, args.managed_azure_devops_credentials)
+                .await,
+        )
     } else {
         None
     };
@@ -256,13 +261,15 @@ async fn resolve_heads(batch: &CheckoutBatch, outcomes: &mut [CheckoutOutcome]) 
 /// Runs `git` with an optional stdin `input` and returns its stdout, or `None` if it fails,
 /// produces truncated output, or exceeds `IDENTITY_QUERY_TIMEOUT`.
 #[tracing::instrument(skip_all, fields(tags.cloud_agent = true))]
-async fn identity_query(cwd: &Path, args: &[&str], input: Option<&str>) -> Option<String> {
+async fn identity_query(
+    git: &Git,
+    cwd: &Path,
+    args: &[&str],
+    input: Option<&str>,
+) -> Option<String> {
     tokio::time::timeout(IDENTITY_QUERY_TIMEOUT, async {
-        let mut child = Command::new("git")
-            .current_dir(cwd)
-            .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never")
+        let mut child = git
+            .command(cwd)
             .args(args)
             .stdin(if input.is_some() {
                 Stdio::piped()
@@ -290,43 +297,67 @@ async fn identity_query(cwd: &Path, args: &[&str], input: Option<&str>) -> Optio
     .flatten()
 }
 
-/// Extracts the sanitized username from `git credential fill` output, if it has exactly one.
+/// Extracts a sanitized username from a complete `git credential fill` result.
 fn git_credential_username(stdout: &str) -> Option<String> {
     let mut usernames = stdout
         .lines()
         .filter_map(|line| line.strip_prefix("username="));
     let username = usernames.next()?;
-    if usernames.next().is_some() {
+    let mut passwords = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("password="));
+    let password = passwords.next()?;
+    if usernames.next().is_some()
+        || passwords.next().is_some()
+        || password.is_empty()
+        || username.trim() == password
+    {
         return None;
     }
     sanitize_git_credential_username(username)
 }
 
-/// Collects the git author and the credential username per forge host, to help diagnose failed
-/// checkouts.
+/// Collects the git author and credential usernames for the repositories that failed checkout.
 async fn collect_failure_identity(
     batch: &CheckoutBatch,
     outcomes: &[CheckoutOutcome],
+    managed_azure_devops_credentials: bool,
 ) -> CloneFailureIdentityDiagnostics {
-    let mut seen = HashSet::new();
-    let hosts = outcomes
+    let failed_requests = outcomes
         .iter()
         .filter(|outcome| outcome.failure.is_some())
-        .filter_map(|outcome| batch.repositories.get(outcome.request_index))
-        .map(|request| source_repo(request).code_forge.unwrap_or_default().host())
-        .filter(|host| seen.insert(*host))
-        .collect::<Vec<_>>();
-    let credentials = futures::future::join_all(hosts.into_iter().map(|host| async move {
-        let input = format!("protocol=https\nhost={host}\n\n");
-        let username = identity_query(&batch.working_dir, &["credential", "fill"], Some(&input))
-            .await
-            .and_then(|stdout| git_credential_username(&stdout));
+        .filter_map(|outcome| batch.repositories.get(outcome.request_index));
+    let credentials = stream::iter(failed_requests.map(|request| async move {
+        let repo = source_repo(request);
+        let input = format!("url={}\n\n", repo.https_clone_url());
+        let git = Git::for_checkout(request, managed_azure_devops_credentials);
+        let username = identity_query(
+            &git,
+            &batch.working_dir,
+            &["credential", "fill"],
+            Some(&input),
+        )
+        .await
+        .and_then(|stdout| git_credential_username(&stdout));
         CloneFailureCredentialIdentity {
-            host: host.to_owned(),
+            host: repo.code_forge.unwrap_or_default().host().to_owned(),
+            checkout_name: Some(failure_output::prepare_failure_output(
+                &request.checkout_name,
+                OUTPUT_TRUNCATION_MARKER,
+            )),
             username,
         }
-    }));
-    let author = identity_query(&batch.working_dir, &["config", "--get", "user.name"], None);
+    }))
+    .buffer_unordered(CHECKOUT_WORKERS)
+    .take_until(tokio::time::sleep(IDENTITY_QUERY_TIMEOUT))
+    .collect();
+    let git = Git::default();
+    let author = identity_query(
+        &git,
+        &batch.working_dir,
+        &["config", "--get", "user.name"],
+        None,
+    );
     let (author, credentials) = tokio::join!(author, credentials);
     CloneFailureIdentityDiagnostics {
         author: author.and_then(|value| sanitize_git_author_name(&value)),
@@ -427,6 +458,7 @@ async fn checkout_batch(
         remove_origins_only,
         fail_if_target_exists,
         None,
+        false,
     )
     .await
 }
@@ -443,6 +475,7 @@ async fn checkout_batch_with_preparation(
     remove_origins_only: bool,
     fail_if_target_exists: bool,
     preparation: Option<&ResolvedPreparation>,
+    managed_azure_devops_credentials: bool,
 ) -> anyhow::Result<Vec<CheckoutOutcome>> {
     batch.validate().map_err(|error| anyhow!(error))?;
     let mut groups = HashMap::<_, Vec<_>>::new();
@@ -459,7 +492,7 @@ async fn checkout_batch_with_preparation(
             let label = repository_label(request);
             log::info!("Repository {label}: starting checkout");
             let started = Instant::now();
-            let mut git = Git::default();
+            let mut git = Git::for_checkout(request, managed_azure_devops_credentials);
             let mut resolved_head = None;
             let span = tracing::info_span!(
                 "repository_checkout",
@@ -674,9 +707,39 @@ fn validate_strict_deferred_hooks(
 struct Git {
     diagnostics: String,
     filter_ignored: bool,
+    managed_azure_devops_credentials: bool,
 }
 
 impl Git {
+    fn for_checkout(request: &CheckoutRequest, managed_azure_devops_credentials: bool) -> Self {
+        Self {
+            managed_azure_devops_credentials: managed_azure_devops_credentials
+                && request.source.code_forge == RepositoryForge::AzureDevOps,
+            ..Self::default()
+        }
+    }
+
+    fn command(&self, cwd: &Path) -> Command {
+        let mut command = Command::new("git");
+        command
+            .current_dir(cwd)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN");
+        if self.managed_azure_devops_credentials {
+            // Git for Windows can enable path matching, but the managed store is host-wide.
+            command.args([
+                "-c",
+                "credential.https://dev.azure.com.useHttpPath=false",
+                "-c",
+                "credential.https://dev.azure.com.helper=",
+                "-c",
+                &format!("credential.https://dev.azure.com.helper={READ_ONLY_CREDENTIAL_HELPER}"),
+            ]);
+        }
+        command
+    }
+
     /// Runs `git` in `cwd` and returns its stdout on success. What git reports, and any failure,
     /// is kept in the diagnostics for later reporting, described by `operation`.
     async fn run(&mut self, operation: &str, cwd: &Path, args: &[&str]) -> Result<String, ()> {
@@ -697,10 +760,8 @@ impl Git {
         env: &[(&str, &OsStr)],
     ) -> Result<String, ()> {
         let result = async {
-            let child = Command::new("git")
-                .current_dir(cwd)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GCM_INTERACTIVE", "never")
+            let child = self
+                .command(cwd)
                 .envs(env.iter().copied())
                 .env_remove("WARP_CLOUD_AGENT_OTLP_TOKEN")
                 .args(args)
@@ -854,7 +915,7 @@ async fn checkout(
             return checkout_existing(request, &url, &target, git).await;
         }
         if let Some(workspace) = &request.reuse_objects_from {
-            let mut reuse_git = Git::default();
+            let mut reuse_git = Git::for_checkout(request, git.managed_azure_devops_credentials);
             if tokio::time::timeout(
                 WORKSPACE_REUSE_TIMEOUT,
                 checkout_from_workspace(
