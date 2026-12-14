@@ -48,12 +48,16 @@ pub(crate) fn repository_cache_source(
     checkout_name: &str,
     working_dir: &Path,
 ) -> RepositoryCacheSource {
-    let forge_host = repo.code_forge.unwrap_or_default().host();
     RepositoryCacheSource {
         name: format!("{}/{}", repo.owner, repo.repo),
-        identity: RepoIdentity::new(forge_host, &repo.owner, &repo.repo),
+        identity: repository_cache_identity(repo),
         cwd: working_dir.join(checkout_name),
     }
+}
+
+pub(super) fn repository_cache_identity(repo: &SourceRepo) -> RepoIdentity {
+    RepoIdentity::new(repo.host(), &repo.owner, &repo.repo)
+        .with_instance_uid(repo.code_forge_instance_uid.clone())
 }
 
 /// Set up build caching for all provided repositories, assuming they're cloned into the given

@@ -25,8 +25,8 @@ use warpui::r#async::Timer;
 
 use super::{
     GIT_CREDENTIALS_BOOTSTRAP_BACKOFF, GIT_CREDENTIALS_REFRESH_INTERVAL, GITHUB_HOST,
-    GitCredential, READ_ONLY_CREDENTIAL_HELPER, TaskGitCredentialsError,
-    ensure_workload_token_available, home_dir, is_retryable, record_host_identities,
+    GitCredential, TaskGitCredentialsError, credential_store_helper,
+    ensure_workload_token_available, git_user_home, home_dir, is_retryable, record_host_identities,
     unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
 };
 use crate::server::retry_strategies::with_retry;
@@ -265,9 +265,10 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
         valid_config_count(std::env::var_os("GIT_CONFIG_COUNT").as_deref()),
         "Restricted GitHub mode does not allow nonzero GIT_CONFIG_COUNT"
     );
+    let git_user_home = git_user_home()?;
     for name in [".netrc", "_netrc"] {
         ensure!(
-            fs::symlink_metadata(home.join(name))
+            fs::symlink_metadata(git_user_home.join(name))
                 .is_err_and(|error| error.kind() == ErrorKind::NotFound),
             "Restricted GitHub mode does not allow inherited netrc credentials"
         );
@@ -316,7 +317,7 @@ fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()>
     git_config(&[
         "--replace-all",
         "credential.helper",
-        READ_ONLY_CREDENTIAL_HELPER,
+        credential_store_helper(),
     ])?;
     git_config(&["--replace-all", "credential.https://github.com.helper", ""])?;
     git_config(&["--add", "credential.https://github.com.helper", &helper])?;
@@ -434,6 +435,7 @@ fn validate_response(
             })
             .or_insert(received_at + interval);
         credentials.push(GitCredential {
+            code_forge: None,
             token: credential.token,
             username: credential.username,
             email: credential.email,
@@ -1122,7 +1124,9 @@ pub(crate) fn restricted_child_environment(
         owner_dir(&owner)?.join("gh").into_os_string(),
     );
     env.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
-    env.insert("HOME".into(), home_dir()?.into_os_string());
+    if std::env::var_os("WARP_GIT_AUTH_DIR").is_none() {
+        env.insert("HOME".into(), home_dir()?.into_os_string());
+    }
     env.insert(
         "GIT_CONFIG_GLOBAL".into(),
         home_dir()?.join(".gitconfig").into_os_string(),

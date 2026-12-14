@@ -15,6 +15,7 @@ use warp_terminal::shell::ShellType;
 use warpui::ModelSpawner;
 use warpui::r#async::FutureExt as _;
 
+use super::git_credentials::managed_auth_environment_key;
 use super::git_credentials::restricted::protected_environment_key;
 use super::{AgentDriver, AgentDriverError};
 
@@ -257,6 +258,8 @@ fn merge(
             }
         } else if reserved_key(key)
             || protected.keys().any(|name| same_key(name, key))
+            || (protected.contains_key(OsStr::new("WARP_GIT_AUTH_DIR"))
+                && managed_auth_environment_key(key))
             || (protected
                 .get(OsStr::new("WARP_GITHUB_CREDENTIAL_MODE"))
                 .is_some_and(|mode| mode == "restricted_installation")

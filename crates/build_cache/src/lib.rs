@@ -65,6 +65,7 @@ pub struct RepoIdentity {
     pub forge_host: String,
     pub owner: String,
     pub repo: String,
+    instance_uid: Option<String>,
 }
 
 impl RepoIdentity {
@@ -77,7 +78,13 @@ impl RepoIdentity {
             forge_host: forge_host.into().trim().to_ascii_lowercase(),
             owner: owner.into().trim().to_ascii_lowercase(),
             repo: repo.into().trim().to_ascii_lowercase(),
+            instance_uid: None,
         }
+    }
+
+    pub fn with_instance_uid(mut self, instance_uid: Option<String>) -> Self {
+        self.instance_uid = instance_uid;
+        self
     }
 }
 
@@ -91,7 +98,10 @@ pub struct RepoCacheKey(String);
 impl RepoCacheKey {
     pub fn derive(identity: &RepoIdentity) -> Self {
         let mut hasher = Sha256::new();
-        for part in [&identity.forge_host, &identity.owner, &identity.repo] {
+        for part in [&identity.forge_host, &identity.owner, &identity.repo]
+            .into_iter()
+            .chain(identity.instance_uid.as_ref())
+        {
             let bytes = part.as_bytes();
             hasher.update((bytes.len() as u64).to_be_bytes());
             hasher.update(bytes);

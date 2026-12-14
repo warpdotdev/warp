@@ -63,6 +63,8 @@ pub enum GitHubCredentialMode {
 #[derive(cynic::QueryFragment, Clone)]
 #[cynic(graphql_type = "TaskGitCredential")]
 pub struct RestrictedTaskGitCredential {
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge: Option<super::execution_config::CodeForge>,
     pub token: String,
     pub username: Option<String>,
     pub email: Option<String>,

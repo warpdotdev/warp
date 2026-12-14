@@ -20,33 +20,41 @@ fn request_context() -> RequestContext {
 
 #[test]
 fn current_query_selects_partial_refresh_fields() {
-    let operation = TaskGitCredentials::build(TaskGitCredentialsVariables {
+    let operation = TaskGitCredentials::build_with_capabilities(TaskGitCredentialsVariables {
         input: TaskGitCredentialsInput {
+            supports_code_forge_instances: Some(true),
             task_id: cynic::Id::new("task"),
             workload_token: "token".to_string(),
             accepts_partial_refresh: Some(true),
             use_factory_repositories: None,
         },
         request_context: request_context(),
-    });
+    })
+    .unwrap();
 
     assert!(operation.query.contains("failedHosts"));
     assert!(operation.query.contains("credentials"));
+    assert!(operation.query.contains("removedHosts"));
+    assert!(operation.query.contains("codeForge"));
 }
 
 #[test]
 fn bootstrap_query_still_selects_failed_hosts() {
-    let operation = TaskGitCredentials::build(TaskGitCredentialsVariables {
+    let operation = TaskGitCredentials::build_with_capabilities(TaskGitCredentialsVariables {
         input: TaskGitCredentialsInput {
+            supports_code_forge_instances: None,
             task_id: cynic::Id::new("task"),
             workload_token: "token".to_string(),
             accepts_partial_refresh: Some(false),
             use_factory_repositories: None,
         },
         request_context: request_context(),
-    });
+    })
+    .unwrap();
 
     assert!(operation.query.contains("failedHosts"));
+    assert!(!operation.query.contains("removedHosts"));
+    assert!(!operation.query.contains("codeForge"));
 }
 
 #[test]
@@ -61,5 +69,7 @@ fn legacy_query_omits_partial_refresh_fields() {
 
     assert!(!operation.query.contains("acceptsPartialRefresh"));
     assert!(!operation.query.contains("failedHosts"));
+    assert!(!operation.query.contains("removedHosts"));
+    assert!(!operation.query.contains("codeForge"));
     assert!(operation.query.contains("credentials"));
 }

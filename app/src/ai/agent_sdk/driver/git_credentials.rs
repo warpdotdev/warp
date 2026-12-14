@@ -57,6 +57,37 @@ const GITHUB_HOST: &str = "github.com";
 const GH_HOSTS_FILENAME: &str = "hosts.yml";
 const GLAB_HOST: &str = "gitlab.com";
 const GLAB_CONFIG_FILENAME: &str = "config.yml";
+const MANAGED_AUTH_CONFIGURATION: &[&str] = &[
+    "WARP_GIT_AUTH_DIR",
+    "WARP_GIT_AUTH_BINDING",
+    "WARP_GIT_AUTH_PID",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+    "GH_CONFIG_DIR",
+    "GLAB_CONFIG_DIR",
+];
+const MANAGED_AUTH_OVERRIDES: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_HOST",
+    "GITHUB_ACCESS_TOKEN",
+    "GITHUB_PERSONAL_ACCESS_TOKEN",
+    "GITLAB_TOKEN",
+    "GITLAB_ACCESS_TOKEN",
+    "OAUTH_TOKEN",
+    "GLAB_TOKEN",
+    "GITLAB_HOST",
+    "GL_HOST",
+    "GIT_CONFIG",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+];
 const AZURE_DEVOPS_HOST: &str = "dev.azure.com";
 const AZURE_DEVOPS_AUTH_DIR: &str = "azure-devops";
 const AZURE_DEVOPS_TOKEN_FILENAME: &str = "entra-token";
@@ -136,7 +167,44 @@ fn update_cli_host(
     Ok(())
 }
 
+pub(crate) fn protect_managed_auth_environment(env: &mut HashMap<OsString, OsString>) {
+    if std::env::var_os("WARP_GIT_AUTH_DIR").is_none() {
+        return;
+    }
+    // Git treats an empty GIT_DIR as a repository path, not an absent override.
+    env.retain(|name, _| {
+        name.to_str()
+            .is_none_or(|name| !managed_auth_environment_key(name))
+    });
+    for &name in MANAGED_AUTH_CONFIGURATION {
+        if let Some(value) = std::env::var_os(name) {
+            env.insert(name.into(), value);
+        }
+    }
+    env.insert("GIT_CONFIG_COUNT".into(), "0".into());
+}
+
+pub(super) fn managed_auth_environment_key(key: &str) -> bool {
+    MANAGED_AUTH_CONFIGURATION
+        .iter()
+        .chain(MANAGED_AUTH_OVERRIDES)
+        .any(|name| {
+            if cfg!(windows) {
+                key.eq_ignore_ascii_case(name)
+            } else {
+                key == *name
+            }
+        })
+}
+
 fn home_dir() -> Result<PathBuf> {
+    if let Some(root) = std::env::var_os("WARP_GIT_AUTH_DIR") {
+        return Ok(root.into());
+    }
+    git_user_home()
+}
+
+fn git_user_home() -> Result<PathBuf> {
     let home = if cfg!(windows) {
         git_home_dir(|key| std::env::var_os(key))
     } else {
@@ -144,6 +212,98 @@ fn home_dir() -> Result<PathBuf> {
     };
     home.or_else(dirs::home_dir)
         .ok_or_else(|| anyhow::anyhow!("Could not determine home directory"))
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) struct ManagedAuthScope(PathBuf);
+
+#[cfg(not(target_family = "wasm"))]
+impl Drop for ManagedAuthScope {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn isolate_managed_auth(binding: &str) -> Result<ManagedAuthScope> {
+    let temporary_root = dunce::canonicalize(std::env::temp_dir())?;
+    if std::env::var("WARP_GIT_AUTH_BINDING").as_deref() == Ok(binding) {
+        let root = PathBuf::from(
+            std::env::var_os("WARP_GIT_AUTH_DIR")
+                .context("Missing managed Git authentication directory")?,
+        );
+        anyhow::ensure!(
+            root.parent() == Some(temporary_root.as_path())
+                && root
+                    .file_name()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|name| name.starts_with("oz-git-auth-"))
+                && std::fs::symlink_metadata(&root)?.is_dir()
+                && dunce::canonicalize(&root)? == root
+                && std::env::var_os("GIT_CONFIG_GLOBAL").as_deref()
+                    == Some(root.join(".gitconfig").as_os_str())
+                && std::env::var_os("GH_CONFIG_DIR").as_deref()
+                    == Some(root.join("gh").as_os_str())
+                && std::env::var_os("GLAB_CONFIG_DIR").as_deref()
+                    == Some(root.join(".config/glab-cli").as_os_str())
+                && std::env::var_os("GIT_CONFIG_NOSYSTEM").as_deref() == Some(OsStr::new("1"))
+                && MANAGED_AUTH_OVERRIDES
+                    .iter()
+                    .all(|name| std::env::var_os(name).is_none()),
+            "Invalid managed Git authentication directory"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            let metadata = std::fs::symlink_metadata(&root)?;
+            anyhow::ensure!(
+                metadata.uid() == nix::unistd::Uid::effective().as_raw()
+                    && metadata.mode() & 0o077 == 0
+                    && std::env::var("WARP_GIT_AUTH_PID").as_deref()
+                        == Ok(std::process::id().to_string().as_str()),
+                "Invalid managed Git authentication process"
+            );
+        }
+        return Ok(ManagedAuthScope(root));
+    }
+    let directory = tempfile::Builder::new()
+        .prefix("oz-git-auth-")
+        .tempdir_in(temporary_root)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
+    }
+    let root = directory.path();
+    write_secret_file(&root.join(".gitconfig"), "")?;
+    let mut command = BlockingCommand::new(std::env::current_exe()?);
+    command
+        .args(std::env::args_os().skip(1))
+        .env("WARP_GIT_AUTH_BINDING", binding)
+        .env("WARP_GIT_AUTH_DIR", root)
+        .env("GIT_CONFIG_GLOBAL", root.join(".gitconfig"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GH_CONFIG_DIR", root.join("gh"))
+        .env("GLAB_CONFIG_DIR", root.join(".config/glab-cli"));
+    for &name in MANAGED_AUTH_OVERRIDES {
+        command.env_remove(name);
+    }
+    // Direct runner cancellation targets this PID. Re-exec also avoids changing a multithreaded
+    // process's environment while retaining the runner's shared HOME.
+    #[cfg(unix)]
+    {
+        use command::unix::CommandExt as _;
+        command.env("WARP_GIT_AUTH_PID", std::process::id().to_string());
+        Err(command.exec()).context("Failed to enter managed Git authentication scope")
+    }
+    #[cfg(windows)]
+    {
+        let status = command
+            .status()
+            .context("Failed to enter managed Git authentication scope")?;
+        drop(directory);
+        std::process::exit(status.code().unwrap_or(1));
+    }
 }
 
 /// Resolves `~` the way git does on Windows: from the environment, not from the profile of the
@@ -313,7 +473,6 @@ fn write_azure_cli_auth(credentials: &[GitCredential], home: &Path) -> Result<()
         let auth_dir = prepare_azure_devops_auth_dir(home)?;
         return write_azure_cli_token(&auth_dir, &credential.token);
     }
-
     let Some(azure_cli) = resolve_executable(AZURE_CLI_FILENAME) else {
         log::warn!("Azure CLI not found; skipped Azure DevOps CLI authentication");
         return Ok(());
@@ -356,11 +515,44 @@ fn prepend_azure_cli_wrapper_to_path_for_home(
 }
 
 fn git_credentials_line(cred: &GitCredential) -> String {
-    let userinfo = match &cred.username {
-        Some(username) => format!("{username}:{}", cred.token),
-        None => format!("x-access-token:{}", cred.token),
-    };
-    format!("https://{}@{}", userinfo, cred.host)
+    let mut url = url::Url::parse(&format!("https://{}", cred.host)).expect("validated git host");
+    url.set_username(
+        &cred
+            .username
+            .as_deref()
+            .unwrap_or("x-access-token")
+            .replace('%', "%25"),
+    )
+    .expect("HTTPS username");
+    url.set_password(Some(&cred.token.replace('%', "%25")))
+        .expect("HTTPS password");
+    url.as_str().trim_end_matches('/').to_owned()
+}
+
+fn remove_credentials_for_hosts(hosts: &[String]) -> Result<()> {
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    for host in hosts {
+        warp_cli::agent::validate_git_host(host).map_err(anyhow::Error::msg)?;
+    }
+    let home = home_dir()?;
+    clear_git_credential_hosts(&home.join(".git-credentials"), hosts)?;
+    let gh_path = gh_config_dir(&home).join(GH_HOSTS_FILENAME);
+    let glab_path = home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME);
+    for host in hosts {
+        clear_cli_host_auth(&gh_path, None, host, "oauth_token")?;
+        clear_cli_host_auth(&glab_path, Some("hosts"), host, "token")?;
+    }
+    if hosts.iter().any(|host| host == AZURE_DEVOPS_HOST) {
+        let path = azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME);
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }
 
 fn host_of_credentials_line(line: &str) -> Option<&str> {
@@ -374,11 +566,33 @@ fn unique_credentials_by_host(credentials: &[GitCredential]) -> Result<Vec<GitCr
     let mut index_by_host = HashMap::new();
     let mut unique = Vec::new();
     for cred in credentials {
+        warp_cli::agent::validate_git_host(&cred.host).map_err(anyhow::Error::msg)?;
+        if let Some(forge) = cred.code_forge {
+            use cloud_object_models::CodeForge;
+            let matches_host = match cred.host.as_str() {
+                GITHUB_HOST => forge == CodeForge::GitHub,
+                GLAB_HOST => forge == CodeForge::GitLab,
+                AZURE_DEVOPS_HOST => forge == CodeForge::AzureDevOps,
+                _ => matches!(forge, CodeForge::GitHub | CodeForge::GitLab),
+            };
+            anyhow::ensure!(matches_host, "Git credential forge does not match its host");
+        }
+        if cred.token.is_empty() || cred.token.bytes().any(|byte| byte.is_ascii_control()) {
+            bail!("Invalid git credential token");
+        }
+        if cred
+            .username
+            .as_ref()
+            .is_some_and(|username| username.bytes().any(|byte| byte.is_ascii_control()))
+        {
+            bail!("Invalid git credential username");
+        }
         if let Some(&index) = index_by_host.get(&cred.host) {
             let existing: &GitCredential = &unique[index];
             if existing.token != cred.token
                 || existing.username != cred.username
                 || existing.email != cred.email
+                || existing.code_forge != cred.code_forge
             {
                 bail!(
                     "Conflicting git credentials for host {}; refusing to write duplicate mapping keys",
@@ -466,6 +680,9 @@ fn write_git_credentials_file(credentials: &[GitCredential]) -> Result<()> {
 /// The directory `gh` reads its config from, in `gh`'s own precedence order. On Windows `gh`
 /// ignores `~/.config/gh` whenever `APPDATA` is set.
 fn gh_config_dir(home: &Path) -> PathBuf {
+    if std::env::var_os("WARP_GIT_AUTH_DIR").is_some() {
+        return home.join("gh");
+    }
     resolve_gh_config_dir(home, cfg!(windows), |key| std::env::var_os(key))
 }
 
@@ -505,7 +722,10 @@ fn resolve_gh_config_dir(
 fn write_gh_hosts_yml(credentials: &[GitCredential], gh_config_dir: &Path) -> Result<()> {
     let github_credentials = credentials
         .iter()
-        .filter(|credential| credential.host == GITHUB_HOST)
+        .filter(|credential| {
+            credential.code_forge == Some(cloud_object_models::CodeForge::GitHub)
+                || (credential.code_forge.is_none() && credential.host == GITHUB_HOST)
+        })
         .collect::<Vec<_>>();
     if github_credentials.is_empty() {
         return Ok(());
@@ -542,7 +762,10 @@ fn write_gh_hosts_yml(credentials: &[GitCredential], gh_config_dir: &Path) -> Re
 fn write_glab_config(credentials: &[GitCredential], home: &std::path::Path) -> Result<()> {
     let gitlab_credentials = credentials
         .iter()
-        .filter(|credential| credential.host == GLAB_HOST)
+        .filter(|credential| {
+            credential.code_forge == Some(cloud_object_models::CodeForge::GitLab)
+                || (credential.code_forge.is_none() && credential.host == GLAB_HOST)
+        })
         .collect::<Vec<_>>();
     if gitlab_credentials.is_empty() {
         return Ok(());
@@ -708,8 +931,7 @@ fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &
             let replacement = identity_of(
                 credentials
                     .iter()
-                    .find(|credential| credential.host == host)
-                    .or_else(|| credentials.first()),
+                    .find(|credential| credential.host == host),
             );
             if current == previous {
                 run_repository_git_config(path, "user.name", &replacement.0);
@@ -789,26 +1011,7 @@ pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
     if hosts.is_empty() {
         return Ok(());
     }
-    let home = home_dir()?;
-    let path = home.join(".git-credentials");
-    clear_git_credential_hosts(&path, &hosts)?;
-    if hosts.iter().any(|host| host == GLAB_HOST) {
-        clear_cli_host_auth(
-            &home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
-            Some("hosts"),
-            GLAB_HOST,
-            "token",
-        )?;
-    }
-    if hosts.iter().any(|managed| managed == AZURE_DEVOPS_HOST) {
-        let path = azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME);
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Ok(())
+    remove_credentials_for_hosts(&hosts)
 }
 
 /// Run a git config command, logging a warning on failure rather than
@@ -851,16 +1054,17 @@ fn run_git_config_add(key: &str, value: &str) {
     }
 }
 
-/// Run one-time git configuration that is set at startup and never needs to
-/// be refreshed:
-/// - Read-only access to `~/.git-credentials` so one authentication failure cannot erase a host's
-///   shared credential.
-/// - SSH→HTTPS URL rewrites for each credential host, covering both the
-///   scp-style (`git@{host}:`) and explicit-protocol (`ssh://git@{host}/`)
-///   URL forms, so operations on either form use HTTPS credentials instead
-///   of looking for an SSH key.
+fn credential_store_helper() -> &'static str {
+    if std::env::var_os("WARP_GIT_AUTH_DIR").is_some() {
+        r#"!f() { test "$1" = get && exec git credential-store --file "$WARP_GIT_AUTH_DIR/.git-credentials" get; }; f"#
+    } else {
+        READ_ONLY_CREDENTIAL_HELPER
+    }
+}
+
+/// Configures read-only credential lookup and SSH-to-HTTPS rewrites for managed hosts.
 pub(crate) fn setup_git_config(credentials: &[GitCredential]) {
-    run_git_config("credential.helper", READ_ONLY_CREDENTIAL_HELPER);
+    run_git_config("credential.helper", credential_store_helper());
     // Use --add for both forms per host so all values coexist as a
     // multi-value key rather than each entry overwriting the previous one.
     for cred in credentials {
@@ -969,10 +1173,7 @@ fn select_host_identity<'a>(
     identities: &'a [HostIdentity],
     host: &str,
 ) -> Option<&'a HostIdentity> {
-    identities
-        .iter()
-        .find(|identity| identity.host == host)
-        .or_else(|| identities.first())
+    identities.iter().find(|identity| identity.host == host)
 }
 
 fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
@@ -1117,11 +1318,27 @@ fn run_repository_git_config(repository_dir: &std::path::Path, key: &str, value:
 /// when some refreshed and others failed. Returns `Err` when the local write
 /// fails.
 fn apply_refreshed_credentials(response: TaskGitCredentialsResponse) -> Result<bool> {
-    if response.credentials.is_empty() && response.failed_hosts.is_empty() {
+    if response.credentials.is_empty()
+        && response.failed_hosts.is_empty()
+        && response.removed_hosts.is_empty()
+    {
         log::debug!("No git credentials returned during refresh; skipping file write");
         return Ok(true);
     }
 
+    if response.removed_hosts.iter().any(|host| {
+        response.failed_hosts.contains(host)
+            || response
+                .credentials
+                .iter()
+                .any(|credential| &credential.host == host)
+    }) {
+        bail!("Conflicting git credential refresh outcomes");
+    }
+    remove_credentials_for_hosts(&response.removed_hosts)?;
+    if let Ok(mut identities) = HOST_IDENTITIES.write() {
+        identities.retain(|identity| !response.removed_hosts.contains(&identity.host));
+    }
     write_git_credentials_with_failures(&response.credentials, &response.failed_hosts)
         .context("Failed to write refreshed git credentials")?;
     log::info!("Git credentials refreshed successfully");
