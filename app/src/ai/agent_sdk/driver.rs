@@ -782,6 +782,8 @@ pub struct AgentDriverOptions {
     pub environment_variables: HashMap<String, String>,
     /// ID of the task being executed.
     pub task_id: Option<AmbientAgentTaskId>,
+    /// Whether the run was dispatched to a hosted worker rather than negotiated by the local CLI.
+    pub(super) hosted_launch: bool,
     /// Execution identity supplied by the cloud launch.
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
@@ -856,6 +858,7 @@ struct RunConfiguration {
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
     task_id: Option<AmbientAgentTaskId>,
+    hosted_launch: bool,
     execution_id: Option<String>,
     use_factory_repositories: bool,
     github_credential_mode: GitHubCredentialMode,
@@ -899,6 +902,7 @@ fn split_run_options(
         gateway,
         environment_variables,
         task_id,
+        hosted_launch,
         execution_id,
         use_factory_repositories,
         github_credential_mode,
@@ -1075,6 +1079,7 @@ fn split_run_options(
             harness_config_dir,
             secrets,
             task_id,
+            hosted_launch,
             execution_id,
             use_factory_repositories,
             github_credential_mode,
@@ -1163,6 +1168,7 @@ pub struct AgentDriver {
 
     // The associated task ID for this agent run, if any.
     task_id: Option<AmbientAgentTaskId>,
+    hosted_launch: bool,
     execution_id: Option<String>,
     preview_proxy: Option<preview_proxy::Manager>,
     use_factory_repositories: bool,
@@ -1777,6 +1783,7 @@ impl AgentDriver {
             harness_config_dir: None,
             output_format: OutputFormat::default(),
             task_id: None,
+            hosted_launch: false,
             execution_id: None,
             preview_proxy: None,
             use_factory_repositories: false,
@@ -1835,6 +1842,7 @@ impl AgentDriver {
             harness_config_dir,
             secrets,
             task_id,
+            hosted_launch,
             execution_id,
             use_factory_repositories,
             github_credential_mode,
@@ -1875,6 +1883,7 @@ impl AgentDriver {
         self.harness_config_dir = harness_config_dir;
         self.secrets = Arc::new(secrets);
         self.task_id = task_id;
+        self.hosted_launch = hosted_launch;
         self.execution_id = execution_id;
         self.preview_proxy = None;
         if FeatureFlag::PreviewUrlsMcp.is_enabled()
@@ -3772,6 +3781,7 @@ impl AgentDriver {
             workspace_root,
             harness_working_dir,
             task_id,
+            hosted_launch,
             server_api,
             managed_mcp_client,
             terminal_driver,
@@ -3790,6 +3800,7 @@ impl AgentDriver {
                     me.working_dir.clone(),
                     me.harness_working_dir.clone(),
                     me.task_id,
+                    me.hosted_launch,
                     ServerApiProvider::as_ref(ctx).get(),
                     ServerApiProvider::as_ref(ctx).get_managed_mcp_client(),
                     me.terminal_driver.clone(),
@@ -3905,7 +3916,7 @@ impl AgentDriver {
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
 
-        let cloud_claude = if task_id.is_some()
+        let cloud_claude = if hosted_launch
             && harness.harness() == Harness::Claude
             && !harness.drives_cli_agent_session()
         {

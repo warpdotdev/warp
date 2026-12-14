@@ -755,11 +755,7 @@ impl AcpHarnessRunner {
         };
         if let Some(launch) = &self.cloud_claude
             && let Some(provenance) = &launch.provenance
-            && (!matches!(origin, SessionOrigin::Resumed(_))
-                || launch
-                    .envelope
-                    .as_ref()
-                    .is_some_and(|envelope| envelope.launch_provenance.is_some()))
+            && (!matches!(origin, SessionOrigin::Resumed(_)) || launch.saved_with_provenance)
         {
             let _ = cli.launch_provenance.set(provenance.clone());
         }
@@ -934,6 +930,10 @@ impl HarnessRunner for AcpHarnessRunner {
     ) -> Result<CommandHandle, AgentDriverError> {
         let setup_events = &setup_events.with_transport(HarnessTransport::Acp);
         let resolve_restored = self.cloud_claude.is_none();
+        let prepared_envelope = self
+            .cloud_claude
+            .as_ref()
+            .and_then(|launch| launch.envelope.lock().take());
         let (background, shell_family, restored): (
             Arc<Background>,
             ShellFamily,
@@ -966,8 +966,8 @@ impl HarnessRunner for AcpHarnessRunner {
         // Write-back overlaps the adapter launch. The handshake only waits for it if the
         // adapter supports reopening. Cloud Claude already fetched and validated the save.
         let rehydration = restored.as_ref().map(|restored| {
-            if let Some(launch) = &self.cloud_claude {
-                let envelope = launch.envelope.clone().ok_or(ResumeMiss::NoTranscript)?;
+            if !resolve_restored {
+                let envelope = prepared_envelope.ok_or(ResumeMiss::NoTranscript)?;
                 restorable_transcript(Some(CliTranscriptKind::Claude), self.cli_session.is_some())?;
                 return Ok(PendingRehydration::spawn(
                     &background,

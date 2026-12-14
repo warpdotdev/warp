@@ -735,6 +735,7 @@ fn build_execution_task_and_options(
     let options = AgentDriverOptions {
         working_dir: working_dir.clone(),
         task_id: Some(task_id),
+        hosted_launch: true,
         execution_id: Some(execution_id.to_owned()),
         use_factory_repositories,
         github_credential_mode: GitHubCredentialMode::Legacy,
@@ -923,6 +924,10 @@ fn resolve_agent_driver_team_scope(
     }
     let scope = common::resolve_team_scope(&args.team_selection, ctx)?;
     Ok(Some(scope))
+}
+
+fn is_legacy_hosted_launch(args: &RunAgentArgs) -> bool {
+    args.sandboxed && args.task_id.is_some()
 }
 
 impl AgentDriverRunner {
@@ -1659,6 +1664,7 @@ impl AgentDriverRunner {
                 let driver_options = driver::AgentDriverOptions {
                     working_dir: working_dir.clone(),
                     task_id,
+                    hosted_launch: is_legacy_hosted_launch(&args),
                     execution_id: args.execution_id.clone(),
                     use_factory_repositories,
                     github_credential_mode,

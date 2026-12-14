@@ -51,7 +51,7 @@ async fn a_missing_claude_save_keeps_the_fresh_session_directory() {
         Some(ClaudeLaunchProvenance::WorkspaceRoot)
     );
     assert!(!launch.directory_overridden);
-    assert!(launch.envelope.is_none());
+    assert!(launch.envelope.lock().is_none());
 }
 
 async fn assert_reported_status(error: &AgentDriverError, expected: &'static str) {

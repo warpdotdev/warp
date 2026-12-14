@@ -1288,6 +1288,8 @@ impl PreparedCheckout {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(super) use tests::checkout_workspace_fixture;
 #[cfg(all(test, unix))]
 pub(super) use tests::prepared_checkout_fixture;
 

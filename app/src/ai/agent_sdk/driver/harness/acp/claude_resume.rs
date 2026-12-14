@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cloud_object_models::SourceRepo;
+use parking_lot::Mutex;
 use warp_cli::agent::RepositoryIdentity;
 
 use super::super::claude_transcript::{ClaudeLaunchProvenance, ClaudeTranscriptEnvelope};
@@ -36,7 +37,8 @@ pub(crate) struct CloudClaudeLaunch {
     pub(super) cwd: PathBuf,
     pub(super) provenance: Option<ClaudeLaunchProvenance>,
     pub(super) restored: Option<RestoredConversation>,
-    pub(super) envelope: Option<Arc<ClaudeTranscriptEnvelope>>,
+    pub(super) envelope: Mutex<Option<ClaudeTranscriptEnvelope>>,
+    pub(super) saved_with_provenance: bool,
     pub(super) directory_overridden: bool,
 }
 
@@ -56,7 +58,7 @@ impl CloudClaudeLaunch {
             )
             .await
             {
-                Ok(envelope) => Some(Arc::new(envelope)),
+                Ok(envelope) => Some(envelope),
                 Err(AgentDriverError::ConversationResumeStateMissing { .. }) => None,
                 Err(_) => {
                     return Err(AgentDriverError::ConversationLoadFailed(
@@ -76,7 +78,10 @@ impl CloudClaudeLaunch {
             cwd: cwd.to_path_buf(),
             provenance: launch_provenance(workspace_root, cwd, checkouts),
             restored,
-            envelope,
+            saved_with_provenance: envelope
+                .as_ref()
+                .is_some_and(|envelope| envelope.launch_provenance.is_some()),
+            envelope: Mutex::new(envelope),
         })
     }
 }

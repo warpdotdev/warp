@@ -69,6 +69,34 @@ pub(in crate::ai::agent_sdk::driver) fn prepared_checkout_fixture(
         .unwrap()
 }
 
+#[cfg(target_os = "linux")]
+pub(in crate::ai::agent_sdk::driver) fn checkout_workspace_fixture(
+    root: &Path,
+    repositories: &[SourceRepo],
+) -> (PathBuf, Vec<super::PreparedCheckout>) {
+    let requests = repository_clone_requests(repositories, &[], false).unwrap();
+    let batch = super::checkout_requests_batch(&requests, root).unwrap();
+    let inputs = tempfile::tempdir().unwrap();
+    let requests_file = inputs.path().join("requests.json");
+    let report_file = inputs.path().join("report.json");
+    fs::write(&requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
+    super::super::environment_checkout::run(
+        &warp_cli::environment_checkout::EnvironmentCheckoutArgs {
+            requests_file,
+            report_file: report_file.clone(),
+            remove_origins_only: false,
+            fail_if_target_exists: false,
+            legacy_preparation: false,
+        },
+    )
+    .unwrap();
+    let report = read_checkout_report(&report_file, requests.len()).unwrap();
+    let checkouts = super::prepared_checkouts(&requests, &batch, &report, Vec::new());
+    let cwd =
+        single_repo_name(repositories).map_or_else(|| root.to_owned(), |name| root.join(name));
+    (cwd, checkouts)
+}
+
 #[cfg(unix)]
 #[test]
 fn preexisting_checkout_only_reuses_evidence_for_the_same_effective_request() {

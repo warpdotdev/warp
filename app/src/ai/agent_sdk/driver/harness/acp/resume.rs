@@ -240,7 +240,7 @@ pub(super) async fn rehydrate_cli_session(
 }
 
 pub(super) async fn rehydrate_prepared_claude_session(
-    envelope: Arc<ClaudeTranscriptEnvelope>,
+    envelope: ClaudeTranscriptEnvelope,
     cwd: PathBuf,
 ) -> Result<String, RehydrateError> {
     let written = tokio::task::spawn_blocking(move || {

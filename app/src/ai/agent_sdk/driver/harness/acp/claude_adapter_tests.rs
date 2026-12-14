@@ -16,10 +16,12 @@ use warpui::r#async::FutureExt as _;
 use super::super::claude_transcript::{ClaudeTranscriptEnvelope, session_transcript_path};
 use super::tests::test_terminal;
 use super::*;
-use crate::ai::agent_sdk::driver::AgentRunPrompt;
-use crate::ai::agent_sdk::driver::environment::prepared_checkout_fixture;
+use crate::ai::agent_sdk::driver::environment::checkout_workspace_fixture;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
+use crate::ai::agent_sdk::driver::{AgentDriverOptions, AgentRunPrompt, split_run_options};
+use crate::ai::agent_sdk::is_legacy_hosted_launch;
 use crate::ai::agent_sdk::test_support::EnvVarGuard;
+use crate::ai::agent_sdk::tests::parse_run_agent_args;
 use crate::server::server_api::ServerApiProvider;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 
@@ -127,6 +129,19 @@ fn mock_restored_conversation() -> AIConversation {
     conversation
 }
 
+fn git(cwd: &Path, args: &[&str]) {
+    let output = command::blocking::Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 #[test]
 #[ignore = "requires a local claude-agent-acp 0.108.0 executable (WARP_TEST_CLAUDE_ADAPTER)"]
 #[serial_test::serial]
@@ -134,6 +149,51 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
     let adapter = std::env::var_os("WARP_TEST_CLAUDE_ADAPTER").unwrap();
     let adapter = dunce::canonicalize(adapter).unwrap();
     let fixture = TempDir::new().unwrap();
+    let local_remotes = fixture.path().join("remotes");
+    let git_config = fixture.path().join("gitconfig");
+    let _git_env = [
+        EnvVarGuard::set("GIT_CONFIG_GLOBAL", &git_config),
+        EnvVarGuard::set("GIT_CONFIG_NOSYSTEM", "1"),
+        EnvVarGuard::set("GIT_ALLOW_PROTOCOL", "file"),
+        EnvVarGuard::remove("GIT_CONFIG_COUNT"),
+        EnvVarGuard::remove("GIT_CONFIG_PARAMETERS"),
+        EnvVarGuard::remove("GIT_DIR"),
+        EnvVarGuard::remove("GIT_WORK_TREE"),
+        EnvVarGuard::set("OZ_REPOSITORY_PREPARATION_MODE", "legacy"),
+        EnvVarGuard::remove("OZ_REPOSITORY_PREPARATION_FILE"),
+        EnvVarGuard::remove("WARP_EXECUTION_ID"),
+    ];
+    for name in ["app", "docs"] {
+        let repo = local_remotes.join(format!("{name}.git"));
+        fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "--quiet", "-b", "main"]);
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "Seed",
+            ],
+        );
+    }
+    let remote_url = url::Url::from_directory_path(local_remotes).unwrap();
+    git(
+        fixture.path(),
+        &[
+            "config",
+            "--global",
+            &format!("url.{remote_url}.insteadOf"),
+            "https://github.com/fixture/",
+        ],
+    );
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -154,7 +214,7 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
             records.lock().push(body["messages"].clone());
             response_events()
         })
-        .expect_at_least(2)
+        .expect_at_least(4)
         .create();
     let model_url = model_server.url();
     let (conversation, snapshot, upload_target, upload) = {
@@ -165,18 +225,18 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
             server
                 .mock("POST", "/api/v1/harness-support/external-conversation")
                 .with_body(r#"{"conversation_id":"test-conversation"}"#)
-                .expect(1)
+                .expect(3)
                 .create(),
             server
                 .mock("POST", "/api/v1/harness-support/conversation-data")
-                .expect(2)
+                .expect(4)
                 .create(),
             server
                 .mock("POST", "/api/v1/harness-support/transcript")
                 .with_body(
                     json!({"url": format!("{url}/native-save"), "method": "PUT"}).to_string(),
                 )
-                .expect(2)
+                .expect(4)
                 .create(),
             server
                 .mock("PUT", "/native-save")
@@ -184,52 +244,53 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
                     save.lock().push(request.body().unwrap().to_vec());
                     Vec::new()
                 })
-                .expect(2)
+                .expect(4)
                 .create(),
         )
     };
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Run {
-        Fresh,
-        OldResume,
+        FreshSingle,
+        LocalResume,
         UnverifiedResume,
         VerifiedResume,
+        FreshMultiple,
+        LocalFresh,
     }
 
     for run in [
-        Run::Fresh,
-        Run::OldResume,
+        Run::FreshSingle,
+        Run::LocalResume,
         Run::UnverifiedResume,
         Run::VerifiedResume,
+        Run::FreshMultiple,
+        Run::LocalFresh,
     ] {
-        let resumed = run != Run::Fresh;
+        let resumed = matches!(
+            run,
+            Run::LocalResume | Run::UnverifiedResume | Run::VerifiedResume
+        );
         let storage = fixture.path().join(format!("{run:?}"));
         let config_dir = storage.clone();
         fs::create_dir(&config_dir).unwrap();
         let _config = EnvVarGuard::set("CLAUDE_CONFIG_DIR", &config_dir);
-        if resumed {
+        if run != Run::FreshSingle {
             fs::remove_dir_all(&root).unwrap();
         }
-        let mut checkouts = Vec::new();
-        for name in ["app", "docs"]
+        fs::create_dir(&root).unwrap();
+        let repositories = ["app", "docs"]
             .into_iter()
-            .take(if resumed { 2 } else { 1 })
-        {
-            let dir = root.join(name);
-            fs::create_dir_all(&dir).unwrap();
-            assert!(
-                command::blocking::Command::new("git")
-                    .args(["init", "--quiet"])
-                    .current_dir(dir)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            if run != Run::UnverifiedResume || name != "app" {
-                let source = SourceRepo::new(CodeForge::GitHub, "fixture".into(), name.into());
-                checkouts.push(prepared_checkout_fixture(&root, source.clone(), source));
-            }
+            .take(if run == Run::FreshSingle { 1 } else { 2 })
+            .map(|name| SourceRepo::new(CodeForge::GitHub, "fixture".into(), name.into()))
+            .collect::<Vec<_>>();
+        let (default, mut checkouts) = checkout_workspace_fixture(&root, &repositories);
+        assert_eq!(checkouts.len(), repositories.len());
+        if run == Run::UnverifiedResume {
+            // The next helper sees the real repositories as pre-existing with no retained report.
+            drop(checkouts);
+            (_, checkouts) = checkout_workspace_fixture(&root, &repositories);
+            assert!(checkouts.is_empty());
         }
         let download = resumed.then(|| {
             let mut server = ChannelState::mock_server();
@@ -248,14 +309,13 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
                     .create(),
             )
         });
-        let saved_cwd = checkout_a.clone();
-        let default = if resumed {
-            root.clone()
+        let expected_cwd = if matches!(run, Run::FreshSingle | Run::VerifiedResume) {
+            checkout_a.clone()
         } else {
-            saved_cwd.clone()
+            root.clone()
         };
         let process_cwd = default.clone();
-        let root = root.clone();
+        let workspace_root = root.clone();
         let model_url = model_url.clone();
         let adapter = adapter.clone();
         let enter = runtime.enter();
@@ -274,10 +334,34 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
                 });
                 let driver = app.add_model(|ctx| {
                     let terminal_driver = TerminalDriver::create_from_existing_view(terminal, ctx);
-                    let mut driver = AgentDriver::new_for_test(root, terminal_driver, ctx);
-                    // Without cloud preselection, start takes the original ACP download and
-                    // rehydration path with the unchanged startup default.
-                    driver.task_id = (run != Run::OldResume).then(|| TASK_ID.parse().unwrap());
+                    let mut args = vec![
+                        "agent",
+                        "run",
+                        "--harness",
+                        "claude",
+                        "--harness-transport",
+                        "acp",
+                    ];
+                    if matches!(run, Run::LocalResume | Run::LocalFresh) {
+                        args.extend(["--prompt", PRIOR_PROMPT]);
+                    } else {
+                        args.extend(["--task-id", TASK_ID, "--sandboxed"]);
+                    }
+                    let launch = parse_run_agent_args(&args);
+                    let (_, options) = split_run_options(AgentDriverOptions {
+                        working_dir: workspace_root.clone(),
+                        hosted_launch: is_legacy_hosted_launch(&launch),
+                        // Both a dispatched run and a CLI run that negotiated a task have a UUID.
+                        task_id: Some(TASK_ID.parse().unwrap()),
+                        selected_harness: launch.harness,
+                        harness_transport: launch.harness_transport.unwrap(),
+                        snapshot_disabled: Some(true),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                    let mut driver =
+                        AgentDriver::new_for_test(workspace_root, terminal_driver, ctx);
+                    driver.apply_run_configuration(options, ctx);
                     driver.harness_working_dir = default;
                     driver.restored_conversation_id = restored;
                     driver
@@ -331,7 +415,7 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
                 };
                 let (started, mut adapter) =
                     futures::join!(runner.start(&foreground, &setup_events), process);
-                if run == Run::OldResume {
+                if run == Run::LocalResume {
                     let Err(AgentDriverError::ConfigBuildFailed(error)) = started else {
                         panic!(
                             "the original resume path must refuse the changed working directory"
@@ -344,7 +428,7 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
                 }
                 started.unwrap();
                 assert_eq!(
-                    config["projects"][saved_cwd.to_str().unwrap()]["hasTrustDialogAccepted"],
+                    config["projects"][expected_cwd.to_str().unwrap()]["hasTrustDialogAccepted"],
                     true
                 );
                 let save = runner.save_requests().unwrap().recv().await.unwrap();
@@ -367,10 +451,20 @@ fn real_claude_adapter_reopens_the_saved_checkout_after_a_second_checkout_is_add
             fetch.remove();
             blob.remove();
         }
-        if matches!(run, Run::Fresh | Run::VerifiedResume) {
+        if !matches!(run, Run::LocalResume | Run::UnverifiedResume) {
             let saved: ClaudeTranscriptEnvelope =
                 serde_json::from_slice(uploads.lock().last().unwrap()).unwrap();
-            assert!(session_transcript_path(&storage, &checkout_a, saved.uuid).is_file());
+            assert!(session_transcript_path(&storage, &saved.cwd, saved.uuid).is_file());
+            if run == Run::FreshMultiple {
+                assert_eq!(saved.cwd, root);
+                assert_eq!(
+                    serde_json::to_value(saved.launch_provenance).unwrap(),
+                    json!({"kind": "workspace_root"})
+                );
+            } else if run == Run::LocalFresh {
+                assert_eq!(saved.cwd, root);
+                assert!(saved.launch_provenance.is_none());
+            }
         }
     }
 
