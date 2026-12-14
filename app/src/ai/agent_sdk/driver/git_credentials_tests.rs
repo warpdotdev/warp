@@ -1,6 +1,9 @@
+use std::cell::{Cell, RefCell};
+use std::future::ready;
 use std::io::Write as _;
 use std::process::Stdio;
 
+use futures::executor::block_on;
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::error::{
     PlatformError as GraphqlPlatformError, UserFacingError, UserFacingErrorInterface,
@@ -314,6 +317,7 @@ fn assignment_replaces_standby_author_and_credentials() -> Result<()> {
                 username: Some("creator".into()),
                 email: Some("creator@example.com".into()),
                 host: GITHUB_HOST.into(),
+                refresh_after: None,
             };
 
             clear_standby_credentials()?;
@@ -349,6 +353,7 @@ fn assignment_preserves_setup_authors() -> Result<()> {
             username: Some("creator".into()),
             email: Some("creator@example.com".into()),
             host: GITHUB_HOST.into(),
+            refresh_after: None,
         };
 
         clear_standby_credentials()?;
@@ -638,6 +643,7 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
             username: Some("octocat".to_string()),
             email: Some("octocat@example.com".to_string()),
             host: "github.com".to_string(),
+            refresh_after: None,
         }],
         &gh_config_dir,
     )?;
@@ -671,12 +677,14 @@ fn write_gh_hosts_yml_excludes_gitlab_credentials() -> Result<()> {
                 username: Some("octocat".to_string()),
                 email: None,
                 host: "github.com".to_string(),
+                refresh_after: None,
             },
             GitCredential {
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
                 host: "gitlab.com".to_string(),
+                refresh_after: None,
             },
         ],
         &gh_config_dir,
@@ -701,6 +709,7 @@ fn write_gh_hosts_yml_skips_gitlab_only_credentials() -> Result<()> {
             username: Some("oauth2".to_string()),
             email: None,
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         &gh_config_dir,
     )?;
@@ -782,6 +791,7 @@ fn github_credential() -> GitCredential {
         username: None,
         email: None,
         host: "github.com".to_string(),
+        refresh_after: None,
     }
 }
 fn azure_devops_credential(token: &str) -> GitCredential {
@@ -790,6 +800,7 @@ fn azure_devops_credential(token: &str) -> GitCredential {
         username: None,
         email: None,
         host: AZURE_DEVOPS_HOST.to_string(),
+        refresh_after: None,
     }
 }
 
@@ -799,6 +810,7 @@ fn gitlab_credential() -> GitCredential {
         username: Some("oauth2".to_string()),
         email: None,
         host: "gitlab.com".to_string(),
+        refresh_after: None,
     }
 }
 
@@ -960,6 +972,7 @@ fn credential_diagnostics_reports_presence_without_values() {
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         &[],
     );
@@ -1195,6 +1208,7 @@ fn write_glab_config_uses_glab_cli_filename() -> Result<()> {
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         temp_dir.path(),
     )?;
@@ -1229,12 +1243,14 @@ fn write_glab_config_excludes_github_credentials() -> Result<()> {
                 username: Some("octocat".to_string()),
                 email: None,
                 host: "github.com".to_string(),
+                refresh_after: None,
             },
             GitCredential {
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
                 host: "gitlab.com".to_string(),
+                refresh_after: None,
             },
         ],
         temp_dir.path(),
@@ -1258,6 +1274,7 @@ fn write_glab_config_skips_github_only_credentials() -> Result<()> {
             username: Some("octocat".to_string()),
             email: None,
             host: "github.com".to_string(),
+            refresh_after: None,
         }],
         temp_dir.path(),
     )?;
@@ -1359,4 +1376,156 @@ fn git_home_dir_resolves_from_the_environment_in_git_order() -> Result<()> {
         assert_eq!(resolved, case.expected.map(PathBuf::from), "{}", case.name);
     }
     Ok(())
+}
+
+fn refresh_cycle_start() -> DateTime<Utc> {
+    DateTime::from_timestamp(1_800_000_000, 0).expect("a valid timestamp")
+}
+
+#[test]
+fn earliest_refresh_time_ignores_credentials_without_one() {
+    let start = refresh_cycle_start();
+    let later = GitCredential {
+        refresh_after: Some(start + Duration::from_secs(60)),
+        ..github_credential()
+    };
+    let earlier = GitCredential {
+        refresh_after: Some(start),
+        ..gitlab_credential()
+    };
+
+    assert_eq!(earliest_refresh_after(&[github_credential()]), None);
+    assert_eq!(
+        earliest_refresh_after(&[later, azure_devops_credential("token"), earlier]),
+        Some(start)
+    );
+}
+
+#[test]
+fn refresh_deadline_uses_the_fixed_interval_without_a_refresh_time() {
+    let start = refresh_cycle_start();
+
+    assert_eq!(
+        next_refresh_deadline(start, None, false),
+        start + GIT_CREDENTIALS_REFRESH_INTERVAL
+    );
+}
+
+#[test]
+fn refresh_deadline_follows_a_refresh_time_inside_the_interval() {
+    let start = refresh_cycle_start();
+    let refresh_after = start + Duration::from_secs(20 * 60);
+
+    assert_eq!(
+        next_refresh_deadline(start, Some(refresh_after), false),
+        refresh_after + REFRESH_AFTER_MARGIN
+    );
+}
+
+#[test]
+fn refresh_deadline_never_exceeds_the_fixed_interval() {
+    let start = refresh_cycle_start();
+    let latest = start + GIT_CREDENTIALS_REFRESH_INTERVAL;
+
+    for refresh_after in [
+        latest - Duration::from_secs(1),
+        latest,
+        start + Duration::from_secs(8 * 60 * 60),
+        DateTime::<Utc>::MAX_UTC,
+    ] {
+        assert_eq!(
+            next_refresh_deadline(start, Some(refresh_after), false),
+            latest,
+            "{refresh_after}"
+        );
+    }
+}
+
+#[test]
+fn refresh_deadline_waits_the_minimum_interval_for_a_due_refresh_time() {
+    let start = refresh_cycle_start();
+
+    for refresh_after in [
+        start - Duration::from_secs(10 * 60),
+        start,
+        start + Duration::from_secs(30),
+    ] {
+        assert_eq!(
+            next_refresh_deadline(start, Some(refresh_after), false),
+            start + MIN_REFRESH_INTERVAL,
+            "{refresh_after}"
+        );
+    }
+}
+
+#[test]
+fn refresh_deadline_can_ignore_a_due_refresh_time_but_not_an_upcoming_one() {
+    let start = refresh_cycle_start();
+    let upcoming = start + Duration::from_secs(20 * 60);
+
+    assert_eq!(
+        next_refresh_deadline(start, Some(start - Duration::from_secs(1)), true),
+        start + GIT_CREDENTIALS_REFRESH_INTERVAL
+    );
+    assert_eq!(
+        next_refresh_deadline(start, Some(upcoming), true),
+        upcoming + REFRESH_AFTER_MARGIN
+    );
+}
+
+#[test]
+fn sleep_until_reads_the_clock_again_after_each_bounded_step() {
+    let start = refresh_cycle_start();
+    let now = Cell::new(start);
+    let steps = RefCell::new(Vec::new());
+
+    block_on(sleep_until(
+        start + Duration::from_secs(150),
+        || now.get(),
+        |step| {
+            steps.borrow_mut().push(step);
+            now.set(now.get() + step);
+            ready(())
+        },
+    ));
+
+    assert_eq!(*steps.borrow(), [60, 60, 30].map(Duration::from_secs));
+}
+
+#[test]
+fn sleep_until_stops_when_the_clock_passes_the_deadline_during_a_step() {
+    let start = refresh_cycle_start();
+    let now = Cell::new(start);
+    let steps = Cell::new(0);
+
+    block_on(sleep_until(
+        start + Duration::from_secs(30 * 60),
+        || now.get(),
+        |_| {
+            steps.set(steps.get() + 1);
+            now.set(start + Duration::from_secs(60 * 60));
+            ready(())
+        },
+    ));
+
+    assert_eq!(steps.get(), 1);
+}
+
+#[test]
+fn sleep_until_does_not_sleep_for_a_deadline_in_the_past() {
+    let start = refresh_cycle_start();
+    let steps = Cell::new(0);
+
+    for deadline in [start - Duration::from_secs(1), start] {
+        block_on(sleep_until(
+            deadline,
+            || start,
+            |_| {
+                steps.set(steps.get() + 1);
+                ready(())
+            },
+        ));
+    }
+
+    assert_eq!(steps.get(), 0);
 }

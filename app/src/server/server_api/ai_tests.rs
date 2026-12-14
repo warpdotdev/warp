@@ -24,6 +24,7 @@ use super::{
     TaskGitCredentialsError, TaskListFilter, TaskStatusUpdate, UploadFieldValue, UserQueryMode,
     agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
     build_run_followup_url, is_unknown_git_credential_schema_error,
+    is_unknown_refresh_after_schema_error,
 };
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
@@ -643,6 +644,12 @@ fn mock_git_credentials(input: Value, response: Value, operation: &str) -> Mock 
         .create()
 }
 
+fn unknown_refresh_after_response() -> Value {
+    json!({"errors": [{
+        "message": "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+    }]})
+}
+
 #[test]
 fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
     for use_factory_repositories in [false, true] {
@@ -662,7 +669,7 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
                     "credentials": [],
                     "failedHosts": []
                 }}}),
-                "TaskGitCredentials",
+                "TaskGitCredentialsWithRefreshAfter",
             );
             let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
                 "task-one".into(),
@@ -679,14 +686,122 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
 }
 
 #[test]
-fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+fn git_credentials_read_the_refresh_time_of_each_credential() {
     let request = mock_git_credentials(
         json!({
             "taskId": "task-one",
             "workloadToken": "token-request",
-            "acceptsPartialRefresh": false,
-            "useFactoryRepositories": true
+            "acceptsPartialRefresh": true
         }),
+        json!({"data": {"taskGitCredentials": {
+            "__typename": "TaskGitCredentialsOutput",
+            "credentials": [
+                {
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com",
+                    "refreshAfter": "2027-01-01T01:00:00Z"
+                },
+                {
+                    "token": "gitlab-token",
+                    "username": null,
+                    "email": null,
+                    "host": "gitlab.com",
+                    "refreshAfter": null
+                }
+            ],
+            "failedHosts": []
+        }}}),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+
+    let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+        "task-one".into(),
+        "token-request".into(),
+        true,
+        false,
+    ))
+    .unwrap();
+    let refresh_times = response
+        .credentials
+        .iter()
+        .map(|credential| (credential.host.as_str(), credential.refresh_after))
+        .collect_vec();
+    assert_eq!(
+        refresh_times,
+        [
+            (
+                "github.com",
+                Some(Utc.with_ymd_and_hms(2027, 1, 1, 1, 0, 0).unwrap())
+            ),
+            ("gitlab.com", None),
+        ]
+    );
+    request.assert();
+}
+
+#[test]
+fn git_credentials_fall_back_when_the_refresh_time_is_not_deployed() {
+    for use_factory_repositories in [false, true] {
+        let mut input = json!({
+            "taskId": "task-one",
+            "workloadToken": "token-request",
+            "acceptsPartialRefresh": true
+        });
+        if use_factory_repositories {
+            input["useFactoryRepositories"] = json!(true);
+        }
+        let refresh_after_request = mock_git_credentials(
+            input.clone(),
+            unknown_refresh_after_response(),
+            "TaskGitCredentialsWithRefreshAfter",
+        );
+        let fallback = mock_git_credentials(
+            input,
+            json!({"data": {"taskGitCredentials": {
+                "__typename": "TaskGitCredentialsOutput",
+                "credentials": [{
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com"
+                }],
+                "failedHosts": []
+            }}}),
+            "TaskGitCredentials",
+        );
+
+        let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+            "task-one".into(),
+            "token-request".into(),
+            true,
+            use_factory_repositories,
+        ))
+        .unwrap();
+        assert_eq!(response.credentials.len(), 1);
+        assert_eq!(response.credentials[0].host, "github.com");
+        assert_eq!(response.credentials[0].refresh_after, None);
+        refresh_after_request.assert();
+        fallback.assert();
+    }
+}
+
+#[test]
+fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": false,
+        "useFactoryRepositories": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+    let request = mock_git_credentials(
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -714,18 +829,25 @@ fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
         panic!("expected the credential schema request error");
     };
     assert!(error.to_string().contains("failedHosts"));
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
 
 #[test]
 fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
     let request = mock_git_credentials(
-        json!({
-            "taskId": "task-one",
-            "workloadToken": "token-request",
-            "acceptsPartialRefresh": true
-        }),
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -748,6 +870,7 @@ fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
     ))
     .unwrap();
     assert!(response.credentials.is_empty());
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
@@ -2347,4 +2470,35 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
     assert!(!is_unknown_git_credential_schema_error(
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
+}
+
+#[test]
+fn unknown_refresh_after_schema_error_matches_only_undeployed_schema_members() {
+    let request_error =
+        |message: &str| TaskGitCredentialsError::Request(anyhow::anyhow!("{message}"));
+    let refresh_after_error =
+        request_error("Cannot query field \"refreshAfter\" on type \"TaskGitCredential\"");
+
+    assert!(is_unknown_refresh_after_schema_error(&refresh_after_error));
+    assert!(!is_unknown_git_credential_schema_error(
+        &refresh_after_error
+    ));
+    for message in [
+        "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\"",
+        "Unknown argument \"acceptsPartialRefresh\" on field \"taskGitCredentials\"",
+    ] {
+        assert!(
+            is_unknown_refresh_after_schema_error(&request_error(message)),
+            "{message}"
+        );
+    }
+    for message in [
+        "Failed to fetch task git credentials",
+        "refreshAfter request timed out",
+    ] {
+        assert!(
+            !is_unknown_refresh_after_schema_error(&request_error(message)),
+            "{message}"
+        );
+    }
 }

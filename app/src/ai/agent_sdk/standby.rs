@@ -342,6 +342,7 @@ async fn renew_configuration_credentials(
                         username: credential.username,
                         token: credential.token,
                         email: credential.email,
+                        refresh_after: None,
                     })
                     .collect::<Vec<_>>();
                 git_credentials::write_git_credentials(&credentials)?;
@@ -892,6 +893,7 @@ async fn prepare(
                         token: credential.token.clone(),
                         username: credential.username.clone(),
                         email: credential.email.clone(),
+                        refresh_after: None,
                     })
                     .collect::<Vec<_>>();
                 apply_git_credentials(&credentials)?;

@@ -440,6 +440,7 @@ fn github_refresh_failure_preserves_other_forge_store() -> Result<()> {
                 token: "gitlab-test-token".into(),
                 username: Some("oauth2".into()),
                 email: None,
+                refresh_after: None,
             });
             apply_refresh("task", Ok(credentials))?;
 
