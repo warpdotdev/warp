@@ -366,7 +366,8 @@ pub async fn spawn_server(
                         client.http_client = build_client_with_headers(
                             &refreshable_headers.excluded_from(&configured_headers),
                         )?;
-                        let client = RefreshableHeaderClient::new(client, refreshable_headers);
+                        let client = RefreshableHeaderClient::new(client, refreshable_headers)
+                            .without_authorization();
                         let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
                             client,
                             rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(
@@ -410,9 +411,12 @@ pub async fn spawn_server(
                         serve_streamable_http(transport, &protocol, &logger).await
                     }
                 }
-                Ok(Transport::Sse(Some(client))) => {
+                Ok(Transport::Sse(Some(mut client))) => {
                     is_authenticated_transport = true;
 
+                    if refreshable_headers.is_some() {
+                        client.http_client = build_client_with_headers(&headers)?;
+                    }
                     logger.log("[info] MCP: Using (legacy) SSE transport (due to preflight failing with a 404)".to_string());
                     let transport = crate::sse_transport::SseClientTransport::start_with_client(
                         client,

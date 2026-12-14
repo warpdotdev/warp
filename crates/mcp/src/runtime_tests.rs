@@ -1544,11 +1544,12 @@ async fn oauth_http_connection_reads_sourced_headers_on_every_request() {
                 .filter_map(|value| value.to_str().ok())
                 .map(ToOwned::to_owned)
                 .collect();
-            let authorization = headers
-                .get(axum::http::header::AUTHORIZATION)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
+            let auth_values: Vec<String> = headers
+                .get_all(axum::http::header::AUTHORIZATION)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(ToOwned::to_owned)
+                .collect();
             let expected_proxy = *accepted_proxy_for_server.lock().expect("accepted proxy");
             seen_proxy_for_server
                 .lock()
@@ -1562,7 +1563,7 @@ async fn oauth_http_connection_reads_sourced_headers_on_every_request() {
                     )
                         .into_response();
                 }
-                if authorization != "Bearer oauth-access-token" {
+                if auth_values != vec!["Bearer oauth-access-token".to_owned()] {
                     let mut response = StatusCode::UNAUTHORIZED.into_response();
                     response.headers_mut().insert(
                         axum::http::header::WWW_AUTHENTICATE,
@@ -1602,7 +1603,13 @@ async fn oauth_http_connection_reads_sourced_headers_on_every_request() {
     let (url, server) = serve_http_router(app).await;
 
     let sourced_proxy = Arc::new(Mutex::new("Bearer iap-first"));
-    let refreshable_headers = RefreshableHeaders::new(HashMap::new(), None).expect("valid headers");
+    // Include a refreshable `Authorization` header as well to verify OAuth remains the sole
+    // `Authorization` value on the wire instead of appending a second header.
+    let refreshable_headers = RefreshableHeaders::new(
+        headers(&[("Authorization", "Bearer refreshable-conflict")]),
+        None,
+    )
+    .expect("valid headers");
     refreshable_headers.set_source({
         let sourced_proxy = sourced_proxy.clone();
         Arc::new(move || {
@@ -1695,5 +1702,148 @@ async fn oauth_http_connection_reads_sourced_headers_on_every_request() {
     );
 
     info.service.cancel().await.expect("cancel service");
+    server.abort();
+}
+
+/// If sourced headers rotate during OAuth login and the post-login preflight selects legacy SSE,
+/// the SSE `GET` must use the rotated snapshot rather than the pre-login `AuthClient` headers.
+#[tokio::test]
+async fn oauth_sse_fallback_uses_rotated_sourced_headers() {
+    let sourced_proxy = Arc::new(Mutex::new("Bearer iap-first"));
+    let seen_sse_proxy = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let sourced_proxy_for_post = sourced_proxy.clone();
+    let seen_sse_proxy_for_get = seen_sse_proxy.clone();
+
+    let app = Router::new().route(
+        "/mcp",
+        post(move |headers: HeaderMap| {
+            let auth_values: Vec<String> = headers
+                .get_all(axum::http::header::AUTHORIZATION)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(ToOwned::to_owned)
+                .collect();
+            let proxy_values: Vec<String> = headers
+                .get_all(axum::http::header::PROXY_AUTHORIZATION)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(ToOwned::to_owned)
+                .collect();
+            let sourced_proxy = sourced_proxy_for_post.clone();
+            async move {
+                if auth_values != vec!["Bearer oauth-access-token".to_owned()] {
+                    // Simulate IAP token rotation between initial preflight and post-OAuth preflight.
+                    *sourced_proxy.lock().expect("sourced proxy") = "Bearer iap-second";
+                    let mut response = StatusCode::UNAUTHORIZED.into_response();
+                    response.headers_mut().insert(
+                        axum::http::header::WWW_AUTHENTICATE,
+                        axum::http::HeaderValue::from_static(
+                            r#"Bearer resource_metadata="http://example.test/.well-known/oauth-protected-resource""#,
+                        ),
+                    );
+                    return response;
+                }
+                if proxy_values != vec!["Bearer iap-second".to_owned()] {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                // 404 selects the legacy SSE fallback transport.
+                StatusCode::NOT_FOUND.into_response()
+            }
+        })
+        .get(move |headers: HeaderMap| {
+            let is_sse = headers
+                .get(axum::http::header::ACCEPT)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.contains("text/event-stream"));
+            let proxy_values: Vec<String> = headers
+                .get_all(axum::http::header::PROXY_AUTHORIZATION)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(ToOwned::to_owned)
+                .collect();
+            let seen_sse_proxy_for_get = seen_sse_proxy_for_get.clone();
+            async move {
+                if !is_sse {
+                    // rmcp's OAuth discovery probes GET /mcp without text/event-stream.
+                    return StatusCode::METHOD_NOT_ALLOWED;
+                }
+                seen_sse_proxy_for_get
+                    .lock()
+                    .expect("seen SSE proxy headers")
+                    .push(proxy_values);
+                // Closing immediately after recording the SSE GET headers is enough to verify
+                // which `Proxy-Authorization` snapshot the SSE fallback sent.
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        }),
+    );
+    let (url, server) = serve_http_router(app).await;
+
+    let refreshable_headers = RefreshableHeaders::new(HashMap::new(), None).expect("valid headers");
+    refreshable_headers.set_source({
+        let sourced_proxy = sourced_proxy.clone();
+        Arc::new(move || {
+            headers(&[(
+                "Proxy-Authorization",
+                *sourced_proxy.lock().expect("sourced proxy"),
+            )])
+        })
+    });
+
+    let persisted_credentials: crate::oauth::PersistedCredentials = serde_json::from_value(json!({
+        "client_id": "test-client",
+        "token_response": {
+            "access_token": "oauth-access-token",
+            "token_type": "Bearer",
+        },
+    }))
+    .expect("persisted OAuth credentials");
+    let (_result_tx, result_rx) = async_channel::unbounded();
+    let auth_context = crate::oauth::AuthContext {
+        callback_mode: crate::oauth::OAuthCallbackMode::CustomScheme {
+            redirect_uri: "warp://oauth".to_string(),
+            result_rx,
+        },
+        uuid: uuid::Uuid::new_v4(),
+        persisted_credentials: Some(persisted_credentials),
+        is_headless: false,
+        is_file_based: false,
+        persist_credentials: Box::new(|_, _| async { Ok(()) }.boxed()),
+        requires_authentication: Box::new(|_, _, _| async { Ok(()) }.boxed()),
+        authenticated: None,
+    };
+
+    let mut logs = simple_logger::manager::LogManager::new();
+    logs.register_namespace("mcp-tests", false);
+    let logger = logs
+        .register(
+            "mcp-tests",
+            std::env::temp_dir().join(format!("mcp-{}.log", uuid::Uuid::new_v4())),
+            Arc::new(warpui::r#async::executor::Background::default()),
+        )
+        .expect("test logger");
+    let _ = tokio::time::timeout(
+        HTTP_TEST_TIMEOUT,
+        spawn_server(
+            "test-oauth-sse-server".to_string(),
+            None,
+            uuid::Uuid::new_v4(),
+            None,
+            TransportType::ServerSentEvents(ServerSentEvents {
+                url,
+                headers: Vec::new(),
+            }),
+            logger,
+            Some(auth_context),
+            Some(refreshable_headers),
+        ),
+    )
+    .await
+    .expect("SSE fallback attempt should complete");
+
+    assert_eq!(
+        *seen_sse_proxy.lock().expect("seen SSE proxy headers"),
+        vec![vec!["Bearer iap-second".to_string()]]
+    );
     server.abort();
 }
