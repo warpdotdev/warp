@@ -129,8 +129,8 @@ enum SecretInput {
         integration: IntegrationAppType,
         client_secret: Option<String>,
         client_secret_file: Option<PathBuf>,
-        signing_secret: Option<String>,
-        signing_secret_file: Option<PathBuf>,
+        webhook_secret: Option<String>,
+        webhook_secret_file: Option<PathBuf>,
     },
 }
 
@@ -178,14 +178,14 @@ impl SecretInput {
                 integration,
                 client_secret,
                 client_secret_file,
-                signing_secret,
-                signing_secret_file,
+                webhook_secret,
+                webhook_secret_file,
             } => read_integration_app_secret_value(
                 integration,
                 client_secret,
                 client_secret_file,
-                signing_secret,
-                signing_secret_file,
+                webhook_secret,
+                webhook_secret_file,
             ),
         }
     }
@@ -254,8 +254,8 @@ fn create_secret(ctx: &mut AppContext, args: CreateSecretArgs) -> Result<()> {
                 integration: a.integration,
                 client_secret: a.client_secret,
                 client_secret_file: a.client_secret_file,
-                signing_secret: a.signing_secret,
-                signing_secret_file: a.signing_secret_file,
+                webhook_secret: a.webhook_secret,
+                webhook_secret_file: a.webhook_secret_file,
             },
             a.common.description,
             a.common.scope,
@@ -1051,8 +1051,8 @@ fn read_integration_app_secret_value(
     integration: IntegrationAppType,
     client_secret: Option<String>,
     client_secret_file: Option<PathBuf>,
-    signing_secret: Option<String>,
-    signing_secret_file: Option<PathBuf>,
+    webhook_secret: Option<String>,
+    webhook_secret_file: Option<PathBuf>,
 ) -> Result<Option<ManagedSecretValue>> {
     // Check once and reuse: querying terminal status is a syscall.
     let is_terminal = io::stdin().is_terminal();
@@ -1066,10 +1066,10 @@ fn read_integration_app_secret_value(
     else {
         return Ok(None);
     };
-    let Some(signing_secret) = read_integration_app_secret_field(
-        signing_secret,
-        signing_secret_file,
-        "Webhook signing secret:",
+    let Some(webhook_secret) = read_integration_app_secret_field(
+        webhook_secret,
+        webhook_secret_file,
+        "Webhook secret:",
         is_terminal,
     )?
     else {
@@ -1079,7 +1079,7 @@ fn read_integration_app_secret_value(
     Ok(Some(ManagedSecretValue::integration_app_credential(
         integration.as_str(),
         client_secret,
-        signing_secret,
+        webhook_secret,
     )))
 }
 
@@ -1102,7 +1102,7 @@ fn read_integration_app_secret_field(
     }
     if !is_terminal {
         anyhow::bail!(
-            "Integration app credentials require one of --client-secret or --client-secret-file, and one of --signing-secret or --signing-secret-file, in non-interactive mode"
+            "Integration app credentials require one of --client-secret or --client-secret-file, and one of --webhook-secret or --webhook-secret-file, in non-interactive mode"
         );
     }
     match Password::new(prompt)

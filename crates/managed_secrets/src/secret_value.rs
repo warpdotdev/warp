@@ -68,7 +68,7 @@ pub enum ManagedSecretValue {
     IntegrationAppCredential {
         integration_type: String,
         client_secret: String,
-        signing_secret: String,
+        webhook_secret: String,
     },
 }
 
@@ -156,12 +156,12 @@ impl ManagedSecretValue {
     pub fn integration_app_credential(
         integration_type: impl Into<String>,
         client_secret: impl Into<String>,
-        signing_secret: impl Into<String>,
+        webhook_secret: impl Into<String>,
     ) -> Self {
         Self::IntegrationAppCredential {
             integration_type: integration_type.into(),
             client_secret: client_secret.into(),
-            signing_secret: signing_secret.into(),
+            webhook_secret: webhook_secret.into(),
         }
     }
 

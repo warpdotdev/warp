@@ -243,16 +243,16 @@ pub struct IntegrationAppCreateArgs {
     #[arg(long = "client-secret-file")]
     pub client_secret_file: Option<PathBuf>,
 
-    /// Webhook signing secret of the app. If not provided, prompts interactively.
+    /// Webhook secret of the app. If not provided, prompts interactively.
     ///
-    /// Prefer `--signing-secret-file` in non-interactive/scripted contexts, for the same reason
+    /// Prefer `--webhook-secret-file` in non-interactive/scripted contexts, for the same reason
     /// as `--client-secret-file`.
-    #[arg(long = "signing-secret", conflicts_with = "signing_secret_file")]
-    pub signing_secret: Option<String>,
+    #[arg(long = "webhook-secret", conflicts_with = "webhook_secret_file")]
+    pub webhook_secret: Option<String>,
 
-    /// File to read the webhook signing secret from.
-    #[arg(long = "signing-secret-file")]
-    pub signing_secret_file: Option<PathBuf>,
+    /// File to read the webhook secret from.
+    #[arg(long = "webhook-secret-file")]
+    pub webhook_secret_file: Option<PathBuf>,
 }
 
 /// Integration a custom app's credentials belong to.

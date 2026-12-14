@@ -179,7 +179,7 @@ pub fn encrypt_integration_app_credential_secret(
     secret_name: &str,
     integration_type: &str,
     client_secret: &str,
-    signing_secret: &str,
+    webhook_secret: &str,
 ) -> Result<String, JsValue> {
     do_encrypt(
         public_key_base64,
@@ -188,7 +188,7 @@ pub fn encrypt_integration_app_credential_secret(
         &ManagedSecretValue::integration_app_credential(
             integration_type,
             client_secret,
-            signing_secret,
+            webhook_secret,
         ),
     )
 }

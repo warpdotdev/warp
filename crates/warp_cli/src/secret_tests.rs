@@ -151,8 +151,8 @@ fn create_integration_app_parses_integration_and_secret_files() {
         "linear",
         "--client-secret-file",
         "client.txt",
-        "--signing-secret-file",
-        "signing.txt",
+        "--webhook-secret-file",
+        "webhook.txt",
         "--team",
     ]);
     let Some(CreateProvider::IntegrationApp(integration_app)) = &args.provider else {
@@ -168,11 +168,11 @@ fn create_integration_app_parses_integration_and_secret_files() {
         Some(Path::new("client.txt"))
     );
     assert_eq!(
-        integration_app.signing_secret_file.as_deref(),
-        Some(Path::new("signing.txt"))
+        integration_app.webhook_secret_file.as_deref(),
+        Some(Path::new("webhook.txt"))
     );
     assert!(integration_app.client_secret.is_none());
-    assert!(integration_app.signing_secret.is_none());
+    assert!(integration_app.webhook_secret.is_none());
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn create_integration_app_rejects_unknown_integration() {
 fn create_integration_app_rejects_secret_and_secret_file() {
     for (flag, file_flag) in [
         ("--client-secret", "--client-secret-file"),
-        ("--signing-secret", "--signing-secret-file"),
+        ("--webhook-secret", "--webhook-secret-file"),
     ] {
         let result = TestSecret::try_parse_from([
             "test",

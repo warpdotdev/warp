@@ -341,7 +341,7 @@ fn test_encrypt_decrypt_integration_app_credential_context_and_payload() {
     let actor_uid = "user123";
     let secret_name = "LINEAR_APP_SECRET";
     let secret =
-        ManagedSecretValue::integration_app_credential("linear", "client-s3cret", "signing-s3cret");
+        ManagedSecretValue::integration_app_credential("linear", "client-s3cret", "webhook-s3cret");
 
     let encrypted = upload_key
         .encrypt_secret(actor_uid, secret_name, &secret)
@@ -359,7 +359,7 @@ fn test_encrypt_decrypt_integration_app_credential_context_and_payload() {
         .expect("failed to decrypt with the expected context");
     assert_eq!(
         decrypted,
-        br#"{"integration_type":"linear","client_secret":"client-s3cret","signing_secret":"signing-s3cret"}"#
+        br#"{"integration_type":"linear","client_secret":"client-s3cret","webhook_secret":"webhook-s3cret"}"#
     );
 
     let wrong_context = format!("1:{actor_uid}:{secret_name}:raw_value");

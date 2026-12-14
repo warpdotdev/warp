@@ -44,16 +44,16 @@ fn read_docker_registry_secret_value_reads_password_from_file() {
 fn read_integration_app_secret_value_reads_both_secrets_from_files() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let client_secret_file = dir.path().join("client.txt");
-    let signing_secret_file = dir.path().join("signing.txt");
+    let webhook_secret_file = dir.path().join("webhook.txt");
     fs::write(&client_secret_file, "client-secret\n").expect("write client secret file");
-    fs::write(&signing_secret_file, "signing-secret\r\n").expect("write signing secret file");
+    fs::write(&webhook_secret_file, "webhook-secret\r\n").expect("write webhook secret file");
 
     let value = read_integration_app_secret_value(
         IntegrationAppType::Linear,
         None,
         Some(client_secret_file),
         None,
-        Some(signing_secret_file),
+        Some(webhook_secret_file),
     )
     .expect("read succeeds")
     .expect("value present");
@@ -61,7 +61,7 @@ fn read_integration_app_secret_value_reads_both_secrets_from_files() {
     let json = serde_json::to_value(&value).expect("serialize");
     assert_eq!(json["integration_type"], "linear");
     assert_eq!(json["client_secret"], "client-secret");
-    assert_eq!(json["signing_secret"], "signing-secret");
+    assert_eq!(json["webhook_secret"], "webhook-secret");
 }
 
 #[test]

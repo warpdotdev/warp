@@ -2591,7 +2591,7 @@ type ManagedSecretLlmProviderApiKeyValue {
 
 """
 A managed secret value representing the credentials of a customer-owned integration
-app. The client secret and signing secret are never exposed here - only the
+app. The client secret and webhook secret are never exposed here - only the
 integration the credentials belong to is readable back.
 """
 type ManagedSecretIntegrationAppCredentialValue {
