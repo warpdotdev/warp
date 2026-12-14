@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 use super::driver::git_credentials::restricted::existing_publish_token;
 
+mod stack;
+pub(crate) use stack::rewrite_stack;
+
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
 
@@ -22,6 +25,20 @@ enum PublishMode<'a> {
     Existing,
     Create { base: &'a str },
     Merge { pull_request: i32 },
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+struct CommitIdentity {
+    email: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefUpdate {
+    name: String,
+    before_oid: String,
+    after_oid: String,
+    force: bool,
 }
 
 pub(crate) fn run(message_file: &Path, base: Option<&str>, merge_pr: Option<i32>) -> Result<()> {
@@ -331,6 +348,9 @@ struct ObjectWrites {
 
 impl ObjectWrites {
     fn compare(&mut self, workdir: &Path, old: Option<Oid>, new: Oid) -> Result<()> {
+        if old == Some(new) {
+            return Ok(());
+        }
         let old_entries = old.map(|tree| list_tree(workdir, tree)).transpose()?;
         let new_entries = list_tree(workdir, new)?;
         let prior = old_entries
@@ -437,6 +457,8 @@ struct CreatedCommit {
     parents: Vec<Object>,
     message: String,
     verification: Verification,
+    author: Option<CommitIdentity>,
+    committer: Option<CommitIdentity>,
 }
 
 #[derive(Deserialize)]
@@ -445,12 +467,12 @@ struct Verification {
     reason: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 struct RefInfo {
     target: RefTarget,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 struct RefTarget {
     oid: String,
 }
@@ -475,7 +497,7 @@ struct NamedRef {
     name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 struct RepositoryId {
     id: String,
 }
@@ -550,14 +572,26 @@ impl Github {
     }
 
     async fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
+        self.request(Method::POST, path, Some(body)).await
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T> {
         let response = self
             .client
-            .request(Method::POST, self.api.join(path)?)
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|_| anyhow::anyhow!("GitHub request failed"))?;
+            .request(method, self.api.join(path)?)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json");
+        let response = match body {
+            Some(body) => response.json(&body),
+            None => response,
+        }
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("GitHub request failed"))?;
         ensure!(
             response.status().is_success(),
             "GitHub returned HTTP {}",
@@ -638,9 +672,9 @@ impl Github {
         &self,
         workdir: &Path,
         prefix: &str,
-        objects: ObjectWrites,
+        objects: &ObjectWrites,
     ) -> Result<()> {
-        for oid in objects.blobs {
+        for oid in &objects.blobs {
             let oid = oid.to_string();
             let size = git_output(workdir, &["cat-file", "-s", &oid])?
                 .trim_end()
@@ -664,7 +698,7 @@ impl Github {
                 "GitHub blob does not match its local object ID"
             );
         }
-        for tree in objects.trees {
+        for tree in &objects.trees {
             let mut body = json!({"tree":tree.entries});
             if let Some(base) = tree.base {
                 body["base_tree"] = json!(base.to_string());
@@ -742,10 +776,39 @@ impl Github {
         if git.tree != old_tree {
             let mut objects = ObjectWrites::default();
             objects.compare(workdir, Some(old_tree), git.tree)?;
-            self.write_objects(workdir, &prefix, objects).await?;
+            self.write_objects(workdir, &prefix, &objects).await?;
         }
-        let tree = git.tree.to_string();
         let parents = git.parents().map(|oid| oid.to_string()).collect::<Vec<_>>();
+        let commit = self
+            .create_verified_commit(&prefix, git.tree, &parents, message)
+            .await?;
+        let oid = parse_oid(&commit.sha).context("Invalid created commit ID")?;
+        if let Some(parent) = git.merge_parent {
+            let current = self.target(owner, name, &git.branch, mode).await?;
+            ensure!(
+                Some(current.validate_merge(git, parent)?) == merge_base
+                    && current.id == target.id
+                    && current
+                        .branch
+                        .is_some_and(|branch| branch.target.oid == before),
+                "The pull request target changed during publication"
+            );
+        }
+        git.ensure_unchanged(workdir)?;
+        self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
+            .await
+            .with_context(|| format!("Could not confirm publication of {oid}; inspect the remote branch before retrying"))?;
+        Ok(oid)
+    }
+
+    async fn create_verified_commit(
+        &self,
+        prefix: &str,
+        tree: Oid,
+        parents: &[String],
+        message: &str,
+    ) -> Result<CreatedCommit> {
+        let tree = tree.to_string();
         let message = message.replace("\r\n", "\n");
         let commit: CreatedCommit = self
             .post(
@@ -768,23 +831,7 @@ impl Github {
                 && commit.message.trim_end_matches('\n') == message.trim_end_matches('\n'),
             "GitHub commit does not match the requested tree, parents, and message"
         );
-        let oid = parse_oid(&commit.sha).context("Invalid created commit ID")?;
-        if let Some(parent) = git.merge_parent {
-            let current = self.target(owner, name, &git.branch, mode).await?;
-            ensure!(
-                Some(current.validate_merge(git, parent)?) == merge_base
-                    && current.id == target.id
-                    && current
-                        .branch
-                        .is_some_and(|branch| branch.target.oid == before),
-                "The pull request target changed during publication"
-            );
-        }
-        git.ensure_unchanged(workdir)?;
-        self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
-            .await
-            .with_context(|| format!("Could not confirm publication of {oid}; inspect the remote branch before retrying"))?;
-        Ok(oid)
+        Ok(commit)
     }
 
     async fn move_branch(
@@ -817,29 +864,49 @@ impl Github {
                 "GitHub did not confirm the new branch head"
             );
         } else {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Response {
-                update_refs: Updated,
-            }
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Updated {
-                client_mutation_id: String,
-            }
-            let result: Response = self
-                .graphql(
-                    "mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}",
-                    json!({"input":{"repositoryId":repo_id,"clientMutationId":after,"refUpdates":[
-                        {"name":branch,"beforeOid":before,"afterOid":after,"force":false}
-                    ]}}),
-                )
-                .await?;
-            ensure!(
-                result.update_refs.client_mutation_id == after,
-                "GitHub did not confirm the branch update"
-            );
+            self.update_refs(
+                repo_id,
+                after,
+                &[RefUpdate {
+                    name: branch.to_owned(),
+                    before_oid: before.to_owned(),
+                    after_oid: after.to_owned(),
+                    force: false,
+                }],
+            )
+            .await?;
         }
+        Ok(())
+    }
+}
+
+impl Github {
+    async fn update_refs(
+        &self,
+        repo_id: &str,
+        mutation_id: &str,
+        updates: &[RefUpdate],
+    ) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Response {
+            update_refs: Updated,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Updated {
+            client_mutation_id: String,
+        }
+        let result: Response = self
+            .graphql(
+                "mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}",
+                json!({"input":{"repositoryId":repo_id,"clientMutationId":mutation_id,"refUpdates":updates}}),
+            )
+            .await?;
+        ensure!(
+            result.update_refs.client_mutation_id == mutation_id,
+            "GitHub did not confirm the branch update"
+        );
         Ok(())
     }
 }

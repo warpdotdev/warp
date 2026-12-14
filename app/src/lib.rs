@@ -826,9 +826,15 @@ pub fn run() -> Result<()> {
                 message_file,
                 base,
                 merge_pr,
+                rewrite_stack,
             } => {
+                if let Some(plan) = rewrite_stack {
+                    return ai::agent_sdk::verified_commit::rewrite_stack(plan);
+                }
                 return ai::agent_sdk::verified_commit::run(
-                    message_file,
+                    message_file
+                        .as_deref()
+                        .context("Missing commit message file")?,
                     base.as_deref(),
                     *merge_pr,
                 );

@@ -677,14 +677,22 @@ pub enum Command {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[command(hide = true)]
     PublishVerifiedCommit {
-        #[arg(short = 'F', long)]
-        message_file: std::path::PathBuf,
+        #[arg(short = 'F', long, required_unless_present = "rewrite_stack")]
+        message_file: Option<std::path::PathBuf>,
         /// Remote base branch, required only when publishing a new branch.
         #[arg(long)]
         base: Option<String>,
         /// Publish a resolved merge of this same-repository pull request's base into its head.
         #[arg(long, conflicts_with = "base", value_parser = clap::value_parser!(i32).range(1..))]
         merge_pr: Option<i32>,
+        /// Publish signed replacements for an existing linear PR stack.
+        ///
+        /// The JSON plan has base_branch, base_oid, and layers (bottom to top). Each layer has
+        /// pr, branch (head name), before (remote head OID), and prepared (local commit OID).
+        /// Prepare one local commit per layer on base_oid or the previous prepared commit.
+        /// Do not push the prepared commits. Local branches and worktrees are not updated.
+        #[arg(long, conflicts_with_all = ["message_file", "base", "merge_pr"])]
+        rewrite_stack: Option<std::path::PathBuf>,
     },
 
     /// Generate shell completions for your shell to stdout.
