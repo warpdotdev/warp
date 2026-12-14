@@ -1,7 +1,9 @@
 use warp_graphql_schema::schema;
 
+use super::task_restricted_git_credentials::TaskGitCredentialProvider;
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
+use crate::scalars::Time;
 
 /// A GraphQL query to fetch git credentials for a specific task.
 ///
@@ -112,6 +114,65 @@ pub struct TaskGitCredential {
     pub username: Option<String>,
     pub email: Option<String>,
     pub host: String,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(
+    graphql_type = "RootQuery",
+    variables = "ScheduledTaskGitCredentialsVariables"
+)]
+pub struct ScheduledTaskGitCredentials {
+    #[arguments(input: $input, requestContext: $request_context)]
+    pub task_git_credentials: ScheduledTaskGitCredentialsResult,
+}
+
+crate::client::define_operation! {
+    scheduled_task_git_credentials(ScheduledTaskGitCredentialsVariables) -> ScheduledTaskGitCredentials;
+}
+
+#[derive(cynic::QueryVariables)]
+pub struct ScheduledTaskGitCredentialsVariables {
+    pub input: ScheduledTaskGitCredentialsInput,
+    pub request_context: RequestContext,
+}
+
+#[derive(cynic::InputObject)]
+#[cynic(graphql_type = "TaskGitCredentialsInput")]
+pub struct ScheduledTaskGitCredentialsInput {
+    pub task_id: cynic::Id,
+    pub workload_token: String,
+    pub accepts_partial_refresh: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub use_factory_repositories: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub providers: Option<Vec<TaskGitCredentialProvider>>,
+}
+
+#[derive(cynic::InlineFragments)]
+#[cynic(graphql_type = "TaskGitCredentialsResult")]
+pub enum ScheduledTaskGitCredentialsResult {
+    TaskGitCredentialsOutput(ScheduledTaskGitCredentialsOutput),
+    UserFacingError(UserFacingError),
+    #[cynic(fallback)]
+    Unknown,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "TaskGitCredentialsOutput")]
+pub struct ScheduledTaskGitCredentialsOutput {
+    pub credentials: Vec<ScheduledTaskGitCredential>,
+    pub failed_hosts: Vec<String>,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "TaskGitCredential")]
+pub struct ScheduledTaskGitCredential {
+    pub token: String,
+    pub username: Option<String>,
+    pub email: Option<String>,
+    pub host: String,
+    pub expires_at: Option<Time>,
+    pub refresh_after: Option<i32>,
 }
 
 #[cfg(test)]

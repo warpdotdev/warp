@@ -37,7 +37,7 @@ async fn assignment_prefetches_before_git_finishes_but_waits_for_team_metadata()
     let assignment = complete_assignment_with_prefetch(
         async move {
             git_gate.await.unwrap();
-            Ok(())
+            Ok(None)
         },
         async move {
             start_team.send(()).unwrap();
