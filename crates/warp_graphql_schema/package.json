@@ -24,7 +24,7 @@
     "@babel/core": "7.29.6",
     "brace-expansion": "^5.0.13",
     "js-yaml": "^4.3.2",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.12",
     "shell-quote": "^1.11.0",
     "ws": "8.23.0"
   }
