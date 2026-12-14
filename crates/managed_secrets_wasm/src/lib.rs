@@ -170,6 +170,29 @@ pub fn encrypt_aws_ecr_credential_secret(
     )
 }
 
+/// Encrypt an integration app credential secret. `integration_type` names the integration the
+/// app belongs to, e.g. `linear`.
+#[wasm_bindgen]
+pub fn encrypt_integration_app_credential_secret(
+    public_key_base64: &str,
+    actor_uid: &str,
+    secret_name: &str,
+    integration_type: &str,
+    client_secret: &str,
+    signing_secret: &str,
+) -> Result<String, JsValue> {
+    do_encrypt(
+        public_key_base64,
+        actor_uid,
+        secret_name,
+        &ManagedSecretValue::integration_app_credential(
+            integration_type,
+            client_secret,
+            signing_secret,
+        ),
+    )
+}
+
 // ── BYO (bring-your-own) credential sealing ─────────────────────────────────
 //
 // These exports seal enterprise BYOK / BYOE credentials for team upload. They

@@ -2589,6 +2589,15 @@ type ManagedSecretLlmProviderApiKeyValue {
   baseUrl: String
 }
 
+"""
+A managed secret value representing the credentials of a customer-owned integration
+app. The client secret and signing secret are never exposed here - only the
+integration the credentials belong to is readable back.
+"""
+type ManagedSecretIntegrationAppCredentialValue {
+  integrationType: String!
+}
+
 """A raw, unencrypted managed secret value."""
 type ManagedSecretRawValue {
   value: String!
@@ -2607,12 +2616,13 @@ enum ManagedSecretType {
   AWS_ECR_CREDENTIAL
   DOCKER_REGISTRY
   DOTENVX
+  INTEGRATION_APP_CREDENTIAL
   OPENAI_API_KEY
   LLM_PROVIDER_API_KEY
   RAW_VALUE
 }
 
-union ManagedSecretValue = ManagedSecretAnthropicApiKeyValue | ManagedSecretAnthropicBedrockAccessKeyValue | ManagedSecretAnthropicBedrockApiKeyValue | ManagedSecretAwsEcrCredentialValue | ManagedSecretDockerRegistryValue | ManagedSecretOpenAiApiKeyValue | ManagedSecretLlmProviderApiKeyValue | ManagedSecretRawValue
+union ManagedSecretValue = ManagedSecretAnthropicApiKeyValue | ManagedSecretAnthropicBedrockAccessKeyValue | ManagedSecretAnthropicBedrockApiKeyValue | ManagedSecretAwsEcrCredentialValue | ManagedSecretDockerRegistryValue | ManagedSecretIntegrationAppCredentialValue | ManagedSecretOpenAiApiKeyValue | ManagedSecretLlmProviderApiKeyValue | ManagedSecretRawValue
 
 input ManagedSecretsInput {
   """Pagination cursor, currently unused."""

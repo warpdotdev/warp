@@ -322,3 +322,51 @@ fn test_seal_with_context_byo_roundtrip() {
         "unseal must fail when the context does not match"
     );
 }
+
+/// Round-trips an `IntegrationAppCredential` secret through the exact AEAD context the Go
+/// server expects (`1:<actor_uid>:<secret_name>:integration_app_credential`), pinning both the
+/// JSON payload and the context string this repo and warp-server must agree on byte-for-byte.
+#[test]
+fn test_encrypt_decrypt_integration_app_credential_context_and_payload() {
+    super::init();
+
+    let private_key = read_keyset_json(TEST_PRIVATE_KEY);
+    let public_key = read_keyset_json(TEST_PUBLIC_KEY);
+
+    let upload_key = UploadKey {
+        encrypt: tink_hybrid::new_encrypt(&public_key).expect("failed to create encrypt primitive"),
+        public_key,
+    };
+
+    let actor_uid = "user123";
+    let secret_name = "LINEAR_APP_SECRET";
+    let secret =
+        ManagedSecretValue::integration_app_credential("linear", "client-s3cret", "signing-s3cret");
+
+    let encrypted = upload_key
+        .encrypt_secret(actor_uid, secret_name, &secret)
+        .expect("failed to encrypt secret");
+    let ciphertext = base64::prelude::BASE64_STANDARD
+        .decode(&encrypted)
+        .expect("ciphertext is not valid base64");
+
+    let decrypt =
+        tink_hybrid::new_decrypt(&private_key).expect("failed to create decrypt primitive");
+
+    let context = format!("1:{actor_uid}:{secret_name}:integration_app_credential");
+    let decrypted = decrypt
+        .decrypt(&ciphertext, context.as_bytes())
+        .expect("failed to decrypt with the expected context");
+    assert_eq!(
+        decrypted,
+        br#"{"integration_type":"linear","client_secret":"client-s3cret","signing_secret":"signing-s3cret"}"#
+    );
+
+    let wrong_context = format!("1:{actor_uid}:{secret_name}:raw_value");
+    assert!(
+        decrypt
+            .decrypt(&ciphertext, wrong_context.as_bytes())
+            .is_err(),
+        "decrypt must fail when the context's secret type does not match"
+    );
+}

@@ -63,6 +63,13 @@ pub enum ManagedSecretValue {
         registry_host: String,
         role_arn: String,
     },
+    /// The credentials of a customer-owned integration app. Only the server reads them; they
+    /// are never injected into an agent run.
+    IntegrationAppCredential {
+        integration_type: String,
+        client_secret: String,
+        signing_secret: String,
+    },
 }
 
 impl ManagedSecretValue {
@@ -144,6 +151,20 @@ impl ManagedSecretValue {
         }
     }
 
+    /// Construct an integration app credential secret value. `integration_type` names the
+    /// integration the app belongs to, e.g. `linear`.
+    pub fn integration_app_credential(
+        integration_type: impl Into<String>,
+        client_secret: impl Into<String>,
+        signing_secret: impl Into<String>,
+    ) -> Self {
+        Self::IntegrationAppCredential {
+            integration_type: integration_type.into(),
+            client_secret: client_secret.into(),
+            signing_secret: signing_secret.into(),
+        }
+    }
+
     /// Returns an error if any env var produced by this secret would exceed [`MAX_SECRET_FIELD_BYTES`] bytes.
     pub fn validate_field_sizes(&self, name: &str) -> anyhow::Result<()> {
         let check = |env_key: &str, value: &str| -> anyhow::Result<()> {
@@ -217,6 +238,10 @@ impl ManagedSecretValue {
                 // need size validation even if it were, since neither is a password.
                 Ok(())
             }
+            ManagedSecretValue::IntegrationAppCredential { .. } => {
+                // Same reasoning as DockerRegistry: only the server reads it.
+                Ok(())
+            }
         }
     }
 
@@ -234,6 +259,9 @@ impl ManagedSecretValue {
             ManagedSecretValue::LlmProviderApiKey { .. } => ManagedSecretType::LlmProviderApiKey,
             ManagedSecretValue::DockerRegistry { .. } => ManagedSecretType::DockerRegistry,
             ManagedSecretValue::AwsEcrCredential { .. } => ManagedSecretType::AwsEcrCredential,
+            ManagedSecretValue::IntegrationAppCredential { .. } => {
+                ManagedSecretType::IntegrationAppCredential
+            }
         }
     }
 }
@@ -264,6 +292,9 @@ impl fmt::Debug for ManagedSecretValue {
                 .finish_non_exhaustive(),
             ManagedSecretValue::AwsEcrCredential { .. } => f
                 .debug_struct("ManagedSecret::AwsEcrCredential")
+                .finish_non_exhaustive(),
+            ManagedSecretValue::IntegrationAppCredential { .. } => f
+                .debug_struct("ManagedSecret::IntegrationAppCredential")
                 .finish_non_exhaustive(),
         }
     }

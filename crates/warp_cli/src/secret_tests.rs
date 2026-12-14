@@ -1,6 +1,8 @@
+use std::path::Path;
+
 use clap::Parser;
 
-use super::{CreateProvider, CreateSecretArgs, ListSecretsArgs, SecretCommand};
+use super::{CreateProvider, CreateSecretArgs, IntegrationAppType, ListSecretsArgs, SecretCommand};
 
 #[derive(Debug, Parser)]
 struct TestSecret {
@@ -137,4 +139,79 @@ fn create_docker_registry_rejects_password_and_password_file() {
         "password.txt",
     ]);
     assert!(result.is_err());
+}
+
+#[test]
+fn create_integration_app_parses_integration_and_secret_files() {
+    let args = parse_create(&[
+        "create",
+        "integration-app",
+        "LINEAR_APP",
+        "--integration",
+        "linear",
+        "--client-secret-file",
+        "client.txt",
+        "--signing-secret-file",
+        "signing.txt",
+        "--team",
+    ]);
+    let Some(CreateProvider::IntegrationApp(integration_app)) = &args.provider else {
+        panic!("expected integration-app provider subcommand");
+    };
+
+    assert_eq!(integration_app.common.name, "LINEAR_APP");
+    assert!(integration_app.common.scope.is_team());
+    assert_eq!(integration_app.integration, IntegrationAppType::Linear);
+    assert_eq!(integration_app.integration.as_str(), "linear");
+    assert_eq!(
+        integration_app.client_secret_file.as_deref(),
+        Some(Path::new("client.txt"))
+    );
+    assert_eq!(
+        integration_app.signing_secret_file.as_deref(),
+        Some(Path::new("signing.txt"))
+    );
+    assert!(integration_app.client_secret.is_none());
+    assert!(integration_app.signing_secret.is_none());
+}
+
+#[test]
+fn create_integration_app_requires_integration() {
+    let result = TestSecret::try_parse_from(["test", "create", "integration-app", "LINEAR_APP"]);
+    assert!(result.is_err());
+}
+
+#[test]
+fn create_integration_app_rejects_unknown_integration() {
+    let result = TestSecret::try_parse_from([
+        "test",
+        "create",
+        "integration-app",
+        "SLACK_APP",
+        "--integration",
+        "slack",
+    ]);
+    assert!(result.is_err());
+}
+
+#[test]
+fn create_integration_app_rejects_secret_and_secret_file() {
+    for (flag, file_flag) in [
+        ("--client-secret", "--client-secret-file"),
+        ("--signing-secret", "--signing-secret-file"),
+    ] {
+        let result = TestSecret::try_parse_from([
+            "test",
+            "create",
+            "integration-app",
+            "LINEAR_APP",
+            "--integration",
+            "linear",
+            flag,
+            "value",
+            file_flag,
+            "secret.txt",
+        ]);
+        assert!(result.is_err(), "{flag} with {file_flag} must be rejected");
+    }
 }
