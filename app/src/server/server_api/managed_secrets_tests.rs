@@ -218,7 +218,7 @@ fn startup_fetches_gateway_and_secrets_in_one_response() {
         .match_query(Matcher::UrlEncoded("op".into(), "TaskSecrets".into()))
         .match_body(Matcher::PartialJson(json!({"variables":{"input":{"taskId":"task-one","workloadToken":"proof","includeGateway":true}}})))
         .with_status(200)
-        .with_body(json!({"data":{"taskSecrets":{"__typename":"TaskSecretsOutput","secrets":[],"gateway":{"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}}}}}).to_string())
+        .with_body(json!({"data":{"taskSecrets":{"__typename":"TaskSecretsOutput","secrets":[],"gateway":{"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","reasoningEffort":null,"credential":{"type":"api_key","apiKey":"gateway-test-key"}}}}}).to_string())
         .expect(1)
         .create();
     drop(server);

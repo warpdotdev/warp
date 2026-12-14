@@ -239,7 +239,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
                 .unwrap()
                 .remove("deferredRepositories");
         }
-        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}});
+        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","reasoningEffort":null,"credential":{"type":"api_key","apiKey":"gateway-test-key"}});
         let request =
             mock_execution_bootstrap(response, "token-success", supports_deferred_repositories);
         let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(

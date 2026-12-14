@@ -5539,6 +5539,7 @@ type SourceRepo {
 
 # Supplied only in a workload-authenticated startup response.
 type TaskGatewayConfiguration {
+  reasoningEffort: String
   version: Int!
   modelId: String!
   protocol: String!

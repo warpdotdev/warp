@@ -47,7 +47,7 @@ use warpui::{
     ViewUpdateError,
 };
 
-use self::gateway::ResolvedGateway;
+use self::gateway::{GatewayProtocol, ResolvedGateway};
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{
     AIAgentExchange, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, BaseUserQuery,
@@ -969,12 +969,25 @@ fn split_run_options(
         })
         .transpose()?;
     if let Some(config) = &gateway_config {
-        third_party_harness_model_config
-            .get_or_insert_with(|| HarnessModelConfig {
+        let model_config =
+            third_party_harness_model_config.get_or_insert_with(|| HarnessModelConfig {
                 model_id: String::new(),
                 reasoning_level: None,
-            })
-            .model_id = config.model.clone();
+            });
+        model_config.model_id = config.model.clone();
+        if model_config
+            .reasoning_level
+            .as_deref()
+            .is_none_or(str::is_empty)
+        {
+            model_config.reasoning_level = gateway
+                .as_ref()
+                .filter(|gateway| matches!(gateway.protocol, GatewayProtocol::OpenAiResponses))
+                .and_then(|gateway| gateway.reasoning_effort.as_deref())
+                .map(str::trim)
+                .filter(|effort| !effort.is_empty())
+                .map(str::to_owned);
+        }
     }
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
