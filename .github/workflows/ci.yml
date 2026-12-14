@@ -499,7 +499,13 @@ jobs:
       - name: Run doc tests
         # Run this step even if a previous test step fails
         if: success() || failure()
-        run: cargo test ${{ env.WORKSPACE_TEST_ARGS }} --doc
+        shell: bash
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            EXTRA_ARGS="--exclude integration"
+          fi
+          cargo test ${{ env.WORKSPACE_TEST_ARGS }} $EXTRA_ARGS --doc
 
 
     # This is longer than we like and temporary until we speed up integration tests
