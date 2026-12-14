@@ -1057,6 +1057,16 @@ impl EventLoop {
             return;
         };
 
+        // Windows sends temporary bounds on minimize, including an offscreen position. Don't
+        // persist them as the window's restore bounds.
+        if matches!(
+            event,
+            ConvertedEvent::Resize | ConvertedEvent::WindowMoved { .. }
+        ) && downcast_window(window.as_ref()).is_minimized_on_windows()
+        {
+            return;
+        }
+
         match event {
             ConvertedEvent::Event(event) => {
                 self.handle_converted_warpui_event(window_id, event);
