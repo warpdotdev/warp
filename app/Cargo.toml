@@ -711,6 +711,8 @@ default = [
     "cloud_runners",
     "cloud_agent_runners",
     "cloud_agent_execution_config",
+    "session_agent_messages",
+    "session_lifecycle_events",
     "file_backed_execution_profiles",
     "well_known_mcp_ids",
     "managed_mcp_credential_refresh",
