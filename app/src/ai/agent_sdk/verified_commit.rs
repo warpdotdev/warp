@@ -7,13 +7,16 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
 use command::blocking::Command;
 use git2::Oid;
-use reqwest::{Client, Method, Url};
+use reqwest::{Client, Method, Response, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use self::diagnostics::{describe_rejection, http_error_codes, rejection_codes, response_summary};
 use super::driver::git_credentials::restricted::existing_publish_token;
 
+mod diagnostics;
 mod stack;
 pub(crate) use stack::rewrite_stack;
 
@@ -571,19 +574,45 @@ impl Github {
         Ok(Self { api, client })
     }
 
-    async fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
-        self.request(Method::POST, path, Some(body)).await
+    async fn post<T: DeserializeOwned>(
+        &self,
+        operation: &'static str,
+        path: &str,
+        body: Value,
+    ) -> Result<T> {
+        self.request(operation, Method::POST, path, Some(body))
+            .await
     }
 
     async fn request<T: DeserializeOwned>(
         &self,
+        operation: &'static str,
         method: Method,
         path: &str,
         body: Option<Value>,
     ) -> Result<T> {
+        let response = self.send(operation, method, path, body).await?;
+        let summary = response_summary(&response);
+        response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub response ({summary})"))
+    }
+
+    async fn send(
+        &self,
+        operation: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Response> {
+        let url = self
+            .api
+            .join(path)
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub request URL"))?;
         let response = self
             .client
-            .request(method, self.api.join(path)?)
+            .request(method, url)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json");
         let response = match body {
             Some(body) => response.json(&body),
@@ -591,36 +620,50 @@ impl Github {
         }
         .send()
         .await
-        .map_err(|_| anyhow::anyhow!("GitHub request failed"))?;
-        ensure!(
-            response.status().is_success(),
-            "GitHub returned HTTP {}",
-            response.status()
-        );
-        response
-            .json()
-            .await
-            .map_err(|_| anyhow::anyhow!("Invalid GitHub response"))
+        .map_err(|_| anyhow::anyhow!("{operation}: GitHub request failed"))?;
+        if !response.status().is_success() {
+            let summary = response_summary(&response);
+            let details = describe_rejection(&summary, http_error_codes(response).await);
+            bail!("{operation}: GitHub rejected the request ({details})");
+        }
+        Ok(response)
     }
 
-    async fn graphql<T: DeserializeOwned>(&self, query: &str, variables: Value) -> Result<T> {
+    async fn graphql<T: DeserializeOwned>(
+        &self,
+        operation: &'static str,
+        query: &str,
+        variables: Value,
+    ) -> Result<T> {
         #[derive(Deserialize)]
-        struct Response<T> {
-            data: Option<T>,
+        struct Envelope {
+            data: Option<Box<RawValue>>,
             #[serde(default)]
-            errors: Vec<serde::de::IgnoredAny>,
+            errors: Vec<Value>,
         }
-        let response: Response<T> = self
-            .post(
+        let operation = format!("{operation} (POST /graphql)");
+        let response = self
+            .send(
+                &operation,
+                Method::POST,
                 "/graphql",
-                json!({ "query": query, "variables": variables }),
+                Some(json!({ "query": query, "variables": variables })),
             )
             .await?;
-        ensure!(
-            response.errors.is_empty(),
-            "GitHub rejected the GraphQL operation"
-        );
-        response.data.context("GitHub did not return GraphQL data")
+        let summary = response_summary(&response);
+        let envelope: Envelope = response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub response ({summary})"))?;
+        if !envelope.errors.is_empty() {
+            let details = describe_rejection(&summary, rejection_codes(&envelope.errors));
+            bail!("{operation}: GitHub rejected the GraphQL operation ({details})");
+        }
+        let data = envelope.data.with_context(|| {
+            format!("{operation}: GitHub did not return GraphQL data ({summary})")
+        })?;
+        serde_json::from_str(data.get())
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub GraphQL data ({summary})"))
     }
 
     async fn target(
@@ -639,6 +682,7 @@ impl Github {
             PublishMode::Merge { pull_request } => {
                 variables["number"] = json!(pull_request);
                 self.graphql(
+                    "Read merge PR",
                     "query($owner:String!,$name:String!,$branch:String!,$number:Int!){repository(owner:$owner,name:$name){id databaseId nameWithOwner branch:ref(qualifiedName:$branch){target{oid}} defaultBranchRef{name} pullRequest(number:$number){state headRepository{id} headRefName baseRefName baseRef{target{oid}} isInMergeQueue autoMergeRequest{enabledAt}}}}",
                     variables,
                 ).await?
@@ -649,6 +693,7 @@ impl Github {
                     PublishMode::Existing | PublishMode::Merge { .. } => branch,
                 });
                 self.graphql(
+                    "Read publication target",
                     "query($owner:String!,$name:String!,$branch:String!,$base:String!){repository(owner:$owner,name:$name){id databaseId nameWithOwner branch:ref(qualifiedName:$branch){target{oid}} base:ref(qualifiedName:$base){target{oid}}}}",
                     variables,
                 ).await?
@@ -686,6 +731,7 @@ impl Github {
             let blob = git_bytes(workdir, &["cat-file", "blob", &oid])?;
             let object: Object = self
                 .post(
+                    "Upload blob (POST /repositories/{id}/git/blobs)",
                     &format!("{prefix}/blobs"),
                     json!({
                         "content": base64::engine::general_purpose::STANDARD.encode(blob),
@@ -703,7 +749,13 @@ impl Github {
             if let Some(base) = tree.base {
                 body["base_tree"] = json!(base.to_string());
             }
-            let object: Object = self.post(&format!("{prefix}/trees"), body).await?;
+            let object: Object = self
+                .post(
+                    "Upload tree (POST /repositories/{id}/git/trees)",
+                    &format!("{prefix}/trees"),
+                    body,
+                )
+                .await?;
             ensure!(
                 object.sha == tree.local.to_string(),
                 "GitHub tree does not match its local object ID"
@@ -731,11 +783,13 @@ impl Github {
             (PublishMode::Merge { .. }, Some(_))
             | (PublishMode::Existing | PublishMode::Create { .. }, None) => {}
         }
-        let revision = format!("{}^{{tree}}", git.parent);
-        let old_tree =
-            parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())?;
+        let commit_tree = |commit: Oid| {
+            let revision = format!("{commit}^{{tree}}");
+            parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())
+        };
+        let head_tree = commit_tree(git.parent)?;
         ensure!(
-            git.merge_parent.is_some() || git.tree != old_tree,
+            git.merge_parent.is_some() || git.tree != head_tree,
             "No staged changes"
         );
         let target = self.target(owner, name, &git.branch, mode).await?;
@@ -773,9 +827,14 @@ impl Github {
             }
         };
         let prefix = format!("/repositories/{}/git", target.database_id);
-        if git.tree != old_tree {
+        if git.tree != head_tree {
+            let upload_tree = git
+                .merge_parent
+                .map(commit_tree)
+                .transpose()?
+                .unwrap_or(head_tree);
             let mut objects = ObjectWrites::default();
-            objects.compare(workdir, Some(old_tree), git.tree)?;
+            objects.compare(workdir, Some(upload_tree), git.tree)?;
             self.write_objects(workdir, &prefix, &objects).await?;
         }
         let parents = git.parents().map(|oid| oid.to_string()).collect::<Vec<_>>();
@@ -812,6 +871,7 @@ impl Github {
         let message = message.replace("\r\n", "\n");
         let commit: CreatedCommit = self
             .post(
+                "Create signed commit (POST /repositories/{id}/git/commits)",
                 &format!("{prefix}/commits"),
                 json!({
                     "message": message, "tree": tree, "parents": parents,
@@ -855,6 +915,7 @@ impl Github {
             }
             let result: Response = self
                 .graphql(
+                    "Create branch",
                     "mutation($input:CreateRefInput!){createRef(input:$input){ref{target{oid}}}}",
                     json!({"input":{"repositoryId":repo_id,"name":branch,"oid":after}}),
                 )
@@ -899,6 +960,7 @@ impl Github {
         }
         let result: Response = self
             .graphql(
+                "Update refs",
                 "mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}",
                 json!({"input":{"repositoryId":repo_id,"clientMutationId":mutation_id,"refUpdates":updates}}),
             )

@@ -291,14 +291,20 @@ async fn does_not_retry_or_split_a_rejected_batch() {
     let mutation = server
         .mock("POST", "/graphql")
         .match_body(Matcher::PartialJson(json!({"variables":stack.batch()})))
-        .with_body(r#"{"data":null,"errors":[{"message":"stale head"}]}"#)
+        .with_header("x-github-request-id", "ABCD:1234:ABC12:DEF345:0123ABCD")
+        .with_body(r#"{"data":{"updateRefs":{"clientMutationId":"2222222222222222222222222222222222222222"}},"errors":[{"type":"UNPROCESSABLE","message":"private stale-head detail"},{"extensions":{"code":"private extension"}}]}"#)
         .expect(1)
         .create_async()
         .await;
 
-    let error = stack.publish(&server).await.err().unwrap().to_string();
+    let error = format!("{:#}", stack.publish(&server).await.err().unwrap());
     assert!(error.contains("inspect all remote heads"), "{error}");
     assert!(error.contains(SIGNED_LOWER) && error.contains(SIGNED_UPPER));
+    assert!(error.contains("Update refs (POST /graphql)"), "{error}");
+    assert!(error.contains("HTTP 200"), "{error}");
+    assert!(error.contains("ABCD:1234:ABC12:DEF345:0123ABCD"), "{error}");
+    assert!(error.contains("UNPROCESSABLE"), "{error}");
+    assert!(!error.contains("private"), "{error}");
     mutation.assert_async().await;
 }
 

@@ -195,6 +195,74 @@ async fn publishes_only_staged_content_and_guards_the_existing_ref() {
 }
 
 #[tokio::test]
+async fn reports_a_denied_pr_lookup_without_echoing_remote_data() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let denied = server.mock("POST", "/graphql")
+        .with_status(403)
+        .with_header("x-github-request-id", "ABCD:1234:ABC12:DEF345:0123ABCD")
+        .with_header("x-accepted-github-permissions", "contents=read,pull_requests=read")
+        .with_header("set-cookie", "private-cookie")
+        .with_body(r#"{"message":"Resource not accessible by integration","documentation_url":"https://example.com/private-url"}"#)
+        .create_async().await;
+
+    let error = format!("{:#}", merge.publish(&server).await.unwrap_err());
+
+    assert!(error.contains("Read merge PR (POST /graphql)"), "{error}");
+    assert!(error.contains("HTTP 403"), "{error}");
+    assert!(error.contains("ABCD:1234:ABC12:DEF345:0123ABCD"), "{error}");
+    assert!(
+        error.contains("contents=read,pull_requests=read"),
+        "{error}"
+    );
+    assert!(error.contains("FORBIDDEN"), "{error}");
+    for private in [
+        "warp/example",
+        "refs/heads/topic",
+        "mock-token",
+        "private-url",
+        "private-cookie",
+        "Resource not accessible",
+    ] {
+        assert!(!error.contains(private), "{error}");
+    }
+    denied.assert_async().await;
+}
+
+#[tokio::test]
+async fn identifies_throttled_commit_creation_without_retrying() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let _target = Merge::expect_target(&mut server, merge.remote(), 1).await;
+    let throttled = server
+        .mock("POST", format!("{ROOT}/commits").as_str())
+        .with_status(429)
+        .with_header("retry-after", "60")
+        .with_header("x-ratelimit-remaining", "0")
+        .with_header("x-github-request-id", "invalid-private-id")
+        .with_header(
+            "x-accepted-github-permissions",
+            "contents=private-permission",
+        )
+        .with_body("private-body")
+        .expect(1)
+        .create_async()
+        .await;
+
+    let error = format!("{:#}", merge.publish(&server).await.unwrap_err());
+
+    assert!(
+        error.contains("Create signed commit (POST /repositories/{id}/git/commits)"),
+        "{error}"
+    );
+    assert!(error.contains("HTTP 429"), "{error}");
+    assert!(error.contains("retry-after=60"), "{error}");
+    assert!(error.contains("x-ratelimit-remaining=0"), "{error}");
+    assert!(!error.contains("private"), "{error}");
+    throttled.assert_async().await;
+}
+
+#[tokio::test]
 async fn rejects_a_changed_commit_message_without_moving_the_branch() {
     let staged = Staged::new();
     let mut server = mockito::Server::new_async().await;
@@ -490,23 +558,22 @@ struct Merge {
 
 impl Merge {
     fn new() -> Self {
+        Self::with_base_files(0)
+    }
+
+    fn with_base_files(count: usize) -> Self {
         let dir = TempDir::new().unwrap();
         let repo = Repository::init(dir.path()).unwrap();
         repo.set_head("refs/heads/topic").unwrap();
         Self::git(dir.path(), &["commit", "--allow-empty", "-m", "head"]);
-        let head = repo.refname_to_id("refs/heads/topic").unwrap();
-        let base = Self::git(
-            dir.path(),
-            &[
-                "commit-tree",
-                &format!("{head}^{{tree}}"),
-                "-p",
-                &head.to_string(),
-                "-m",
-                "base",
-            ],
-        );
-        let base = Oid::from_str(base.trim()).unwrap();
+        Self::git(dir.path(), &["switch", "-c", "integration"]);
+        for file in 0..count {
+            fs::write(dir.path().join(format!("base-{file}")), file.to_string()).unwrap();
+        }
+        Self::git(dir.path(), &["add", "."]);
+        Self::git(dir.path(), &["commit", "--allow-empty", "-m", "base"]);
+        let base = repo.refname_to_id("refs/heads/integration").unwrap();
+        Self::git(dir.path(), &["switch", "topic"]);
         Self::git(
             dir.path(),
             &[
@@ -546,7 +613,7 @@ impl Merge {
             "defaultBranchRef":{"name":"main"},
             "pullRequest":{
                 "state":"OPEN", "headRepository":{"id":"repo"}, "headRefName":"topic",
-                "baseRefName":"main", "baseRef":{"target":{"oid":self.base.to_string()}},
+                "baseRefName":"integration", "baseRef":{"target":{"oid":self.base.to_string()}},
                 "isInMergeQueue":false, "autoMergeRequest":null
             }
         })
@@ -592,10 +659,32 @@ impl Merge {
 }
 
 #[tokio::test]
-async fn publishes_topology_only_merge_of_the_current_base_into_the_existing_head() {
-    let merge = Merge::new();
+async fn publishes_a_merge_without_reuploading_files_from_its_second_parent() {
+    let mut merge = Merge::with_base_files(32);
+    fs::write(merge.dir.path().join("resolution"), "resolved").unwrap();
+    Merge::git(merge.dir.path(), &["add", "resolution"]);
+    merge.git = LocalIndex::capture(merge.dir.path()).unwrap();
+    let blob_sha = merge.repo.blob(b"resolved").unwrap().to_string();
+    let base_tree = merge.repo.find_commit(merge.base).unwrap().tree_id();
     let mut server = mockito::Server::new_async().await;
     let target = Merge::expect_target(&mut server, merge.remote(), 2).await;
+    let blob = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .match_body(Matcher::Json(
+            json!({"content":"cmVzb2x2ZWQ=","encoding":"base64"}),
+        ))
+        .with_body(json!({"sha":blob_sha}).to_string())
+        .create_async()
+        .await;
+    let tree = server
+        .mock("POST", format!("{ROOT}/trees").as_str())
+        .match_body(Matcher::Json(json!({
+            "base_tree":base_tree.to_string(),
+            "tree":[{"path":"resolution","type":"blob","mode":"100644","sha":blob_sha}]
+        })))
+        .with_body(json!({"sha":merge.git.tree.to_string()}).to_string())
+        .create_async()
+        .await;
     let commit = merge
         .expect_commit(&mut server, [merge.git.parent, merge.base])
         .await;
@@ -610,6 +699,8 @@ async fn publishes_topology_only_merge_of_the_current_base_into_the_existing_hea
 
     assert_eq!(merge.publish(&server).await.unwrap().to_string(), CREATED);
     target.assert_async().await;
+    blob.assert_async().await;
+    tree.assert_async().await;
     commit.assert_async().await;
     advance.assert_async().await;
 }
