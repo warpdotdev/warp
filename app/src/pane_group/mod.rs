@@ -7904,7 +7904,11 @@ impl PaneGroup {
         let window_bounds = match ctx.window_bounds(&window_id) {
             Some(rect) => {
                 let size = rect.size();
-                if size.x() == 0. || size.y() == 0. {
+                // A minimized window reports a small non-zero rect; after the
+                // workspace chrome is removed it cannot host a pane.
+                let min_width = 2.0 * crate::workspace::WORKSPACE_PADDING;
+                let min_height = min_width + workspace::TOTAL_TAB_BAR_HEIGHT;
+                if size.x() <= min_width || size.y() <= min_height {
                     RectF::new(Vector2F::zero(), *FALLBACK_INITIAL_WINDOW_SIZE)
                 } else {
                     rect

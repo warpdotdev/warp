@@ -3998,6 +3998,48 @@ fn test_initial_widths_are_computed_correctly() {
 }
 
 #[test]
+fn test_minimized_window_uses_fallback_pane_size() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+
+        // A minimized Windows window still reports a small, non-zero rect.
+        let pane_group = mock_pane_group(
+            &mut app,
+            MockOptions {
+                layout: PanesLayout::SingleTerminal(Box::default()),
+                window_bounds: WindowBounds::ExactPosition(RectF::new(
+                    Vector2F::zero(),
+                    Vector2F::new(158., 26.),
+                )),
+            },
+        );
+
+        let expected_width = FALLBACK_INITIAL_WINDOW_SIZE.x() - 2.0 * workspace::WORKSPACE_PADDING;
+        let expected_height = FALLBACK_INITIAL_WINDOW_SIZE.y()
+            - 2.0 * workspace::WORKSPACE_PADDING
+            - workspace::TOTAL_TAB_BAR_HEIGHT;
+
+        pane_group.read(&app, |panes, ctx| {
+            let size_info = panes
+                .terminal_view_at_pane_index(0, ctx)
+                .unwrap()
+                .as_ref(ctx)
+                .size_info();
+            assert_eq!(
+                size_info.pane_width_px().as_f32(),
+                expected_width,
+                "a minimized window must size new panes from FALLBACK_INITIAL_WINDOW_SIZE"
+            );
+            assert_eq!(
+                size_info.pane_height_px().as_f32(),
+                expected_height,
+                "a minimized window must not produce a one-row pane"
+            );
+        });
+    });
+}
+
+#[test]
 fn test_is_terminal_pane_being_shared() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
