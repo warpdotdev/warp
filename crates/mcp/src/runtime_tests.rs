@@ -1520,3 +1520,180 @@ async fn http_client_sends_default_user_agent_unless_configured() {
     assert_eq!(default, "Warp-MCP-Client/1.0 (+https://www.warp.dev)");
     assert_eq!(configured, "custom-agent/1.0");
 }
+
+/// An OAuth-authenticated Streamable HTTP connection must still read sourced headers (such as
+/// rotating IAP `Proxy-Authorization` tokens) on every request rather than freezing the initial
+/// values into the underlying HTTP client's default headers.
+#[tokio::test]
+async fn oauth_http_connection_reads_sourced_headers_on_every_request() {
+    let accepted_proxy = Arc::new(Mutex::new("Bearer iap-first"));
+    let seen_proxy = Arc::new(Mutex::new(Vec::<(String, Vec<String>)>::new()));
+    let accepted_proxy_for_server = accepted_proxy.clone();
+    let seen_proxy_for_server = seen_proxy.clone();
+
+    let app = Router::new().route(
+        "/mcp",
+        post(move |headers: HeaderMap, Json(request): Json<Value>| {
+            let method = request["method"]
+                .as_str()
+                .expect("request method")
+                .to_owned();
+            let proxy_values: Vec<String> = headers
+                .get_all(axum::http::header::PROXY_AUTHORIZATION)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .map(ToOwned::to_owned)
+                .collect();
+            let authorization = headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let expected_proxy = *accepted_proxy_for_server.lock().expect("accepted proxy");
+            seen_proxy_for_server
+                .lock()
+                .expect("seen proxy headers")
+                .push((method.clone(), proxy_values.clone()));
+            async move {
+                if proxy_values != vec![expected_proxy.to_owned()] {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        "OpenID Connect token expired: JWT has expired",
+                    )
+                        .into_response();
+                }
+                if authorization != "Bearer oauth-access-token" {
+                    let mut response = StatusCode::UNAUTHORIZED.into_response();
+                    response.headers_mut().insert(
+                        axum::http::header::WWW_AUTHENTICATE,
+                        axum::http::HeaderValue::from_static(
+                            r#"Bearer resource_metadata="http://example.test/.well-known/oauth-protected-resource""#,
+                        ),
+                    );
+                    return response;
+                }
+                let result = match method.as_str() {
+                    "server/discover" => rpc_error(&request, ErrorCode::METHOD_NOT_FOUND, None),
+                    "initialize" => json!({
+                        "jsonrpc": "2.0", "id": request["id"],
+                        "result": {
+                            "protocolVersion": "2025-11-25", "capabilities": { "tools": {} },
+                            "serverInfo": { "name": "oauth-iap", "version": "1.0" },
+                        },
+                    }),
+                    "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
+                    "tools/list" => json!({
+                        "jsonrpc": "2.0", "id": request["id"],
+                        "result": { "tools": [test_tool("query_metrics")] },
+                    }),
+                    "tools/call" => json!({
+                        "jsonrpc": "2.0", "id": request["id"],
+                        "result": {
+                            "content": [{ "type": "text", "text": "metrics available" }],
+                            "isError": false,
+                        },
+                    }),
+                    _ => return StatusCode::BAD_REQUEST.into_response(),
+                };
+                Json(result).into_response()
+            }
+        }),
+    );
+    let (url, server) = serve_http_router(app).await;
+
+    let sourced_proxy = Arc::new(Mutex::new("Bearer iap-first"));
+    let refreshable_headers = RefreshableHeaders::new(HashMap::new(), None).expect("valid headers");
+    refreshable_headers.set_source({
+        let sourced_proxy = sourced_proxy.clone();
+        Arc::new(move || {
+            headers(&[(
+                "Proxy-Authorization",
+                *sourced_proxy.lock().expect("sourced proxy"),
+            )])
+        })
+    });
+
+    let persisted_credentials: crate::oauth::PersistedCredentials = serde_json::from_value(json!({
+        "client_id": "test-client",
+        "token_response": {
+            "access_token": "oauth-access-token",
+            "token_type": "Bearer",
+        },
+    }))
+    .expect("persisted OAuth credentials");
+    let (_result_tx, result_rx) = async_channel::unbounded();
+    let auth_context = crate::oauth::AuthContext {
+        callback_mode: crate::oauth::OAuthCallbackMode::CustomScheme {
+            redirect_uri: "warp://oauth".to_string(),
+            result_rx,
+        },
+        uuid: uuid::Uuid::new_v4(),
+        persisted_credentials: Some(persisted_credentials),
+        is_headless: false,
+        is_file_based: false,
+        persist_credentials: Box::new(|_, _| async { Ok(()) }.boxed()),
+        requires_authentication: Box::new(|_, _, _| async { Ok(()) }.boxed()),
+        authenticated: None,
+    };
+
+    let mut logs = simple_logger::manager::LogManager::new();
+    logs.register_namespace("mcp-tests", false);
+    let logger = logs
+        .register(
+            "mcp-tests",
+            std::env::temp_dir().join(format!("mcp-{}.log", uuid::Uuid::new_v4())),
+            Arc::new(warpui::r#async::executor::Background::default()),
+        )
+        .expect("test logger");
+    let info = tokio::time::timeout(
+        HTTP_TEST_TIMEOUT,
+        spawn_server(
+            "test-oauth-server".to_string(),
+            None,
+            uuid::Uuid::new_v4(),
+            None,
+            TransportType::ServerSentEvents(ServerSentEvents {
+                url,
+                headers: vec![StaticHeader {
+                    name: "Proxy-Authorization".to_string(),
+                    value: "Bearer stale-configured".to_string(),
+                }],
+            }),
+            logger,
+            Some(auth_context),
+            Some(refreshable_headers),
+        ),
+    )
+    .await
+    .expect("Warp startup should complete")
+    .expect("OAuth startup with sourced IAP headers should succeed");
+
+    assert!(info.is_authenticated_transport);
+    call_query_metrics(&info)
+        .await
+        .expect("first tool call should succeed with initial IAP token");
+
+    *sourced_proxy.lock().expect("sourced proxy") = "Bearer iap-second";
+    *accepted_proxy.lock().expect("accepted proxy") = "Bearer iap-second";
+    call_query_metrics(&info)
+        .await
+        .expect("second tool call should succeed with rotated IAP token");
+
+    let tool_call_proxy_headers: Vec<Vec<String>> = seen_proxy
+        .lock()
+        .expect("seen proxy headers")
+        .iter()
+        .filter(|(method, _)| method == "tools/call")
+        .map(|(_, values)| values.clone())
+        .collect();
+    assert_eq!(
+        tool_call_proxy_headers,
+        vec![
+            vec!["Bearer iap-first".to_string()],
+            vec!["Bearer iap-second".to_string()],
+        ]
+    );
+
+    info.service.cancel().await.expect("cancel service");
+    server.abort();
+}
