@@ -601,6 +601,8 @@ impl Merge {
             "user.email=test@example.com",
             "-c",
             "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
         ];
         command.extend_from_slice(args);
         git_output(workdir, &command).unwrap()
