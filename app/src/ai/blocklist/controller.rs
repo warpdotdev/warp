@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ai::agent::action_result::{AIAgentActionResultType, FileContext, RequestCommandOutputResult};
 use ai::document::AIDocumentId;
-use ai::hooks::PromptProvenance;
+use ai::hooks::{HookBoundary, PromptProvenance};
 use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
 use ai_types::{
@@ -48,6 +48,7 @@ use warpui::{
 };
 
 use self::response_stream::{PendingResume, RecoveryBudget, ResponseStream, ResponseStreamEvent};
+use self::startup_queue::{QueuedWakeBatch, QueuedWakeDelivery};
 use super::action_model::{BlocklistAIActionEvent, BlocklistAIActionModel};
 use super::context_model::{BlocklistAIContextModel, PendingAttachment, PendingFile};
 use super::conversation_selection::{ConversationSelectionEvent, ConversationSelectionHandle};
@@ -430,7 +431,10 @@ enum InputQueryType {
         base: Option<BaseUserQuery>,
     },
     /// A custom [`AIInputType`].
-    AIInputType { ai_input: AIAgentInput },
+    AIInputType {
+        ai_input: AIAgentInput,
+    },
+    QueuedWakeBatch(QueuedWakeBatch),
 }
 
 enum WhichTask {
@@ -477,6 +481,7 @@ impl InputQuery {
             InputQueryType::AIInputType { ai_input } => {
                 ai_input.display_query().unwrap_or_default()
             }
+            InputQueryType::QueuedWakeBatch(_) => String::new(),
         }
     }
 }
@@ -489,6 +494,7 @@ struct PreparedQuery {
     conversation_id: AIConversationId,
     entrypoint_type: EntrypointType,
     is_queued_prompt: bool,
+    wake_delivery: Option<QueuedWakeDelivery>,
     /// Orchestration config updates taken from the document model to ride along; put back if
     /// the query is not sent.
     taken_dirty_events: Vec<DirtyOrchestrationEvent>,
@@ -902,10 +908,13 @@ impl BlocklistAIController {
             return;
         }
 
-        let is_user_submitted_prompt = matches!(
-            input_query.input_query,
-            InputQueryType::UserSubmittedQueryFromInput { .. }
-        );
+        let is_user_submitted_prompt = match &input_query.input_query {
+            InputQueryType::UserSubmittedQueryFromInput { .. } => true,
+            InputQueryType::QueuedWakeBatch(batch) => {
+                batch.inputs.iter().any(AIAgentInput::is_user_query)
+            }
+            InputQueryType::AIInputType { .. } => false,
+        };
         // Hooks see a typed prompt as it was typed, including any mode prefix, and a run's
         // first prompt as the server resolved it, when the driver fetched it for them. The copy
         // is only made when a hook could fire, so the inactive path adds nothing beyond the
@@ -921,6 +930,9 @@ impl BlocklistAIController {
                             ..
                         },
                 } => Some(prompt.text.clone()),
+                InputQueryType::QueuedWakeBatch(batch) => {
+                    batch.inputs.iter().find_map(AIAgentInput::user_query)
+                }
                 InputQueryType::AIInputType { .. } => None,
             })
             .flatten();
@@ -1001,7 +1013,8 @@ impl BlocklistAIController {
 
         let additional_attachments = input_query.additional_attachments;
         let queued_query_id = input_query.queued_query_id;
-        let ai_input = match input_query.input_query {
+        let mut wake_delivery = None;
+        let prompt_input = match input_query.input_query {
             InputQueryType::UserSubmittedQueryFromInput {
                 static_query_type,
                 running_command,
@@ -1022,7 +1035,7 @@ impl BlocklistAIController {
                         .to_vec(),
                 };
 
-                input_for_query(
+                inputs.push(input_for_query(
                     query,
                     &task_id,
                     conversation_id,
@@ -1032,19 +1045,30 @@ impl BlocklistAIController {
                     base,
                     additional_attachments,
                     prompt_attachments,
+                    None,
                     self.context_model.as_ref(ctx),
                     self.active_session.as_ref(ctx),
                     ctx,
-                )
+                ));
+                inputs.last()
             }
-            InputQueryType::AIInputType { ai_input } => ai_input,
+            InputQueryType::AIInputType { ai_input } => {
+                inputs.push(ai_input);
+                inputs.last()
+            }
+            InputQueryType::QueuedWakeBatch(batch) => {
+                wake_delivery = Some(batch.delivery);
+                inputs.extend(batch.inputs);
+                inputs.last().filter(|input| input.is_user_query())
+            }
         };
         let submitted_prompt = prompt_text.map(|text| hooks::prompt::SubmittedPrompt {
             text,
-            attachments: hooks::prompt::attachments_in(&ai_input),
+            attachments: prompt_input
+                .map(hooks::prompt::attachments_in)
+                .unwrap_or_default(),
             provenance,
         });
-        inputs.push(ai_input);
 
         // Piggyback any pending orchestration config updates for this conversation.
         let taken_dirty_events = AIDocumentModel::handle(ctx).update(ctx, |model, _| {
@@ -1064,6 +1088,7 @@ impl BlocklistAIController {
             conversation_id,
             entrypoint_type,
             is_queued_prompt,
+            wake_delivery,
             taken_dirty_events,
         };
         // After the previous turn's actions are cancelled, so their `tool.failure` precedes this
@@ -1136,6 +1161,7 @@ impl BlocklistAIController {
             conversation_id,
             entrypoint_type,
             is_queued_prompt,
+            wake_delivery,
             taken_dirty_events,
         } = prepared;
         let scope = ResolvedTeamScope::from_scope(&self.team_context(ctx));
@@ -1144,7 +1170,10 @@ impl BlocklistAIController {
                 inputs,
                 task_id,
                 &self.active_session,
-                self.get_current_response_initiator(),
+                wake_delivery.as_ref().map_or_else(
+                    || self.get_current_response_initiator(),
+                    |delivery| delivery.initiator.clone(),
+                ),
                 conversation_id,
                 self.terminal_surface_id,
                 &scope,
@@ -1165,6 +1194,8 @@ impl BlocklistAIController {
         if let Err(e) = &send_result {
             report_error!(e);
             Self::restore_dirty_events(conversation_id, taken_dirty_events, ctx);
+        } else if let Some(delivery) = wake_delivery {
+            self.commit_queued_wake_delivery(conversation_id, delivery, ctx);
         }
         send_result.is_ok()
     }
@@ -2247,11 +2278,27 @@ impl BlocklistAIController {
         is_turn_continuation: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Option<AIAgentInput> {
+        if self.native_prompt_conversation_id == Some(conversation_id)
+            && hooks::prompt::is_pending(conversation_id, ctx)
+        {
+            return None;
+        }
         self.maybe_interrupt_command_for_injection(conversation_id, ctx);
+        let is_native_prompt = self.native_prompt_conversation_id == Some(conversation_id);
+        let has_prompt_submit_hook = is_native_prompt
+            && hooks::HookRuntime::active_snapshot(ctx)
+                .is_some_and(|snapshot| snapshot.has_bindings_for(HookBoundary::PromptSubmit));
         let request_row = QueuedQueryModel::as_ref(ctx).next_row_for_request(conversation_id)?;
         // A prompt an agent hook asked for starts a turn of its own, through `send_query`, so
         // it runs the prompt hooks and gets a turn id; it is never folded into a running turn.
         if request_row.row().origin() == QueuedQueryOrigin::HookFollowUp {
+            return None;
+        }
+        let row = request_row.row();
+        if is_native_prompt
+            && row.can_follow_batched_wakes()
+            && (has_prompt_submit_hook || SlashCommandRequest::from_query(row.text()).is_some())
+        {
             return None;
         }
         let is_primary_injected_followup = match request_row {
@@ -2335,6 +2382,7 @@ impl BlocklistAIController {
                 row.base_user_query().cloned(),
                 row.prepared_files().cloned().unwrap_or_default(),
                 prompt_attachments,
+                None,
                 self.context_model.as_ref(ctx),
                 self.active_session.as_ref(ctx),
                 ctx,
@@ -2486,6 +2534,24 @@ impl BlocklistAIController {
             .insert(conversation_id, block_id.clone());
     }
 
+    fn queued_inputs_for_continuation(
+        &mut self,
+        conversation_id: AIConversationId,
+        task_id: &TaskId,
+        is_turn_continuation: bool,
+        ctx: &mut ModelContext<Self>,
+    ) -> (Vec<AIAgentInput>, Option<QueuedWakeDelivery>) {
+        if let Some(batch) = self.prepare_queued_wake_batch(conversation_id, task_id, ctx) {
+            return (batch.inputs, Some(batch.delivery));
+        }
+        (
+            self.steer_head_prompt_for_request(conversation_id, task_id, is_turn_continuation, ctx)
+                .into_iter()
+                .collect(),
+            None,
+        )
+    }
+
     fn send_follow_up_for_conversation(
         &mut self,
         conversation_id: AIConversationId,
@@ -2520,10 +2586,24 @@ impl BlocklistAIController {
             .map(|c| (c.has_active_subagent(), c.driver().owns_turn_lifecycle()))
             .unwrap_or((false, true));
         let is_turn_continuation = !finished_results.is_empty() && !will_trigger_server_subagent;
-        let steered_input = root_task_id.as_ref().and_then(|task_id| {
-            self.steer_head_prompt_for_request(conversation_id, task_id, is_turn_continuation, ctx)
-        });
-        if finished_results.is_empty() && steered_input.is_none() {
+        let (queued_inputs, wake_delivery) = root_task_id
+            .as_ref()
+            .filter(|_| {
+                self.native_prompt_conversation_id != Some(conversation_id)
+                    || (!will_trigger_server_subagent
+                        && !has_active_subagent
+                        && owns_turn_lifecycle)
+            })
+            .map(|task_id| {
+                self.queued_inputs_for_continuation(
+                    conversation_id,
+                    task_id,
+                    is_turn_continuation,
+                    ctx,
+                )
+            })
+            .unwrap_or_default();
+        if finished_results.is_empty() && queued_inputs.is_empty() {
             return;
         }
 
@@ -2540,22 +2620,21 @@ impl BlocklistAIController {
             finished_results,
             context,
             &self.active_session,
-            self.get_current_response_initiator(),
+            wake_delivery.as_ref().map_or_else(
+                || self.get_current_response_initiator(),
+                |delivery| delivery.initiator.clone(),
+            ),
             conversation_id,
             self.terminal_surface_id,
             &scope,
             ctx,
         );
 
-        // A steered input is the fired head of the queue, so its presence is exactly what
-        // `send_request_input` needs to know to skip resetting the user's live draft context
-        // below -- neither `finished_results` nor a piggybacked orchestration event ever
-        // produces a `UserQuery`, so the steered input is the only possible source of one here.
-        let is_queued_prompt = steered_input.is_some();
-        if let (Some(steered_input), Some(root_task_id)) = (steered_input, root_task_id) {
+        let is_queued_prompt = !queued_inputs.is_empty();
+        if is_queued_prompt && let Some(root_task_id) = root_task_id {
             request_input
                 .input_messages
-                .push((root_task_id, vec![steered_input]));
+                .push((root_task_id, queued_inputs));
         }
 
         // Include any pending orchestration events in this follow-up rather
@@ -2594,7 +2673,11 @@ impl BlocklistAIController {
             ctx,
         );
 
-        if has_piggybacked_events && result.is_err() {
+        if result.is_ok() {
+            if let Some(delivery) = wake_delivery {
+                self.commit_queued_wake_delivery(conversation_id, delivery, ctx);
+            }
+        } else if has_piggybacked_events {
             OrchestrationEventService::handle(ctx).update(ctx, |svc, ctx| {
                 svc.requeue_awaiting_events(conversation_id, ctx);
             });
@@ -2869,29 +2952,32 @@ impl BlocklistAIController {
         let root_task_id = BlocklistAIHistoryModel::as_ref(ctx)
             .conversation(&conversation_id)
             .map(|conversation| conversation.get_root_task_id().clone());
-        let steered_input = root_task_id.as_ref().and_then(|root_task_id| {
-            self.steer_head_prompt_for_request(conversation_id, root_task_id, true, ctx)
-        });
-        // See the identical comment in `send_follow_up_for_conversation`: a steered input is
-        // the only possible source of a `UserQuery` here, so its presence is exactly the signal
-        // `send_request_input` needs to skip resetting the user's live draft context.
-        let is_queued_prompt = steered_input.is_some();
+        let (queued_inputs, wake_delivery) = root_task_id
+            .as_ref()
+            .map(|root_task_id| {
+                self.queued_inputs_for_continuation(conversation_id, root_task_id, true, ctx)
+            })
+            .unwrap_or_default();
+        let is_queued_prompt = !queued_inputs.is_empty();
 
         let scope = ResolvedTeamScope::from_scope(&self.team_context(ctx));
         let mut request_input = RequestInput::for_task(
             inputs,
             task_id,
             &self.active_session,
-            self.get_current_response_initiator(),
+            wake_delivery.as_ref().map_or_else(
+                || self.get_current_response_initiator(),
+                |delivery| delivery.initiator.clone(),
+            ),
             conversation_id,
             self.terminal_surface_id,
             &scope,
             ctx,
         );
-        if let (Some(steered_input), Some(root_task_id)) = (steered_input, root_task_id) {
+        if is_queued_prompt && let Some(root_task_id) = root_task_id {
             request_input
                 .input_messages
-                .push((root_task_id, vec![steered_input]));
+                .push((root_task_id, queued_inputs));
         }
         if self
             .send_request_input(
@@ -2914,6 +3000,8 @@ impl BlocklistAIController {
             OrchestrationEventService::handle(ctx).update(ctx, |svc, ctx| {
                 svc.requeue_awaiting_events(conversation_id, ctx);
             });
+        } else if let Some(delivery) = wake_delivery {
+            self.commit_queued_wake_delivery(conversation_id, delivery, ctx);
         }
     }
 
@@ -4721,26 +4809,28 @@ fn input_for_query(
     base: Option<BaseUserQuery>,
     additional_attachments: HashMap<String, AIAgentAttachment>,
     prompt_attachments: Vec<PendingAttachment>,
+    row_context: Option<Vec<AIAgentContext>>,
     context_model: &BlocklistAIContextModel,
     active_session: &ActiveSession,
     app: &AppContext,
 ) -> AIAgentInput {
     // Split the resolved attachment set into image context (sent inline) and file references.
-    let mut image_context = Vec::new();
+    let include_draft_context = row_context.is_none();
+    let mut extra_context = row_context.unwrap_or_default();
     let mut file_attachments = Vec::new();
     for attachment in prompt_attachments {
         match attachment {
-            PendingAttachment::Image(image) => image_context.push(AIAgentContext::Image(image)),
+            PendingAttachment::Image(image) => extra_context.push(AIAgentContext::Image(image)),
             PendingAttachment::File(file) => file_attachments.push(file),
         }
     }
 
     let context = input_context_for_request(
-        true,
+        include_draft_context,
         context_model,
         active_session,
         Some(conversation_id),
-        image_context,
+        extra_context,
         app,
     );
     let task_intended_agent = BlocklistAIHistoryModel::as_ref(app)

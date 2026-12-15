@@ -674,7 +674,14 @@ impl BlocklistAIController {
     /// Sets the participant ID for the current response.
     /// This should be called when initiating a query to track who sent it.
     pub fn set_current_response_initiator(&mut self, participant_id: ParticipantId) {
-        self.shared_session_state.current_response_initiator = Some(participant_id);
+        self.replace_current_response_initiator(Some(participant_id));
+    }
+
+    pub(super) fn replace_current_response_initiator(
+        &mut self,
+        participant_id: Option<ParticipantId>,
+    ) {
+        self.shared_session_state.current_response_initiator = participant_id;
     }
 
     /// Gets the participant ID for the current response.
