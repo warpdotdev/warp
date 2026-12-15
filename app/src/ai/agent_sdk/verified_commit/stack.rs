@@ -10,11 +10,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    API_ORIGIN, CommitIdentity, Github, HEADS, ObjectWrites, RefInfo, RefUpdate, RepositoryId,
-    existing_publish_token, git_bytes, git_output, git_path, parse_oid, verified_origin,
+    API_ORIGIN, CommitIdentity, Github, HEADS, ObjectWrites, RefInfo, RefTarget, RefUpdate,
+    RepositoryId, existing_publish_token, git_bytes, git_output, git_path, parse_oid,
+    verified_origin,
 };
 
 const MAX_LAYERS: usize = 10;
+const MAX_COMMITS: usize = 100;
 const MAX_PLAN_BYTES: u64 = 16 * 1024;
 const GITHUB_COMMITTER_EMAIL: &str = "noreply@github.com";
 
@@ -56,12 +58,18 @@ struct Layer {
 }
 
 struct Prepared {
+    original: Oid,
     tree: Oid,
     message: String,
     objects: ObjectWrites,
 }
 
+struct PreparedLayer {
+    commits: Vec<Prepared>,
+}
+
 struct LocalCommit {
+    oid: Oid,
     parent: Oid,
     tree: Oid,
     message: String,
@@ -86,6 +94,7 @@ impl LocalCommit {
             "A stack commit must have one parent"
         );
         Ok(Self {
+            oid,
             parent: parse_oid(parent)?,
             tree: parse_oid(tree)?,
             message: message.to_owned(),
@@ -93,8 +102,23 @@ impl LocalCommit {
     }
 }
 
+fn linear_range(workdir: &Path, base: Oid, mut tip: Oid, limit: usize) -> Result<Vec<LocalCommit>> {
+    let mut commits = Vec::new();
+    while tip != base {
+        ensure!(
+            commits.len() < limit,
+            "Commit range exceeds its limit or does not reach its base"
+        );
+        let commit = LocalCommit::read(workdir, tip)?;
+        tip = commit.parent;
+        commits.push(commit);
+    }
+    commits.reverse();
+    Ok(commits)
+}
+
 impl Plan {
-    fn prepare(&self, workdir: &Path) -> Result<Vec<Prepared>> {
+    fn prepare(&self, workdir: &Path) -> Result<Vec<PreparedLayer>> {
         ensure!(
             (1..=MAX_LAYERS).contains(&self.layers.len()),
             "Supply between 1 and {MAX_LAYERS} stack layers"
@@ -108,7 +132,7 @@ impl Plan {
         let mut previous_before: Option<Oid> = None;
         let mut prs = BTreeSet::new();
         let mut branches = BTreeSet::from([self.base_branch.as_str()]);
-        let mut objects_seen = BTreeSet::from([base]);
+        let mut remaining = MAX_COMMITS;
         self.layers
             .iter()
             .map(|layer| {
@@ -124,42 +148,42 @@ impl Plan {
                 );
                 let before = parse_oid(&layer.before)?;
                 let prepared = parse_oid(&layer.prepared)?;
-                ensure!(
-                    objects_seen.insert(before) && objects_seen.insert(prepared),
-                    "Stack commit IDs must be distinct"
-                );
-                let original = LocalCommit::read(workdir, before)?;
-                if let Some(expected_parent) = previous_before {
-                    ensure!(
-                        original.parent == expected_parent,
-                        "Each original layer must have the preceding head as its sole parent"
-                    );
+                let original_base = if let Some(previous) = previous_before {
+                    previous
                 } else {
                     let merge_base =
-                        git_output(workdir, &["merge-base", &self.base_oid, &layer.before])?;
-                    ensure!(
-                        merge_base.trim_end() == original.parent.to_string(),
-                        "The first layer must be one commit ahead of its base"
-                    );
-                }
-                let replacement = LocalCommit::read(workdir, prepared)?;
+                        git_output(workdir, &["merge-base", "--all", &self.base_oid, &layer.before])?;
+                    parse_oid(merge_base.trim_end()).context("Stack must have one merge base")?
+                };
+                let original = linear_range(workdir, original_base, before, remaining)
+                    .with_context(|| format!("Stack PR #{} original commits must form a linear range from the planned parent (maximum {MAX_COMMITS} commits per stack)", layer.pr))?;
+                let replacements = linear_range(workdir, previous_prepared, prepared, original.len())
+                    .with_context(|| format!("Stack PR #{} prepared commits must form a linear range from the planned parent with {} commits", layer.pr, original.len()))?;
                 ensure!(
-                    replacement.parent == previous_prepared,
-                    "Each prepared layer must have the planned parent"
+                    !original.is_empty() && original.len() == replacements.len(),
+                    "Stack PR #{} needs one prepared commit per original commit",
+                    layer.pr
                 );
-                ensure!(
-                    !replacement.message.trim().is_empty() && !replacement.message.contains('\0'),
-                    "Invalid prepared commit message"
-                );
-                let mut objects = ObjectWrites::default();
-                objects.compare(workdir, Some(original.tree), replacement.tree)?;
+                remaining -= original.len();
                 previous_before = Some(before);
                 previous_prepared = prepared;
-                Ok(Prepared {
-                    tree: replacement.tree,
-                    message: replacement.message,
-                    objects,
-                })
+                let mut commits = Vec::with_capacity(original.len());
+                for (original, replacement) in original.into_iter().zip(replacements) {
+                    ensure!(
+                        !replacement.message.trim().is_empty() && !replacement.message.contains('\0'),
+                        "Invalid prepared commit message in stack PR #{}",
+                        layer.pr
+                    );
+                    let mut objects = ObjectWrites::default();
+                    objects.compare(workdir, Some(original.tree), replacement.tree)?;
+                    commits.push(Prepared {
+                        original: original.oid,
+                        tree: replacement.tree,
+                        message: replacement.message,
+                        objects,
+                    });
+                }
+                Ok(PreparedLayer { commits })
             })
             .collect()
     }
@@ -191,8 +215,7 @@ struct Pull {
     head_ref: Option<Head>,
     base_ref_name: String,
     base_ref: Option<RefInfo>,
-    commits: CommitCount,
-    comments: AttributionComments,
+    commits: PullCommits,
     is_in_merge_queue: bool,
     auto_merge_request: Value,
 }
@@ -200,13 +223,13 @@ struct Pull {
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Head {
-    target: CommitHead,
+    target: RefTarget,
     branch_protection_rule: Value,
     ref_update_rule: Value,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
-struct CommitHead {
+struct OriginalCommit {
     oid: String,
     author: Option<CommitIdentity>,
     committer: Option<CommitIdentity>,
@@ -220,73 +243,63 @@ struct Signature {
     was_signed_by_git_hub: bool,
 }
 
-#[derive(Default, Deserialize, PartialEq, Eq)]
-struct AttributionComments {
-    nodes: Vec<AttributionComment>,
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-struct AttributionComment {
-    body: String,
-    author: Option<CommentAuthor>,
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-struct CommentAuthor {
-    #[serde(rename = "databaseId")]
-    bot_id: Option<u64>,
-}
-
-impl CommitHead {
-    fn is_factory_head(&self, comments: &AttributionComments) -> bool {
-        let Some(author) = self.author.as_ref() else {
-            return false;
-        };
-        let Some(bot) = author.email.strip_suffix("[bot]@users.noreply.github.com") else {
-            return false;
-        };
-        match &self.signature {
-            Some(signature) => {
-                signature.is_valid
-                    && signature.was_signed_by_git_hub
-                    && self
-                        .committer
-                        .as_ref()
-                        .is_some_and(|identity| identity.email == GITHUB_COMMITTER_EMAIL)
-            }
-            None => {
-                if self.committer.as_ref() != Some(author) {
-                    return false;
-                }
-                let Some(bot_id) = bot
-                    .split_once('+')
-                    .and_then(|(id, _)| id.parse::<u64>().ok())
-                else {
-                    return false;
-                };
-                // A Git author can be forged; require a GitHub-authenticated Factory marker
-                // on the exact PR before trusting a legacy unsigned head.
-                comments.nodes.iter().any(|comment| {
-                    comment.author.as_ref().and_then(|author| author.bot_id) == Some(bot_id)
-                        && comment
-                            .body
-                            .contains("<!-- warp:pr-artifacts-comment start -->")
-                        && comment
-                            .body
-                            .contains("<!-- warp:pr-artifacts-comment end -->")
-                        && comment.body.contains("<!-- warp:attribution start -->")
-                        && comment.body.contains("<!-- warp:attribution end -->")
-                })
-            }
-        }
+impl OriginalCommit {
+    fn verified_bot_author(&self) -> Option<&str> {
+        let author = self.author.as_ref()?;
+        let signature = self.signature.as_ref()?;
+        (author.email.ends_with("[bot]@users.noreply.github.com")
+            && signature.is_valid
+            && signature.was_signed_by_git_hub
+            && self
+                .committer
+                .as_ref()
+                .is_some_and(|identity| identity.email == GITHUB_COMMITTER_EMAIL))
+        .then_some(author.email.as_str())
     }
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PullList {
+struct PullCommits {
     total_count: usize,
-    nodes: Vec<PullNumber>,
+    nodes: Vec<PullCommit>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+struct PullCommit {
+    commit: OriginalCommit,
+}
+
+impl PullCommits {
+    fn verified_author(&self, pr: i32, prepared: &PreparedLayer) -> Result<&str> {
+        ensure!(
+            self.total_count == prepared.commits.len() && self.nodes.len() == self.total_count,
+            "Stack PR #{pr} commit count does not match the local plan"
+        );
+        let mut expected: BTreeSet<_> = prepared
+            .commits
+            .iter()
+            .map(|commit| commit.original)
+            .collect();
+        let mut bot = None;
+        for PullCommit { commit } in &self.nodes {
+            let oid = parse_oid(&commit.oid)?;
+            ensure!(
+                expected.remove(&oid),
+                "Stack PR #{pr} original commit IDs do not match the local plan"
+            );
+            // A PR attribution comment proves who posted it, not who authored a commit.
+            let author = commit.verified_bot_author().with_context(|| {
+                format!("Stack PR #{pr} commit {oid} is not verified as bot-authored; refusing to rewrite")
+            })?;
+            ensure!(
+                bot.is_none_or(|bot| bot == author),
+                "Stack PR #{pr} has commits from more than one bot"
+            );
+            bot = Some(author);
+        }
+        bot.context("Stack PR has no verified original commits")
+    }
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -296,21 +309,24 @@ struct PullNumber {
 
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct CommitCount {
+struct PullList {
     total_count: usize,
+    nodes: Vec<PullNumber>,
 }
 
 const STACK_TARGET: &str = "
-query($owner:String!,$name:String!,$pr:Int!,$head:String!){
+query($owner:String!,$name:String!,$pr:Int!,$head:String!,$commitCount:Int!){
   repository(owner:$owner,name:$name){
     id databaseId nameWithOwner defaultBranchRef{name}
     pullRequest(number:$pr){
       state headRepository{id} headRefName baseRefName baseRef{target{oid}}
-      commits(first:1){totalCount} isInMergeQueue autoMergeRequest{enabledAt}
-      comments(first:10){nodes{body author{... on Bot{databaseId}}}}
+      commits(first:$commitCount){
+        totalCount nodes{commit{oid author{email} committer{email} signature{isValid wasSignedByGitHub}}}
+      }
+      isInMergeQueue autoMergeRequest{enabledAt}
       headRef{
         branchProtectionRule{id} refUpdateRule{pattern}
-        target{oid ... on Commit{author{email} committer{email} signature{isValid wasSignedByGitHub}}}
+        target{oid}
       }
     }
     heads:pullRequests(headRefName:$head,states:OPEN,first:1){totalCount nodes{number}}
@@ -325,7 +341,13 @@ impl PullList {
     }
 }
 
-async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Result<Vec<Target>> {
+async fn targets(
+    github: &Github,
+    owner: &str,
+    name: &str,
+    plan: &Plan,
+    prepared: &[PreparedLayer],
+) -> Result<Vec<(Target, String)>> {
     #[derive(Deserialize)]
     struct Response {
         repository: Option<Target>,
@@ -333,16 +355,19 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
 
     let mut base_branch = plan.base_branch.as_str();
     let mut base_oid = plan.base_oid.as_str();
-    let mut targets: Vec<Target> = Vec::new();
-    for (index, layer) in plan.layers.iter().enumerate() {
+    let mut targets: Vec<(Target, String)> = Vec::new();
+    for (index, (layer, prepared)) in plan.layers.iter().zip(prepared).enumerate() {
         let response: Response = github
             .graphql(
                 "Read stack PR",
                 STACK_TARGET,
-                json!({"owner":owner,"name":name,"pr":layer.pr,"head":layer.branch}),
+                json!({
+                    "owner":owner,"name":name,"pr":layer.pr,"head":layer.branch,
+                    "commitCount":prepared.commits.len(),
+                }),
             )
             .await?;
-        let mut target = response
+        let target = response
             .repository
             .context("GitHub repository unavailable")?;
         ensure!(
@@ -351,14 +376,15 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
                 && target
                     .name_with_owner
                     .eq_ignore_ascii_case(&format!("{owner}/{name}"))
-                && targets.first().is_none_or(
-                    |first| first.id == target.id && first.database_id == target.database_id
-                ),
+                && targets
+                    .first()
+                    .is_none_or(|(first, _)| first.id == target.id
+                        && first.database_id == target.database_id),
             "GitHub repository does not match origin"
         );
         let pull = target
             .pull_request
-            .as_mut()
+            .as_ref()
             .context("Stack PR unavailable")?;
         let head = pull
             .head_ref
@@ -387,11 +413,6 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
             layer.pr
         );
         ensure!(
-            pull.commits.total_count == 1,
-            "Stack PR #{} must contain exactly one commit",
-            layer.pr
-        );
-        ensure!(
             target.heads.matches(Some(layer.pr))
                 && target
                     .dependents
@@ -404,12 +425,12 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
             "Stack PR #{} has a protected head",
             layer.pr
         );
+        let author = pull.commits.verified_author(layer.pr, prepared)?;
         ensure!(
-            head.target
-                .is_factory_head(&std::mem::take(&mut pull.comments)),
-            "Stack PR #{} does not have a verified Factory head",
-            layer.pr
+            targets.first().is_none_or(|(_, bot)| bot == author),
+            "All stack commits must be authored by the same Factory bot"
         );
+        let author = author.to_owned();
         let branch =
             url::form_urlencoded::byte_serialize(layer.branch.as_bytes()).collect::<String>();
         let rules: Vec<serde::de::IgnoredAny> = github
@@ -428,7 +449,7 @@ async fn targets(github: &Github, owner: &str, name: &str, plan: &Plan) -> Resul
         );
         base_branch = &layer.branch;
         base_oid = &layer.before;
-        targets.push(target);
+        targets.push((target, author));
     }
     Ok(targets)
 }
@@ -439,42 +460,41 @@ async fn publish(
     owner: &str,
     name: &str,
     plan: &Plan,
-    prepared: &[Prepared],
+    prepared: &[PreparedLayer],
 ) -> Result<Vec<RefUpdate>> {
-    let snapshot = targets(github, owner, name, plan).await?;
-    let repo = &snapshot[0];
+    let snapshot = targets(github, owner, name, plan, prepared).await?;
+    let (repo, _) = &snapshot[0];
     let prefix = format!("/repositories/{}/git", repo.database_id);
     let mut parent = plan.base_oid.clone();
     let mut updates = Vec::new();
-    for ((layer, replacement), target) in plan.layers.iter().zip(prepared).zip(&snapshot) {
-        let old = &target
-            .pull_request
-            .as_ref()
-            .and_then(|pull| pull.head_ref.as_ref())
-            .context("Stack head unavailable")?
-            .target;
-        github
-            .write_objects(workdir, &prefix, &replacement.objects)
-            .await?;
-        let commit = github
-            .create_verified_commit(&prefix, replacement.tree, &[parent], &replacement.message)
-            .await?;
-        parse_oid(&commit.sha).context("Invalid created commit ID")?;
-        ensure!(
-            commit.author == old.author
-                && commit
-                    .committer
+    for ((layer, prepared), (_, author)) in plan.layers.iter().zip(prepared).zip(&snapshot) {
+        for replacement in &prepared.commits {
+            github
+                .write_objects(workdir, &prefix, &replacement.objects)
+                .await?;
+            let commit = github
+                .create_verified_commit(&prefix, replacement.tree, &[parent], &replacement.message)
+                .await?;
+            parse_oid(&commit.sha).context("Invalid created commit ID")?;
+            ensure!(
+                commit
+                    .author
                     .as_ref()
-                    .is_some_and(|identity| { identity.email == GITHUB_COMMITTER_EMAIL }),
-            "Stack PR #{} was not signed by this installation's bot",
-            layer.pr
-        );
+                    .is_some_and(|identity| &identity.email == author)
+                    && commit
+                        .committer
+                        .as_ref()
+                        .is_some_and(|identity| identity.email == GITHUB_COMMITTER_EMAIL),
+                "Stack PR #{} was not signed by its Factory bot",
+                layer.pr
+            );
+            parent = commit.sha;
+        }
         ensure!(
-            commit.sha != layer.before,
+            parent != layer.before,
             "Stack PR #{} would not change",
             layer.pr
         );
-        parent = commit.sha;
         updates.push(RefUpdate {
             name: format!("{HEADS}{}", layer.branch),
             before_oid: layer.before.clone(),
@@ -483,7 +503,7 @@ async fn publish(
         });
     }
     ensure!(
-        targets(github, owner, name, plan).await? == snapshot,
+        targets(github, owner, name, plan, prepared).await? == snapshot,
         "The stack target changed during publication"
     );
     updates.push(RefUpdate {

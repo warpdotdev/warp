@@ -688,8 +688,12 @@ pub enum Command {
         /// Publish signed replacements for an existing linear PR stack.
         ///
         /// The JSON plan has base_branch, base_oid, and layers (bottom to top). Each layer has
-        /// pr, branch (head name), before (remote head OID), and prepared (local commit OID).
-        /// Prepare one local commit per layer on base_oid or the previous prepared commit.
+        /// pr, branch (head name), before (remote head OID), and prepared (local head OID).
+        /// Supports multiple commits per PR. Prepare one replacement per original commit, in order,
+        /// on base_oid or the preceding prepared head. The installation bot signs and authors
+        /// every replacement; preserve co-author credit in the prepared commit messages.
+        /// Requires verified bot-authored originals. Human-authored or unverified commits stop
+        /// the rewrite before signing, even when the PR tip is bot-authored.
         /// Do not push the prepared commits. Local branches and worktrees are not updated.
         #[arg(long, conflicts_with_all = ["message_file", "base", "merge_pr"])]
         rewrite_stack: Option<std::path::PathBuf>,

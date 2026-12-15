@@ -19,12 +19,15 @@ struct Stack {
 }
 
 #[tokio::test]
-async fn refuses_unsigned_heads_when_a_different_actor_posts_the_factory_marker() {
+async fn refuses_an_unsigned_bot_commit_even_with_a_matching_factory_marker() {
     let stack = Stack::new();
     let mut server = Server::new_async().await;
-    stack
-        .mock_target(&mut server, 0, stack.legacy_target(json!({})), 1)
-        .await;
+    let mut target = stack.target(0);
+    let pull = &mut target["pullRequest"];
+    pull["commits"]["nodes"][0]["commit"]["signature"] = Value::Null;
+    pull["commits"]["nodes"][0]["commit"]["committer"]["email"] = json!(BOT);
+    pull["comments"]["nodes"] = json!([{"body":MARKER,"author":{"databaseId":123}}]);
+    stack.mock_target(&mut server, 0, target, 1).await;
     let commit = server
         .mock("POST", "/repositories/123/git/commits")
         .expect(0)
@@ -32,7 +35,7 @@ async fn refuses_unsigned_heads_when_a_different_actor_posts_the_factory_marker(
         .await;
 
     let error = stack.publish(&server).await.err().unwrap().to_string();
-    assert!(error.contains("verified Factory head"), "{error}");
+    assert!(error.contains("not verified as bot-authored"), "{error}");
     commit.assert_async().await;
 }
 
@@ -77,15 +80,6 @@ impl Stack {
         Self { dir, plan, tree }
     }
 
-    fn legacy_target(&self, attesting_author: Value) -> Value {
-        let mut target = self.target(0);
-        let pull = &mut target["pullRequest"];
-        pull["headRef"]["target"]["signature"] = Value::Null;
-        pull["headRef"]["target"]["committer"]["email"] = json!(BOT);
-        pull["comments"]["nodes"] = json!([{"body":MARKER,"author":attesting_author}]);
-        target
-    }
-
     fn git(workdir: &Path, args: &[&str]) -> String {
         let mut command = vec![
             "-c",
@@ -97,6 +91,13 @@ impl Stack {
         ];
         command.extend_from_slice(args);
         git_output(workdir, &command).unwrap().trim_end().to_owned()
+    }
+
+    fn append(&self, parent: &str, message: &str) -> String {
+        Self::git(
+            self.dir.path(),
+            &["commit-tree", &self.tree, "-p", parent, "-m", message],
+        )
     }
 
     fn target(&self, index: usize) -> Value {
@@ -113,6 +114,19 @@ impl Stack {
             .get(index + 1)
             .map(|next| vec![json!({"number":next.pr})])
             .unwrap_or_default();
+        let commits = Self::git(
+            self.dir.path(),
+            &["rev-list", "--reverse", &format!("{oid}..{}", layer.before)],
+        );
+        let commits: Vec<_> = commits
+            .lines()
+            .map(|oid| {
+                json!({"commit":{
+                    "oid":oid,"author":{"email":BOT},"committer":{"email":"noreply@github.com"},
+                    "signature":{"isValid":true,"wasSignedByGitHub":true}
+                }})
+            })
+            .collect();
         json!({"id":"repo","databaseId":123,"nameWithOwner":"warp/example",
         "defaultBranchRef":{"name":"main"},
         "heads":{"totalCount":1,"nodes":[{"number":layer.pr}]},
@@ -120,10 +134,8 @@ impl Stack {
         "pullRequest":{
             "state":"OPEN","headRepository":{"id":"repo"},"headRefName":layer.branch,
             "baseRefName":base,"baseRef":{"target":{"oid":oid}},
-            "commits":{"totalCount":1},"comments":{"nodes":[]},"isInMergeQueue":false,"autoMergeRequest":null,
-            "headRef":{"branchProtectionRule":null,"refUpdateRule":null,
-                "target":{"oid":layer.before,"author":{"email":BOT},"committer":{"email":"noreply@github.com"},
-                    "signature":{"isValid":true,"wasSignedByGitHub":true}}}
+            "commits":{"totalCount":commits.len(),"nodes":commits},"isInMergeQueue":false,"autoMergeRequest":null,
+            "headRef":{"branchProtectionRule":null,"refUpdateRule":null,"target":{"oid":layer.before}}
         }})
     }
 
@@ -215,14 +227,7 @@ impl Stack {
 async fn reparents_and_signs_each_layer_before_one_exact_head_update() {
     let stack = Stack::new();
     let mut server = Server::new_async().await;
-    stack
-        .mock_target(
-            &mut server,
-            0,
-            stack.legacy_target(json!({"databaseId":123})),
-            2,
-        )
-        .await;
+    stack.mock_target(&mut server, 0, stack.target(0), 2).await;
     stack.mock_rules(&mut server, 0, 2).await;
     stack.mock_target(&mut server, 1, stack.target(1), 2).await;
     stack.mock_rules(&mut server, 1, 2).await;
@@ -351,7 +356,7 @@ async fn refuses_unsafe_remote_stack_targets_before_signing() {
         (
             "/pullRequest/commits/totalCount",
             json!(2),
-            "exactly one commit",
+            "commit count does not match",
         ),
         (
             "/pullRequest/headRef/branchProtectionRule",
@@ -359,9 +364,14 @@ async fn refuses_unsafe_remote_stack_targets_before_signing() {
             "protected",
         ),
         (
-            "/pullRequest/headRef/target/signature/wasSignedByGitHub",
+            "/pullRequest/commits/nodes/0/commit/signature/wasSignedByGitHub",
             json!(false),
-            "verified Factory head",
+            "not verified as bot-authored",
+        ),
+        (
+            "/pullRequest/commits/nodes/0/commit/oid",
+            json!(SIGNED_LOWER),
+            "original commit IDs do not match",
         ),
     ] {
         let mut server = Server::new_async().await;
@@ -400,4 +410,155 @@ fn rejects_prepared_commits_parented_to_the_old_stack() {
         .unwrap()
         .to_string();
     assert!(error.contains("planned parent"), "{error}");
+}
+
+#[tokio::test]
+async fn publishes_every_commit_in_a_three_layer_stack() {
+    const MIDDLE_TIP: &str = "4444444444444444444444444444444444444444";
+    const TOP_TIP: &str = "7777777777777777777777777777777777777777";
+    const MIDDLE_MESSAGE: &str = "middle third\n\nCo-authored-by: Human <human@example.com>\n";
+    let mut stack = Stack::new();
+    let before = stack.append(&stack.plan.layers[1].before, "middle second");
+    let prepared = stack.append(&stack.plan.layers[1].prepared, "middle second");
+    stack.plan.layers[1].before = stack.append(&before, MIDDLE_MESSAGE);
+    stack.plan.layers[1].prepared = stack.append(&prepared, MIDDLE_MESSAGE);
+    let mut before = stack.plan.layers[1].before.clone();
+    let mut prepared = stack.plan.layers[1].prepared.clone();
+    for message in ["top first", "top second", "top third"] {
+        before = stack.append(&before, message);
+        prepared = stack.append(&prepared, message);
+    }
+    stack.plan.layers.push(Layer {
+        pr: 43,
+        branch: "factory/top".into(),
+        before,
+        prepared,
+    });
+
+    let mut server = Server::new_async().await;
+    for index in 0..3 {
+        stack
+            .mock_target(&mut server, index, stack.target(index), 2)
+            .await;
+        stack.mock_rules(&mut server, index, 2).await;
+    }
+    for (parent, message, sha) in [
+        (
+            stack.plan.base_oid.as_str(),
+            "lower amended\n",
+            SIGNED_LOWER,
+        ),
+        (SIGNED_LOWER, UPPER_MESSAGE, SIGNED_UPPER),
+        (
+            SIGNED_UPPER,
+            "middle second\n",
+            "3333333333333333333333333333333333333333",
+        ),
+        (
+            "3333333333333333333333333333333333333333",
+            MIDDLE_MESSAGE,
+            MIDDLE_TIP,
+        ),
+        (
+            MIDDLE_TIP,
+            "top first\n",
+            "5555555555555555555555555555555555555555",
+        ),
+        (
+            "5555555555555555555555555555555555555555",
+            "top second\n",
+            "6666666666666666666666666666666666666666",
+        ),
+        (
+            "6666666666666666666666666666666666666666",
+            "top third\n",
+            TOP_TIP,
+        ),
+    ] {
+        server.mock("POST", "/repositories/123/git/commits")
+            .match_body(Matcher::Json(json!({"tree":stack.tree,"parents":[parent],"message":message})))
+            .with_body(json!({
+                "sha":sha,"tree":{"sha":stack.tree},"parents":[{"sha":parent}],"message":message,
+                "verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            }).to_string())
+            .create_async().await;
+    }
+    let mutation = server.mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":TOP_TIP,"refUpdates":[
+                {"name":"refs/heads/factory/lower","beforeOid":stack.plan.layers[0].before,"afterOid":SIGNED_LOWER,"force":true},
+                {"name":"refs/heads/factory/upper","beforeOid":stack.plan.layers[1].before,"afterOid":MIDDLE_TIP,"force":true},
+                {"name":"refs/heads/factory/top","beforeOid":stack.plan.layers[2].before,"afterOid":TOP_TIP,"force":true},
+                {"name":"refs/heads/main","beforeOid":stack.plan.base_oid,"afterOid":stack.plan.base_oid,"force":false},
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":TOP_TIP}}}).to_string())
+        .create_async().await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(
+        updates
+            .iter()
+            .map(|update| update.after_oid.as_str())
+            .collect::<Vec<_>>(),
+        [SIGNED_LOWER, MIDDLE_TIP, TOP_TIP]
+    );
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn refuses_a_human_original_behind_a_verified_bot_tip_before_signing_any_layer() {
+    let mut stack = Stack::new();
+    let human = stack.append(&stack.plan.layers[1].before, "human edit");
+    let prepared = stack.append(&stack.plan.layers[1].prepared, "human edit");
+    stack.plan.layers[1].before = stack.append(&human, "bot tip");
+    stack.plan.layers[1].prepared = stack.append(&prepared, "bot tip");
+
+    let mut server = Server::new_async().await;
+    stack.mock_target(&mut server, 0, stack.target(0), 1).await;
+    stack.mock_rules(&mut server, 0, 1).await;
+    let mut target = stack.target(1);
+    target["pullRequest"]["commits"]["nodes"][1]["commit"]["author"]["email"] =
+        json!("human@example.com");
+    stack.mock_target(&mut server, 1, target, 1).await;
+    let writes = server
+        .mock("POST", Matcher::Regex("/repositories/123/git/".into()))
+        .expect(0)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".into()))
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = stack.publish(&server).await.err().unwrap().to_string();
+    assert!(
+        error.contains(&format!(
+            "#42 commit {human} is not verified as bot-authored"
+        )),
+        "{error}"
+    );
+    writes.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[test]
+fn rejects_a_prepared_layer_that_drops_an_original_commit() {
+    let mut stack = Stack::new();
+    stack.plan.layers[1].before =
+        stack.append(&stack.plan.layers[1].before, "second original commit");
+
+    let error = stack
+        .plan
+        .prepare(stack.dir.path())
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("#42 needs one prepared commit per original commit"),
+        "{error}"
+    );
 }
