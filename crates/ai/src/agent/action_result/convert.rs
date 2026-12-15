@@ -1344,6 +1344,7 @@ fn convert_mcp_tool_call_result(
                     }
                 }
             })
+            // TODO(@Legoben): Keep MCP structuredContent distinct from text in the protobuf.
             .chain(val.structured_content.map(|content| {
                 result::Result::Text(result::Text {
                     text: content.to_string(),
