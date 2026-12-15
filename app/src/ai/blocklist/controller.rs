@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ai::agent::action_result::{AIAgentActionResultType, FileContext, RequestCommandOutputResult};
 use ai::document::AIDocumentId;
-use ai::hooks::{HookBoundary, PromptProvenance};
+use ai::hooks::PromptProvenance;
 use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
 use ai_types::{
@@ -2278,27 +2278,11 @@ impl BlocklistAIController {
         is_turn_continuation: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Option<AIAgentInput> {
-        if self.native_prompt_conversation_id == Some(conversation_id)
-            && hooks::prompt::is_pending(conversation_id, ctx)
-        {
-            return None;
-        }
         self.maybe_interrupt_command_for_injection(conversation_id, ctx);
-        let is_native_prompt = self.native_prompt_conversation_id == Some(conversation_id);
-        let has_prompt_submit_hook = is_native_prompt
-            && hooks::HookRuntime::active_snapshot(ctx)
-                .is_some_and(|snapshot| snapshot.has_bindings_for(HookBoundary::PromptSubmit));
         let request_row = QueuedQueryModel::as_ref(ctx).next_row_for_request(conversation_id)?;
         // A prompt an agent hook asked for starts a turn of its own, through `send_query`, so
         // it runs the prompt hooks and gets a turn id; it is never folded into a running turn.
         if request_row.row().origin() == QueuedQueryOrigin::HookFollowUp {
-            return None;
-        }
-        let row = request_row.row();
-        if is_native_prompt
-            && row.can_follow_batched_wakes()
-            && (has_prompt_submit_hook || SlashCommandRequest::from_query(row.text()).is_some())
-        {
             return None;
         }
         let is_primary_injected_followup = match request_row {

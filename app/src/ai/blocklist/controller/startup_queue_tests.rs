@@ -1620,7 +1620,7 @@ fn wake_prefix_does_not_cross_edited_hook_or_cli_rows() {
 }
 
 #[test]
-fn wake_batch_leaves_a_human_prompt_with_a_submit_hook_for_its_own_turn() {
+fn wake_batch_does_not_include_a_human_prompt_with_a_submit_hook() {
     use ai::hooks::test_util::{test_binding, test_source_id};
 
     use crate::ai::blocklist::hooks::test_utils::install_test_hooks;
@@ -1662,8 +1662,6 @@ fn wake_batch_leaves_a_human_prompt_with_a_submit_hook_for_its_own_turn() {
                     ctx,
                 )
             });
-            controller.send_follow_up_for_conversation(id, ctx);
-            settle_native_request(controller, id, ctx);
             controller.send_follow_up_for_conversation(id, ctx);
 
             let conversation = BlocklistAIHistoryModel::as_ref(ctx)

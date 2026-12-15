@@ -201,7 +201,7 @@ impl QueuedQuery {
             .is_some_and(|(_, attachments)| attachments.is_empty())
     }
 
-    pub(super) fn can_follow_batched_wakes(&self) -> bool {
+    fn can_follow_batched_wakes(&self) -> bool {
         match self.origin {
             QueuedQueryOrigin::SharedSessionInjection => {
                 self.is_primary_injected_followup()
