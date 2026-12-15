@@ -265,9 +265,8 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
                 task_id.to_string().as_str(),
             )
             .match_query(mockito::Matcher::UrlEncoded("limit".into(), "100".into()))
-            .with_body_from_request(move |_| {
-                match fetch_counter.fetch_add(1, Ordering::SeqCst) {
-                    // Startup batch: interleaved message + lifecycle event + message.
+            .with_body_from_request(
+                move |_| match fetch_counter.fetch_add(1, Ordering::SeqCst) {
                     0 => json!({
                         "items": [
                             {
@@ -278,6 +277,13 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
                                 "body": "Halfway",
                                 "sent_at": "2026-12-01T00:00:00Z",
                                 "delegated_github_coauthor_user_uid": "user-1"
+                            },
+                            {
+                                "type": "lifecycle_event",
+                                "id": "progress-1",
+                                "sender_run_id": "child-1",
+                                "event_type": "run_in_progress",
+                                "occurred_at": "2026-12-01T00:00:00.500Z"
                             },
                             {
                                 "type": "lifecycle_event",
@@ -306,8 +312,18 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
                         let _ = first_drained_tx.try_send(());
                         br#"{"items":[]}"#.to_vec()
                     }
-                    // Subsequent lifecycle-only AgentWake.
                     2 => json!({
+                        "items": [{
+                            "type": "lifecycle_event",
+                            "id": "progress-2",
+                            "sender_run_id": "child-2",
+                            "event_type": "run_in_progress",
+                            "occurred_at": "2026-12-01T00:00:04Z"
+                        }]
+                    })
+                    .to_string()
+                    .into_bytes(),
+                    3 => json!({
                         "items": [
                             {
                                 "type": "lifecycle_event",
@@ -324,12 +340,13 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
                         let _ = second_drained_tx.try_send(());
                         br#"{"items":[]}"#.to_vec()
                     }
-                }
-            })
-            .expect(4)
+                },
+            )
+            .expect(5)
             .create();
 
         // First ACK fails with 503; retry succeeds without re-submitting the prompt.
+        let (retry_hit, wait_for_retry) = async_channel::bounded(1);
         let ack_retry = ChannelState::mock_server()
             .mock("POST", "/api/v1/harness-support/inputs/delivered")
             .match_header(
@@ -338,12 +355,29 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
             )
             .match_body(mockito::Matcher::Json(json!({
                 "message_ids": ["msg-1", "msg-2"],
-                "lifecycle_event_ids": ["evt-1"]
+                "lifecycle_event_ids": ["progress-1", "evt-1"]
             })))
             .with_status(503)
+            .with_body_from_request(move |_| {
+                let _ = retry_hit.try_send(());
+                Vec::new()
+            })
             .expect(1)
             .create();
         let ack_batches = Arc::new(AtomicUsize::new(0));
+        let ack_counter = ack_batches.clone();
+        let ack_progress = ChannelState::mock_server()
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_body(mockito::Matcher::Json(json!({
+                "message_ids": [],
+                "lifecycle_event_ids": ["progress-2"]
+            })))
+            .with_body_from_request(move |_| {
+                ack_counter.fetch_add(1, Ordering::SeqCst);
+                Vec::new()
+            })
+            .expect(1)
+            .create();
         let ack_counter = ack_batches.clone();
         let ack_first = ChannelState::mock_server()
             .mock("POST", "/api/v1/harness-support/inputs/delivered")
@@ -353,7 +387,7 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
             )
             .match_body(mockito::Matcher::Json(json!({
                 "message_ids": ["msg-1", "msg-2"],
-                "lifecycle_event_ids": ["evt-1"]
+                "lifecycle_event_ids": ["progress-1", "evt-1"]
             })))
             .with_body_from_request(move |_| {
                 ack_counter.fetch_add(1, Ordering::SeqCst);
@@ -399,10 +433,14 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         assert_eq!(first_records[0]["type"], "message");
         assert_eq!(first_records[0]["id"], "msg-1");
         assert_eq!(first_records[1]["type"], "lifecycle_event");
-        assert_eq!(first_records[1]["id"], "evt-1");
-        assert_eq!(first_records[1]["event_type"], "failed");
-        assert_eq!(first_records[2]["type"], "message");
-        assert_eq!(first_records[2]["id"], "msg-2");
+        assert_eq!(first_records[1]["id"], "progress-1");
+        assert_eq!(first_records[1]["context_only"], true);
+        assert_eq!(first_records[2]["id"], "evt-1");
+        assert_eq!(first_records[2]["event_type"], "failed");
+        assert!(first_records[2].get("context_only").is_none());
+        assert_eq!(first_records[3]["type"], "message");
+        assert_eq!(first_records[3]["id"], "msg-2");
+        assert!(first.text.contains("not a human chat message"));
         assert_eq!(ack_batches.load(Ordering::SeqCst), 0);
 
         // Ordinary followups are not blocked while awaiting inbox prompt acceptance.
@@ -419,6 +457,9 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         assert_eq!(prompts.recv().await.unwrap().text, "ordinary followup");
 
         first.accepted.unwrap().send(()).await.unwrap();
+        wait_for_retry.recv().await.unwrap();
+        ack_retry.assert();
+        ack_retry.remove();
         first_drained_rx.recv().await.unwrap();
         assert_eq!(ack_batches.load(Ordering::SeqCst), 1);
 
@@ -434,13 +475,14 @@ fn startup_and_wake_drain_pending_inputs_chronologically_with_batch_ack_retries(
         assert_eq!(second_records.as_array().unwrap().len(), 1);
         assert_eq!(second_records[0]["id"], "evt-2");
         assert_eq!(second_records[0]["event_type"], "succeeded");
+        assert_eq!(ack_batches.load(Ordering::SeqCst), 2);
 
         second.accepted.unwrap().send(()).await.unwrap();
         second_drained_rx.recv().await.unwrap();
-        assert_eq!(ack_batches.load(Ordering::SeqCst), 2);
+        assert_eq!(ack_batches.load(Ordering::SeqCst), 3);
         listing.assert();
-        ack_retry.assert();
         ack_first.assert();
+        ack_progress.assert();
         ack_second.assert();
         drop(prompts);
         drop(incoming);
