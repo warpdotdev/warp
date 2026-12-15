@@ -192,6 +192,35 @@ impl QueuedQuery {
             })
     }
 
+    fn is_primary_agent_wake(&self) -> bool {
+        self.base_user_query().is_some_and(|base| {
+            base.is_agent_message_wake()
+                && matches!(base.intended_agent(), None | Some(AgentType::Primary))
+        }) && self
+            .shared_session_prompt()
+            .is_some_and(|(_, attachments)| attachments.is_empty())
+    }
+
+    fn can_follow_batched_wakes(&self) -> bool {
+        match self.origin {
+            QueuedQueryOrigin::SharedSessionInjection => {
+                self.is_primary_injected_followup()
+                    && self.base_user_query().is_none_or(|base| {
+                        matches!(base.intended_agent(), None | Some(AgentType::Primary))
+                    })
+            }
+            QueuedQueryOrigin::QueueSlashCommand
+            | QueuedQueryOrigin::AutoQueueToggle
+            | QueuedQueryOrigin::LocalSteering => !self.is_command(),
+            QueuedQueryOrigin::InitialCloudMode
+            | QueuedQueryOrigin::LrcAutoQueue
+            | QueuedQueryOrigin::PendingLrcAutoQueue
+            | QueuedQueryOrigin::CompactAndSlashCommand
+            | QueuedQueryOrigin::ForkAndCompactSlashCommand
+            | QueuedQueryOrigin::HookFollowUp => false,
+        }
+    }
+
     /// Whether all asynchronous preparation for this row has settled.
     pub fn is_ready(&self) -> bool {
         match &self.kind {
@@ -302,8 +331,7 @@ pub(crate) enum QueuedPromptDeliveryMode {
     /// A queued row is sent on the next request made for the conversation -- a natural
     /// continuation (e.g. a tool-result follow-up or an orchestration-event injection) if one
     /// occurs first, otherwise the conversation going fully idle -- rather than always waiting
-    /// for the whole turn to finish. Each row is still sent as its own individual
-    /// request/exchange, never combined with another queued row. Set automatically for
+    /// the whole turn to finish. Set automatically for
     /// conversations bound to an ambient/Oz-driven native run
     /// (`BlocklistAIController::bind_native_prompt_conversation`).
     Steering,
@@ -511,6 +539,30 @@ impl QueuedQueryModel {
         self.ready_query(conversation_id, first.id)
     }
 
+    /// Finds consecutive wake rows and at most one following primary prompt. The wire request
+    /// has only one input context, so a second human prompt cannot share this batch.
+    pub(super) fn ready_wake_prefix(
+        &self,
+        conversation_id: AIConversationId,
+    ) -> (&[QueuedQuery], Option<&QueuedQuery>) {
+        let Some(state) = self.queues.get(&conversation_id) else {
+            return (&[], None);
+        };
+        if state.native_setup_pending || state.command_in_flight {
+            return (&[], None);
+        }
+        for (wake_count, row) in state.queue.iter().enumerate() {
+            if !row.is_ready() || row.is_locked() || state.editing == Some(row.id) {
+                return (&state.queue[..wake_count], None);
+            }
+            if !row.is_primary_agent_wake() {
+                let follow_up = (wake_count > 0 && row.can_follow_batched_wakes()).then_some(row);
+                return (&state.queue[..wake_count], follow_up);
+            }
+        }
+        (&state.queue, None)
+    }
+
     /// Returns the one row, if any, that may ride along with `conversation_id`'s next request
     /// rather than waiting for the turn to finish. Queued commands never ride along.
     pub(crate) fn next_row_for_request(
@@ -663,7 +715,7 @@ impl QueuedQueryModel {
         match event {
             BlocklistAIHistoryEvent::UpdatedConversationStatus { .. } => {
                 // Steering-mode conversations don't rely on this event to deliver queued rows:
-                // they're dispatched one at a time as soon as a natural request boundary occurs
+                // they're dispatched as soon as a natural request boundary occurs
                 // (see `BlocklistAIController::steer_head_prompt_for_request` and
                 // `dispatch_queued_warp_agent_prompt`). `TerminalView`'s own turn-completion
                 // drain (`drain_queued_prompts`) remains the fallback for both modes once a

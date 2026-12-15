@@ -19,7 +19,9 @@ use warpui::{App, ModelContext};
 
 use super::*;
 use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
+use crate::ai::agent::conversation::{
+    ConversationStatus, LocalChildRestorationStatus, TaskSyncMode,
+};
 use crate::ai::agent::{AIAgentActionResult, AIAgentContext, AIAgentInput, CancellationReason};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
@@ -1453,6 +1455,313 @@ fn agent_message_wake_base() -> BaseUserQuery {
         }),
         ..Default::default()
     })
+}
+
+fn queued_agent_wake() -> QueuedQuery {
+    QueuedQuery::new_shared_session_prompt(
+        WAKE_PROMPT.into(),
+        ParticipantId::new(),
+        vec![],
+        Some(agent_message_wake_base()),
+    )
+}
+
+#[test]
+fn native_continuation_sends_wakes_then_the_attributed_followup_in_one_request() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |view, _| view.ai_controller().clone());
+        controller.update(&mut app, |controller, ctx| {
+            let id = controller.bind_native_prompt_conversation(None, ctx);
+            controller.send_user_query_in_conversation("initial".into(), id, None, ctx);
+            let participant = ParticipantId::new();
+            let base = BaseUserQuery::from_proto(ApiUserQuery {
+                origin: Some(warp_client_origin()),
+                ..Default::default()
+            });
+            let tail = QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
+                queue.append(id, queued_agent_wake(), ctx);
+                queue.append(id, queued_agent_wake(), ctx);
+                let human = queue.append(
+                    id,
+                    file_prompt(participant.clone(), Some(base.clone())),
+                    ctx,
+                );
+                queue.complete_preparation(id, human, prepared_file(), ctx);
+                queue.append(id, queued_agent_wake(), ctx)
+            });
+            controller.context_model.update(ctx, |model, ctx| {
+                model.set_pending_context_selected_text(Some("live draft".into()), false, ctx);
+            });
+            settle_native_request(controller, id, ctx);
+
+            controller.send_follow_up_for_conversation(id, ctx);
+
+            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&id)
+                .unwrap();
+            assert_eq!(conversation.exchange_count(), 2);
+            let exchange = conversation.root_task_exchanges().last().unwrap();
+            assert_eq!(exchange.response_initiator, Some(participant));
+            let [
+                AIAgentInput::AgentWake,
+                AIAgentInput::AgentWake,
+                AIAgentInput::UserQuery {
+                    query,
+                    context,
+                    referenced_attachments,
+                    base: input_base,
+                    ..
+                },
+            ] = exchange.input.as_slice()
+            else {
+                panic!("expected two wake markers followed by the human query");
+            };
+            assert_eq!(query, "file followup");
+            assert_eq!(input_base.as_ref(), Some(&base));
+            assert!(matches!(
+                referenced_attachments.get("event-payload.json"),
+                Some(AIAgentAttachment::FilePathReference { file_id, .. })
+                    if file_id == "attachment-id"
+            ));
+            assert!(
+                !context
+                    .iter()
+                    .any(|item| matches!(item, AIAgentContext::SelectedText(_)))
+            );
+            assert_eq!(
+                controller
+                    .context_model
+                    .as_ref(ctx)
+                    .pending_context_selected_text()
+                    .map(String::as_str),
+                Some("live draft"),
+            );
+            let remaining = QueuedQueryModel::as_ref(ctx).queue(id);
+            assert_eq!(remaining.len(), 1);
+            assert_eq!(remaining[0].id(), tail);
+        });
+    });
+}
+
+#[test]
+fn wake_prefix_does_not_batch_during_a_running_shell_command() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |view, _| view.ai_controller().clone());
+        controller.update(&mut app, |controller, ctx| {
+            let (id, task_id, _, _) = start_injection_command(controller, ctx);
+            QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
+                queue.append(id, queued_agent_wake(), ctx);
+            });
+            assert!(
+                controller
+                    .prepare_queued_wake_batch(id, &task_id, ctx)
+                    .is_none()
+            );
+        });
+    });
+}
+
+#[test]
+fn wake_prefix_does_not_cross_edited_hook_or_cli_rows() {
+    use ai::hooks::test_util::{test_binding_id, test_source_id};
+    use ai::hooks::{FollowUpChainId, PromptProvenance};
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let hook = QueuedQuery::new_hook_follow_up(
+            "hook prompt".into(),
+            PromptProvenance::HookFollowUp {
+                binding: test_binding_id(test_source_id("hooks"), "stop", 0),
+                chain_id: FollowUpChainId::new(),
+            },
+        );
+        let cli = QueuedQuery::new_shared_session_prompt(
+            "CLI followup".into(),
+            ParticipantId::new(),
+            vec![],
+            Some(BaseUserQuery::from_proto(ApiUserQuery {
+                intended_agent: AgentType::Cli.into(),
+                ..Default::default()
+            })),
+        );
+        for (barrier, editing) in [
+            (
+                QueuedQuery::new("human followup".into(), QueuedQueryOrigin::LocalSteering),
+                true,
+            ),
+            (hook, false),
+            (cli, false),
+            (
+                QueuedQuery::new_command("ls".into(), QueuedQueryOrigin::LocalSteering),
+                false,
+            ),
+        ] {
+            let id = AIConversationId::new();
+            QueuedQueryModel::handle(&app).update(&mut app, |queue, ctx| {
+                let first = queue.append(id, queued_agent_wake(), ctx);
+                let stopped_at = queue.append(id, barrier, ctx);
+                queue.append(id, queued_agent_wake(), ctx);
+                if editing {
+                    queue.enter_edit_mode(id, stopped_at, ctx);
+                }
+                let (wakes, follow_up) = queue.ready_wake_prefix(id);
+                assert_eq!(
+                    wakes.iter().map(QueuedQuery::id).collect::<Vec<_>>(),
+                    [first]
+                );
+                assert!(follow_up.is_none());
+            });
+        }
+    });
+}
+
+#[test]
+fn wake_batch_does_not_include_a_human_prompt_with_a_submit_hook() {
+    use ai::hooks::test_util::{test_binding, test_source_id};
+
+    use crate::ai::blocklist::hooks::test_utils::install_test_hooks;
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |view, _| view.ai_controller().clone());
+        let id = controller.update(&mut app, |controller, ctx| {
+            let id = controller.bind_native_prompt_conversation(None, ctx);
+            controller.send_user_query_in_conversation("initial".into(), id, None, ctx);
+            settle_native_request(controller, id, ctx);
+            id
+        });
+        let hooks = app.update(install_test_hooks);
+        app.update(|ctx| {
+            hooks.install_bindings(
+                vec![test_binding(
+                    test_source_id("test"),
+                    HookBoundary::PromptSubmit,
+                    0,
+                    None,
+                )],
+                ctx,
+            );
+        });
+
+        controller.update(&mut app, |controller, ctx| {
+            let human = QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
+                queue.append(id, queued_agent_wake(), ctx);
+                queue.append(
+                    id,
+                    QueuedQuery::new_shared_session_prompt(
+                        "human follow-up".into(),
+                        ParticipantId::new(),
+                        vec![],
+                        None,
+                    ),
+                    ctx,
+                )
+            });
+            controller.send_follow_up_for_conversation(id, ctx);
+
+            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&id)
+                .unwrap();
+            assert_eq!(conversation.exchange_count(), 2);
+            assert!(matches!(
+                conversation
+                    .root_task_exchanges()
+                    .last()
+                    .unwrap()
+                    .input
+                    .as_slice(),
+                [AIAgentInput::AgentWake],
+            ));
+            assert_eq!(
+                QueuedQueryModel::as_ref(ctx).ready_head(id).unwrap().id(),
+                human
+            );
+        });
+    });
+}
+
+#[test]
+fn rejected_native_wake_batch_retries_the_same_fifo_prefix() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |view, _| view.ai_controller().clone());
+        controller.update(&mut app, |controller, ctx| {
+            let id = controller.bind_native_prompt_conversation(None, ctx);
+            controller.send_user_query_in_conversation("initial".into(), id, None, ctx);
+            settle_native_request(controller, id, ctx);
+            let ids = QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
+                [
+                    queue.append(id, queued_agent_wake(), ctx),
+                    queue.append(id, queued_agent_wake(), ctx),
+                    queue.append(id, file_prompt(ParticipantId::new(), None), ctx),
+                    queue.append(id, queued_agent_wake(), ctx),
+                ]
+            });
+            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, _| {
+                history
+                    .conversation_mut(&id)
+                    .unwrap()
+                    .set_local_child_restoration_status(LocalChildRestorationStatus::Restoring);
+            });
+
+            controller.dispatch_queued_warp_agent_prompt(id, None, ctx);
+
+            let queue = QueuedQueryModel::as_ref(ctx);
+            assert_eq!(
+                queue
+                    .queue(id)
+                    .iter()
+                    .map(QueuedQuery::id)
+                    .collect::<Vec<_>>(),
+                ids
+            );
+            assert!(!controller.has_active_stream_for_conversation(id, ctx));
+            assert_eq!(
+                BlocklistAIHistoryModel::as_ref(ctx)
+                    .conversation(&id)
+                    .unwrap()
+                    .exchange_count(),
+                1
+            );
+            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, _| {
+                history
+                    .conversation_mut(&id)
+                    .unwrap()
+                    .set_local_child_restoration_status(LocalChildRestorationStatus::Restored);
+            });
+
+            controller.dispatch_queued_warp_agent_prompt(id, None, ctx);
+
+            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&id)
+                .unwrap();
+            assert_eq!(conversation.exchange_count(), 2);
+            assert!(matches!(
+                conversation
+                    .root_task_exchanges()
+                    .last()
+                    .unwrap()
+                    .input
+                    .as_slice(),
+                [AIAgentInput::AgentWake, AIAgentInput::AgentWake],
+            ));
+            let queue = QueuedQueryModel::as_ref(ctx);
+            assert_eq!(
+                queue
+                    .queue(id)
+                    .iter()
+                    .map(QueuedQuery::id)
+                    .collect::<Vec<_>>(),
+                ids[2..]
+            );
+        });
+    });
 }
 
 fn assert_wake_sent_as_input_not_query(history: &BlocklistAIHistoryModel, id: AIConversationId) {

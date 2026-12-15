@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use ai_types::AIConversationId;
+use ai::hooks::HookBoundary;
+use ai_types::{AIConversationId, EntrypointType, TaskId};
 use futures::future::{Either, select};
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId, ServerConversationToken};
 use warp_errors::report_error;
@@ -10,15 +11,21 @@ use warp_features::FeatureFlag;
 use warpui::r#async::Timer;
 use warpui::{ModelContext, SingletonEntity};
 
-use super::BlocklistAIController;
 use super::external_harness::ExternalHarnessPrompt;
 use super::shared_session::SharedSessionPromptTarget;
-use crate::ai::agent::{AIAgentAttachment, BaseUserQuery};
+use super::{
+    BlocklistAIController, InputQuery, InputQueryType, SlashCommandRequest, WhichTask, hooks,
+    input_for_query,
+};
+use crate::ai::agent::{
+    AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery, extract_user_query_mode,
+};
 use crate::ai::attachment_utils::{
     DownloadedAttachment, build_file_attachment_map, download_task_file_attachments,
     resolve_agent_attachments,
 };
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
+use crate::ai::blocklist::context_model::block_context_from_terminal_model;
 use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, QueuedPromptDeliveryMode, QueuedQuery, QueuedQueryId, QueuedQueryModel,
@@ -26,6 +33,17 @@ use crate::ai::blocklist::{
 use crate::server::server_api::ServerApiProvider;
 
 pub(super) const ATTACHMENT_PREPARATION_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(super) struct QueuedWakeBatch {
+    pub inputs: Vec<AIAgentInput>,
+    pub delivery: QueuedWakeDelivery,
+}
+
+pub(super) struct QueuedWakeDelivery {
+    pub row_ids: Vec<QueuedQueryId>,
+    pub initiator: Option<ParticipantId>,
+    included_human_prompt: bool,
+}
 
 pub(super) async fn await_attachment_preparation(
     downloads: impl Future<Output = Vec<DownloadedAttachment>>,
@@ -111,6 +129,143 @@ impl BlocklistAIController {
         QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
             queue.clear_queue(id, ctx);
             queue.finish_native_setup(id, ctx);
+        });
+    }
+
+    pub(super) fn prepare_queued_wake_batch(
+        &self,
+        conversation_id: AIConversationId,
+        task_id: &TaskId,
+        ctx: &mut ModelContext<Self>,
+    ) -> Option<QueuedWakeBatch> {
+        if self.native_prompt_conversation_id != Some(conversation_id)
+            || hooks::prompt::is_pending(conversation_id, ctx)
+            || OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id)
+        {
+            return None;
+        }
+        let conversation = BlocklistAIHistoryModel::as_ref(ctx).conversation(&conversation_id)?;
+        if conversation.has_active_subagent()
+            || !conversation.driver().owns_turn_lifecycle()
+            || conversation.is_summarizing()
+        {
+            return None;
+        }
+        let is_first_request = conversation.exchange_count() == 0;
+        {
+            let model = self.terminal_model.lock();
+            let block = model.block_list().active_block();
+            if block.is_active_and_long_running()
+                || (block.ai_conversation_id() == Some(conversation_id) && block.is_executing())
+            {
+                return None;
+            }
+        }
+        let hook_snapshot = hooks::HookRuntime::active_snapshot(ctx);
+        let (wakes, follow_up) = QueuedQueryModel::as_ref(ctx).ready_wake_prefix(conversation_id);
+        if wakes.is_empty() {
+            return None;
+        }
+        if is_first_request
+            && hook_snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.has_bindings_for(HookBoundary::SessionStart))
+        {
+            return None;
+        }
+        let (wake_initiator, _) = wakes.first()?.shared_session_prompt()?;
+        let mut inputs = vec![AIAgentInput::AgentWake; wakes.len()];
+        let mut row_ids: Vec<_> = wakes.iter().map(QueuedQuery::id).collect();
+        let follow_up = follow_up.and_then(|row| {
+            if hook_snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.has_bindings_for(HookBoundary::PromptSubmit))
+                || SlashCommandRequest::from_query(row.text()).is_some()
+            {
+                return None;
+            }
+            let shared = row.shared_session_prompt();
+            let (participant, attachments) = shared.map_or_else(
+                || (self.get_sharer_participant_id(), [].as_slice()),
+                |(participant, attachments)| (Some(participant.clone()), attachments),
+            );
+            let (block_ids, selected_text, files) = resolve_agent_attachments(attachments.to_vec());
+            let prepared_files = row.prepared_files().cloned().unwrap_or_default();
+            if files.iter().any(|(id, _)| {
+                !prepared_files.values().any(|attachment| {
+                    matches!(attachment, AIAgentAttachment::FilePathReference { file_id, .. }
+                        if file_id == id)
+                })
+            }) {
+                return None;
+            }
+            let context_model = self.context_model.as_ref(ctx);
+            let mut row_context = if block_ids.is_empty() {
+                Vec::new()
+            } else {
+                let model = self.terminal_model.lock();
+                let blocks = model.block_list();
+                block_ids
+                    .iter()
+                    .map(|id| {
+                        let block = blocks.block_with_id(id)?;
+                        if !block.can_be_ai_context(blocks.transcript_scope()) {
+                            return None;
+                        }
+                        block_context_from_terminal_model(&model, id, false)
+                            .map(Box::new)
+                            .map(AIAgentContext::Block)
+                    })
+                    .collect::<Option<Vec<_>>>()?
+            };
+            if !selected_text.is_empty() {
+                row_context.push(AIAgentContext::SelectedText(selected_text.join("\n")));
+            }
+            let (text, mode) = extract_user_query_mode(row.text().to_owned());
+            inputs.push(input_for_query(
+                text,
+                task_id,
+                conversation_id,
+                None,
+                mode,
+                None,
+                row.base_user_query().cloned(),
+                prepared_files,
+                row.attachments().to_vec(),
+                Some(row_context),
+                context_model,
+                self.active_session.as_ref(ctx),
+                ctx,
+            ));
+            row_ids.push(row.id());
+            Some(participant)
+        });
+        let included_human_prompt = follow_up.is_some();
+        Some(QueuedWakeBatch {
+            inputs,
+            delivery: QueuedWakeDelivery {
+                row_ids,
+                initiator: follow_up.unwrap_or_else(|| Some(wake_initiator.clone())),
+                included_human_prompt,
+            },
+        })
+    }
+
+    pub(super) fn commit_queued_wake_delivery(
+        &mut self,
+        conversation_id: AIConversationId,
+        delivery: QueuedWakeDelivery,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.replace_current_response_initiator(delivery.initiator);
+        if delivery.included_human_prompt {
+            self.commands_interrupted_for_injection
+                .remove(&conversation_id);
+        }
+        QueuedQueryModel::handle(ctx).update(ctx, |queue, ctx| {
+            for row_id in delivery.row_ids {
+                queue.remove_fired_row(conversation_id, row_id, ctx);
+            }
         });
     }
 
@@ -213,7 +368,7 @@ impl BlocklistAIController {
         true
     }
 
-    /// Sends a prepared queued prompt. An explicit ID may interrupt; automatic sends preserve FIFO.
+    /// Sends prepared queued inputs. An explicit ID may interrupt; automatic sends preserve FIFO.
     pub(crate) fn dispatch_queued_warp_agent_prompt(
         &mut self,
         conversation_id: AIConversationId,
@@ -234,6 +389,33 @@ impl BlocklistAIController {
                 "event=native_queue_drain_deferred conversation_id={conversation_id} reason=active_subagent",
             );
             return;
+        }
+        if query_id.is_none() {
+            if hooks::prompt::is_pending(conversation_id, ctx) {
+                return;
+            }
+            if let Some(task_id) = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&conversation_id)
+                .map(|conversation| conversation.get_root_task_id().clone())
+                && let Some(batch) = self.prepare_queued_wake_batch(conversation_id, &task_id, ctx)
+            {
+                self.send_query(
+                    InputQuery {
+                        which_task: WhichTask::Task {
+                            conversation_id,
+                            task_id,
+                        },
+                        input_query: InputQueryType::QueuedWakeBatch(batch),
+                        additional_attachments: HashMap::new(),
+                        queued_query_id: None,
+                    },
+                    EntrypointType::UserInitiated,
+                    None,
+                    true,
+                    ctx,
+                );
+                return;
+            }
         }
         let queue = QueuedQueryModel::as_ref(ctx);
         let row = match query_id {

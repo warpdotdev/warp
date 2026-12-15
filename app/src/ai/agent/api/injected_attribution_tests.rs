@@ -94,6 +94,30 @@ fn batched_queries_and_retry_keep_each_authors_metadata() {
 }
 
 #[test]
+fn batched_wakes_remain_typed_and_do_not_take_the_followups_attribution() {
+    use api::request::input::user_inputs::user_input::Input;
+
+    let follow_up = attributed_query("external-author");
+    let inputs = vec![
+        AIAgentInput::AgentWake,
+        AIAgentInput::AgentWake,
+        query_input(&follow_up),
+    ];
+    let request = convert_input(inputs.clone()).unwrap();
+    assert_eq!(request, convert_input(inputs).unwrap());
+    let Some(api::request::input::Type::UserInputs(inputs)) = request.r#type else {
+        panic!("expected user inputs");
+    };
+    assert_eq!(inputs.inputs.len(), 3);
+    assert!(matches!(inputs.inputs[0].input, Some(Input::AgentWake(_))));
+    assert!(matches!(inputs.inputs[1].input, Some(Input::AgentWake(_))));
+    let Some(Input::UserQuery(actual)) = &inputs.inputs[2].input else {
+        panic!("expected the separate follow-up after both wake inputs");
+    };
+    assert_echo(&follow_up, actual);
+}
+
+#[test]
 fn cli_subagent_query_retains_the_original_author() {
     let query = attributed_query("external-author");
     let mut input = query_input(&query);
