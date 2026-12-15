@@ -3,6 +3,8 @@ use std::rc::Rc;
 
 use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
+use ai::hooks::HookBoundary;
+use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
 use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use async_channel::unbounded;
 use chrono::Utc;
@@ -28,6 +30,7 @@ use crate::ai::agent::{
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::block::FinishReason;
+use crate::ai::blocklist::hooks::test_utils::{controller_harness, settle};
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
 };
@@ -1951,6 +1954,83 @@ fn enqueue_child_message(app: &mut App, id: AIConversationId) {
             ctx,
         );
     });
+}
+
+#[test]
+fn native_events_wait_for_a_queued_prompt_hook() {
+    for halt_prompt in [false, true] {
+        App::test((), move |mut app| async move {
+            let harness = controller_harness(&mut app);
+            let id = harness.update_controller(&mut app, |controller, ctx| {
+                let id = controller.bind_native_prompt_conversation(None, ctx);
+                assert!(controller.send_user_query_in_conversation(
+                    "initial".into(),
+                    id,
+                    None,
+                    ctx
+                ));
+                controller.execute_warp_agent_prompt_from_shared_session_injection(
+                    "follow-up".into(),
+                    None,
+                    vec![],
+                    ParticipantId::new(),
+                    None,
+                    ctx,
+                );
+                settle_native_request(controller, id, ctx);
+                id
+            });
+            let binding = test_binding(
+                test_source_id("native-queue"),
+                HookBoundary::PromptSubmit,
+                0,
+                None,
+            );
+            if halt_prompt {
+                harness
+                    .hooks
+                    .runner
+                    .script(binding.id.clone(), ScriptedRunner::deny_with("blocked"));
+            }
+            app.update(|ctx| harness.hooks.install_bindings(vec![binding], ctx));
+            let hold = harness.hooks.runner.hold();
+            harness.update_controller(&mut app, |controller, ctx| {
+                controller.maybe_dispatch_native_idle_prompt(id, ctx);
+            });
+            settle(&mut app, |_| harness.hooks.runner.invocation_count() == 1).await;
+
+            enqueue_child_message(&mut app, id);
+            OrchestrationEventService::handle(&app).read(&app, |service, _| {
+                assert!(
+                    service.has_pending_events(id),
+                    "event must wait for the prompt hook"
+                );
+            });
+            assert_no_native_request_was_sent(&app, id, 1);
+
+            hold.release();
+            let controller = harness.controller(&app);
+            settle(&mut app, |app| {
+                controller.read(app, |controller, ctx| {
+                    controller.has_active_stream_for_conversation(id, ctx)
+                })
+            })
+            .await;
+            BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+                let conversation = history.conversation(&id).unwrap();
+                assert_eq!(conversation.exchange_count(), 2);
+                let exchange = conversation.root_task_exchanges().last().unwrap();
+                if halt_prompt {
+                    assert!(matches!(exchange.input.as_slice(),
+                        [AIAgentInput::MessagesReceivedFromAgents { messages }]
+                            if messages.len() == 1 && messages[0].message_id == "message-1"));
+                    assert_eq!(user_queries_in_order(history, id), ["initial"]);
+                } else {
+                    assert_eq!(user_queries_in_order(history, id), ["initial", "follow-up"]);
+                }
+            });
+        });
+    }
 }
 
 fn assert_no_native_request_was_sent(app: &App, id: AIConversationId, settled_exchanges: usize) {

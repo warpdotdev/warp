@@ -1126,8 +1126,14 @@ impl BlocklistAIController {
             }
             false
         };
-        if !sent && outcome.owes_earlier_turn {
-            self.settle_turn_after_stop_hooks(conversation_id, ctx);
+        if !sent {
+            if outcome.owes_earlier_turn {
+                self.settle_turn_after_stop_hooks(conversation_id, ctx);
+            }
+            if self.native_prompt_conversation_id == Some(conversation_id) {
+                // A halted prompt has no stream completion to let held events drain.
+                self.handle_pending_events_ready(conversation_id, ctx);
+            }
         }
     }
 
@@ -2621,6 +2627,9 @@ impl BlocklistAIController {
         let has_active_stream = self
             .in_flight_response_streams
             .has_active_stream_for_conversation(conversation_id, ctx);
+        let is_preparing_native_prompt = self.native_prompt_conversation_id
+            == Some(conversation_id)
+            && hooks::prompt::is_pending(conversation_id, ctx);
         // Once the conversation's ambient run has begun a terminal exit with no idle
         // window left to cancel it, starting a new request here would only race that
         // teardown and get cancelled, leaving the run stuck `InProgress` (QUALITY-1801).
@@ -2651,13 +2660,14 @@ impl BlocklistAIController {
         let owns_turn_lifecycle = conversation.driver().owns_turn_lifecycle();
         if !owns
             || has_active_stream
+            || is_preparing_native_prompt
             || !is_ready_status
             || is_exiting
             || is_dispatch_blocked
             || !owns_turn_lifecycle
         {
             log::info!(
-                "Pending events are not ready: conversation_id={conversation_id:?} owns_conversation={owns} has_active_stream={has_active_stream} status={:?} is_exiting={is_exiting} is_dispatch_blocked={is_dispatch_blocked} owns_turn_lifecycle={owns_turn_lifecycle}",
+                "Pending events are not ready: conversation_id={conversation_id:?} owns_conversation={owns} has_active_stream={has_active_stream} is_preparing_native_prompt={is_preparing_native_prompt} status={:?} is_exiting={is_exiting} is_dispatch_blocked={is_dispatch_blocked} owns_turn_lifecycle={owns_turn_lifecycle}",
                 conversation.status()
             );
             return false;
