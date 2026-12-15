@@ -1783,6 +1783,7 @@ impl TerminalModel {
         &mut self,
         participant_id: ParticipantId,
         agent_metadata: Option<AgentInteractionMetadata>,
+        requested_by_viewer: bool,
     ) -> StartCommandOutcome {
         let outcome = self.start_command_execution_for_kind(CommandStartKind::SharedSession);
         if !outcome.is_accepted() {
@@ -1796,7 +1797,7 @@ impl TerminalModel {
                 .set_agent_interaction_mode(ai_metadata.clone());
         }
 
-        // TODO (suraj): add participant ID to active block metadata.
+        self.block_list.active_block_mut().requested_by_viewer = requested_by_viewer;
 
         // If this is a sharer, send an event to indicate the start of the command execution
         // along with the identity of the participant that ran the command.

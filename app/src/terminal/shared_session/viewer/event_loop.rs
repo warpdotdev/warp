@@ -262,6 +262,7 @@ impl EventLoop {
                         .start_command_execution_for_shared_session(
                             participant_id,
                             reconstructed_ai_metadata.clone(),
+                            false,
                         );
 
                     // Notify the action model that the action is now executing on the sharer's side

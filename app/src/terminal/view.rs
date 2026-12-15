@@ -7965,6 +7965,7 @@ impl TerminalView {
                     // with ai metadata for the terminal command included.
                     source = CommandExecutionSource::SharedSession {
                         participant_id: participant_id.clone(),
+                        requested_by_viewer: false,
                         block_id: model.block_list().active_block_id().clone(),
                         ai_metadata: Some(agent_metadata.clone()),
                         preserve_input: false,

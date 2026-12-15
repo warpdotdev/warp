@@ -504,9 +504,14 @@ impl<T: EventLoopSender> PtyController<T> {
                 }
                 CommandExecutionSource::SharedSession {
                     participant_id,
+                    requested_by_viewer,
                     ai_metadata,
                     ..
-                } => model.start_command_execution_for_shared_session(participant_id, ai_metadata),
+                } => model.start_command_execution_for_shared_session(
+                    participant_id,
+                    ai_metadata,
+                    requested_by_viewer,
+                ),
                 CommandExecutionSource::User | CommandExecutionSource::QueuedCommand => {
                     model.start_command_execution()
                 }
