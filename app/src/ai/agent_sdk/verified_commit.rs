@@ -22,6 +22,8 @@ pub(crate) use stack::rewrite_stack;
 
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
+const MAX_INLINE_BLOB_BYTES: u64 = 64 * 1024;
+const MAX_INLINE_TREE_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 enum PublishMode<'a> {
@@ -323,18 +325,33 @@ impl LocalIndex {
 }
 
 #[derive(Serialize)]
+#[serde(untagged)]
+enum EntryPayload {
+    Sha { sha: Option<String> },
+    Content { content: String },
+}
+
+#[derive(Serialize)]
 struct Entry {
     path: String,
     mode: &'static str,
     #[serde(rename = "type")]
     object_type: &'static str,
-    sha: Option<String>,
+    #[serde(flatten)]
+    payload: EntryPayload,
+}
+
+struct TreeEntrySpec {
+    path: String,
+    mode: &'static str,
+    object_type: &'static str,
+    oid: Option<Oid>,
 }
 
 struct TreeWrite {
     local: Oid,
     base: Option<Oid>,
-    entries: Vec<Entry>,
+    entries: Vec<TreeEntrySpec>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -423,7 +440,7 @@ fn tree_entries(output: &[u8]) -> Result<BTreeMap<&[u8], TreeChild<'_>>> {
         .collect()
 }
 
-fn tree_entry(name: &[u8], entry: TreeChild<'_>, present: bool) -> Result<Entry> {
+fn tree_entry(name: &[u8], entry: TreeChild<'_>, present: bool) -> Result<TreeEntrySpec> {
     let (mode, object_type) = match entry.mode {
         "100644" => ("100644", "blob"),
         "100755" => ("100755", "blob"),
@@ -435,12 +452,17 @@ fn tree_entry(name: &[u8], entry: TreeChild<'_>, present: bool) -> Result<Entry>
     let path = std::str::from_utf8(name)
         .context("Non-UTF-8 Git paths cannot be published")?
         .to_owned();
-    Ok(Entry {
+    Ok(TreeEntrySpec {
         path,
         mode,
         object_type,
-        sha: present.then(|| entry.oid.to_string()),
+        oid: present.then_some(entry.oid),
     })
+}
+
+fn commit_tree(workdir: &Path, commit: Oid) -> Result<Oid> {
+    let revision = format!("{commit}^{{tree}}");
+    parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())
 }
 
 struct Github {
@@ -518,7 +540,7 @@ struct RemotePullRequest {
 }
 
 impl RemoteRepository {
-    fn validate_merge(&self, git: &LocalIndex, merge_parent: Oid) -> Result<&str> {
+    fn validate_merge(&self, git: &LocalIndex) -> Result<(&str, &str)> {
         let pr = self
             .pull_request
             .as_ref()
@@ -546,14 +568,14 @@ impl RemoteRepository {
             branch == pr.head_ref_name && branch != pr.base_ref_name && branch != default.name,
             "The local branch must match the pull request head, not its base or the default branch"
         );
-        let base = merge_parent.to_string();
-        ensure!(
-            pr.base_ref
-                .as_ref()
-                .is_some_and(|reference| reference.target.oid == base),
-            "MERGE_HEAD does not match the current pull request base"
-        );
-        Ok(&pr.base_ref_name)
+        let base_oid = pr
+            .base_ref
+            .as_ref()
+            .context("Pull request base branch unavailable")?
+            .target
+            .oid
+            .as_str();
+        Ok((&pr.base_ref_name, base_oid))
     }
 }
 
@@ -713,39 +735,113 @@ impl Github {
         Ok(target)
     }
 
+    async fn is_ancestor(&self, repo_db_id: u64, ancestor: &str, tip: &str) -> Result<bool> {
+        if ancestor == tip {
+            return Ok(true);
+        }
+        #[derive(Deserialize)]
+        struct Compare {
+            status: String,
+            behind_by: u64,
+        }
+        let operation = "Compare commits (GET /repositories/{id}/compare/{base}...{head})";
+        let path = format!("/repositories/{repo_db_id}/compare/{ancestor}...{tip}?per_page=1");
+        let url = self
+            .api
+            .join(&path)
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub request URL"))?;
+        let response = self
+            .client
+            .request(Method::GET, url)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("{operation}: GitHub request failed"))?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        if !response.status().is_success() {
+            let summary = response_summary(&response);
+            let details = describe_rejection(&summary, http_error_codes(response).await);
+            bail!("{operation}: GitHub rejected the request ({details})");
+        }
+        let summary = response_summary(&response);
+        let compare: Compare = response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("{operation}: invalid GitHub response ({summary})"))?;
+        Ok(matches!(compare.status.as_str(), "ahead" | "identical") && compare.behind_by == 0)
+    }
+
+    async fn upload_blob(&self, prefix: &str, oid: Oid, blob: Vec<u8>) -> Result<()> {
+        let oid = oid.to_string();
+        let object: Object = self
+            .post(
+                "Upload blob (POST /repositories/{id}/git/blobs)",
+                &format!("{prefix}/blobs"),
+                json!({
+                    "content": base64::engine::general_purpose::STANDARD.encode(blob),
+                    "encoding": "base64",
+                }),
+            )
+            .await?;
+        ensure!(
+            object.sha == oid,
+            "GitHub blob does not match its local object ID"
+        );
+        Ok(())
+    }
+
     async fn write_objects(
         &self,
         workdir: &Path,
         prefix: &str,
         objects: &ObjectWrites,
+        known_remote_blobs: &mut BTreeSet<Oid>,
     ) -> Result<()> {
-        for oid in &objects.blobs {
-            let oid = oid.to_string();
-            let size = git_output(workdir, &["cat-file", "-s", &oid])?
-                .trim_end()
-                .parse::<u64>()?;
-            ensure!(
-                size <= 100 * 1024 * 1024,
-                "Staged blob exceeds GitHub's 100 MiB limit"
-            );
-            let blob = git_bytes(workdir, &["cat-file", "blob", &oid])?;
-            let object: Object = self
-                .post(
-                    "Upload blob (POST /repositories/{id}/git/blobs)",
-                    &format!("{prefix}/blobs"),
-                    json!({
-                        "content": base64::engine::general_purpose::STANDARD.encode(blob),
-                        "encoding": "base64",
-                    }),
-                )
-                .await?;
-            ensure!(
-                object.sha == oid,
-                "GitHub blob does not match its local object ID"
-            );
-        }
         for tree in &objects.trees {
-            let mut body = json!({"tree":tree.entries});
+            let mut tree_inline_bytes: u64 = 0;
+            let mut inlined_blobs = Vec::new();
+            let mut entries = Vec::with_capacity(tree.entries.len());
+            for spec in &tree.entries {
+                let payload = match (spec.object_type, spec.oid) {
+                    (_, None) => EntryPayload::Sha { sha: None },
+                    ("blob", Some(oid)) if !known_remote_blobs.contains(&oid) => {
+                        let oid_str = oid.to_string();
+                        let size = git_output(workdir, &["cat-file", "-s", &oid_str])?
+                            .trim_end()
+                            .parse::<u64>()?;
+                        ensure!(
+                            size <= 100 * 1024 * 1024,
+                            "Staged blob exceeds GitHub's 100 MiB limit"
+                        );
+                        let blob = git_bytes(workdir, &["cat-file", "blob", &oid_str])?;
+                        let can_inline = matches!(spec.mode, "100644" | "100755")
+                            && size <= MAX_INLINE_BLOB_BYTES
+                            && tree_inline_bytes + size <= MAX_INLINE_TREE_BYTES
+                            && !blob.contains(&b'\r');
+                        if can_inline && let Ok(content) = String::from_utf8(blob.clone()) {
+                            tree_inline_bytes += size;
+                            inlined_blobs.push(oid);
+                            EntryPayload::Content { content }
+                        } else {
+                            self.upload_blob(prefix, oid, blob).await?;
+                            known_remote_blobs.insert(oid);
+                            EntryPayload::Sha { sha: Some(oid_str) }
+                        }
+                    }
+                    (_, Some(oid)) => EntryPayload::Sha {
+                        sha: Some(oid.to_string()),
+                    },
+                };
+                entries.push(Entry {
+                    path: spec.path.clone(),
+                    mode: spec.mode,
+                    object_type: spec.object_type,
+                    payload,
+                });
+            }
+            let mut body = json!({"tree": entries});
             if let Some(base) = tree.base {
                 body["base_tree"] = json!(base.to_string());
             }
@@ -760,6 +856,7 @@ impl Github {
                 object.sha == tree.local.to_string(),
                 "GitHub tree does not match its local object ID"
             );
+            known_remote_blobs.extend(inlined_blobs);
         }
         Ok(())
     }
@@ -783,35 +880,42 @@ impl Github {
             (PublishMode::Merge { .. }, Some(_))
             | (PublishMode::Existing | PublishMode::Create { .. }, None) => {}
         }
-        let commit_tree = |commit: Oid| {
-            let revision = format!("{commit}^{{tree}}");
-            parse_oid(git_output(workdir, &["rev-parse", "--verify", &revision])?.trim_end())
-        };
-        let head_tree = commit_tree(git.parent)?;
+        let head_tree = commit_tree(workdir, git.parent)?;
         ensure!(
             git.merge_parent.is_some() || git.tree != head_tree,
             "No staged changes"
         );
         let target = self.target(owner, name, &git.branch, mode).await?;
-        let merge_base = git
-            .merge_parent
-            .map(|parent| target.validate_merge(git, parent))
-            .transpose()?;
+        let merge_target = if let Some(merge_parent) = git.merge_parent {
+            let (base_name, base_tip) = target.validate_merge(git)?;
+            ensure!(
+                self.is_ancestor(target.database_id, &merge_parent.to_string(), base_tip)
+                    .await?,
+                "MERGE_HEAD is not an ancestor of the current pull request base"
+            );
+            Some((base_name.to_owned(), base_tip.to_owned()))
+        } else {
+            None
+        };
         let before = git.parent.to_string();
         let create = match (target.branch.as_ref(), mode) {
             (Some(_), PublishMode::Create { .. }) => {
                 bail!("The remote branch already exists; omit --base")
             }
-            (None, PublishMode::Create { .. })
-                if target
+            (None, PublishMode::Create { .. }) => {
+                let base_tip = target
                     .base
                     .as_ref()
-                    .is_some_and(|base| base.target.oid == before) =>
-            {
+                    .context("Remote base branch does not exist")?
+                    .target
+                    .oid
+                    .as_str();
+                ensure!(
+                    self.is_ancestor(target.database_id, &before, base_tip)
+                        .await?,
+                    "Remote base branch does not contain local HEAD"
+                );
                 true
-            }
-            (None, PublishMode::Create { .. }) => {
-                bail!("Remote base branch does not match local HEAD")
             }
             (Some(branch), PublishMode::Existing | PublishMode::Merge { .. })
                 if branch.target.oid == before =>
@@ -828,30 +932,59 @@ impl Github {
         };
         let prefix = format!("/repositories/{}/git", target.database_id);
         if git.tree != head_tree {
-            let upload_tree = git
-                .merge_parent
-                .map(commit_tree)
-                .transpose()?
-                .unwrap_or(head_tree);
-            let mut objects = ObjectWrites::default();
-            objects.compare(workdir, Some(upload_tree), git.tree)?;
-            self.write_objects(workdir, &prefix, &objects).await?;
+            let mut known_remote_blobs = BTreeSet::new();
+            let objects = if let Some(merge_parent) = git.merge_parent {
+                let merge_tree = commit_tree(workdir, merge_parent)?;
+                let mut from_merge = ObjectWrites::default();
+                from_merge.compare(workdir, Some(merge_tree), git.tree)?;
+                let mut from_head = ObjectWrites::default();
+                from_head.compare(workdir, Some(head_tree), git.tree)?;
+                // Any blob missing from one parent's diff already exists in that parent on GitHub.
+                let (chosen, other_blobs) = if from_merge.trees.len() <= from_head.trees.len() {
+                    (from_merge, from_head.blobs)
+                } else {
+                    (from_head, from_merge.blobs)
+                };
+                for oid in &chosen.blobs {
+                    if !other_blobs.contains(oid) {
+                        known_remote_blobs.insert(*oid);
+                    }
+                }
+                chosen
+            } else {
+                let mut objects = ObjectWrites::default();
+                objects.compare(workdir, Some(head_tree), git.tree)?;
+                objects
+            };
+            self.write_objects(workdir, &prefix, &objects, &mut known_remote_blobs)
+                .await?;
         }
         let parents = git.parents().map(|oid| oid.to_string()).collect::<Vec<_>>();
         let commit = self
             .create_verified_commit(&prefix, git.tree, &parents, message)
             .await?;
         let oid = parse_oid(&commit.sha).context("Invalid created commit ID")?;
-        if let Some(parent) = git.merge_parent {
+        if let (Some(parent), Some((merge_base, initial_base_tip))) =
+            (git.merge_parent, merge_target.as_ref())
+        {
             let current = self.target(owner, name, &git.branch, mode).await?;
+            let (current_base_name, current_base_tip) = current.validate_merge(git)?;
             ensure!(
-                Some(current.validate_merge(git, parent)?) == merge_base
+                current_base_name == merge_base
                     && current.id == target.id
                     && current
                         .branch
+                        .as_ref()
                         .is_some_and(|branch| branch.target.oid == before),
                 "The pull request target changed during publication"
             );
+            if current_base_tip != initial_base_tip {
+                ensure!(
+                    self.is_ancestor(current.database_id, &parent.to_string(), current_base_tip)
+                        .await?,
+                    "MERGE_HEAD is not an ancestor of the current pull request base"
+                );
+            }
         }
         git.ensure_unchanged(workdir)?;
         self.move_branch(&target.id, &git.branch, &before, &commit.sha, create)
@@ -859,7 +992,6 @@ impl Github {
             .with_context(|| format!("Could not confirm publication of {oid}; inspect the remote branch before retrying"))?;
         Ok(oid)
     }
-
     async fn create_verified_commit(
         &self,
         prefix: &str,

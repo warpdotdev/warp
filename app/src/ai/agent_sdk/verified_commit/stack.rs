@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use git2::Oid;
 use reqwest::Method;
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{
     API_ORIGIN, CommitIdentity, Github, HEADS, ObjectWrites, RefInfo, RefTarget, RefUpdate,
-    RepositoryId, existing_publish_token, git_bytes, git_output, git_path, parse_oid,
+    RepositoryId, commit_tree, existing_publish_token, git_bytes, git_output, git_path, parse_oid,
     verified_origin,
 };
 
@@ -68,6 +68,11 @@ struct PreparedLayer {
     commits: Vec<Prepared>,
 }
 
+struct PreparedPlan {
+    layers: Vec<PreparedLayer>,
+    known_remote_blobs: BTreeSet<Oid>,
+}
+
 struct LocalCommit {
     oid: Oid,
     parent: Oid,
@@ -118,7 +123,7 @@ fn linear_range(workdir: &Path, base: Oid, mut tip: Oid, limit: usize) -> Result
 }
 
 impl Plan {
-    fn prepare(&self, workdir: &Path) -> Result<Vec<PreparedLayer>> {
+    fn prepare(&self, workdir: &Path) -> Result<PreparedPlan> {
         ensure!(
             (1..=MAX_LAYERS).contains(&self.layers.len()),
             "Supply between 1 and {MAX_LAYERS} stack layers"
@@ -129,63 +134,73 @@ impl Plan {
         );
         let base = parse_oid(&self.base_oid)?;
         let mut previous_prepared = base;
+        let mut previous_replacement_tree = commit_tree(workdir, base)?;
         let mut previous_before: Option<Oid> = None;
         let mut prs = BTreeSet::new();
         let mut branches = BTreeSet::from([self.base_branch.as_str()]);
         let mut remaining = MAX_COMMITS;
-        self.layers
-            .iter()
-            .map(|layer| {
+        let mut known_remote_blobs = BTreeSet::new();
+        let mut layers = Vec::with_capacity(self.layers.len());
+        for layer in &self.layers {
+            ensure!(
+                layer.pr > 0 && prs.insert(layer.pr),
+                "Stack PR numbers must be positive and unique"
+            );
+            ensure!(
+                git2::Reference::is_valid_name(&format!("{HEADS}{}", layer.branch))
+                    && branches.insert(&layer.branch),
+                "Stack heads must be distinct valid branch names"
+            );
+            let before = parse_oid(&layer.before)?;
+            let prepared = parse_oid(&layer.prepared)?;
+            let original_base = if let Some(previous) = previous_before {
+                previous
+            } else {
+                let merge_base = git_output(
+                    workdir,
+                    &["merge-base", "--all", &self.base_oid, &layer.before],
+                )?;
+                parse_oid(merge_base.trim_end()).context("Stack must have one merge base")?
+            };
+            let original = linear_range(workdir, original_base, before, remaining)
+                .with_context(|| format!("Stack PR #{} original commits must form a linear range from the planned parent (maximum {MAX_COMMITS} commits per stack)", layer.pr))?;
+            let replacements = linear_range(workdir, previous_prepared, prepared, original.len())
+                .with_context(|| format!("Stack PR #{} prepared commits must form a linear range from the planned parent with {} commits", layer.pr, original.len()))?;
+            ensure!(
+                !original.is_empty() && original.len() == replacements.len(),
+                "Stack PR #{} needs one prepared commit per original commit",
+                layer.pr
+            );
+            remaining -= original.len();
+            previous_before = Some(before);
+            previous_prepared = prepared;
+            let mut commits = Vec::with_capacity(original.len());
+            for (original, replacement) in original.into_iter().zip(replacements) {
                 ensure!(
-                    layer.pr > 0 && prs.insert(layer.pr),
-                    "Stack PR numbers must be positive and unique"
-                );
-                ensure!(
-                    layer.branch.starts_with("factory/")
-                        && git2::Reference::is_valid_name(&format!("{HEADS}{}", layer.branch))
-                        && branches.insert(&layer.branch),
-                    "Stack heads must be distinct Factory branches"
-                );
-                let before = parse_oid(&layer.before)?;
-                let prepared = parse_oid(&layer.prepared)?;
-                let original_base = if let Some(previous) = previous_before {
-                    previous
-                } else {
-                    let merge_base =
-                        git_output(workdir, &["merge-base", "--all", &self.base_oid, &layer.before])?;
-                    parse_oid(merge_base.trim_end()).context("Stack must have one merge base")?
-                };
-                let original = linear_range(workdir, original_base, before, remaining)
-                    .with_context(|| format!("Stack PR #{} original commits must form a linear range from the planned parent (maximum {MAX_COMMITS} commits per stack)", layer.pr))?;
-                let replacements = linear_range(workdir, previous_prepared, prepared, original.len())
-                    .with_context(|| format!("Stack PR #{} prepared commits must form a linear range from the planned parent with {} commits", layer.pr, original.len()))?;
-                ensure!(
-                    !original.is_empty() && original.len() == replacements.len(),
-                    "Stack PR #{} needs one prepared commit per original commit",
+                    !replacement.message.trim().is_empty() && !replacement.message.contains('\0'),
+                    "Invalid prepared commit message in stack PR #{}",
                     layer.pr
                 );
-                remaining -= original.len();
-                previous_before = Some(before);
-                previous_prepared = prepared;
-                let mut commits = Vec::with_capacity(original.len());
-                for (original, replacement) in original.into_iter().zip(replacements) {
-                    ensure!(
-                        !replacement.message.trim().is_empty() && !replacement.message.contains('\0'),
-                        "Invalid prepared commit message in stack PR #{}",
-                        layer.pr
-                    );
-                    let mut objects = ObjectWrites::default();
-                    objects.compare(workdir, Some(original.tree), replacement.tree)?;
-                    commits.push(Prepared {
-                        original: original.oid,
-                        tree: replacement.tree,
-                        message: replacement.message,
-                        objects,
-                    });
-                }
-                Ok(PreparedLayer { commits })
-            })
-            .collect()
+                let orig_parent_tree = commit_tree(workdir, original.parent)?;
+                let mut orig_diff = ObjectWrites::default();
+                orig_diff.compare(workdir, Some(orig_parent_tree), original.tree)?;
+                known_remote_blobs.extend(orig_diff.blobs);
+                let mut objects = ObjectWrites::default();
+                objects.compare(workdir, Some(previous_replacement_tree), replacement.tree)?;
+                previous_replacement_tree = replacement.tree;
+                commits.push(Prepared {
+                    original: original.oid,
+                    tree: replacement.tree,
+                    message: replacement.message,
+                    objects,
+                });
+            }
+            layers.push(PreparedLayer { commits });
+        }
+        Ok(PreparedPlan {
+            layers,
+            known_remote_blobs,
+        })
     }
 }
 
@@ -224,8 +239,79 @@ struct Pull {
 #[serde(rename_all = "camelCase")]
 struct Head {
     target: RefTarget,
-    branch_protection_rule: Value,
-    ref_update_rule: Value,
+    branch_protection_rule: Option<BranchProtection>,
+    ref_update_rule: Option<RefUpdateRule>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct BranchProtection {
+    allows_force_pushes: bool,
+    lock_branch: bool,
+    restricts_pushes: bool,
+    requires_approving_reviews: bool,
+    requires_status_checks: bool,
+}
+
+impl BranchProtection {
+    fn blocks_rewrite(&self) -> bool {
+        !self.allows_force_pushes
+            || self.lock_branch
+            || self.restricts_pushes
+            || self.requires_approving_reviews
+            || self.requires_status_checks
+    }
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct RefUpdateRule {
+    allows_force_pushes: bool,
+    required_approving_review_count: Option<u64>,
+    #[serde(default)]
+    required_status_check_contexts: Option<Vec<Option<String>>>,
+    viewer_can_push: bool,
+}
+
+impl RefUpdateRule {
+    fn blocks_rewrite(&self) -> bool {
+        !self.allows_force_pushes
+            || !self.viewer_can_push
+            || self.required_approving_review_count.unwrap_or(0) > 0
+            || self
+                .required_status_check_contexts
+                .as_ref()
+                .is_some_and(|contexts| !contexts.is_empty())
+    }
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+struct BranchRule {
+    #[serde(rename = "type")]
+    rule_type: String,
+}
+
+fn allows_branch_rule(rule_type: &str) -> bool {
+    matches!(
+        rule_type,
+        "required_signatures"
+            | "required_linear_history"
+            | "commit_message_pattern"
+            | "commit_author_email_pattern"
+            | "committer_email_pattern"
+            | "branch_name_pattern"
+            | "file_path_restriction"
+            | "max_file_path_length"
+            | "file_extension_restriction"
+            | "max_file_size"
+            | "code_scanning"
+            | "code_quality"
+            | "code_coverage"
+            | "copilot_code_review"
+            | "license_compliance_scanning"
+            | "secret_scanning"
+            | "max_ref_updates"
+    )
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -325,7 +411,8 @@ query($owner:String!,$name:String!,$pr:Int!,$head:String!,$commitCount:Int!){
       }
       isInMergeQueue autoMergeRequest{enabledAt}
       headRef{
-        branchProtectionRule{id} refUpdateRule{pattern}
+        branchProtectionRule{allowsForcePushes lockBranch restrictsPushes requiresApprovingReviews requiresStatusChecks}
+        refUpdateRule{allowsForcePushes requiredApprovingReviewCount requiredStatusCheckContexts viewerCanPush}
         target{oid}
       }
     }
@@ -341,13 +428,20 @@ impl PullList {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct TargetSnapshot {
+    target: Target,
+    author: String,
+    rules: Vec<BranchRule>,
+}
+
 async fn targets(
     github: &Github,
     owner: &str,
     name: &str,
     plan: &Plan,
     prepared: &[PreparedLayer],
-) -> Result<Vec<(Target, String)>> {
+) -> Result<Vec<TargetSnapshot>> {
     #[derive(Deserialize)]
     struct Response {
         repository: Option<Target>,
@@ -355,7 +449,7 @@ async fn targets(
 
     let mut base_branch = plan.base_branch.as_str();
     let mut base_oid = plan.base_oid.as_str();
-    let mut targets: Vec<(Target, String)> = Vec::new();
+    let mut targets: Vec<TargetSnapshot> = Vec::new();
     for (index, (layer, prepared)) in plan.layers.iter().zip(prepared).enumerate() {
         let response: Response = github
             .graphql(
@@ -367,7 +461,7 @@ async fn targets(
                 }),
             )
             .await?;
-        let target = response
+        let mut target = response
             .repository
             .context("GitHub repository unavailable")?;
         ensure!(
@@ -378,8 +472,8 @@ async fn targets(
                     .eq_ignore_ascii_case(&format!("{owner}/{name}"))
                 && targets
                     .first()
-                    .is_none_or(|(first, _)| first.id == target.id
-                        && first.database_id == target.database_id),
+                    .is_none_or(|first| first.target.id == target.id
+                        && first.target.database_id == target.database_id),
             "GitHub repository does not match origin"
         );
         let pull = target
@@ -390,6 +484,13 @@ async fn targets(
             .head_ref
             .as_ref()
             .context("Stack PR head unavailable")?;
+        let pull_base_oid = pull
+            .base_ref
+            .as_ref()
+            .context("Stack PR base unavailable")?
+            .target
+            .oid
+            .as_str();
         ensure!(
             pull.state == "OPEN"
                 && pull
@@ -399,14 +500,25 @@ async fn targets(
                 && pull.head_ref_name == layer.branch
                 && pull.head_ref_name != target.default_branch_ref.name
                 && pull.base_ref_name == base_branch
-                && pull
-                    .base_ref
-                    .as_ref()
-                    .is_some_and(|base| base.target.oid == base_oid)
                 && head.target.oid == layer.before,
             "Stack PR #{} no longer matches the same-repository plan",
             layer.pr
         );
+        if index == 0 {
+            ensure!(
+                github
+                    .is_ancestor(target.database_id, base_oid, pull_base_oid)
+                    .await?,
+                "Stack PR #{} base branch does not contain planned base_oid",
+                layer.pr
+            );
+        } else {
+            ensure!(
+                pull_base_oid == base_oid,
+                "Stack PR #{} no longer matches the same-repository plan",
+                layer.pr
+            );
+        }
         ensure!(
             !pull.is_in_merge_queue && pull.auto_merge_request.is_null(),
             "Stack PR #{} is queued or has auto-merge enabled",
@@ -421,19 +533,33 @@ async fn targets(
             layer.pr
         );
         ensure!(
-            head.branch_protection_rule.is_null() && head.ref_update_rule.is_null(),
+            !head
+                .branch_protection_rule
+                .as_ref()
+                .is_some_and(BranchProtection::blocks_rewrite)
+                && !head
+                    .ref_update_rule
+                    .as_ref()
+                    .is_some_and(RefUpdateRule::blocks_rewrite),
             "Stack PR #{} has a protected head",
             layer.pr
         );
         let author = pull.commits.verified_author(layer.pr, prepared)?;
         ensure!(
-            targets.first().is_none_or(|(_, bot)| bot == author),
+            targets.first().is_none_or(|first| first.author == author),
             "All stack commits must be authored by the same Factory bot"
         );
         let author = author.to_owned();
+        if index == 0 {
+            // Allow the base branch to advance between pre- and post-signing reads while still
+            // requiring base_oid to remain an ancestor above.
+            if let Some(pull) = target.pull_request.as_mut() {
+                pull.base_ref = None;
+            }
+        }
         let branch =
             url::form_urlencoded::byte_serialize(layer.branch.as_bytes()).collect::<String>();
-        let rules: Vec<serde::de::IgnoredAny> = github
+        let rules: Vec<BranchRule> = github
             .request(
                 "Read branch rules (GET /repos/{owner}/{repo}/rules/branches/{branch})",
                 Method::GET,
@@ -442,14 +568,23 @@ async fn targets(
             )
             .await
             .with_context(|| format!("Could not check rules for stack PR #{}", layer.pr))?;
-        ensure!(
-            rules.is_empty(),
-            "Stack PR #{} has active branch rules",
-            layer.pr
-        );
+        if let Some(blocking) = rules
+            .iter()
+            .find(|rule| !allows_branch_rule(&rule.rule_type))
+        {
+            bail!(
+                "Stack PR #{} has rewrite-blocking branch rule: {}",
+                layer.pr,
+                blocking.rule_type
+            );
+        }
         base_branch = &layer.branch;
         base_oid = &layer.before;
-        targets.push((target, author));
+        targets.push(TargetSnapshot {
+            target,
+            author,
+            rules,
+        });
     }
     Ok(targets)
 }
@@ -460,17 +595,25 @@ async fn publish(
     owner: &str,
     name: &str,
     plan: &Plan,
-    prepared: &[PreparedLayer],
+    prepared: &PreparedPlan,
 ) -> Result<Vec<RefUpdate>> {
-    let snapshot = targets(github, owner, name, plan, prepared).await?;
-    let (repo, _) = &snapshot[0];
+    let snapshot = targets(github, owner, name, plan, &prepared.layers).await?;
+    let repo = &snapshot[0].target;
     let prefix = format!("/repositories/{}/git", repo.database_id);
     let mut parent = plan.base_oid.clone();
     let mut updates = Vec::new();
-    for ((layer, prepared), (_, author)) in plan.layers.iter().zip(prepared).zip(&snapshot) {
-        for replacement in &prepared.commits {
+    let mut known_remote_blobs = prepared.known_remote_blobs.clone();
+    for ((layer, prepared_layer), target_snapshot) in
+        plan.layers.iter().zip(&prepared.layers).zip(&snapshot)
+    {
+        for replacement in &prepared_layer.commits {
             github
-                .write_objects(workdir, &prefix, &replacement.objects)
+                .write_objects(
+                    workdir,
+                    &prefix,
+                    &replacement.objects,
+                    &mut known_remote_blobs,
+                )
                 .await?;
             let commit = github
                 .create_verified_commit(&prefix, replacement.tree, &[parent], &replacement.message)
@@ -480,7 +623,7 @@ async fn publish(
                 commit
                     .author
                     .as_ref()
-                    .is_some_and(|identity| &identity.email == author)
+                    .is_some_and(|identity| identity.email == target_snapshot.author)
                     && commit
                         .committer
                         .as_ref()
@@ -503,22 +646,15 @@ async fn publish(
         });
     }
     ensure!(
-        targets(github, owner, name, plan, prepared).await? == snapshot,
+        targets(github, owner, name, plan, &prepared.layers).await? == snapshot,
         "The stack target changed during publication"
     );
-    updates.push(RefUpdate {
-        name: format!("{HEADS}{}", plan.base_branch),
-        before_oid: plan.base_oid.clone(),
-        after_oid: plan.base_oid.clone(),
-        force: false,
-    });
     github.update_refs(&repo.id, &parent, &updates).await.with_context(|| {
         format!(
             "Could not confirm stack publication; inspect all remote heads before retrying. Planned updates: {}",
             json!(updates)
         )
     })?;
-    updates.pop();
     Ok(updates)
 }
 

@@ -202,9 +202,8 @@ impl Stack {
 
     fn batch(&self) -> Value {
         json!({"input":{"repositoryId":"repo","clientMutationId":SIGNED_UPPER,"refUpdates":[
-            {"name":"refs/heads/factory/lower","beforeOid":self.plan.layers[0].before,"afterOid":SIGNED_LOWER,"force":true},
-            {"name":"refs/heads/factory/upper","beforeOid":self.plan.layers[1].before,"afterOid":SIGNED_UPPER,"force":true},
-            {"name":"refs/heads/main","beforeOid":self.plan.base_oid,"afterOid":self.plan.base_oid,"force":false},
+            {"name":format!("refs/heads/{}", self.plan.layers[0].branch),"beforeOid":self.plan.layers[0].before,"afterOid":SIGNED_LOWER,"force":true},
+            {"name":format!("refs/heads/{}", self.plan.layers[1].branch),"beforeOid":self.plan.layers[1].before,"afterOid":SIGNED_UPPER,"force":true},
         ]}})
     }
 
@@ -360,7 +359,13 @@ async fn refuses_unsafe_remote_stack_targets_before_signing() {
         ),
         (
             "/pullRequest/headRef/branchProtectionRule",
-            json!({"id":"rule"}),
+            json!({
+                "allowsForcePushes":false,
+                "lockBranch":false,
+                "restrictsPushes":false,
+                "requiresApprovingReviews":false,
+                "requiresStatusChecks":false
+            }),
             "protected",
         ),
         (
@@ -490,7 +495,6 @@ async fn publishes_every_commit_in_a_three_layer_stack() {
                 {"name":"refs/heads/factory/lower","beforeOid":stack.plan.layers[0].before,"afterOid":SIGNED_LOWER,"force":true},
                 {"name":"refs/heads/factory/upper","beforeOid":stack.plan.layers[1].before,"afterOid":MIDDLE_TIP,"force":true},
                 {"name":"refs/heads/factory/top","beforeOid":stack.plan.layers[2].before,"afterOid":TOP_TIP,"force":true},
-                {"name":"refs/heads/main","beforeOid":stack.plan.base_oid,"afterOid":stack.plan.base_oid,"force":false},
             ]
         }}})))
         .with_body(json!({"data":{"updateRefs":{"clientMutationId":TOP_TIP}}}).to_string())
@@ -561,4 +565,265 @@ fn rejects_a_prepared_layer_that_drops_an_original_commit() {
         error.contains("#42 needs one prepared commit per original commit"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn allows_non_factory_branches_and_benign_signature_rulesets() {
+    let mut stack = Stack::new();
+    stack.plan.layers[0].branch = "jlloyd/rev-1234-lower".into();
+    stack.plan.layers[1].branch = "feature/upper".into();
+    let mut server = Server::new_async().await;
+    for index in 0..2 {
+        let mut target = stack.target(index);
+        target["pullRequest"]["headRef"]["branchProtectionRule"] = json!({
+            "allowsForcePushes": true,
+            "lockBranch": false,
+            "restrictsPushes": false,
+            "requiresApprovingReviews": false,
+            "requiresStatusChecks": false
+        });
+        target["pullRequest"]["headRef"]["refUpdateRule"] = json!({
+            "allowsForcePushes": true,
+            "requiredApprovingReviewCount": null,
+            "requiredStatusCheckContexts": null,
+            "viewerCanPush": true
+        });
+        stack.mock_target(&mut server, index, target, 2).await;
+        let branch =
+            url::form_urlencoded::byte_serialize(stack.plan.layers[index].branch.as_bytes())
+                .collect::<String>();
+        server
+            .mock(
+                "GET",
+                format!("/repos/warp/example/rules/branches/{branch}").as_str(),
+            )
+            .with_body(
+                json!([
+                    {"type":"required_signatures"},
+                    {"type":"required_linear_history"},
+                    {"type":"commit_message_pattern"}
+                ])
+                .to_string(),
+            )
+            .expect(2)
+            .create_async()
+            .await;
+    }
+    stack.mock_commits(&mut server, true).await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":stack.batch()})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_UPPER}}}).to_string())
+        .create_async()
+        .await;
+
+    let result = stack.publish(&server).await.unwrap();
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].name, "refs/heads/jlloyd/rev-1234-lower");
+    assert_eq!(result[1].name, "refs/heads/feature/upper");
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_rewrite_blocking_branch_ruleset_before_signing() {
+    let stack = Stack::new();
+    let mut server = Server::new_async().await;
+    stack.mock_target(&mut server, 0, stack.target(0), 1).await;
+    let branch = url::form_urlencoded::byte_serialize(stack.plan.layers[0].branch.as_bytes())
+        .collect::<String>();
+    server
+        .mock(
+            "GET",
+            format!("/repos/warp/example/rules/branches/{branch}").as_str(),
+        )
+        .with_body(json!([{"type":"required_signatures"},{"type":"non_fast_forward"}]).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = stack.publish(&server).await.err().unwrap().to_string();
+    assert!(
+        error.contains("rewrite-blocking branch rule: non_fast_forward"),
+        "{error}"
+    );
+    commit.assert_async().await;
+}
+
+#[tokio::test]
+async fn allows_base_branch_to_advance_before_and_during_stack_rewrite() {
+    let stack = Stack::new();
+    let mut server = Server::new_async().await;
+    let base_v1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let base_v2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let mut target_v1 = stack.target(0);
+    target_v1["pullRequest"]["baseRef"]["target"]["oid"] = json!(base_v1);
+    let mut target_v2 = stack.target(0);
+    target_v2["pullRequest"]["baseRef"]["target"]["oid"] = json!(base_v2);
+    stack.mock_target(&mut server, 0, target_v1, 1).await;
+    stack.mock_target(&mut server, 0, target_v2, 1).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    stack.mock_target(&mut server, 1, stack.target(1), 2).await;
+    stack.mock_rules(&mut server, 1, 2).await;
+    let compare_v1 = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{base_v1}?per_page=1",
+                stack.plan.base_oid
+            )
+            .as_str(),
+        )
+        .with_body(json!({"status":"ahead","behind_by":0}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let compare_v2 = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{base_v2}?per_page=1",
+                stack.plan.base_oid
+            )
+            .as_str(),
+        )
+        .with_body(json!({"status":"ahead","behind_by":0}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    stack.mock_commits(&mut server, true).await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":stack.batch()})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_UPPER}}}).to_string())
+        .create_async()
+        .await;
+
+    let result = stack.publish(&server).await.unwrap();
+    assert_eq!(result.len(), 2);
+    compare_v1.assert_async().await;
+    compare_v2.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn stack_rewrite_diffs_against_new_parent_tree_and_skips_known_pr_blobs() {
+    let dir = TempDir::new().unwrap();
+    let workdir = dir.path();
+    let repo = git2::Repository::init(workdir).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    Stack::git(workdir, &["commit", "--allow-empty", "-m", "root"]);
+    let root_oid = Stack::git(workdir, &["rev-parse", "HEAD"]);
+
+    // Original PR branch adds 2 files (binary + text).
+    Stack::git(workdir, &["switch", "-c", "feature/pr"]);
+    std::fs::write(workdir.join("pr.bin"), b"\x00\x01\x02").unwrap();
+    std::fs::write(workdir.join("pr.txt"), "feature change\n").unwrap();
+    Stack::git(workdir, &["add", "."]);
+    Stack::git(workdir, &["commit", "-m", "pr commit"]);
+    let before_oid = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let pr_bin_oid = repo.blob(b"\x00\x01\x02").unwrap().to_string();
+    let pr_txt_oid = repo.blob(b"feature change\n").unwrap().to_string();
+
+    // Upstream base advances with 20 unrelated files.
+    Stack::git(workdir, &["switch", "main"]);
+    for index in 0..20 {
+        std::fs::write(
+            workdir.join(format!("upstream-{index}.bin")),
+            [index as u8, 0xff],
+        )
+        .unwrap();
+    }
+    Stack::git(workdir, &["add", "."]);
+    Stack::git(workdir, &["commit", "-m", "upstream churn"]);
+    let new_base = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let new_base_tree = Stack::git(workdir, &["rev-parse", "HEAD^{tree}"]);
+
+    // Prepare clean rebase onto new_base (same 2 PR blobs on top of new_base).
+    Stack::git(workdir, &["switch", "--detach", &new_base]);
+    std::fs::write(workdir.join("pr.bin"), b"\x00\x01\x02").unwrap();
+    std::fs::write(workdir.join("pr.txt"), "feature change\n").unwrap();
+    Stack::git(workdir, &["add", "."]);
+    Stack::git(workdir, &["commit", "-m", "pr commit"]);
+    let prepared_oid = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let prepared_tree = Stack::git(workdir, &["rev-parse", "HEAD^{tree}"]);
+    assert_ne!(root_oid, new_base);
+
+    let stack = Stack {
+        dir,
+        plan: Plan {
+            base_branch: "main".into(),
+            base_oid: new_base.clone(),
+            layers: vec![Layer {
+                pr: 99,
+                branch: "feature/pr".into(),
+                before: before_oid.clone(),
+                prepared: prepared_oid,
+            }],
+        },
+        tree: prepared_tree.clone(),
+    };
+
+    let mut server = Server::new_async().await;
+    stack.mock_target(&mut server, 0, stack.target(0), 2).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    let blobs = server
+        .mock("POST", "/repositories/123/git/blobs")
+        .expect(0)
+        .create_async()
+        .await;
+    let tree = server
+        .mock("POST", "/repositories/123/git/trees")
+        .match_body(Matcher::Json(json!({
+            "base_tree": new_base_tree,
+            "tree": [
+                {"path":"pr.bin","mode":"100644","type":"blob","sha":pr_bin_oid},
+                {"path":"pr.txt","mode":"100644","type":"blob","sha":pr_txt_oid}
+            ]
+        })))
+        .with_body(json!({"sha":prepared_tree}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .match_body(Matcher::Json(json!({
+            "tree": prepared_tree,
+            "parents": [new_base],
+            "message": "pr commit\n"
+        })))
+        .with_body(
+            json!({
+                "sha":SIGNED_LOWER,"tree":{"sha":prepared_tree},"parents":[{"sha":new_base}],
+                "message":"pr commit\n","verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":SIGNED_LOWER,"refUpdates":[
+                {"name":"refs/heads/feature/pr","beforeOid":before_oid,"afterOid":SIGNED_LOWER,"force":true}
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_LOWER}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].after_oid, SIGNED_LOWER);
+    blobs.assert_async().await;
+    tree.assert_async().await;
+    commit.assert_async().await;
+    mutation.assert_async().await;
 }

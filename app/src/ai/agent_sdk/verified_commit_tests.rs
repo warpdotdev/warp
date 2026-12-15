@@ -664,23 +664,19 @@ async fn publishes_a_merge_without_reuploading_files_from_its_second_parent() {
     fs::write(merge.dir.path().join("resolution"), "resolved").unwrap();
     Merge::git(merge.dir.path(), &["add", "resolution"]);
     merge.git = LocalIndex::capture(merge.dir.path()).unwrap();
-    let blob_sha = merge.repo.blob(b"resolved").unwrap().to_string();
     let base_tree = merge.repo.find_commit(merge.base).unwrap().tree_id();
     let mut server = mockito::Server::new_async().await;
     let target = Merge::expect_target(&mut server, merge.remote(), 2).await;
     let blob = server
         .mock("POST", format!("{ROOT}/blobs").as_str())
-        .match_body(Matcher::Json(
-            json!({"content":"cmVzb2x2ZWQ=","encoding":"base64"}),
-        ))
-        .with_body(json!({"sha":blob_sha}).to_string())
+        .expect(0)
         .create_async()
         .await;
     let tree = server
         .mock("POST", format!("{ROOT}/trees").as_str())
         .match_body(Matcher::Json(json!({
             "base_tree":base_tree.to_string(),
-            "tree":[{"path":"resolution","type":"blob","mode":"100644","sha":blob_sha}]
+            "tree":[{"path":"resolution","type":"blob","mode":"100644","content":"resolved"}]
         })))
         .with_body(json!({"sha":merge.git.tree.to_string()}).to_string())
         .create_async()
@@ -734,7 +730,7 @@ async fn rejects_unsafe_pull_request_targets_before_creating_a_commit() {
         (
             "/pullRequest/baseRef/target/oid",
             json!(CREATED),
-            "current pull request base",
+            "not an ancestor",
         ),
         ("/branch", Value::Null, "no longer exists"),
     ] {
@@ -742,6 +738,18 @@ async fn rejects_unsafe_pull_request_targets_before_creating_a_commit() {
         let mut remote = merge.remote();
         *remote.pointer_mut(pointer).unwrap() = value;
         let target = Merge::expect_target(&mut server, remote, 1).await;
+        let _compare = server
+            .mock(
+                "GET",
+                format!(
+                    "/repositories/123/compare/{}...{CREATED}?per_page=1",
+                    merge.base
+                )
+                .as_str(),
+            )
+            .with_body(json!({"status":"diverged","behind_by":1}).to_string())
+            .create_async()
+            .await;
         let commit = server
             .mock("POST", format!("{ROOT}/commits").as_str())
             .expect(0)
@@ -780,13 +788,26 @@ async fn rejects_reordered_merge_parents_without_moving_the_branch() {
 }
 
 #[tokio::test]
-async fn rejects_a_moved_base_after_signing_without_moving_the_head() {
+async fn rejects_a_diverged_base_after_signing_without_moving_the_head() {
     let merge = Merge::new();
     let mut server = mockito::Server::new_async().await;
     let initial = Merge::expect_target(&mut server, merge.remote(), 1).await;
     let mut remote = merge.remote();
     remote["pullRequest"]["baseRef"]["target"]["oid"] = json!(CREATED);
     let current = Merge::expect_target(&mut server, remote, 1).await;
+    let compare = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{CREATED}?per_page=1",
+                merge.base
+            )
+            .as_str(),
+        )
+        .with_status(404)
+        .expect(1)
+        .create_async()
+        .await;
     let _commit = merge
         .expect_commit(&mut server, [merge.git.parent, merge.base])
         .await;
@@ -802,11 +823,350 @@ async fn rejects_a_moved_base_after_signing_without_moving_the_head() {
             .await
             .unwrap_err()
             .to_string()
-            .contains("current pull request base")
+            .contains("not an ancestor")
     );
     initial.assert_async().await;
     current.assert_async().await;
+    compare.assert_async().await;
     advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn allows_a_fast_forwarded_base_when_creating_a_branch() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let moved_base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let snapshot = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({
+            "variables":{"owner":"warp","name":"example","branch":"refs/heads/topic","base":"refs/heads/main"}
+        })))
+        .with_body(
+            json!({"data":{"repository":{
+                "id":"repo","databaseId":123,"nameWithOwner":"warp/example",
+                "branch":null,"base":{"target":{"oid":moved_base}}
+            }}})
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let compare = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{moved_base}?per_page=1",
+                staged.git.parent
+            )
+            .as_str(),
+        )
+        .with_body(json!({"status":"ahead","behind_by":0}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let _objects = staged.expect_objects(&mut server).await;
+    let _commit = staged
+        .expect_commit(&mut server, CREATED, true, MESSAGE)
+        .await;
+    let create = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","name":"refs/heads/topic","oid":CREATED
+        }}})))
+        .with_body(json!({"data":{"createRef":{"ref":{"target":{"oid":CREATED}}}}}).to_string())
+        .create_async()
+        .await;
+
+    assert_eq!(
+        staged
+            .publish(&server, Some("refs/heads/main"))
+            .await
+            .unwrap()
+            .to_string(),
+        CREATED
+    );
+    snapshot.assert_async().await;
+    compare.assert_async().await;
+    create.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_create_branch_when_local_head_is_not_in_remote_base() {
+    let staged = Staged::new();
+    let mut server = mockito::Server::new_async().await;
+    let moved_base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let _snapshot = server
+        .mock("POST", "/graphql")
+        .with_body(
+            json!({"data":{"repository":{
+                "id":"repo","databaseId":123,"nameWithOwner":"warp/example",
+                "branch":null,"base":{"target":{"oid":moved_base}}
+            }}})
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let compare = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{moved_base}?per_page=1",
+                staged.git.parent
+            )
+            .as_str(),
+        )
+        .with_status(404)
+        .expect(1)
+        .create_async()
+        .await;
+    let blob = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = staged
+        .publish(&server, Some("refs/heads/main"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("does not contain local HEAD"), "{error}");
+    compare.assert_async().await;
+    blob.assert_async().await;
+}
+
+#[tokio::test]
+async fn allows_a_fast_forwarded_base_before_and_after_merge_signing() {
+    let merge = Merge::new();
+    let mut server = mockito::Server::new_async().await;
+    let base_v1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let base_v2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let mut remote_v1 = merge.remote();
+    remote_v1["pullRequest"]["baseRef"]["target"]["oid"] = json!(base_v1);
+    let mut remote_v2 = merge.remote();
+    remote_v2["pullRequest"]["baseRef"]["target"]["oid"] = json!(base_v2);
+    let initial = Merge::expect_target(&mut server, remote_v1, 1).await;
+    let current = Merge::expect_target(&mut server, remote_v2, 1).await;
+    let compare_v1 = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{base_v1}?per_page=1",
+                merge.base
+            )
+            .as_str(),
+        )
+        .with_body(json!({"status":"ahead","behind_by":0}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let compare_v2 = server
+        .mock(
+            "GET",
+            format!(
+                "/repositories/123/compare/{}...{base_v2}?per_page=1",
+                merge.base
+            )
+            .as_str(),
+        )
+        .with_body(json!({"status":"ahead","behind_by":0}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = merge
+        .expect_commit(&mut server, [merge.git.parent, merge.base])
+        .await;
+    let advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":CREATED,"refUpdates":[{
+                "name":"refs/heads/topic","beforeOid":merge.git.parent.to_string(),"afterOid":CREATED,"force":false
+            }]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .create_async()
+        .await;
+
+    assert_eq!(merge.publish(&server).await.unwrap().to_string(), CREATED);
+    initial.assert_async().await;
+    current.assert_async().await;
+    compare_v1.assert_async().await;
+    compare_v2.assert_async().await;
+    commit.assert_async().await;
+    advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn merge_skips_blobs_present_in_either_parent_and_uses_smaller_tree_diff() {
+    let dir = TempDir::new().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    repo.set_head("refs/heads/topic").unwrap();
+    Merge::git(dir.path(), &["commit", "--allow-empty", "-m", "root"]);
+    Merge::git(dir.path(), &["switch", "-c", "integration"]);
+    fs::write(dir.path().join("base-only.bin"), b"\x00\x01").unwrap();
+    Merge::git(dir.path(), &["add", "."]);
+    Merge::git(dir.path(), &["commit", "-m", "base"]);
+    let base = repo.refname_to_id("refs/heads/integration").unwrap();
+    Merge::git(dir.path(), &["switch", "topic"]);
+    for index in 0..4 {
+        let subdir = dir.path().join(format!("dir-{index}"));
+        fs::create_dir_all(&subdir).unwrap();
+        fs::write(subdir.join("pr.bin"), format!("pr-{index}\x00").as_bytes()).unwrap();
+    }
+    Merge::git(dir.path(), &["add", "."]);
+    Merge::git(dir.path(), &["commit", "-m", "head"]);
+    Merge::git(
+        dir.path(),
+        &[
+            "merge",
+            "--no-commit",
+            "--no-ff",
+            "--no-autostash",
+            &base.to_string(),
+        ],
+    );
+    let git = LocalIndex::capture(dir.path()).unwrap();
+    let head_tree = repo.find_commit(git.parent).unwrap().tree_id();
+    let base_blob = repo.blob(b"\x00\x01").unwrap().to_string();
+    let merge = Merge {
+        dir,
+        repo,
+        git,
+        base,
+    };
+
+    let mut server = mockito::Server::new_async().await;
+    let target = Merge::expect_target(&mut server, merge.remote(), 2).await;
+    let blobs = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .expect(0)
+        .create_async()
+        .await;
+    // head_tree diff has 1 tree (root) vs merge_tree diff having 5 trees (4 subdirs + root).
+    let tree = server
+        .mock("POST", format!("{ROOT}/trees").as_str())
+        .match_body(Matcher::Json(json!({
+            "base_tree": head_tree.to_string(),
+            "tree": [{"path":"base-only.bin","type":"blob","mode":"100644","sha":base_blob}]
+        })))
+        .with_body(json!({"sha":merge.git.tree.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = merge
+        .expect_commit(&mut server, [merge.git.parent, merge.base])
+        .await;
+    let advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":CREATED,"refUpdates":[{
+                "name":"refs/heads/topic","beforeOid":merge.git.parent.to_string(),"afterOid":CREATED,"force":false
+            }]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .create_async()
+        .await;
+
+    assert_eq!(merge.publish(&server).await.unwrap().to_string(), CREATED);
+    target.assert_async().await;
+    blobs.assert_async().await;
+    tree.assert_async().await;
+    commit.assert_async().await;
+    advance.assert_async().await;
+}
+
+#[tokio::test]
+async fn inlines_lf_utf8_blobs_and_uploads_crlf_and_binary_blobs() {
+    let dir = TempDir::new().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    repo.set_head("refs/heads/topic").unwrap();
+    Merge::git(dir.path(), &["commit", "--allow-empty", "-m", "parent"]);
+    fs::write(dir.path().join("plain.txt"), "hello\nworld\n").unwrap();
+    fs::write(dir.path().join("crlf.txt"), "hello\r\n").unwrap();
+    fs::write(dir.path().join("bin.dat"), b"\x00\xff").unwrap();
+    Merge::git(dir.path(), &["add", "."]);
+    let git = LocalIndex::capture(dir.path()).unwrap();
+    let parent_tree = repo.find_commit(git.parent).unwrap().tree_id();
+    let crlf_oid = repo.blob(b"hello\r\n").unwrap().to_string();
+    let bin_oid = repo.blob(b"\x00\xff").unwrap().to_string();
+
+    let mut server = mockito::Server::new_async().await;
+    let _snapshot = server
+        .mock("POST", "/graphql")
+        .with_body(
+            json!({"data":{"repository":{
+                "id":"repo","databaseId":123,"nameWithOwner":"warp/example",
+                "branch":{"target":{"oid":git.parent.to_string()}},
+                "base":{"target":{"oid":git.parent.to_string()}}
+            }}})
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let crlf_blob = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .match_body(Matcher::Json(
+            json!({"content":"aGVsbG8NCg==","encoding":"base64"}),
+        ))
+        .with_body(json!({"sha":crlf_oid}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let bin_blob = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .match_body(Matcher::Json(json!({"content":"AP8=","encoding":"base64"})))
+        .with_body(json!({"sha":bin_oid}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let tree = server
+        .mock("POST", format!("{ROOT}/trees").as_str())
+        .match_body(Matcher::Json(json!({
+            "base_tree": parent_tree.to_string(),
+            "tree": [
+                {"path":"bin.dat","mode":"100644","type":"blob","sha":bin_oid},
+                {"path":"crlf.txt","mode":"100644","type":"blob","sha":crlf_oid},
+                {"path":"plain.txt","mode":"100644","type":"blob","content":"hello\nworld\n"}
+            ]
+        })))
+        .with_body(json!({"sha":git.tree.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let _commit = server
+        .mock("POST", format!("{ROOT}/commits").as_str())
+        .with_body(
+            json!({
+                "sha":CREATED,"tree":{"sha":git.tree.to_string()},
+                "parents":[{"sha":git.parent.to_string()}],
+                "message":MESSAGE,"verification":{"verified":true,"reason":"valid"}
+            })
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let _advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".into()))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .create_async()
+        .await;
+
+    let oid = Github::new(server.url().parse().unwrap(), "mock-token")
+        .unwrap()
+        .publish(
+            dir.path(),
+            &git,
+            "warp",
+            "example",
+            PublishMode::Existing,
+            MESSAGE,
+        )
+        .await
+        .unwrap();
+    assert_eq!(oid.to_string(), CREATED);
+    crlf_blob.assert_async().await;
+    bin_blob.assert_async().await;
+    tree.assert_async().await;
 }
 
 #[test]
