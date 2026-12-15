@@ -1,9 +1,6 @@
-use std::cell::{Cell, RefCell};
-use std::future::ready;
 use std::io::Write as _;
 use std::process::Stdio;
 
-use futures::executor::block_on;
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::error::{
     PlatformError as GraphqlPlatformError, UserFacingError, UserFacingErrorInterface,
@@ -1471,61 +1468,4 @@ fn refresh_deadline_can_ignore_a_due_refresh_time_but_not_an_upcoming_one() {
         next_refresh_deadline(start, Some(upcoming), true),
         upcoming + REFRESH_AFTER_MARGIN
     );
-}
-
-#[test]
-fn sleep_until_reads_the_clock_again_after_each_bounded_step() {
-    let start = refresh_cycle_start();
-    let now = Cell::new(start);
-    let steps = RefCell::new(Vec::new());
-
-    block_on(sleep_until(
-        start + Duration::from_secs(150),
-        || now.get(),
-        |step| {
-            steps.borrow_mut().push(step);
-            now.set(now.get() + step);
-            ready(())
-        },
-    ));
-
-    assert_eq!(*steps.borrow(), [60, 60, 30].map(Duration::from_secs));
-}
-
-#[test]
-fn sleep_until_stops_when_the_clock_passes_the_deadline_during_a_step() {
-    let start = refresh_cycle_start();
-    let now = Cell::new(start);
-    let steps = Cell::new(0);
-
-    block_on(sleep_until(
-        start + Duration::from_secs(30 * 60),
-        || now.get(),
-        |_| {
-            steps.set(steps.get() + 1);
-            now.set(start + Duration::from_secs(60 * 60));
-            ready(())
-        },
-    ));
-
-    assert_eq!(steps.get(), 1);
-}
-
-#[test]
-fn sleep_until_does_not_sleep_for_a_deadline_in_the_past() {
-    let start = refresh_cycle_start();
-    let steps = Cell::new(0);
-
-    for deadline in [start - Duration::from_secs(1), start] {
-        block_on(sleep_until(
-            deadline,
-            || start,
-            |_| {
-                steps.set(steps.get() + 1);
-                ready(())
-            },
-        ));
-    }
-
-    assert_eq!(steps.get(), 0);
 }

@@ -24,7 +24,6 @@ use super::{
     TaskGitCredentialsError, TaskListFilter, TaskStatusUpdate, UploadFieldValue, UserQueryMode,
     agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
     build_run_followup_url, is_unknown_git_credential_schema_error,
-    is_unknown_refresh_after_schema_error,
 };
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
@@ -2467,38 +2466,12 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
             "Unknown argument \"acceptsPartialRefresh\" on field \"taskGitCredentials\""
         ))
     ));
+    assert!(is_unknown_git_credential_schema_error(
+        &TaskGitCredentialsError::Request(anyhow::anyhow!(
+            "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+        ))
+    ));
     assert!(!is_unknown_git_credential_schema_error(
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
-}
-
-#[test]
-fn unknown_refresh_after_schema_error_matches_only_undeployed_schema_members() {
-    let request_error =
-        |message: &str| TaskGitCredentialsError::Request(anyhow::anyhow!("{message}"));
-    let refresh_after_error =
-        request_error("Cannot query field \"refreshAfter\" on type \"TaskGitCredential\"");
-
-    assert!(is_unknown_refresh_after_schema_error(&refresh_after_error));
-    assert!(!is_unknown_git_credential_schema_error(
-        &refresh_after_error
-    ));
-    for message in [
-        "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\"",
-        "Unknown argument \"acceptsPartialRefresh\" on field \"taskGitCredentials\"",
-    ] {
-        assert!(
-            is_unknown_refresh_after_schema_error(&request_error(message)),
-            "{message}"
-        );
-    }
-    for message in [
-        "Failed to fetch task git credentials",
-        "refreshAfter request timed out",
-    ] {
-        assert!(
-            !is_unknown_refresh_after_schema_error(&request_error(message)),
-            "{message}"
-        );
-    }
 }

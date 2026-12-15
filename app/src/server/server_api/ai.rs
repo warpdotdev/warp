@@ -2540,28 +2540,18 @@ fn into_git_credential_with_refresh_after(
     }
 }
 
-/// Whether `error` is a GraphQL validation failure that names one of `members`, which means the
-/// server has not deployed that part of the schema.
-fn is_unknown_schema_member_error(error: &TaskGitCredentialsError, members: &[&str]) -> bool {
+fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {
     let TaskGitCredentialsError::Request(error) = error else {
         return false;
     };
     let message = error.to_string();
-    members.iter().any(|member| message.contains(member))
+    let names_unknown_member = message.contains("failedHosts")
+        || message.contains("acceptsPartialRefresh")
+        || message.contains("refreshAfter");
+    names_unknown_member
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
-}
-
-fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {
-    is_unknown_schema_member_error(error, &["failedHosts", "acceptsPartialRefresh"])
-}
-
-/// A server that predates `refreshAfter` can also predate the partial-refresh fields, and it
-/// can name either one in its validation error.
-fn is_unknown_refresh_after_schema_error(error: &TaskGitCredentialsError) -> bool {
-    is_unknown_schema_member_error(error, &["refreshAfter"])
-        || is_unknown_git_credential_schema_error(error)
 }
 
 /// Convert a cynic `FileArtifactUploadField` into the shared [`UploadField`]
@@ -3778,7 +3768,7 @@ impl AIClient for ServerApi {
             .await
         {
             Ok(response) => return Ok(response),
-            Err(error) if is_unknown_refresh_after_schema_error(&error) => {
+            Err(error) if is_unknown_git_credential_schema_error(&error) => {
                 log::info!(
                     "taskGitCredentials refreshAfter is unavailable; falling back to the fixed refresh interval"
                 );

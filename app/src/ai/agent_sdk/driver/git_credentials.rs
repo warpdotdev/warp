@@ -11,7 +11,6 @@
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
-    future::Future,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
     time::Duration,
@@ -57,9 +56,6 @@ const REFRESH_AFTER_MARGIN: Duration = Duration::from_secs(5);
 /// Shortest wait before a scheduled refresh, so a `refresh_after` that stays in the past cannot
 /// cause a tight fetch loop.
 const MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-/// Longest single sleep. Timers do not advance while the machine is suspended, so the deadline
-/// is compared with the wall clock at least this often.
-const MAX_SLEEP_STEP: Duration = Duration::from_secs(60);
 /// How many consecutive refreshes a `refresh_after` in the past can bring forward before the
 /// loop goes back to the fixed interval.
 const MAX_EARLY_REFRESHES: u32 = 5;
@@ -1248,23 +1244,6 @@ fn next_refresh_deadline(
         .min(latest)
 }
 
-/// Sleeps until the wall clock reaches `deadline`.
-async fn sleep_until<S: Future>(
-    deadline: DateTime<Utc>,
-    now: impl Fn() -> DateTime<Utc>,
-    sleep: impl Fn(Duration) -> S,
-) {
-    loop {
-        let Ok(remaining) = (deadline - now()).to_std() else {
-            return;
-        };
-        if remaining.is_zero() {
-            return;
-        }
-        sleep(remaining.min(MAX_SLEEP_STEP)).await;
-    }
-}
-
 /// Refreshes Git credentials before restricted GitHub-only credentials expire. For other
 /// credential modes, refreshes at the normal interval, or just after the server replaces a
 /// credential when that is earlier.
@@ -1310,9 +1289,12 @@ pub(crate) async fn refresh_loop(
                 early_refreshes > MAX_EARLY_REFRESHES,
             );
             log::info!("Next git credentials refresh for task {task_id} is due at {deadline}");
-            restricted::with_expiry(&owner, sleep_until(deadline, Utc::now, Timer::after))
-                .await
-                .map_err(TaskGitCredentialsError::Request)?;
+            restricted::with_expiry(
+                &owner,
+                Timer::after((deadline - cycle_start).to_std().unwrap_or_default()),
+            )
+            .await
+            .map_err(TaskGitCredentialsError::Request)?;
         }
 
         log::info!("Refreshing git credentials for task {task_id}");
