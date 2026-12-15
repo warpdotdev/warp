@@ -4082,6 +4082,14 @@ type TaskAttachment {
 type TaskGitCredential {
   expiresAt: Time
   repositoryScope: String
+
+  """
+  The time after which the server replaces this credential. The replaced
+  credential stops working, so the holder must fetch again at this time.
+  Null when the server does not replace the credential on a schedule.
+  """
+  refreshAfter: Time
+
   """
   The email address associated with the token, if available.
   Null for service-account (installation) tokens.

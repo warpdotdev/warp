@@ -438,6 +438,7 @@ fn validate_response(
             username: credential.username,
             email: credential.email,
             host: credential.host,
+            refresh_after: None,
         });
     }
     let credentials = unique_credentials_by_host(&credentials)?;

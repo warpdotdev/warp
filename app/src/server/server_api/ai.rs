@@ -137,9 +137,11 @@ use warp_graphql::queries::task_attachments::{
     Task as TaskAttachmentsQuery, TaskInput, TaskResult, TaskVariables,
 };
 use warp_graphql::queries::task_git_credentials::{
-    TaskGitCredentials, TaskGitCredentialsInput, TaskGitCredentialsLegacy,
-    TaskGitCredentialsLegacyInput, TaskGitCredentialsLegacyResult,
-    TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult, TaskGitCredentialsVariables,
+    TaskGitCredential, TaskGitCredentialWithRefreshAfter, TaskGitCredentials,
+    TaskGitCredentialsInput, TaskGitCredentialsLegacy, TaskGitCredentialsLegacyInput,
+    TaskGitCredentialsLegacyResult, TaskGitCredentialsLegacyVariables, TaskGitCredentialsResult,
+    TaskGitCredentialsVariables, TaskGitCredentialsWithRefreshAfter,
+    TaskGitCredentialsWithRefreshAfterResult,
 };
 use warp_graphql::queries::task_restricted_git_credentials::{
     RestrictedTaskGitCredentials, RestrictedTaskGitCredentialsInput,
@@ -1164,6 +1166,9 @@ pub struct GitCredential {
     pub email: Option<String>,
     /// The managed git host, such as `"github.com"` or `"gitlab.com"`.
     pub host: String,
+    /// When the server replaces the token, which stops this copy from working. `None` when the
+    /// server does not replace the token on a schedule or does not report the time.
+    pub refresh_after: Option<DateTime<Utc>>,
 }
 
 impl std::fmt::Debug for GitCredential {
@@ -1173,6 +1178,7 @@ impl std::fmt::Debug for GitCredential {
             .field("username_present", &self.username.is_some())
             .field("email_present", &self.email.is_some())
             .field("token_present", &!self.token.is_empty())
+            .field("refresh_after", &self.refresh_after)
             .finish()
     }
 }
@@ -2389,6 +2395,48 @@ impl ServerApi {
         Ok(response)
     }
 
+    async fn get_task_git_credentials_with_refresh_after(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+    ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
+        let variables = TaskGitCredentialsVariables {
+            input: TaskGitCredentialsInput {
+                task_id: cynic::Id::new(task_id),
+                workload_token,
+                accepts_partial_refresh: Some(accepts_partial_refresh),
+                use_factory_repositories: use_factory_repositories.then_some(true),
+            },
+            request_context: get_request_context(),
+        };
+        let operation = TaskGitCredentialsWithRefreshAfter::build(variables);
+        let response = self
+            .send_graphql_request(operation, None)
+            .await
+            .map_err(TaskGitCredentialsError::Request)?;
+
+        match response.task_git_credentials {
+            TaskGitCredentialsWithRefreshAfterResult::TaskGitCredentialsOutput(output) => {
+                Ok(TaskGitCredentialsResponse {
+                    credentials: output
+                        .credentials
+                        .into_iter()
+                        .map(into_git_credential_with_refresh_after)
+                        .collect(),
+                    failed_hosts: output.failed_hosts,
+                })
+            }
+            TaskGitCredentialsWithRefreshAfterResult::UserFacingError(error) => {
+                Err(TaskGitCredentialsError::from_user_facing(error))
+            }
+            TaskGitCredentialsWithRefreshAfterResult::Unknown => Err(
+                TaskGitCredentialsError::Request(anyhow!("Unknown taskGitCredentials response")),
+            ),
+        }
+    }
+
     async fn get_task_git_credentials_current(
         &self,
         task_id: String,
@@ -2470,14 +2518,25 @@ impl ServerApi {
     }
 }
 
-pub(super) fn into_git_credential(
-    credential: warp_graphql::queries::task_git_credentials::TaskGitCredential,
+pub(super) fn into_git_credential(credential: TaskGitCredential) -> GitCredential {
+    GitCredential {
+        token: credential.token,
+        username: credential.username,
+        email: credential.email,
+        host: credential.host,
+        refresh_after: None,
+    }
+}
+
+fn into_git_credential_with_refresh_after(
+    credential: TaskGitCredentialWithRefreshAfter,
 ) -> GitCredential {
     GitCredential {
         token: credential.token,
         username: credential.username,
         email: credential.email,
         host: credential.host,
+        refresh_after: credential.refresh_after.map(|time| time.utc()),
     }
 }
 
@@ -2486,9 +2545,10 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
         return false;
     };
     let message = error.to_string();
-    let names_partial_refresh_field =
-        message.contains("failedHosts") || message.contains("acceptsPartialRefresh");
-    names_partial_refresh_field
+    let names_unknown_member = message.contains("failedHosts")
+        || message.contains("acceptsPartialRefresh")
+        || message.contains("refreshAfter");
+    names_unknown_member
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
@@ -3698,6 +3758,23 @@ impl AIClient for ServerApi {
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
     ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
+        match self
+            .get_task_git_credentials_with_refresh_after(
+                task_id.clone(),
+                workload_token.clone(),
+                accepts_partial_refresh,
+                use_factory_repositories,
+            )
+            .await
+        {
+            Ok(response) => return Ok(response),
+            Err(error) if is_unknown_git_credential_schema_error(&error) => {
+                log::info!(
+                    "taskGitCredentials refreshAfter is unavailable; falling back to the fixed refresh interval"
+                );
+            }
+            Err(error) => return Err(error),
+        }
         match self
             .get_task_git_credentials_current(
                 task_id.clone(),

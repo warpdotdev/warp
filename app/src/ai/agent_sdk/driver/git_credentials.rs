@@ -9,7 +9,7 @@
 ///   server and overwrites the credential files, keeping long-running agents
 ///   authenticated for their entire duration.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -17,6 +17,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use chrono::{DateTime, Utc};
 // Use the project's allowed Command wrapper (not std::process::Command, which is
 // disallowed by clippy rules because it flashes a terminal window on Windows).
 use command::blocking::Command as BlockingCommand;
@@ -24,6 +25,7 @@ use instant::Instant;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_isolation_platform::IsolationPlatformError;
 use warp_util::path::resolve_executable;
+use warpui::r#async::Timer;
 
 use crate::server::server_api::ai::{
     AIClient, GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
@@ -48,6 +50,15 @@ const GIT_CREDENTIALS_REFRESH_BACKOFF: [Duration; 3] = [
     Duration::from_secs(2 * 60),
     Duration::from_secs(4 * 60),
 ];
+/// How long after a credential's `refresh_after` to fetch, so the request does not arrive just
+/// before the server starts to replace the token.
+const REFRESH_AFTER_MARGIN: Duration = Duration::from_secs(5);
+/// Shortest wait before a scheduled refresh, so a `refresh_after` that stays in the past cannot
+/// cause a tight fetch loop.
+const MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+/// How many consecutive refreshes a `refresh_after` in the past can bring forward before the
+/// loop goes back to the fixed interval.
+const MAX_EARLY_REFRESHES: u32 = 5;
 
 const DEFAULT_GIT_NAME: &str = "Warp";
 const DEFAULT_GIT_EMAIL: &str = "agent@warp.dev";
@@ -648,7 +659,9 @@ pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result
     setup_git_config(&credentials);
     configure_git_identity(&credentials);
     record_host_identities(&credentials);
-    write_git_credentials(&credentials)
+    write_git_credentials(&credentials)?;
+    record_refresh_times(&credentials, &[]);
+    Ok(())
 }
 
 /// Clears git and GitHub CLI authentication before a standby sandbox changes principals.
@@ -674,7 +687,9 @@ pub(crate) fn configure_assignment_git_credentials(
     update_assignment_git_identity(&credentials, repositories);
     setup_git_config(&credentials);
     record_host_identities(&credentials);
-    write_git_credentials(&credentials)
+    write_git_credentials(&credentials)?;
+    record_refresh_times(&credentials, &[]);
+    Ok(())
 }
 
 fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &[(PathBuf, &str)]) {
@@ -1119,6 +1134,26 @@ fn run_repository_git_config(repository_dir: &std::path::Path, key: &str, value:
     }
 }
 
+static REFRESH_TIMES_BY_HOST: RwLock<BTreeMap<String, DateTime<Utc>>> =
+    RwLock::new(BTreeMap::new());
+
+fn record_refresh_times(credentials: &[GitCredential], failed_hosts: &[String]) {
+    match REFRESH_TIMES_BY_HOST.write() {
+        Ok(mut stored) => {
+            // A failed host still has its previous credential on disk.
+            stored.retain(|host, _| failed_hosts.contains(host));
+            stored.extend(credentials.iter().filter_map(|credential| {
+                Some((credential.host.clone(), credential.refresh_after?))
+            }));
+        }
+        Err(e) => log::warn!("Failed to record the git credential refresh time: {e}"),
+    }
+}
+
+fn recorded_refresh_after() -> Option<DateTime<Utc>> {
+    REFRESH_TIMES_BY_HOST.read().ok()?.values().copied().min()
+}
+
 /// Write refreshed credentials and report whether every host succeeded.
 ///
 /// Returns `Ok(true)` when every applicable forge refreshed, and `Ok(false)`
@@ -1126,12 +1161,14 @@ fn run_repository_git_config(repository_dir: &std::path::Path, key: &str, value:
 /// fails.
 fn apply_refreshed_credentials(response: TaskGitCredentialsResponse) -> Result<bool> {
     if response.credentials.is_empty() && response.failed_hosts.is_empty() {
+        record_refresh_times(&[], &[]);
         log::debug!("No git credentials returned during refresh; skipping file write");
         return Ok(true);
     }
 
     write_git_credentials_with_failures(&response.credentials, &response.failed_hosts)
         .context("Failed to write refreshed git credentials")?;
+    record_refresh_times(&response.credentials, &response.failed_hosts);
     log::info!("Git credentials refreshed successfully");
     Ok(response.failed_hosts.is_empty())
 }
@@ -1186,8 +1223,31 @@ async fn try_refresh(
     }
 }
 
-/// Refreshes Git credentials before restricted GitHub-only credentials expire, or at the normal
-/// interval for other credential modes.
+/// When the next scheduled refresh must start, for a cycle that begins at `cycle_start`.
+///
+/// The result is never later than the fixed interval. A `refresh_after` inside that interval
+/// brings the refresh forward to just after the server replaces the token. `ignore_due` keeps
+/// the fixed interval for a `refresh_after` that is already in the past.
+fn next_refresh_deadline(
+    cycle_start: DateTime<Utc>,
+    refresh_after: Option<DateTime<Utc>>,
+    ignore_due: bool,
+) -> DateTime<Utc> {
+    let latest = cycle_start + GIT_CREDENTIALS_REFRESH_INTERVAL;
+    let Some(refresh_after) = refresh_after else {
+        return latest;
+    };
+    if refresh_after >= latest || (ignore_due && refresh_after <= cycle_start) {
+        return latest;
+    }
+    (refresh_after + REFRESH_AFTER_MARGIN)
+        .max(cycle_start + MIN_REFRESH_INTERVAL)
+        .min(latest)
+}
+
+/// Refreshes Git credentials before restricted GitHub-only credentials expire. For other
+/// credential modes, refreshes at the normal interval, or just after the server replaces a
+/// credential when that is earlier.
 ///
 /// On each iteration:
 /// 1. Issue a short-lived workload token.
@@ -1209,15 +1269,34 @@ pub(crate) async fn refresh_loop(
     mode: GitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::Task(task_id.clone());
+    let mut early_refreshes = 0u32;
     loop {
-        let interval = if mode == GitHubCredentialMode::RestrictedInstallation {
-            restricted::refresh_delay(&task_id, Instant::now())
+        if mode == GitHubCredentialMode::RestrictedInstallation {
+            let interval = restricted::refresh_delay(&task_id, Instant::now());
+            restricted::with_expiry(&owner, Timer::after(interval))
+                .await
+                .map_err(TaskGitCredentialsError::Request)?;
         } else {
-            GIT_CREDENTIALS_REFRESH_INTERVAL
-        };
-        restricted::with_expiry(&owner, warpui::r#async::Timer::after(interval))
+            let cycle_start = Utc::now();
+            let refresh_after = recorded_refresh_after();
+            if refresh_after.is_some_and(|refresh_after| refresh_after <= cycle_start) {
+                early_refreshes = early_refreshes.saturating_add(1);
+            } else {
+                early_refreshes = 0;
+            }
+            let deadline = next_refresh_deadline(
+                cycle_start,
+                refresh_after,
+                early_refreshes > MAX_EARLY_REFRESHES,
+            );
+            log::info!("Next git credentials refresh for task {task_id} is due at {deadline}");
+            restricted::with_expiry(
+                &owner,
+                Timer::after((deadline - cycle_start).to_std().unwrap_or_default()),
+            )
             .await
             .map_err(TaskGitCredentialsError::Request)?;
+        }
 
         log::info!("Refreshing git credentials for task {task_id}");
 
@@ -1239,7 +1318,7 @@ pub(crate) async fn refresh_loop(
                     let Some(delay) = GIT_CREDENTIALS_REFRESH_BACKOFF.get(attempt) else {
                         break;
                     };
-                    restricted::with_expiry(&owner, warpui::r#async::Timer::after(*delay))
+                    restricted::with_expiry(&owner, Timer::after(*delay))
                         .await
                         .map_err(TaskGitCredentialsError::Request)?;
                 }
