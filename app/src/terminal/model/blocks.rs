@@ -603,6 +603,11 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
     }
 }
 
+enum RestoreSource {
+    Terminal(BootstrapStage),
+    Conversation,
+}
+
 impl BlockList {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -2970,8 +2975,7 @@ impl BlockList {
     pub fn insert_restored_block(&mut self, block: &SerializedBlock) {
         let did_active_block_receive_precmd = self.active_block().has_received_precmd();
         let mut processor = Processor::new();
-        self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-        self.active_block_mut().mark_restored_after_bootstrap();
+        self.restore_block_from(block, RestoreSource::Conversation, &mut processor);
         // restore_block consumed the previous active block and made the restored
         // block the new active (finished) block. Create a fresh active block so
         // the terminal can continue accepting input.
@@ -3159,6 +3163,15 @@ impl BlockList {
         bootstrap_stage: BootstrapStage,
         processor: &mut Processor,
     ) {
+        self.restore_block_from(block, RestoreSource::Terminal(bootstrap_stage), processor);
+    }
+
+    fn restore_block_from(
+        &mut self,
+        block: &SerializedBlock,
+        source: RestoreSource,
+        processor: &mut Processor,
+    ) {
         let prompt_metadata = PromptMetadata {
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
@@ -3177,10 +3190,16 @@ impl BlockList {
 
         self.create_new_block(
             block.id.clone(),
-            bootstrap_stage,
+            match source {
+                RestoreSource::Terminal(stage) => stage,
+                RestoreSource::Conversation => BootstrapStage::PostBootstrapPrecmd,
+            },
             Some(prompt_metadata),
             block.is_local,
         );
+        if matches!(source, RestoreSource::Conversation) {
+            self.active_block_mut().mark_restored_after_bootstrap();
+        }
         if let Some(shell_host) = &block.shell_host {
             self.active_block_mut().set_shell_host(shell_host.clone());
         }
