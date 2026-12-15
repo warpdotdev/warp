@@ -1,10 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::{AIAgentActionResultType, RequestCommandOutputResult};
 use ai_types::{AIAgentActionId, AmbientAgentTaskId, TaskId};
 use async_channel::unbounded;
 use chrono::Utc;
+use futures::channel::oneshot;
 use futures::executor::block_on;
 use futures::future::{pending, ready};
 use serde_json::json;
@@ -20,14 +22,18 @@ use warpui::{App, ModelContext};
 use super::*;
 use crate::ai::agent::base_user_query::warp_client_origin;
 use crate::ai::agent::conversation::{ConversationStatus, TaskSyncMode};
-use crate::ai::agent::{AIAgentActionResult, AIAgentContext, AIAgentInput, CancellationReason};
+use crate::ai::agent::{
+    AIAgentAction, AIAgentActionResult, AIAgentContext, AIAgentInput, CancellationReason,
+};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::block::FinishReason;
 use crate::ai::blocklist::orchestration_events::{
     OrchestrationEventService, PendingEvent, PendingEventDetail,
 };
-use crate::ai::blocklist::{BlocklistAIControllerEvent, QueuedQueryOrigin};
+use crate::ai::blocklist::{
+    BlocklistAIControllerEvent, BlocklistAIHistoryEvent, QueuedQueryOrigin, ResponseStream,
+};
 use crate::terminal::view::Event as TerminalEvent;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 fn start_injection_command(
@@ -1565,6 +1571,201 @@ fn agent_message_wake_origin_is_recognized_when_steered_into_a_follow_up() {
             assert!(
                 !queue.has_queue(id),
                 "the steered wake row must leave the queue"
+            );
+        });
+    });
+}
+
+#[test]
+fn native_wait_rechecks_the_fifo_after_an_older_wake() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |terminal, _| terminal.ai_controller().clone());
+        let id = controller.update(&mut app, |controller, ctx| {
+            let id = controller.bind_native_prompt_conversation(None, ctx);
+            controller.send_user_query_in_conversation("initial".into(), id, None, ctx);
+            for (prompt, base) in [
+                (WAKE_PROMPT, Some(agent_message_wake_base())),
+                ("human follow-up", None),
+                ("next follow-up", None),
+            ] {
+                controller.execute_warp_agent_prompt_from_shared_session_injection(
+                    prompt.into(),
+                    None,
+                    vec![],
+                    ParticipantId::new(),
+                    base,
+                    ctx,
+                );
+            }
+            for stream in controller
+                .in_flight_response_streams
+                .stream_ids_for_conversation(id, ctx)
+            {
+                controller
+                    .in_flight_response_streams
+                    .cleanup_stream(&stream);
+            }
+            controller.send_follow_up_for_conversation(id, ctx);
+            let history = BlocklistAIHistoryModel::as_ref(ctx);
+            assert_wake_sent_as_input_not_query(history, id);
+            assert_eq!(user_queries_in_order(history, id), ["initial"]);
+            assert_eq!(QueuedQueryModel::as_ref(ctx).queue(id).len(), 2);
+            id
+        });
+        let (waiting_tx, waiting_rx) = oneshot::channel();
+        app.update(|ctx| {
+            let mut waiting_tx = Some(waiting_tx);
+            ctx.subscribe_to_model(&BlocklistAIHistoryModel::handle(ctx), move |_, event, _| {
+                if let BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                    conversation_id,
+                    new_status: ConversationStatus::WaitingForEvents,
+                    ..
+                } = event
+                    && *conversation_id == id
+                    && let Some(tx) = waiting_tx.take()
+                {
+                    let _ = tx.send(());
+                }
+            });
+        });
+        let action_model = controller.update(&mut app, |controller, ctx| {
+            for stream in controller
+                .in_flight_response_streams
+                .stream_ids_for_conversation(id, ctx)
+            {
+                controller
+                    .in_flight_response_streams
+                    .cleanup_stream(&stream);
+            }
+            let task_id = BlocklistAIHistoryModel::as_ref(ctx)
+                .conversation(&id)
+                .unwrap()
+                .get_root_task_id()
+                .clone();
+            controller.action_model.update(ctx, |actions, ctx| {
+                actions.queue_actions(
+                    vec![AIAgentAction {
+                        id: AIAgentActionId::from("wait-action".to_owned()),
+                        task_id,
+                        action: AIAgentActionType::WaitForEvents {
+                            tool_call_id: "wait-action".into(),
+                            idle_timeout_seconds: 600,
+                        },
+                        requires_result: true,
+                    }],
+                    id,
+                    ctx,
+                );
+            });
+            controller.action_model.clone()
+        });
+
+        let result = select(waiting_rx, Box::pin(Timer::after(Duration::from_secs(5)))).await;
+        assert!(
+            matches!(result, Either::Left((Ok(()), _))),
+            "wait did not start"
+        );
+        BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+            assert_eq!(
+                user_queries_in_order(history, id),
+                ["initial", "human follow-up"]
+            );
+        });
+        QueuedQueryModel::handle(&app).read(&app, |queue, _| {
+            assert_eq!(
+                queue
+                    .queue(id)
+                    .iter()
+                    .map(QueuedQuery::text)
+                    .collect::<Vec<_>>(),
+                ["next follow-up"]
+            );
+        });
+        action_model.read(&app, |actions, _| {
+            assert!(!actions.has_unfinished_actions_for_conversation(id));
+        });
+    });
+}
+
+#[test]
+fn native_idle_rechecks_the_fifo_after_the_stream_closes() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let controller = terminal.read(&app, |terminal, _| terminal.ai_controller().clone());
+        let (id, stream) = controller.update(&mut app, |controller, ctx| {
+            let id = controller.bind_native_prompt_conversation(None, ctx);
+            assert!(controller.send_user_query_in_conversation("initial".into(), id, None, ctx));
+            let stream_id = controller
+                .in_flight_response_streams
+                .stream_ids_for_conversation(id, ctx)
+                .pop()
+                .unwrap();
+            controller
+                .in_flight_response_streams
+                .cleanup_stream(&stream_id);
+            let stream = ctx.add_model(|_| ResponseStream::new_for_test(stream_id.clone()));
+            controller.register_mock_stream_for_test(stream_id, id, stream.clone(), ctx);
+            for prompt in ["first follow-up", "second follow-up"] {
+                controller.execute_warp_agent_prompt_from_shared_session_injection(
+                    prompt.into(),
+                    None,
+                    vec![],
+                    ParticipantId::new(),
+                    None,
+                    ctx,
+                );
+            }
+            (id, stream)
+        });
+
+        stream.update(&mut app, |stream, ctx| {
+            stream.emit_response_event_for_test(
+                ResponseEvent {
+                    r#type: Some(response_event::Type::Init(response_event::StreamInit {
+                        request_id: "test-request".into(),
+                        conversation_id: "test-conversation".into(),
+                        run_id: String::new(),
+                    })),
+                },
+                ctx,
+            );
+            stream.emit_response_event_for_test(
+                ResponseEvent {
+                    r#type: Some(response_event::Type::Finished(StreamFinished {
+                        reason: Some(stream_finished::Reason::Done(stream_finished::Done {})),
+                        ..Default::default()
+                    })),
+                },
+                ctx,
+            );
+        });
+        BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+            assert_eq!(
+                history.conversation(&id).unwrap().status(),
+                &ConversationStatus::Success
+            );
+            assert_eq!(user_queries_in_order(history, id), ["initial"]);
+        });
+        stream.update(&mut app, |stream, ctx| {
+            stream.emit_after_stream_finished_for_test(ctx);
+        });
+        BlocklistAIHistoryModel::handle(&app).read(&app, |history, _| {
+            assert_eq!(
+                user_queries_in_order(history, id),
+                ["initial", "first follow-up"]
+            );
+        });
+        QueuedQueryModel::handle(&app).read(&app, |queue, _| {
+            assert_eq!(
+                queue
+                    .queue(id)
+                    .iter()
+                    .map(QueuedQuery::text)
+                    .collect::<Vec<_>>(),
+                ["second follow-up"]
             );
         });
     });

@@ -5646,6 +5646,12 @@ impl TerminalView {
     ) {
         match finish_reason {
             FinishReason::Complete => {
+                let controller = self.ai_controller.as_ref(ctx);
+                if controller.native_prompt_conversation_id() == Some(conversation_id)
+                    && controller.has_active_or_pending_request(conversation_id, ctx)
+                {
+                    return;
+                }
                 let input_is_empty = self.input.as_ref(ctx).buffer_text(ctx).is_empty();
                 let first_row_is_in_edit_mode =
                     QueuedQueryModel::as_ref(ctx).first_row_is_in_edit_mode(conversation_id);

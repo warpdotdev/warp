@@ -790,6 +790,14 @@ impl BlocklistAIController {
             };
             if *terminal_surface_id == me.terminal_surface_id {
                 me.stop_ended_turn(*conversation_id, prev_status, new_status, ctx);
+                if matches!(
+                    new_status,
+                    ConversationStatus::WaitingForEvents | ConversationStatus::Success
+                ) {
+                    // The wait must be registered with the action model before a prompt can
+                    // cancel it.
+                    me.maybe_dispatch_native_idle_prompt(*conversation_id, ctx);
+                }
             }
         });
         Self {
@@ -1291,8 +1299,7 @@ impl BlocklistAIController {
     /// in flight, or actions still pending or running between a stream's end and the request
     /// that carries their results.
     fn turn_in_flight(&self, conversation_id: AIConversationId, ctx: &AppContext) -> bool {
-        hooks::prompt::is_pending(conversation_id, ctx)
-            || self.has_active_stream_for_conversation(conversation_id, ctx)
+        self.has_active_or_pending_request(conversation_id, ctx)
             || self
                 .action_model
                 .as_ref(ctx)
@@ -3683,6 +3690,15 @@ impl BlocklistAIController {
             .has_active_stream_for_conversation(conversation_id, app)
     }
 
+    pub(crate) fn has_active_or_pending_request(
+        &self,
+        conversation_id: AIConversationId,
+        ctx: &AppContext,
+    ) -> bool {
+        self.has_active_stream_for_conversation(conversation_id, ctx)
+            || hooks::prompt::is_pending(conversation_id, ctx)
+    }
+
     /// Whether a fresh automatic prompt can start without interrupting ongoing work.
     pub(crate) fn can_dispatch_queued_warp_agent_prompt(
         &self,
@@ -3690,7 +3706,7 @@ impl BlocklistAIController {
         ctx: &AppContext,
     ) -> bool {
         !QueuedQueryModel::as_ref(ctx).is_dispatch_blocked(conversation_id)
-            && !self.has_active_stream_for_conversation(conversation_id, ctx)
+            && !self.has_active_or_pending_request(conversation_id, ctx)
             && !OrchestrationEventService::as_ref(ctx).is_conversation_exiting(conversation_id)
             && BlocklistAIHistoryModel::as_ref(ctx)
                 .conversation(&conversation_id)
@@ -4417,6 +4433,11 @@ impl BlocklistAIController {
                     }
                 });
                 ctx.unsubscribe_from_model(response_stream);
+
+                // A successful status update can arrive before the active stream closes.
+                if cancellation.is_none() {
+                    self.maybe_dispatch_native_idle_prompt(conversation_id, ctx);
+                }
 
                 if self.should_refresh_available_llms_on_stream_finish {
                     self.should_refresh_available_llms_on_stream_finish = false;
