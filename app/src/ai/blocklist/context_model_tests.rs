@@ -254,6 +254,95 @@ fn build_test_context_model(app: &mut App) -> ModelHandle<BlocklistAIContextMode
     })
 }
 
+fn record_command(model: &mut BlocklistAIContextModel, command: &str, output: &str) -> BlockId {
+    let block = crate::terminal::model::block::SerializedBlock::new_for_test(
+        command.as_bytes().to_vec(),
+        output.as_bytes().to_vec(),
+    );
+    model
+        .terminal_model
+        .lock()
+        .block_list_mut()
+        .insert_restored_block(&block);
+    model.track_auto_command(block.id.clone());
+    block.id
+}
+
+#[test]
+fn automatic_context_keeps_twenty_most_recent_distinct_blocks_in_order() {
+    App::test((), |mut app| async move {
+        let model = build_test_context_model(&mut app);
+        model.update(&mut app, |model, _| {
+            record_command(model, "old", "");
+            let ids: Vec<_> = (0..20)
+                .map(|_| record_command(model, "repeat", "ok"))
+                .collect();
+            model.track_auto_command(ids[19].clone());
+
+            let context = model.auto_command_context();
+            let actual: Vec<_> = context
+                .iter()
+                .map(|item| {
+                    let AIAgentContext::Block(block) = item else {
+                        panic!("expected block")
+                    };
+                    block.id.clone()
+                })
+                .collect();
+            assert_eq!(actual, ids);
+        });
+    });
+}
+
+#[test]
+fn explicit_blocks_are_not_attached_automatically() {
+    App::test((), |mut app| async move {
+        let model = build_test_context_model(&mut app);
+        model.update(&mut app, |model, _| {
+            let explicit = record_command(model, "selected", "output");
+            model.insert_pending_block_id_for_test(explicit.clone());
+
+            assert!(model.auto_command_context().is_empty());
+            let Some(AIAgentContext::Block(selected)) =
+                model.transform_block_to_context(&explicit, false)
+            else {
+                panic!("missing explicit block");
+            };
+            assert!(!selected.is_auto_attached);
+            assert_eq!(selected.command, "selected");
+        });
+    });
+}
+
+#[test]
+fn automatic_context_keeps_utf8_diagnostics_within_combined_byte_budget() {
+    App::test((), |mut app| async move {
+        let model = build_test_context_model(&mut app);
+        model.update(&mut app, |model, _| {
+            let id = record_command(model, "test", "ok");
+            let Some(AIAgentContext::Block(recent)) = model.transform_block_to_context(&id, true)
+            else {
+                panic!("missing command");
+            };
+            let mut older = (*recent).clone();
+            older.output = "界".repeat(24000) + "failed";
+            let context = BlocklistAIContextModel::bounded_commands([*recent, older].into_iter());
+            let [AIAgentContext::Block(older), AIAgentContext::Block(recent)] = context.as_slice()
+            else {
+                panic!("expected two automatic blocks");
+            };
+            assert!(older.output.starts_with("[earlier output omitted]\n"));
+            assert!(older.output.ends_with("failed"));
+            assert_eq!(recent.output.trim_end(), "ok");
+            let bytes = older.command.len()
+                + older.output.len()
+                + recent.command.len()
+                + recent.output.len();
+            assert!((65534..=65536).contains(&bytes), "{bytes}");
+        });
+    });
+}
+
 /// Builds context state for a TUI conversation surface.
 fn build_tui_context_model(app: &mut App) -> (ModelHandle<BlocklistAIContextModel>, EntityId) {
     initialize_history_persistence_for_tests(app);

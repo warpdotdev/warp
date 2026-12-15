@@ -1,7 +1,7 @@
 //! This module contains state management logic for pending context, where "pending context"
 //! is defined as additional context to be attached to the next AI query.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -82,6 +82,9 @@ impl PendingAttachment {
     }
 }
 
+const MAX_AUTO_COMMANDS: usize = 20;
+const MAX_AUTO_COMMAND_BYTES: usize = 64 * 1024;
+
 /// Model responsible for keeping track of session context to be attached to the next AI query.
 pub struct BlocklistAIContextModel {
     terminal_model: Arc<FairMutex<TerminalModel>>,
@@ -114,7 +117,7 @@ pub struct BlocklistAIContextModel {
     /// Block IDs of user-executed commands to be auto-attached as context.
     /// When `AgentViewBlockContext` is enabled, completed user commands are tracked here
     /// and automatically included as context with the next user query.
-    auto_attached_agent_view_user_block_ids: Vec<BlockId>,
+    auto_attached_agent_view_user_block_ids: VecDeque<BlockId>,
 }
 
 pub fn block_context_from_terminal_model(
@@ -178,8 +181,7 @@ impl BlocklistAIContextModel {
                             .is_conversation_fullscreen(ctx)
                         && !user_block_completed.was_part_of_agent_interaction
                     {
-                        me.auto_attached_agent_view_user_block_ids
-                            .push(block_id.clone());
+                        me.track_auto_command(block_id.clone());
                     }
 
                     // If the block that finished was part of an agent interaction (i.e. LRC finishing),
@@ -235,7 +237,7 @@ impl BlocklistAIContextModel {
             team_context_resolver,
             pending_inline_diff_hunk_attachments: Default::default(),
             pending_document_id: None,
-            auto_attached_agent_view_user_block_ids: Vec::new(),
+            auto_attached_agent_view_user_block_ids: VecDeque::new(),
         }
     }
 
@@ -258,7 +260,7 @@ impl BlocklistAIContextModel {
             team_context_resolver: UserWorkspaces::teamless_context_resolver_for_test(),
             pending_inline_diff_hunk_attachments: Default::default(),
             pending_document_id: None,
-            auto_attached_agent_view_user_block_ids: Vec::new(),
+            auto_attached_agent_view_user_block_ids: VecDeque::new(),
         }
     }
 
@@ -340,6 +342,57 @@ impl BlocklistAIContextModel {
         block_context_from_terminal_model(&terminal_model, block_id, is_auto_attached_in_agent_view)
             .map(Box::new)
             .map(AIAgentContext::Block)
+    }
+
+    fn track_auto_command(&mut self, id: BlockId) {
+        let ids = &mut self.auto_attached_agent_view_user_block_ids;
+        if ids.contains(&id) {
+            return;
+        }
+        if ids.len() == MAX_AUTO_COMMANDS {
+            ids.pop_front();
+        }
+        ids.push_back(id);
+    }
+
+    fn auto_command_context(&self) -> Vec<AIAgentContext> {
+        let newest_first = self
+            .auto_attached_agent_view_user_block_ids
+            .iter()
+            .rev()
+            .filter(|id| !self.pending_context_block_ids.contains(*id))
+            .filter_map(|id| {
+                let terminal = self.terminal_model.lock();
+                block_context_from_terminal_model(&terminal, id, true)
+            });
+        Self::bounded_commands(newest_first)
+    }
+
+    fn bounded_commands(newest_first: impl Iterator<Item = BlockContext>) -> Vec<AIAgentContext> {
+        const MARKER: &str = "[earlier output omitted]\n";
+        let mut remaining = MAX_AUTO_COMMAND_BYTES;
+        let mut commands = Vec::new();
+        for mut block in newest_first {
+            // Never present a partial command as the command the user ran.
+            let Some(available) = remaining.checked_sub(block.command.len()) else {
+                break;
+            };
+            if block.output.len() > available {
+                let Some(tail_bytes) = available.checked_sub(MARKER.len()) else {
+                    break;
+                };
+                let start = block
+                    .output
+                    .ceil_char_boundary(block.output.len() - tail_bytes);
+                block.output = format!("{MARKER}{}", &block.output[start..]);
+                commands.push(AIAgentContext::Block(Box::new(block)));
+                break;
+            }
+            remaining = available - block.output.len();
+            commands.push(AIAgentContext::Block(Box::new(block)));
+        }
+        commands.reverse();
+        commands
     }
 
     /// Returns `AIAgentContext` for the blocks to be included in the current AI query.
@@ -433,14 +486,7 @@ impl BlocklistAIContextModel {
 
             // Add auto-attached user-executed blocks (when AgentViewBlockContext is enabled)
             if FeatureFlag::AgentViewBlockContext.is_enabled() {
-                for block_id in &self.auto_attached_agent_view_user_block_ids {
-                    // Skip if already in pending_context_block_ids to avoid duplicates
-                    if !self.pending_context_block_ids.contains(block_id)
-                        && let Some(block_context) = self.transform_block_to_context(block_id, true)
-                    {
-                        context.push(block_context);
-                    }
-                }
+                context.extend(self.auto_command_context());
             }
 
             // Add selected text
