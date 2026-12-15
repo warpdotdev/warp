@@ -27,7 +27,12 @@ fn publish_verified_commit_exposes_a_separate_rewrite_mode() {
 
     let help = parse(&["--help"]).unwrap_err();
     assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-    assert!(help.to_string().contains("--rewrite-stack"));
+    let help = help.to_string();
+    assert!(help.contains("--rewrite-stack"));
+    assert!(help.contains("Requires verified bot-authored originals"));
+    assert!(help.contains("Supports multiple commits per PR"));
+    assert!(help.contains("commit-count changes"));
+    assert!(help.contains("branching stacks"));
     parse(&["--rewrite-stack", "plan.json"]).unwrap();
     parse(&["--message-file", "message.txt", "--merge-pr", "41"]).unwrap();
 

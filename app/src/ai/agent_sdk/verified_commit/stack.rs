@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
@@ -55,26 +55,30 @@ struct Layer {
     branch: String,
     before: String,
     prepared: String,
+    #[serde(default)]
+    base_branch: Option<String>,
 }
 
-struct Prepared {
-    original: Oid,
+struct PreparedCommit {
     tree: Oid,
     message: String,
     objects: ObjectWrites,
 }
 
 struct PreparedLayer {
-    commits: Vec<Prepared>,
+    base_branch: String,
+    base_before: Option<Oid>,
+    originals: Vec<Oid>,
+    replacements: Vec<PreparedCommit>,
 }
 
 struct PreparedPlan {
     layers: Vec<PreparedLayer>,
+    dependents_by_branch: BTreeMap<String, BTreeSet<i32>>,
     known_remote_blobs: BTreeSet<Oid>,
 }
 
 struct LocalCommit {
-    oid: Oid,
     parent: Oid,
     tree: Oid,
     message: String,
@@ -93,18 +97,68 @@ impl LocalCommit {
         let parent = headers
             .next()
             .and_then(|line| line.strip_prefix("parent "))
-            .context("A stack commit must have one parent")?;
+            .context("A prepared stack commit must have one parent")?;
         ensure!(
             !headers.any(|line| line.starts_with("parent ")),
-            "A stack commit must have one parent"
+            "A prepared stack commit must have one parent"
         );
         Ok(Self {
-            oid,
             parent: parse_oid(parent)?,
             tree: parse_oid(tree)?,
             message: message.to_owned(),
         })
     }
+}
+
+fn single_parent_and_tree(workdir: &Path, oid: Oid) -> Result<Option<(Oid, Oid)>> {
+    let raw = git_bytes(workdir, &["cat-file", "commit", &oid.to_string()])?;
+    let raw = std::str::from_utf8(&raw)?;
+    let (headers, _) = raw.split_once("\n\n").context("Invalid commit object")?;
+    let mut headers = headers.lines();
+    let tree = headers
+        .next()
+        .and_then(|line| line.strip_prefix("tree "))
+        .context("Commit has no tree")?;
+    let mut parents = headers.filter_map(|line| line.strip_prefix("parent "));
+    let Some(first) = parents.next() else {
+        return Ok(None);
+    };
+    if parents.next().is_some() {
+        return Ok(None);
+    }
+    Ok(Some((parse_oid(first)?, parse_oid(tree)?)))
+}
+
+fn original_range(workdir: &Path, stop_base: Oid, tip: Oid, limit: usize) -> Result<Vec<Oid>> {
+    let merge_base = git_output(
+        workdir,
+        &[
+            "merge-base",
+            "--all",
+            &stop_base.to_string(),
+            &tip.to_string(),
+        ],
+    )?;
+    ensure!(
+        !merge_base.trim().is_empty(),
+        "Commit range does not share history with its base"
+    );
+    let range = format!("{stop_base}..{tip}");
+    let max_count = format!("--max-count={}", limit + 1);
+    let output = git_output(
+        workdir,
+        &["rev-list", "--topo-order", "--reverse", &max_count, &range],
+    )?;
+    let commits: Vec<Oid> = output
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(parse_oid)
+        .collect::<Result<_>>()?;
+    ensure!(
+        !commits.is_empty() && commits.len() <= limit,
+        "Commit range is empty or exceeds its limit"
+    );
+    Ok(commits)
 }
 
 fn linear_range(workdir: &Path, base: Oid, mut tip: Oid, limit: usize) -> Result<Vec<LocalCommit>> {
@@ -133,15 +187,17 @@ impl Plan {
             "Invalid stack base branch"
         );
         let base = parse_oid(&self.base_oid)?;
-        let mut previous_prepared = base;
-        let mut previous_replacement_tree = commit_tree(workdir, base)?;
-        let mut previous_before: Option<Oid> = None;
         let mut prs = BTreeSet::new();
         let mut branches = BTreeSet::from([self.base_branch.as_str()]);
-        let mut remaining = MAX_COMMITS;
+        let mut before_by_branch: BTreeMap<String, Oid> = BTreeMap::new();
+        let mut prepared_by_branch: BTreeMap<String, Oid> =
+            BTreeMap::from([(self.base_branch.clone(), base)]);
+        let mut dependents_by_branch: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
+        let mut remaining_originals = MAX_COMMITS;
+        let mut remaining_replacements = MAX_COMMITS;
         let mut known_remote_blobs = BTreeSet::new();
         let mut layers = Vec::with_capacity(self.layers.len());
-        for layer in &self.layers {
+        for (index, layer) in self.layers.iter().enumerate() {
             ensure!(
                 layer.pr > 0 && prs.insert(layer.pr),
                 "Stack PR numbers must be positive and unique"
@@ -151,54 +207,98 @@ impl Plan {
                     && branches.insert(&layer.branch),
                 "Stack heads must be distinct valid branch names"
             );
-            let before = parse_oid(&layer.before)?;
-            let prepared = parse_oid(&layer.prepared)?;
-            let original_base = if let Some(previous) = previous_before {
-                previous
-            } else {
-                let merge_base = git_output(
-                    workdir,
-                    &["merge-base", "--all", &self.base_oid, &layer.before],
-                )?;
-                parse_oid(merge_base.trim_end()).context("Stack must have one merge base")?
+            let effective_base = match &layer.base_branch {
+                Some(explicit) => explicit.clone(),
+                None if index == 0 => self.base_branch.clone(),
+                None => self.layers[index - 1].branch.clone(),
             };
-            let original = linear_range(workdir, original_base, before, remaining)
-                .with_context(|| format!("Stack PR #{} original commits must form a linear range from the planned parent (maximum {MAX_COMMITS} commits per stack)", layer.pr))?;
-            let replacements = linear_range(workdir, previous_prepared, prepared, original.len())
-                .with_context(|| format!("Stack PR #{} prepared commits must form a linear range from the planned parent with {} commits", layer.pr, original.len()))?;
             ensure!(
-                !original.is_empty() && original.len() == replacements.len(),
-                "Stack PR #{} needs one prepared commit per original commit",
+                effective_base != layer.branch,
+                "Stack PR #{} cannot target itself as base",
                 layer.pr
             );
-            remaining -= original.len();
-            previous_before = Some(before);
-            previous_prepared = prepared;
-            let mut commits = Vec::with_capacity(original.len());
-            for (original, replacement) in original.into_iter().zip(replacements) {
+            let (stop_base, base_before) = if effective_base == self.base_branch {
+                (base, None)
+            } else {
+                let parent_before = *before_by_branch.get(&effective_base).with_context(|| {
+                    format!(
+                        "Stack PR #{} base branch `{effective_base}` must appear in an earlier layer",
+                        layer.pr
+                    )
+                })?;
+                dependents_by_branch
+                    .entry(effective_base.clone())
+                    .or_default()
+                    .insert(layer.pr);
+                (parent_before, Some(parent_before))
+            };
+            let parent_prepared = *prepared_by_branch.get(&effective_base).with_context(|| {
+                format!(
+                    "Stack PR #{} missing prepared head for base branch `{effective_base}`",
+                    layer.pr
+                )
+            })?;
+            let before = parse_oid(&layer.before)?;
+            let prepared = parse_oid(&layer.prepared)?;
+            let originals = original_range(workdir, stop_base, before, remaining_originals)
+                .with_context(|| {
+                    format!(
+                        "Stack PR #{} original commits must form a nonempty range from its base (maximum {MAX_COMMITS} commits per stack)",
+                        layer.pr
+                    )
+                })?;
+            let replacements =
+                linear_range(workdir, parent_prepared, prepared, remaining_replacements)
+                    .with_context(|| {
+                        format!(
+                            "Stack PR #{} prepared commits must form a linear range from the planned parent (maximum {MAX_COMMITS} commits per stack)",
+                            layer.pr
+                        )
+                    })?;
+            ensure!(
+                !replacements.is_empty(),
+                "Stack PR #{} must have at least one prepared commit",
+                layer.pr
+            );
+            remaining_originals -= originals.len();
+            remaining_replacements -= replacements.len();
+            for &orig_oid in &originals {
+                if let Some((orig_parent, orig_tree)) = single_parent_and_tree(workdir, orig_oid)? {
+                    let orig_parent_tree = commit_tree(workdir, orig_parent)?;
+                    let mut orig_diff = ObjectWrites::default();
+                    orig_diff.compare(workdir, Some(orig_parent_tree), orig_tree)?;
+                    known_remote_blobs.extend(orig_diff.blobs);
+                }
+            }
+            let mut previous_replacement_tree = commit_tree(workdir, parent_prepared)?;
+            let mut prepared_commits = Vec::with_capacity(replacements.len());
+            for replacement in replacements {
                 ensure!(
                     !replacement.message.trim().is_empty() && !replacement.message.contains('\0'),
                     "Invalid prepared commit message in stack PR #{}",
                     layer.pr
                 );
-                let orig_parent_tree = commit_tree(workdir, original.parent)?;
-                let mut orig_diff = ObjectWrites::default();
-                orig_diff.compare(workdir, Some(orig_parent_tree), original.tree)?;
-                known_remote_blobs.extend(orig_diff.blobs);
                 let mut objects = ObjectWrites::default();
                 objects.compare(workdir, Some(previous_replacement_tree), replacement.tree)?;
                 previous_replacement_tree = replacement.tree;
-                commits.push(Prepared {
-                    original: original.oid,
+                prepared_commits.push(PreparedCommit {
                     tree: replacement.tree,
                     message: replacement.message,
                     objects,
                 });
             }
-            layers.push(PreparedLayer { commits });
+            before_by_branch.insert(layer.branch.clone(), before);
+            prepared_by_branch.insert(layer.branch.clone(), prepared);
+            layers.push(PreparedLayer {
+                base_branch: effective_base,
+                base_before,
+                originals,
+                replacements: prepared_commits,
+            });
         }
         Ok(PreparedPlan {
             layers,
+            dependents_by_branch,
             known_remote_blobs,
         })
     }
@@ -357,16 +457,12 @@ struct PullCommit {
 }
 
 impl PullCommits {
-    fn verified_author(&self, pr: i32, prepared: &PreparedLayer) -> Result<&str> {
+    fn verified_author(&self, pr: i32, originals: &[Oid]) -> Result<&str> {
         ensure!(
-            self.total_count == prepared.commits.len() && self.nodes.len() == self.total_count,
+            self.total_count == originals.len() && self.nodes.len() == self.total_count,
             "Stack PR #{pr} commit count does not match the local plan"
         );
-        let mut expected: BTreeSet<_> = prepared
-            .commits
-            .iter()
-            .map(|commit| commit.original)
-            .collect();
+        let mut expected: BTreeSet<_> = originals.iter().copied().collect();
         let mut bot = None;
         for PullCommit { commit } in &self.nodes {
             let oid = parse_oid(&commit.oid)?;
@@ -417,7 +513,7 @@ query($owner:String!,$name:String!,$pr:Int!,$head:String!,$commitCount:Int!){
       }
     }
     heads:pullRequests(headRefName:$head,states:OPEN,first:1){totalCount nodes{number}}
-    dependents:pullRequests(baseRefName:$head,states:OPEN,first:1){totalCount nodes{number}}
+    dependents:pullRequests(baseRefName:$head,states:OPEN,first:20){totalCount nodes{number}}
   }
 }";
 
@@ -425,6 +521,17 @@ impl PullList {
     fn matches(&self, only: Option<i32>) -> bool {
         self.total_count == usize::from(only.is_some())
             && self.nodes.iter().map(|node| node.number).eq(only)
+    }
+
+    fn matches_set(&self, expected: &BTreeSet<i32>) -> bool {
+        self.total_count == expected.len()
+            && self.nodes.len() == self.total_count
+            && self
+                .nodes
+                .iter()
+                .map(|node| node.number)
+                .collect::<BTreeSet<_>>()
+                == *expected
     }
 }
 
@@ -440,24 +547,23 @@ async fn targets(
     owner: &str,
     name: &str,
     plan: &Plan,
-    prepared: &[PreparedLayer],
+    prepared: &PreparedPlan,
 ) -> Result<Vec<TargetSnapshot>> {
     #[derive(Deserialize)]
     struct Response {
         repository: Option<Target>,
     }
 
-    let mut base_branch = plan.base_branch.as_str();
-    let mut base_oid = plan.base_oid.as_str();
+    let empty_dependents = BTreeSet::new();
     let mut targets: Vec<TargetSnapshot> = Vec::new();
-    for (index, (layer, prepared)) in plan.layers.iter().zip(prepared).enumerate() {
+    for (layer, prepared_layer) in plan.layers.iter().zip(&prepared.layers) {
         let response: Response = github
             .graphql(
                 "Read stack PR",
                 STACK_TARGET,
                 json!({
                     "owner":owner,"name":name,"pr":layer.pr,"head":layer.branch,
-                    "commitCount":prepared.commits.len(),
+                    "commitCount":prepared_layer.originals.len(),
                 }),
             )
             .await?;
@@ -499,23 +605,23 @@ async fn targets(
                     .is_some_and(|repo| repo.id == target.id)
                 && pull.head_ref_name == layer.branch
                 && pull.head_ref_name != target.default_branch_ref.name
-                && pull.base_ref_name == base_branch
+                && pull.base_ref_name == prepared_layer.base_branch
                 && head.target.oid == layer.before,
             "Stack PR #{} no longer matches the same-repository plan",
             layer.pr
         );
-        if index == 0 {
+        if let Some(expected_base_oid) = prepared_layer.base_before {
             ensure!(
-                github
-                    .is_ancestor(target.database_id, base_oid, pull_base_oid)
-                    .await?,
-                "Stack PR #{} base branch does not contain planned base_oid",
+                pull_base_oid == expected_base_oid.to_string(),
+                "Stack PR #{} no longer matches the same-repository plan",
                 layer.pr
             );
         } else {
             ensure!(
-                pull_base_oid == base_oid,
-                "Stack PR #{} no longer matches the same-repository plan",
+                github
+                    .is_ancestor(target.database_id, &plan.base_oid, pull_base_oid)
+                    .await?,
+                "Stack PR #{} base branch does not contain planned base_oid",
                 layer.pr
             );
         }
@@ -524,11 +630,13 @@ async fn targets(
             "Stack PR #{} is queued or has auto-merge enabled",
             layer.pr
         );
+        let expected_dependents = prepared
+            .dependents_by_branch
+            .get(&layer.branch)
+            .unwrap_or(&empty_dependents);
         ensure!(
             target.heads.matches(Some(layer.pr))
-                && target
-                    .dependents
-                    .matches(plan.layers.get(index + 1).map(|next| next.pr)),
+                && target.dependents.matches_set(expected_dependents),
             "Stack PR #{} has a missing or unrelated open PR dependency",
             layer.pr
         );
@@ -544,13 +652,15 @@ async fn targets(
             "Stack PR #{} has a protected head",
             layer.pr
         );
-        let author = pull.commits.verified_author(layer.pr, prepared)?;
+        let author = pull
+            .commits
+            .verified_author(layer.pr, &prepared_layer.originals)?;
         ensure!(
             targets.first().is_none_or(|first| first.author == author),
             "All stack commits must be authored by the same Factory bot"
         );
         let author = author.to_owned();
-        if index == 0 {
+        if prepared_layer.base_before.is_none() {
             // Allow the base branch to advance between pre- and post-signing reads while still
             // requiring base_oid to remain an ancestor above.
             if let Some(pull) = target.pull_request.as_mut() {
@@ -578,8 +688,6 @@ async fn targets(
                 blocking.rule_type
             );
         }
-        base_branch = &layer.branch;
-        base_oid = &layer.before;
         targets.push(TargetSnapshot {
             target,
             author,
@@ -597,16 +705,26 @@ async fn publish(
     plan: &Plan,
     prepared: &PreparedPlan,
 ) -> Result<Vec<RefUpdate>> {
-    let snapshot = targets(github, owner, name, plan, &prepared.layers).await?;
+    let snapshot = targets(github, owner, name, plan, prepared).await?;
     let repo = &snapshot[0].target;
     let prefix = format!("/repositories/{}/git", repo.database_id);
-    let mut parent = plan.base_oid.clone();
-    let mut updates = Vec::new();
+    let mut signed_heads: BTreeMap<String, String> =
+        BTreeMap::from([(plan.base_branch.clone(), plan.base_oid.clone())]);
+    let mut updates = Vec::with_capacity(plan.layers.len());
     let mut known_remote_blobs = prepared.known_remote_blobs.clone();
     for ((layer, prepared_layer), target_snapshot) in
         plan.layers.iter().zip(&prepared.layers).zip(&snapshot)
     {
-        for replacement in &prepared_layer.commits {
+        let mut parent = signed_heads
+            .get(&prepared_layer.base_branch)
+            .with_context(|| {
+                format!(
+                    "Missing signed parent for stack PR #{} base `{}`",
+                    layer.pr, prepared_layer.base_branch
+                )
+            })?
+            .clone();
+        for replacement in &prepared_layer.replacements {
             github
                 .write_objects(
                     workdir,
@@ -638,18 +756,24 @@ async fn publish(
             "Stack PR #{} would not change",
             layer.pr
         );
+        signed_heads.insert(layer.branch.clone(), parent.clone());
         updates.push(RefUpdate {
             name: format!("{HEADS}{}", layer.branch),
             before_oid: layer.before.clone(),
-            after_oid: parent.clone(),
+            after_oid: parent,
             force: true,
         });
     }
     ensure!(
-        targets(github, owner, name, plan, &prepared.layers).await? == snapshot,
+        targets(github, owner, name, plan, prepared).await? == snapshot,
         "The stack target changed during publication"
     );
-    github.update_refs(&repo.id, &parent, &updates).await.with_context(|| {
+    let mutation_id = updates
+        .last()
+        .context("Stack plan produced no updates")?
+        .after_oid
+        .clone();
+    github.update_refs(&repo.id, &mutation_id, &updates).await.with_context(|| {
         format!(
             "Could not confirm stack publication; inspect all remote heads before retrying. Planned updates: {}",
             json!(updates)
