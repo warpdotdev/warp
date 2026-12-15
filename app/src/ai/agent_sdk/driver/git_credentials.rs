@@ -9,7 +9,7 @@
 ///   server and overwrites the credential files, keeping long-running agents
 ///   authenticated for their entire duration.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -659,8 +659,9 @@ pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result
     setup_git_config(&credentials);
     configure_git_identity(&credentials);
     record_host_identities(&credentials);
-    record_refresh_after(earliest_refresh_after(&credentials));
-    write_git_credentials(&credentials)
+    write_git_credentials(&credentials)?;
+    record_refresh_times(&credentials, &[]);
+    Ok(())
 }
 
 /// Clears git and GitHub CLI authentication before a standby sandbox changes principals.
@@ -686,8 +687,9 @@ pub(crate) fn configure_assignment_git_credentials(
     update_assignment_git_identity(&credentials, repositories);
     setup_git_config(&credentials);
     record_host_identities(&credentials);
-    record_refresh_after(earliest_refresh_after(&credentials));
-    write_git_credentials(&credentials)
+    write_git_credentials(&credentials)?;
+    record_refresh_times(&credentials, &[]);
+    Ok(())
 }
 
 fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &[(PathBuf, &str)]) {
@@ -1132,25 +1134,24 @@ fn run_repository_git_config(repository_dir: &std::path::Path, key: &str, value:
     }
 }
 
-/// The earliest `refresh_after` among the credentials that the driver installed last.
-static NEXT_REFRESH_AFTER: RwLock<Option<DateTime<Utc>>> = RwLock::new(None);
+static REFRESH_TIMES_BY_HOST: RwLock<BTreeMap<String, DateTime<Utc>>> =
+    RwLock::new(BTreeMap::new());
 
-fn earliest_refresh_after(credentials: &[GitCredential]) -> Option<DateTime<Utc>> {
-    credentials
-        .iter()
-        .filter_map(|credential| credential.refresh_after)
-        .min()
-}
-
-fn record_refresh_after(refresh_after: Option<DateTime<Utc>>) {
-    match NEXT_REFRESH_AFTER.write() {
-        Ok(mut stored) => *stored = refresh_after,
+fn record_refresh_times(credentials: &[GitCredential], failed_hosts: &[String]) {
+    match REFRESH_TIMES_BY_HOST.write() {
+        Ok(mut stored) => {
+            // A failed host still has its previous credential on disk.
+            stored.retain(|host, _| failed_hosts.contains(host));
+            stored.extend(credentials.iter().filter_map(|credential| {
+                Some((credential.host.clone(), credential.refresh_after?))
+            }));
+        }
         Err(e) => log::warn!("Failed to record the git credential refresh time: {e}"),
     }
 }
 
 fn recorded_refresh_after() -> Option<DateTime<Utc>> {
-    *NEXT_REFRESH_AFTER.read().ok()?
+    REFRESH_TIMES_BY_HOST.read().ok()?.values().copied().min()
 }
 
 /// Write refreshed credentials and report whether every host succeeded.
@@ -1160,12 +1161,14 @@ fn recorded_refresh_after() -> Option<DateTime<Utc>> {
 /// fails.
 fn apply_refreshed_credentials(response: TaskGitCredentialsResponse) -> Result<bool> {
     if response.credentials.is_empty() && response.failed_hosts.is_empty() {
+        record_refresh_times(&[], &[]);
         log::debug!("No git credentials returned during refresh; skipping file write");
         return Ok(true);
     }
 
     write_git_credentials_with_failures(&response.credentials, &response.failed_hosts)
         .context("Failed to write refreshed git credentials")?;
+    record_refresh_times(&response.credentials, &response.failed_hosts);
     log::info!("Git credentials refreshed successfully");
     Ok(response.failed_hosts.is_empty())
 }
@@ -1211,9 +1214,7 @@ async fn try_refresh(
         )
         .await?;
 
-    let refresh_after = earliest_refresh_after(&response.credentials);
     if apply_refreshed_credentials(response).map_err(TaskGitCredentialsError::Request)? {
-        record_refresh_after(refresh_after);
         Ok(())
     } else {
         Err(TaskGitCredentialsError::Request(anyhow::anyhow!(

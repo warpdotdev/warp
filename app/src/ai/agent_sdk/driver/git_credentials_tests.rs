@@ -1380,22 +1380,55 @@ fn refresh_cycle_start() -> DateTime<Utc> {
 }
 
 #[test]
-fn earliest_refresh_time_ignores_credentials_without_one() {
-    let start = refresh_cycle_start();
-    let later = GitCredential {
-        refresh_after: Some(start + Duration::from_secs(60)),
-        ..github_credential()
-    };
-    let earlier = GitCredential {
-        refresh_after: Some(start),
-        ..gitlab_credential()
-    };
+fn partial_refresh_updates_the_deadline_for_a_replaced_credential() -> Result<()> {
+    with_assignment_git_home(
+        "partial_refresh_updates_the_deadline_for_a_replaced_credential",
+        |_| {
+            let start = refresh_cycle_start();
+            configure_git_credentials(&[GitCredential {
+                refresh_after: Some(start),
+                ..github_credential()
+            }])?;
 
-    assert_eq!(earliest_refresh_after(&[github_credential()]), None);
-    assert_eq!(
-        earliest_refresh_after(&[later, azure_devops_credential("token"), earlier]),
-        Some(start)
-    );
+            assert!(!apply_refreshed_credentials(TaskGitCredentialsResponse {
+                credentials: vec![GitCredential {
+                    token: "replacement".into(),
+                    refresh_after: Some(start + Duration::from_secs(20 * 60)),
+                    ..github_credential()
+                }],
+                failed_hosts: vec![GLAB_HOST.into()],
+            })?);
+
+            assert_eq!(
+                next_refresh_deadline(start, recorded_refresh_after(), true),
+                start + Duration::from_secs(1205)
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn partial_refresh_preserves_the_deadline_for_a_failed_host() -> Result<()> {
+    with_assignment_git_home(
+        "partial_refresh_preserves_the_deadline_for_a_failed_host",
+        |_| {
+            let start = refresh_cycle_start();
+            let refresh_after = start + Duration::from_secs(20 * 60);
+            configure_git_credentials(&[GitCredential {
+                refresh_after: Some(refresh_after),
+                ..github_credential()
+            }])?;
+
+            assert!(!apply_refreshed_credentials(TaskGitCredentialsResponse {
+                credentials: vec![gitlab_credential()],
+                failed_hosts: vec![GITHUB_HOST.into()],
+            })?);
+
+            assert_eq!(recorded_refresh_after(), Some(refresh_after));
+            Ok(())
+        },
+    )
 }
 
 #[test]
