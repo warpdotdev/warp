@@ -603,6 +603,11 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
     }
 }
 
+enum RestoreSource {
+    Terminal(BootstrapStage),
+    Conversation,
+}
+
 impl BlockList {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -2984,12 +2989,7 @@ impl BlockList {
             .flatten();
         for block in blocks {
             // A truncated escape sequence must not consume bytes from the next snapshot.
-            self.restore_block(
-                block,
-                BootstrapStage::PostBootstrapPrecmd,
-                &mut Processor::new(),
-            );
-            self.active_block_mut().mark_restored_after_bootstrap();
+            self.restore_block_from(block, RestoreSource::Conversation, &mut Processor::new());
         }
         self.create_new_block(BlockId::new(), self.bootstrap_stage, prompt_metadata, None);
 
@@ -3168,6 +3168,15 @@ impl BlockList {
         bootstrap_stage: BootstrapStage,
         processor: &mut Processor,
     ) {
+        self.restore_block_from(block, RestoreSource::Terminal(bootstrap_stage), processor);
+    }
+
+    fn restore_block_from(
+        &mut self,
+        block: &SerializedBlock,
+        source: RestoreSource,
+        processor: &mut Processor,
+    ) {
         let prompt_metadata = PromptMetadata {
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
@@ -3186,10 +3195,16 @@ impl BlockList {
 
         self.create_new_block(
             block.id.clone(),
-            bootstrap_stage,
+            match source {
+                RestoreSource::Terminal(stage) => stage,
+                RestoreSource::Conversation => BootstrapStage::PostBootstrapPrecmd,
+            },
             Some(prompt_metadata),
             block.is_local,
         );
+        if matches!(source, RestoreSource::Conversation) {
+            self.active_block_mut().mark_restored_after_bootstrap();
+        }
         if let Some(shell_host) = &block.shell_host {
             self.active_block_mut().set_shell_host(shell_host.clone());
         }

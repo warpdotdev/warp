@@ -1886,6 +1886,37 @@ fn unfiltered_transcript_scope_shows_restored_conversation_command_blocks() {
 }
 
 #[test]
+fn replayed_conversation_commands_do_not_emit_user_completions() {
+    let (tx, rx) = async_channel::unbounded();
+    let listener = ChannelEventListener::builder_for_test()
+        .with_terminal_events_tx(tx)
+        .build();
+    let mut blocks = new_bootstrapped_block_list(None, None, listener);
+    let _ = drain_terminal_events(&rx);
+    for _ in 0..2 {
+        let command = SerializedBlock::new_for_test(b"checkout".to_vec(), b"done".to_vec());
+        blocks.insert_restored_block(&command);
+    }
+    blocks.active_block_mut().start();
+    blocks.active_block_mut().finish(1);
+
+    let completions: Vec<_> = drain_terminal_events(&rx)
+        .into_iter()
+        .filter_map(|event| {
+            if let Event::BlockCompleted(event) = event {
+                Some(event.block_type)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(matches!(
+        completions.as_slice(),
+        [BlockType::Restored, BlockType::Restored, BlockType::User(_)]
+    ));
+}
+
+#[test]
 fn inserted_restored_block_is_not_shared_session_scrollback() {
     let mut block_list =
         new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
