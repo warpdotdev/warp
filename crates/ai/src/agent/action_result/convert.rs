@@ -1344,6 +1344,11 @@ fn convert_mcp_tool_call_result(
                     }
                 }
             })
+            .chain(val.structured_content.map(|content| {
+                result::Result::Text(result::Text {
+                    text: content.to_string(),
+                })
+            }))
             .map(|result| success::Result {
                 result: Some(result),
             })
