@@ -8,13 +8,14 @@ use cloud_objects::cloud_object::Owner;
 use cloud_objects::ids::ServerId;
 use comfy_table::Cell;
 use inquire::{Confirm, InquireError, Password};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use warp_cli::GlobalOptions;
 use warp_cli::agent::OutputFormat;
 use warp_cli::scope::ObjectScope;
 use warp_cli::secret::{
     AnthropicMethod, CodexMethod, CreateProvider, CreateSecretArgs, DeleteSecretArgs,
-    IntegrationAppType, ListSecretsArgs, SecretCommand, SecretType, UpdateSecretArgs, ValueArgs,
+    IntegrationAppType, LinearMethod, ListSecretsArgs, SecretCommand, SecretType, UpdateSecretArgs,
+    ValueArgs,
 };
 use warp_features::FeatureFlag;
 use warp_graphql::managed_secrets::{ManagedSecret, ManagedSecretType};
@@ -34,12 +35,24 @@ use crate::util::time_format::format_approx_duration_from_now_utc;
 struct SecretInfo {
     name: String,
     scope: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", serialize_with = "serialize_secret_type")]
     secret_type: ManagedSecretType,
     #[serde(rename = "created")]
     created_at: DateTime<Utc>,
     #[serde(rename = "updated")]
     updated_at: DateTime<Utc>,
+}
+
+/// Serializes known types by their GraphQL name, and [`ManagedSecretType::Unknown`] as `UNKNOWN`,
+/// which cynic's own serializer rejects.
+fn serialize_secret_type<S: Serializer>(
+    secret_type: &ManagedSecretType,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match secret_type {
+        ManagedSecretType::Unknown => serializer.serialize_str("UNKNOWN"),
+        known => known.serialize(serializer),
+    }
 }
 
 impl TableFormat for SecretInfo {
@@ -248,18 +261,20 @@ fn create_secret(ctx: &mut AppContext, args: CreateSecretArgs) -> Result<()> {
             a.common.description,
             a.common.scope,
         ),
-        Some(CreateProvider::IntegrationApp(a)) => (
-            a.common.name,
-            SecretInput::IntegrationApp {
-                integration: a.integration,
-                client_secret: a.client_secret,
-                client_secret_file: a.client_secret_file,
-                webhook_secret: a.webhook_secret,
-                webhook_secret_file: a.webhook_secret_file,
-            },
-            a.common.description,
-            a.common.scope,
-        ),
+        Some(CreateProvider::Linear(linear)) => match linear.method {
+            LinearMethod::App(a) => (
+                a.common.name,
+                SecretInput::IntegrationApp {
+                    integration: IntegrationAppType::Linear,
+                    client_secret: a.client_secret,
+                    client_secret_file: a.client_secret_file,
+                    webhook_secret: a.webhook_secret,
+                    webhook_secret_file: a.webhook_secret_file,
+                },
+                a.common.description,
+                a.common.scope,
+            ),
+        },
         None => {
             let name = args.name.ok_or_else(|| {
                 anyhow::anyhow!("Secret name is required. Usage: oz secret create <NAME>")
@@ -729,6 +744,9 @@ fn make_secret_value_from_gql_type(
                 "Integration app credential secrets cannot be updated via `--value`; re-create the secret instead"
             ))
         }
+        ManagedSecretType::Unknown => Err(anyhow::anyhow!(
+            "This secret's type isn't recognized by this version of the CLI, so its value can't be updated. Update Warp to manage this secret."
+        )),
     }
 }
 
@@ -1149,6 +1167,7 @@ fn format_secret_type(type_: &ManagedSecretType) -> String {
         ManagedSecretType::DockerRegistry => "Container Registry Credential".to_string(),
         ManagedSecretType::AwsEcrCredential => "AWS ECR Credential".to_string(),
         ManagedSecretType::IntegrationAppCredential => "Integration App Credential".to_string(),
+        ManagedSecretType::Unknown => "Unknown".to_string(),
     }
 }
 

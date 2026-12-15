@@ -180,6 +180,58 @@ fn scoped_managed_secret_requests_send_selected_team_header() {
 }
 
 #[test]
+fn list_secrets_tolerates_secret_types_newer_than_the_client() {
+    let server_api = server_api();
+    let secret = |name: &str, type_: &str| {
+        json!({
+            "name": name,
+            "description": null,
+            "providerId": null,
+            "createdAt": "2026-12-01T00:00:00Z",
+            "updatedAt": "2026-12-01T00:00:00Z",
+            "owner": {"uid": "user-uid", "type": "User"},
+            "type": type_,
+        })
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let request = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".to_string(),
+            "ListManagedSecrets".to_string(),
+        ))
+        .with_status(200)
+        .with_body(
+            json!({
+                "data": {
+                    "managedSecrets": {
+                        "__typename": "ManagedSecretsOutput",
+                        "managedSecrets": [
+                            secret("KNOWN", "RAW_VALUE"),
+                            secret("FROM_THE_FUTURE", "FUTURE_SECRET_TYPE"),
+                        ]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .create();
+    drop(server);
+
+    let secrets = block_on(server_api.list_secrets(None)).unwrap();
+
+    let types: Vec<_> = secrets.iter().map(|s| (s.name.as_str(), s.type_)).collect();
+    assert_eq!(
+        types,
+        [
+            ("KNOWN", ManagedSecretType::RawValue),
+            ("FROM_THE_FUTURE", ManagedSecretType::Unknown),
+        ]
+    );
+    request.assert();
+}
+
+#[test]
 fn unscoped_managed_secret_list_omits_team_header() {
     let server_api = server_api();
 

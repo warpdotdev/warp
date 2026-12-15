@@ -86,3 +86,29 @@ fn integration_app_credential_cannot_be_updated_with_a_value() {
             .unwrap_err();
     assert!(err.to_string().contains("re-create the secret"));
 }
+
+#[test]
+fn unknown_secret_type_cannot_be_updated_with_a_value() {
+    let err = make_secret_value_from_gql_type(ManagedSecretType::Unknown, "new-value").unwrap_err();
+    assert!(err.to_string().contains("Update Warp"));
+}
+
+#[test]
+fn unknown_secret_type_is_listed_as_unknown() {
+    let secret_info = |secret_type| SecretInfo {
+        name: "SECRET".to_string(),
+        scope: "Personal".to_string(),
+        secret_type,
+        created_at: DateTime::UNIX_EPOCH,
+        updated_at: DateTime::UNIX_EPOCH,
+    };
+
+    let unknown = secret_info(ManagedSecretType::Unknown);
+    assert_eq!(format_secret_type(&unknown.secret_type), "Unknown");
+    let json = serde_json::to_value(&unknown).expect("serialize unknown type");
+    assert_eq!(json["type"], "UNKNOWN");
+
+    let json = serde_json::to_value(secret_info(ManagedSecretType::RawValue))
+        .expect("serialize known type");
+    assert_eq!(json["type"], "RAW_VALUE");
+}

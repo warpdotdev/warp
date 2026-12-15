@@ -13,8 +13,7 @@ pub enum SecretCommand {
     /// Use `oz secret create claude api-key <NAME>` to create a Claude/Anthropic auth secret,
     /// `oz secret create codex api-key <NAME>` to create a Codex/OpenAI auth secret,
     /// `oz secret create docker-registry <NAME>` to create a private image credential, or
-    /// `oz secret create integration-app <NAME> --integration linear` to create the credentials
-    /// of a custom integration app.
+    /// `oz secret create linear app <NAME>` to create a custom Linear app's credentials.
     Create(CreateSecretArgs),
     /// Delete a secret.
     Delete(DeleteSecretArgs),
@@ -74,9 +73,8 @@ pub enum CreateProvider {
     /// Create a private image credential secret.
     #[command(name = "docker-registry")]
     DockerRegistry(DockerRegistryCreateArgs),
-    /// Create the credentials of a custom integration app.
-    #[command(name = "integration-app")]
-    IntegrationApp(IntegrationAppCreateArgs),
+    /// Create a Linear credential secret.
+    Linear(LinearCreateArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -221,15 +219,24 @@ pub struct DockerRegistryCreateArgs {
     pub password_file: Option<PathBuf>,
 }
 
-/// Arguments for creating an integration app credential secret.
 #[derive(Debug, Clone, Args)]
-pub struct IntegrationAppCreateArgs {
+pub struct LinearCreateArgs {
+    #[command(subcommand)]
+    pub method: LinearMethod,
+}
+
+/// Linear credential type.
+#[derive(Debug, Clone, Subcommand)]
+pub enum LinearMethod {
+    /// Credentials for a custom Linear app.
+    App(LinearAppArgs),
+}
+
+/// Arguments for creating a custom Linear app credential secret.
+#[derive(Debug, Clone, Args)]
+pub struct LinearAppArgs {
     #[clap(flatten)]
     pub common: CommonSecretCreateArgs,
-
-    /// Integration the app belongs to.
-    #[arg(long = "integration", value_enum)]
-    pub integration: IntegrationAppType,
 
     /// OAuth client secret of the app. If not provided, prompts interactively.
     ///
