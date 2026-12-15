@@ -1,6 +1,6 @@
 use cloud_objects::cloud_object::{
     CloudObjectGuest, CloudObjectMetadata, CloudObjectPermissions, GenericStringObjectFormat,
-    JsonObjectType, ObjectIdType, ObjectType, ServerObjectContainer,
+    JsonObjectType, ObjectIdType, ObjectType, Owner, ServerObjectContainer,
 };
 use cloud_objects::drive::sharing::{
     LinkSharingSubjectType, SharingAccessLevel, Subject, TeamKind, UserKind,
@@ -12,6 +12,7 @@ use diesel_migrations::MigrationHarness;
 use lazy_static::lazy_static;
 use persistence::schema::generic_string_objects::dsl as content;
 use persistence::schema::object_metadata::dsl as metadata;
+use persistence::schema::object_permissions::dsl as permissions;
 use session_sharing_protocol::common::{InputReplicaId, ProfileData};
 use warp_server_auth::user_uid::UserUid;
 
@@ -109,7 +110,7 @@ fn insert_metadata_row(
     content_id: i32,
     server_id: &str,
     client_id: Option<&str>,
-) {
+) -> i32 {
     let object_type = ObjectType::GenericStringObject(GenericStringObjectFormat::Json(
         JsonObjectType::Preference,
     ))
@@ -127,6 +128,23 @@ fn insert_metadata_row(
         ))
         .execute(conn)
         .expect("metadata row should insert");
+    metadata::object_metadata
+        .select(metadata::id)
+        .order(metadata::id.desc())
+        .first(conn)
+        .expect("metadata row id should load")
+}
+
+fn insert_permissions_row(conn: &mut SqliteConnection, metadata_id: i32, subject_uid: &str) {
+    diesel::insert_into(permissions::object_permissions)
+        .values((
+            permissions::object_metadata_id.eq(metadata_id),
+            permissions::subject_type.eq("USER"),
+            permissions::subject_id.eq(Some(subject_uid)),
+            permissions::subject_uid.eq(subject_uid),
+        ))
+        .execute(conn)
+        .expect("permissions row should insert");
 }
 
 #[test]
@@ -138,8 +156,16 @@ fn upsert_writes_content_to_every_row_sharing_a_server_id() {
 
     let client_content_id = insert_content_row(&mut conn, "stale-client");
     let server_content_id = insert_content_row(&mut conn, "stale-server");
-    insert_metadata_row(&mut conn, client_content_id, &hashed, Some("client-hash"));
-    insert_metadata_row(&mut conn, server_content_id, &hashed, None);
+    let client_metadata_id =
+        insert_metadata_row(&mut conn, client_content_id, &hashed, Some("client-hash"));
+    let server_metadata_id = insert_metadata_row(&mut conn, server_content_id, &hashed, None);
+    insert_permissions_row(&mut conn, client_metadata_id, "stale-user");
+    insert_permissions_row(&mut conn, server_metadata_id, "stale-user");
+
+    let mut updated_permissions = CloudObjectPermissions::mock_personal();
+    updated_permissions.owner = Owner::Team {
+        team_uid: ServerId::from_string_lossy("fresh-team-permissions"),
+    };
 
     upsert_generic_string_objects(
         &mut conn,
@@ -147,7 +173,7 @@ fn upsert_writes_content_to_every_row_sharing_a_server_id() {
             id: sync_id,
             format: GenericStringObjectFormat::Json(JsonObjectType::Preference),
             metadata: CloudObjectMetadata::mock(),
-            permissions: CloudObjectPermissions::mock_personal(),
+            permissions: updated_permissions,
             data: "fresh".to_string(),
         }],
     )
@@ -163,6 +189,15 @@ fn upsert_writes_content_to_every_row_sharing_a_server_id() {
         rows.iter().all(|row| row.data == "fresh"),
         "every row must receive the new content, got {:?}",
         rows.iter().map(|row| row.data.as_str()).collect::<Vec<_>>()
+    );
+    let subject_uids: Vec<String> = permissions::object_permissions
+        .select(permissions::subject_uid)
+        .load(&mut conn)
+        .expect("permissions rows should load");
+    assert_eq!(
+        subject_uids,
+        vec!["fresh-team-permissions", "fresh-team-permissions"],
+        "every duplicate metadata row must receive updated permissions"
     );
 }
 

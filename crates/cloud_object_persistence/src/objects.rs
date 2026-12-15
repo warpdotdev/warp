@@ -206,138 +206,139 @@ pub fn upsert_cloud_object(
         .or_filter(server_id.eq(Some(hashed_sync_id.as_str())));
     let matching_metadata: Vec<ObjectMetadata> = metadata_filter.load(conn)?;
 
-    match matching_metadata.first() {
-        Some(metadata) => {
-            let object_ids = matching_metadata
-                .iter()
-                .map(|row| row.shareable_object_id)
-                .collect::<Vec<_>>();
-            // The object already exists in sqlite so update the object.
-            update_object_fn(conn, &object_ids)?;
+    if !matching_metadata.is_empty() {
+        let metadata_ids = matching_metadata
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>();
+        let object_ids = matching_metadata
+            .iter()
+            .map(|row| row.shareable_object_id)
+            .collect::<Vec<_>>();
+        // The object already exists in sqlite so update the object.
+        update_object_fn(conn, &object_ids)?;
 
-            let metadata_last_updated_at = cloud_object_metadata
-                .metadata_last_updated_ts
-                .map(|ts| ts.timestamp_micros());
-            let trashed_timestamp = cloud_object_metadata
-                .trashed_ts
-                .map(|ts| ts.timestamp_micros());
-            let folder_id_str = cloud_object_metadata
-                .folder_id
-                .map(|folder_sync_id| folder_sync_id.sqlite_uid_hash(ObjectIdType::Folder));
+        let metadata_last_updated_at = cloud_object_metadata
+            .metadata_last_updated_ts
+            .map(|ts| ts.timestamp_micros());
+        let trashed_timestamp = cloud_object_metadata
+            .trashed_ts
+            .map(|ts| ts.timestamp_micros());
+        let folder_id_str = cloud_object_metadata
+            .folder_id
+            .map(|folder_sync_id| folder_sync_id.sqlite_uid_hash(ObjectIdType::Folder));
 
-            // Update the metadata. Note: this is holistic write of all the metadata based on the current state of the in-memory object.
-            // TODO: we need to update author_id as well.
+        // Update the metadata. Note: this is holistic write of all the metadata based on the current state of the in-memory object.
+        // TODO: we need to update author_id as well.
+        diesel::update(metadata_filter)
+            .set((
+                revision_ts.eq(revision),
+                is_pending.eq(has_pending_content_changes),
+                last_editor_uid.eq(cloud_object_metadata.last_editor_uid),
+            ))
+            .execute(conn)?;
+
+        if !cloud_object_metadata
+            .pending_changes_statuses
+            .has_pending_metadata_change
+        {
             diesel::update(metadata_filter)
                 .set((
-                    revision_ts.eq(revision),
-                    is_pending.eq(has_pending_content_changes),
-                    last_editor_uid.eq(cloud_object_metadata.last_editor_uid),
+                    metadata_last_updated_ts.eq(metadata_last_updated_at),
+                    trashed_ts.eq(trashed_timestamp),
+                    folder_id.eq(folder_id_str),
+                    current_editor.eq(cloud_object_metadata.current_editor_uid),
                 ))
                 .execute(conn)?;
-
-            if !cloud_object_metadata
-                .pending_changes_statuses
-                .has_pending_metadata_change
-            {
-                diesel::update(metadata_filter)
-                    .set((
-                        metadata_last_updated_ts.eq(metadata_last_updated_at),
-                        trashed_ts.eq(trashed_timestamp),
-                        folder_id.eq(folder_id_str),
-                        current_editor.eq(cloud_object_metadata.current_editor_uid),
-                    ))
-                    .execute(conn)?;
-            }
-
-            if !cloud_object_metadata
-                .pending_changes_statuses
-                .has_pending_permissions_change
-            {
-                // Update the permissions.
-                let permissions_filter =
-                    object_permissions.filter(object_metadata_id.eq(metadata.id));
-                diesel::update(permissions_filter)
-                    .set((
-                        subject_type.eq(subject_type_value),
-                        subject_id.eq(subject_id_value),
-                        subject_uid.eq(subject_uid_value),
-                        permissions_last_updated_at.eq(permissions_ts),
-                        object_guests.eq(guests),
-                        anyone_with_link_access_level.eq(anyone_with_link_access_level_value),
-                        anyone_with_link_source.eq(anyone_with_link_source_value),
-                    ))
-                    .execute(conn)?;
-            }
         }
-        None => {
-            // The object doesn't exist in sqlite so create the object.
-            let object_id = create_object_fn(conn)?;
-            // Create the metadata.
-            let mut new_object_metadata = NewObjectMetadata {
-                object_type: cloud_object_type.sqlite_object_type_as_str().to_string(),
-                revision_ts: revision,
-                shareable_object_id: object_id,
-                is_pending: has_pending_content_changes,
-                retry_count: 0,
-                // TODO: we need to deserialize this from graphql.
-                author_id: None,
-                // One of these is set below.
-                client_id: None,
-                server_id: None,
-                metadata_last_updated_ts: cloud_object_metadata
-                    .metadata_last_updated_ts
-                    .map(|ts| ts.timestamp_micros()),
-                trashed_ts: cloud_object_metadata
-                    .trashed_ts
-                    .map(|ts| ts.timestamp_micros()),
-                folder_id: cloud_object_metadata
-                    .folder_id
-                    .map(|sync_id| sync_id.sqlite_uid_hash(ObjectIdType::Folder)),
-                // When we insert an object, mark whether it's a welcome object. This
-                // field won't ever be updated and this is the only pathway for it to be set.
-                is_welcome_object: cloud_object_metadata.is_welcome_object,
-                creator_uid: cloud_object_metadata.creator_uid,
-                last_editor_uid: cloud_object_metadata.last_editor_uid,
-                current_editor: cloud_object_metadata.current_editor_uid,
-            };
 
-            // There are two distinct cases:
-            // - If the client created this object, the clientId will be set. There is another model event to set the server id.
-            // - Otherwise, the server notified the client about this object so only the serverId will be set.
-            match sync_id {
-                SyncId::ClientId(_) => {
-                    new_object_metadata.client_id = Some(hashed_sync_id);
-                }
-                SyncId::ServerId(_) => {
-                    new_object_metadata.server_id = Some(hashed_sync_id);
-                }
-            }
-            diesel::insert_into(schema::object_metadata::dsl::object_metadata)
-                .values(new_object_metadata)
-                .execute(conn)?;
-
-            // Retrieve the ID of the row that was just inserted. We need to
-            // do it this way because sqlite doesn't support RETURNING.
-            let metadata_id: i32 = schema::object_metadata::dsl::object_metadata
-                .select(schema::object_metadata::dsl::id)
-                .order(schema::object_metadata::dsl::id.desc())
-                .first(conn)?;
-
-            // Create the permissions.
-            let new_object_permissions = NewObjectPermissions {
-                object_metadata_id: metadata_id,
-                subject_type: subject_type_value.to_owned(),
-                subject_id: subject_id_value,
-                subject_uid: subject_uid_value,
-                permissions_last_updated_at: permissions_ts,
-                object_guests: guests,
-                anyone_with_link_access_level: anyone_with_link_access_level_value,
-                anyone_with_link_source: anyone_with_link_source_value,
-            };
-            diesel::insert_into(schema::object_permissions::dsl::object_permissions)
-                .values(new_object_permissions)
+        if !cloud_object_metadata
+            .pending_changes_statuses
+            .has_pending_permissions_change
+        {
+            // Update the permissions.
+            let permissions_filter =
+                object_permissions.filter(object_metadata_id.eq_any(&metadata_ids));
+            diesel::update(permissions_filter)
+                .set((
+                    subject_type.eq(subject_type_value),
+                    subject_id.eq(subject_id_value),
+                    subject_uid.eq(subject_uid_value),
+                    permissions_last_updated_at.eq(permissions_ts),
+                    object_guests.eq(guests),
+                    anyone_with_link_access_level.eq(anyone_with_link_access_level_value),
+                    anyone_with_link_source.eq(anyone_with_link_source_value),
+                ))
                 .execute(conn)?;
         }
+    } else {
+        // The object doesn't exist in sqlite so create the object.
+        let object_id = create_object_fn(conn)?;
+        // Create the metadata.
+        let mut new_object_metadata = NewObjectMetadata {
+            object_type: cloud_object_type.sqlite_object_type_as_str().to_string(),
+            revision_ts: revision,
+            shareable_object_id: object_id,
+            is_pending: has_pending_content_changes,
+            retry_count: 0,
+            // TODO: we need to deserialize this from graphql.
+            author_id: None,
+            // One of these is set below.
+            client_id: None,
+            server_id: None,
+            metadata_last_updated_ts: cloud_object_metadata
+                .metadata_last_updated_ts
+                .map(|ts| ts.timestamp_micros()),
+            trashed_ts: cloud_object_metadata
+                .trashed_ts
+                .map(|ts| ts.timestamp_micros()),
+            folder_id: cloud_object_metadata
+                .folder_id
+                .map(|sync_id| sync_id.sqlite_uid_hash(ObjectIdType::Folder)),
+            // When we insert an object, mark whether it's a welcome object. This
+            // field won't ever be updated and this is the only pathway for it to be set.
+            is_welcome_object: cloud_object_metadata.is_welcome_object,
+            creator_uid: cloud_object_metadata.creator_uid,
+            last_editor_uid: cloud_object_metadata.last_editor_uid,
+            current_editor: cloud_object_metadata.current_editor_uid,
+        };
+
+        // There are two distinct cases:
+        // - If the client created this object, the clientId will be set. There is another model event to set the server id.
+        // - Otherwise, the server notified the client about this object so only the serverId will be set.
+        match sync_id {
+            SyncId::ClientId(_) => {
+                new_object_metadata.client_id = Some(hashed_sync_id);
+            }
+            SyncId::ServerId(_) => {
+                new_object_metadata.server_id = Some(hashed_sync_id);
+            }
+        }
+        diesel::insert_into(schema::object_metadata::dsl::object_metadata)
+            .values(new_object_metadata)
+            .execute(conn)?;
+
+        // Retrieve the ID of the row that was just inserted. We need to
+        // do it this way because sqlite doesn't support RETURNING.
+        let metadata_id: i32 = schema::object_metadata::dsl::object_metadata
+            .select(schema::object_metadata::dsl::id)
+            .order(schema::object_metadata::dsl::id.desc())
+            .first(conn)?;
+
+        // Create the permissions.
+        let new_object_permissions = NewObjectPermissions {
+            object_metadata_id: metadata_id,
+            subject_type: subject_type_value.to_owned(),
+            subject_id: subject_id_value,
+            subject_uid: subject_uid_value,
+            permissions_last_updated_at: permissions_ts,
+            object_guests: guests,
+            anyone_with_link_access_level: anyone_with_link_access_level_value,
+            anyone_with_link_source: anyone_with_link_source_value,
+        };
+        diesel::insert_into(schema::object_permissions::dsl::object_permissions)
+            .values(new_object_permissions)
+            .execute(conn)?;
     }
 
     Ok(())
