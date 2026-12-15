@@ -6,6 +6,44 @@ use tempfile::TempDir;
 use super::*;
 
 #[test]
+fn gemini_pty_publishes_only_factory_files_without_the_repository_contract() {
+    let workspace = TempDir::new().unwrap();
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
+    let shipped = crate::ai::skills::bundled_factory_files_dir(&resources).unwrap();
+    let configured = workspace.path().join("configured");
+    let custom = configured.join("custom");
+    fs::create_dir_all(&custom).unwrap();
+    fs::write(custom.join("SKILL.md"), "custom skill").unwrap();
+    let skill_root = workspace.path().join(".gemini/skills");
+
+    publish_skills_for_gemini(
+        workspace.path(),
+        workspace.path(),
+        std::slice::from_ref(&configured),
+        FactorySkillOptions::default(),
+        HarnessSupportSkills::Plugin,
+    )
+    .unwrap();
+    assert!(!skill_root.exists());
+
+    publish_skills_for_gemini(
+        workspace.path(),
+        workspace.path(),
+        &[configured],
+        FactorySkillOptions {
+            repository_contract: false,
+            factory_files: Some(shipped.clone()),
+        },
+        HarnessSupportSkills::Plugin,
+    )
+    .unwrap();
+    let installed = skill_root.join("factory-files");
+    assert_eq!(fs::read_link(&installed).unwrap(), shipped);
+    assert!(installed.join("references/benchmarks.md").is_file());
+    assert!(!skill_root.join("custom").exists());
+}
+
+#[test]
 fn prepare_gemini_settings_creates_file_with_api_key_auth() {
     let tmp = TempDir::new().unwrap();
     let settings_path = tmp.path().join("settings.json");

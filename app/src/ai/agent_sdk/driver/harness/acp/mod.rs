@@ -106,9 +106,9 @@ use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
 use super::{
-    AcpAdapter, HarnessCleanupDisposition, HarnessRunner, JSONMCPServer, ResolvedMCPServers,
-    ResumePayload, SavePoint, ThirdPartyHarness, TransportFallbackReason, install_docs_url,
-    validate_cli_installed,
+    AcpAdapter, FactorySkillOptions, HarnessCleanupDisposition, HarnessRunner, JSONMCPServer,
+    ResolvedMCPServers, ResumePayload, SavePoint, ThirdPartyHarness, TransportFallbackReason,
+    install_docs_url, validate_cli_installed,
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
@@ -236,7 +236,7 @@ impl AcpHarness {
         harness_working_dir: &Path,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
-        factory_repository_contract: bool,
+        factory_skills: FactorySkillOptions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -249,7 +249,7 @@ impl AcpHarness {
                     harness_working_dir,
                     resolved_env_vars,
                     skill_dirs,
-                    factory_repository_contract,
+                    factory_skills,
                     HarnessSupportSkills::Bundled,
                     gateway,
                 )?;
@@ -272,7 +272,7 @@ impl AcpHarness {
                     workspace_root,
                     harness_working_dir,
                     skill_dirs,
-                    factory_repository_contract,
+                    factory_skills,
                     HarnessSupportSkills::Bundled,
                 )
             }
@@ -286,7 +286,7 @@ impl AcpHarness {
                     workspace_root,
                     harness_working_dir,
                     skill_dirs,
-                    factory_repository_contract,
+                    factory_skills,
                     HarnessSupportSkills::Bundled,
                 )
             }
@@ -300,12 +300,7 @@ impl AcpHarness {
                     third_party_harness_model_config,
                     gateway,
                 )?;
-                publish_skills_for_pi(
-                    workspace_root,
-                    &agent_dir,
-                    skill_dirs,
-                    factory_repository_contract,
-                )
+                publish_skills_for_pi(workspace_root, &agent_dir, skill_dirs, factory_skills)
             }
             Harness::Oz | Harness::OpenCode | Harness::Unknown => Ok(()),
         }
@@ -430,7 +425,7 @@ impl ThirdPartyHarness for AcpHarness {
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
-        factory_repository_contract: bool,
+        factory_skills: FactorySkillOptions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -442,7 +437,7 @@ impl ThirdPartyHarness for AcpHarness {
             harness_working_dir,
             resolved_env_vars,
             skill_dirs,
-            factory_repository_contract,
+            factory_skills,
             resolved_secrets,
             resolved_mcp_servers,
             third_party_harness_model_config,

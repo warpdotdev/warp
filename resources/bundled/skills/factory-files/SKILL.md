@@ -88,14 +88,15 @@ tree against a version it does not claim to be, and never lower
 `schemaVersion` to make a check pass.
 
 Read `references/examples.md` for worked examples of each resource, and
-`references/scorers.md` before writing or changing a Scorer. The field-by-field
-catalogue is not duplicated here any more; the fetched schema carries it, with
-a description on each field.
+`references/scorers.md` before writing or changing a Scorer. Read
+`references/benchmarks.md` before creating a benchmark suite or authoring tasks
+for an existing suite. Use the fetched schema for field names and types.
 
 ## Validate before opening a pull request
 Run the bundled validator with Python 3.8 or newer, using the host's command
-(`python3`, `python`, or `py -3`). Quote both paths because an app-bundle path
-can contain spaces.
+(`python3`, `python`, or `py -3`). Resolve the script next to this `SKILL.md`
+if your harness does not expand `{{skill_dir}}`. Quote both paths because an
+app-bundle path can contain spaces.
 
 ```bash
 python3 "{{skill_dir}}/scripts/validate_factory_files.py" "<factory-root>"

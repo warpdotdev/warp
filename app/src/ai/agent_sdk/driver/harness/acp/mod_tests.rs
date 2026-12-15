@@ -181,7 +181,7 @@ fn initial_files_reach_the_acp_runner_without_changing_the_pty_prompt() {
                 None,
                 &HashMap::new(),
                 &[],
-                false,
+                Default::default(),
                 &HashMap::new(),
                 &ResolvedMCPServers::default(),
                 None,

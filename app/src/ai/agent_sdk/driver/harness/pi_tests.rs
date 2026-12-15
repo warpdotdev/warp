@@ -470,7 +470,7 @@ fn skills_are_published_into_the_agent_skill_root() {
         &workspace,
         &agent_dir,
         &[PathBuf::from("factory/skills")],
-        false,
+        Default::default(),
     )
     .unwrap();
 

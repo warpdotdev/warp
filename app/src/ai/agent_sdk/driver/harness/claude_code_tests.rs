@@ -760,7 +760,7 @@ fn prepare_claude_environment_config_without_config_dir_uses_home_global_config(
         &working_dir,
         &HashMap::new(),
         &[],
-        false,
+        Default::default(),
         HarnessSupportSkills::Plugin,
         None,
     )
@@ -797,7 +797,7 @@ fn prepare_claude_environment_config_with_config_dir_uses_dir_global_config() {
         &working_dir,
         &HashMap::new(),
         &[],
-        false,
+        Default::default(),
         HarnessSupportSkills::Plugin,
         None,
     )

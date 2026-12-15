@@ -16,7 +16,7 @@ use warp_managed_secrets::ManagedSecretValue;
 use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
-use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
+use super::{FactorySkillOptions, HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
 
 /// Pinned to the version baked into the sidecar image so a Pi found on `PATH` resolves the
 /// same adapter the sidecar ships.
@@ -249,7 +249,7 @@ pub(super) fn publish_skills_for_pi(
     workspace_root: &Path,
     agent_dir: &Path,
     skill_dirs: &[PathBuf],
-    has_deferred_repositories: bool,
+    factory_skills: FactorySkillOptions,
 ) -> Result<()> {
     let skill_root = agent_dir.join("skills");
     let published = publish_skills_for_harness(
@@ -257,7 +257,7 @@ pub(super) fn publish_skills_for_pi(
         workspace_root,
         warp_isolation_platform::detect().is_some(),
         skill_dirs,
-        has_deferred_repositories,
+        factory_skills,
         HarnessSupportSkills::Bundled,
     )?;
     if !published.is_empty() {

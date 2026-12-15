@@ -215,7 +215,7 @@ pub(super) async fn prepare_local_harness_child_launch(
                 &working_dir,
                 &HashMap::new(),
                 &ai::skills::parse_skills_dirs_env(),
-                false,
+                Default::default(),
                 HarnessSupportSkills::Plugin,
                 None,
             )

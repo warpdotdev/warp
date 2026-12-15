@@ -90,6 +90,7 @@ use crate::ai::blocklist::{
 use crate::ai::document::ai_document_model::{AIDocumentModel, AIDocumentModelEvent};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::LLMPreferences;
+use crate::ai::skills::{bundled_benchmark_authoring_reference, bundled_factory_files_dir};
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{AIClient, TaskGitCredentialsError, TaskStatusUpdate};
@@ -283,6 +284,8 @@ pub(crate) const WARP_MESSAGE_LISTENER_STATE_ROOT_ENV: &str = "WARP_MESSAGE_LIST
 const LEGACY_OZ_PARENT_LISTENER_MANAGED_EXTERNALLY_ENV: &str =
     "OZ_PARENT_LISTENER_MANAGED_EXTERNALLY";
 const LEGACY_OZ_PARENT_STATE_ROOT_ENV: &str = "OZ_PARENT_STATE_ROOT";
+const BUNDLED_BENCHMARK_AUTHORING_REFERENCE_ENV: &str =
+    "WARP_BUNDLED_BENCHMARK_AUTHORING_REFERENCE";
 
 /// Abstraction over how [`IdleTimeoutSender::end_run_after`] waits out its deadline, so tests
 /// can substitute a controllable wait for a real, wall-clock-dependent `thread::sleep` and
@@ -989,6 +992,11 @@ fn split_run_options(
                 .map(str::to_owned);
         }
     }
+    let factory_id = environment_variables
+        .get(super::FACTORY_ID_ENV)
+        .map(OsString::from)
+        .or_else(|| std::env::var_os(super::FACTORY_ID_ENV));
+    let is_factory_run = task_id.is_some() && factory_id.is_some_and(|id| !id.is_empty());
     let mut env_vars = build_secret_env_vars(&secrets, &environment_variables)?;
     env_vars.extend(
         environment_variables
@@ -1016,6 +1024,18 @@ fn split_run_options(
     if let Some(config) = gateway_config {
         env_vars.extend(config.env);
     }
+    env_vars.insert(
+        BUNDLED_BENCHMARK_AUTHORING_REFERENCE_ENV.into(),
+        if is_factory_run {
+            warp_core::paths::bundled_resources_dir()
+                .as_deref()
+                .and_then(bundled_benchmark_authoring_reference)
+                .map(PathBuf::into_os_string)
+                .unwrap_or_default()
+        } else {
+            OsString::new()
+        },
+    );
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
     if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
@@ -3915,7 +3935,15 @@ impl AgentDriver {
                 resume,
                 &resolved_env_vars,
                 &skill_dirs,
-                factory_repository_contract,
+                harness::FactorySkillOptions {
+                    repository_contract: factory_repository_contract,
+                    factory_files: resolved_env_vars
+                        .get(OsStr::new(BUNDLED_BENCHMARK_AUTHORING_REFERENCE_ENV))
+                        .filter(|path| !path.is_empty())
+                        .and_then(|_| warp_core::paths::bundled_resources_dir())
+                        .as_deref()
+                        .and_then(bundled_factory_files_dir),
+                },
                 &secrets_for_harness,
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),
