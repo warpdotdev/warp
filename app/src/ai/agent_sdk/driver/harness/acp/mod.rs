@@ -96,6 +96,7 @@ use super::claude_code::{
     default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
 use super::codex::{prepare_codex_environment_config, publish_skills_for_codex};
+use super::exit_escalation::GracefulExitStrategy;
 use super::gemini::{prepare_gemini_environment_config, publish_skills_for_gemini};
 use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_conversation_data,
@@ -1450,16 +1451,20 @@ impl HarnessRunner for AcpHarnessRunner {
         Ok(())
     }
 
-    fn exit_followup_delay(&self) -> Duration {
-        bridge::AGENT_EXIT_GRACE + Duration::from_secs(1)
-    }
-
     fn is_settling_turn(&self) -> bool {
         self.turn_state.is_settling()
     }
 
-    /// Interrupts the agent's block; the driver's exit ladder force-kills the process group if
-    /// that is not enough.
+    fn graceful_exit_strategy(&self) -> GracefulExitStrategy {
+        if cfg!(windows) {
+            // Ctrl-C can interrupt the PowerShell pipeline while the ACP bridge is still
+            // waiting for the adapter to exit and draining its stdout after EOF.
+            GracefulExitStrategy::WaitThenInterrupt
+        } else {
+            GracefulExitStrategy::FollowupThenForceKill
+        }
+    }
+
     async fn exit_followup(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         if self.running_agent().is_some() {
             self.interrupt_terminal(foreground).await;

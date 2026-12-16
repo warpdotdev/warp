@@ -59,7 +59,8 @@ const VERDICT_REJECTED: &str = "rejected";
 const MAX_VERDICT_LINE: usize = 16;
 /// How long a relayed agent may keep running after the driver has closed the connection before
 /// the bridge terminates it.
-pub(super) const AGENT_EXIT_GRACE: Duration = Duration::from_secs(5);
+#[cfg_attr(unix, allow(dead_code, reason = "Unix execs the agent instead"))]
+const AGENT_EXIT_GRACE: Duration = Duration::from_secs(5);
 
 /// Where the driver accepts the bridge connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

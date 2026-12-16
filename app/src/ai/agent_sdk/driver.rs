@@ -54,7 +54,8 @@ use crate::ai::agent::{
     CancellationReason, FinishedAIAgentOutput, RenderableAIError, TransientNetworkErrorKind,
 };
 use crate::ai::agent_sdk::driver::harness::exit_escalation::{
-    ExitEscalation, ExitEscalationAction, ExitEscalationEvent, driver_result_after_harness_run,
+    ExitEscalation, ExitEscalationAction, ExitEscalationEvent, FORCE_KILL_DELAY,
+    GracefulExitStrategy, driver_result_after_harness_run,
 };
 use crate::ai::agent_sdk::driver::harness::launch_warmup::LaunchFileWarmup;
 use crate::ai::agent_sdk::driver::harness::{
@@ -216,16 +217,6 @@ where
 }
 
 const HARNESS_SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// Delay after the initial exit request before retrying with the harness's
-/// follow-up input (e.g. Claude's confirmation-dialog dismissal). Sent
-/// unconditionally, without waiting to see whether it's needed.
-const HARNESS_EXIT_FOLLOWUP_DELAY: Duration = Duration::from_secs(1);
-/// Delay after the follow-up retry before giving up on a graceful exit and
-/// force-killing the harness's process group. Together with
-/// `HARNESS_EXIT_FOLLOWUP_DELAY` this bounds the whole escalation ladder to
-/// ~15s from the initial exit request — independent of, and much shorter
-/// than, `WARP_SANDBOX_DEADLINE`.
-const HARNESS_EXIT_FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 /// Bound on the end-of-run wait for `LocalAgentTaskSyncModel` to finish
 /// delivering queued task status updates before the process may exit.
 const TASK_STATUS_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -4158,10 +4149,7 @@ impl AgentDriver {
             .filter(|output| !output.is_empty())
     }
 
-    /// `/exit`, then a follow-up Enter after [`HARNESS_EXIT_FOLLOWUP_DELAY`],
-    /// then a best-effort force-kill after [`HARNESS_EXIT_FORCE_KILL_DELAY`].
-    /// Returns as soon as the command handle resolves, or after the force-kill
-    /// attempt, without waiting to prove the process exited.
+    /// Waits for the command's exit status or ends with a timeout after a best-effort fallback.
     async fn escalate_harness_exit(
         runner: &dyn harness::HarnessRunner,
         harness_name: &str,
@@ -4172,13 +4160,24 @@ impl AgentDriver {
              ),
         foreground: &ModelSpawner<Self>,
     ) -> Result<warp_core::command::ExitCode, AgentDriverError> {
-        let mut escalation = ExitEscalation::new();
+        let strategy = if matches!(
+            start_event,
+            ExitEscalationEvent::ShutdownRequested {
+                awaiting_input: false
+            }
+        ) {
+            runner.graceful_exit_strategy()
+        } else {
+            GracefulExitStrategy::FollowupThenForceKill
+        };
+        let mut escalation = ExitEscalation::new(strategy);
         match escalation.on_event(start_event) {
             ExitEscalationAction::SendExit => {}
             ExitEscalationAction::ForceKillAndFinish => {
                 return Self::force_kill_and_report_timeout(harness_name, 1, foreground).await;
             }
             ExitEscalationAction::SendFollowup
+            | ExitEscalationAction::SendFollowupAndFinish
             | ExitEscalationAction::Finish
             | ExitEscalationAction::Ignore => {
                 log::error!(
@@ -4200,17 +4199,20 @@ impl AgentDriver {
                 .context("Failed to exit harness")
         );
 
-        let resolved = futures::select! {
+        let resolved = futures::select_biased! {
             exit_code = command_handle => Some(exit_code),
-            _ = warpui::r#async::Timer::after(runner.exit_followup_delay()).fuse() => None,
+            _ = Timer::after(escalation.followup_delay()).fuse() => None,
         };
         if let Some(exit_code) = resolved {
             let _ = escalation.on_event(ExitEscalationEvent::CommandExited);
             return exit_code;
         }
 
-        match escalation.on_event(ExitEscalationEvent::FollowupDeadlineElapsed) {
-            ExitEscalationAction::SendFollowup => {}
+        let finish_after_followup = match escalation
+            .on_event(ExitEscalationEvent::FollowupDeadlineElapsed)
+        {
+            ExitEscalationAction::SendFollowup => false,
+            ExitEscalationAction::SendFollowupAndFinish => true,
             ExitEscalationAction::SendExit
             | ExitEscalationAction::ForceKillAndFinish
             | ExitEscalationAction::Finish
@@ -4218,7 +4220,7 @@ impl AgentDriver {
                 log::error!("Harness exit ladder missed follow-up transition for {harness_name}");
                 return Err(AgentDriverError::InvalidRuntimeState);
             }
-        }
+        };
 
         log::info!(
             "Ambient agent CLI lifecycle: event=harness_exit_attempt \
@@ -4232,9 +4234,15 @@ impl AgentDriver {
                 .context("Failed to send harness exit follow-up")
         );
 
+        if finish_after_followup {
+            return Err(AgentDriverError::HarnessExitTimedOut {
+                harness: harness_name.to_owned(),
+            });
+        }
+
         let resolved = futures::select! {
             exit_code = command_handle => Some(exit_code),
-            _ = warpui::r#async::Timer::after(HARNESS_EXIT_FORCE_KILL_DELAY).fuse() => None,
+            _ = Timer::after(FORCE_KILL_DELAY).fuse() => None,
         };
         if let Some(exit_code) = resolved {
             let _ = escalation.on_event(ExitEscalationEvent::CommandExited);
@@ -4245,6 +4253,7 @@ impl AgentDriver {
             ExitEscalationAction::ForceKillAndFinish => {}
             ExitEscalationAction::SendExit
             | ExitEscalationAction::SendFollowup
+            | ExitEscalationAction::SendFollowupAndFinish
             | ExitEscalationAction::Finish
             | ExitEscalationAction::Ignore => {
                 log::error!("Harness exit ladder missed force-kill transition for {harness_name}");
