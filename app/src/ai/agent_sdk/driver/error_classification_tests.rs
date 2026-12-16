@@ -188,7 +188,46 @@ fn credential_request_error_redacts_internal_cause_from_status() {
     assert_eq!(state, AgentTaskState::Error);
     assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
     assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(update.message, "Failed to fetch task git credentials");
     assert!(!update.message.contains(internal));
+}
+
+#[test]
+fn credential_request_error_surfaces_sanitized_category_in_status_message() {
+    use warp_graphql::client::GraphQLError;
+    use warp_isolation_platform::IsolationPlatformError;
+
+    let (state, update) = classify_driver_error(&AgentDriverError::GitCredentialsFetchFailed(
+        TaskGitCredentialsError::Request(
+            IsolationPlatformError::NoIsolationPlatformDetected.into(),
+        ),
+    ));
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
+    assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Failed to fetch task git credentials (no isolation platform detected)"
+    );
+
+    let secret = "secret-response-body-token";
+    let (state, update) = classify_driver_error(&AgentDriverError::GitCredentialsFetchFailed(
+        TaskGitCredentialsError::Request(
+            GraphQLError::HttpError {
+                status: http::StatusCode::BAD_GATEWAY,
+                body: secret.to_string(),
+            }
+            .into(),
+        ),
+    ));
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
+    assert!(update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Failed to fetch task git credentials (HTTP 502)"
+    );
+    assert!(!update.message.contains(secret));
 }
 
 #[test]
