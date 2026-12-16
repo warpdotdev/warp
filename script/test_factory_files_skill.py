@@ -216,6 +216,7 @@ def assert_submits_resource_files() -> None:
             "webhooks/ci.yaml": "authMode: token\nsecretName: CI_TOKEN\n",
             "skills/helper/SKILL.md": "---\nname: helper\n---\nhelp\n",
             "agents/main/skills/inner/SKILL.md": "---\nname: inner\n---\nhelp\n",
+            "agents/@shared/reviewer/agent.md": "---\nextends: shared/reviewer\n---\n",
             "skills/shared.yaml": "source: github.com:acme/shared-skills\ninclude: [deploy]\n",
             "agents/main/skills/review.yml": (
                 "source:\n  owner: acme\n  repo: review-skills\n  codeForge: GITHUB\n"
@@ -264,6 +265,7 @@ def assert_submits_resource_files() -> None:
         expected = {
             "factory.yaml",
             "agents/main/agent.md",
+            "agents/@shared/reviewer/agent.md",
             "automations/nightly/automation.md",
             "automations/legacy.md",
             "runners/linux.yaml",

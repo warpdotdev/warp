@@ -67,6 +67,11 @@ make it a substitute for the `blueprint:` field in the Factory tree. Import a
 shared blueprint through `imports/<label>.yaml` and reference the selected
 Factory object from `factory.yaml`.
 
+In authored YAML, reference a customer-hosted shared component as
+`<alias>/<name>`. For example, write `extends: shared/linux`
+or `runner: shared/linux` when `imports/shared.yaml` selects the `linux`
+runner.
+
 `automations/<name>.md` is a legacy flat form the parser still accepts. Create
 the directory form; when editing an existing flat file, leave it where it is
 unless the user asks you to normalize the tree.
