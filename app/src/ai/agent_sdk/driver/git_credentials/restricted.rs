@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, TimeDelta, Utc};
+use cloud_object_models::SourceRepo;
 use command::blocking::Command;
 use futures::FutureExt as _;
 use instant::Instant;
@@ -32,7 +33,10 @@ use super::{
 use crate::server::retry_strategies::with_retry;
 use crate::server::server_api::ai::AIClient;
 
+mod per_host;
+
 const AUTH_ENV: &[&str] = &[
+    "GH_HOST",
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GITHUB_ACCESS_TOKEN",
@@ -126,6 +130,7 @@ impl Drop for CredentialStoreGuard {
 struct ManagedStore {
     owner: ManagedStoreOwner,
     directory: PathBuf,
+    per_host: Option<per_host::HostPolicies>,
     refresh_at: Option<Instant>,
     provider_refresh_at: HashMap<TaskGitCredentialProvider, Instant>,
     expires_at: Option<Instant>,
@@ -140,10 +145,35 @@ struct ValidatedCredentials {
 
 static MANAGED_STORE: Mutex<Option<ManagedStore>> = Mutex::new(None);
 
-pub(crate) fn credential_mode(value: Option<&str>) -> Result<GitHubCredentialMode> {
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RunGitHubCredentialMode {
+    #[default]
+    Legacy,
+    RestrictedInstallation,
+    RestrictedPerHost,
+}
+
+impl RunGitHubCredentialMode {
+    pub(crate) fn from_environment() -> Result<Self> {
+        let value = std::env::var_os("WARP_GITHUB_CREDENTIAL_MODE");
+        credential_mode(
+            value
+                .as_deref()
+                .map(|mode| mode.to_str().context("Invalid GitHub credential mode"))
+                .transpose()?,
+        )
+    }
+
+    pub(crate) fn is_restricted(self) -> bool {
+        matches!(self, Self::RestrictedInstallation | Self::RestrictedPerHost)
+    }
+}
+
+pub(crate) fn credential_mode(value: Option<&str>) -> Result<RunGitHubCredentialMode> {
     match value {
-        None | Some("" | "legacy") => Ok(GitHubCredentialMode::Legacy),
-        Some("restricted_installation") => Ok(GitHubCredentialMode::RestrictedInstallation),
+        None | Some("" | "legacy") => Ok(RunGitHubCredentialMode::Legacy),
+        Some("restricted_installation") => Ok(RunGitHubCredentialMode::RestrictedInstallation),
+        Some("restricted_per_host") => Ok(RunGitHubCredentialMode::RestrictedPerHost),
         Some(_) => bail!("Unsupported GitHub credential mode"),
     }
 }
@@ -196,12 +226,17 @@ fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn write_store(directory: &Path, content: &str) -> Result<()> {
+fn check_store_directory(directory: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(directory)?;
     ensure!(
         metadata.is_dir() && !metadata.file_type().is_symlink(),
         "Unsafe managed GitHub credential path"
     );
+    Ok(())
+}
+
+fn write_store(directory: &Path, content: &str) -> Result<()> {
+    check_store_directory(directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
     temporary.write_all(content.as_bytes())?;
     temporary
@@ -290,6 +325,7 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
     *managed = Some(ManagedStore {
         owner,
         directory: directory.clone(),
+        per_host: None,
         refresh_at: None,
         provider_refresh_at: HashMap::new(),
         expires_at: None,
@@ -297,8 +333,7 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()> {
-    let store = directory.join("credentials");
+fn install_host_helper(host: &str, store: &Path) -> Result<()> {
     let store = store
         .to_str()
         .context("GitHub credential path is not UTF-8")?;
@@ -306,38 +341,30 @@ fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()>
     let helper = format!(
         "!f() {{ test \"$1\" = get && exec git credential-store --file={quoted} get; }}; f"
     );
+    let key = format!("credential.https://{host}.helper");
+    git_config(&["--replace-all", &key, ""])?;
+    git_config(&["--add", &key, &helper])
+}
+
+fn install_rewrites(host: &str) -> Result<()> {
+    let key = format!("url.https://{host}/.insteadOf");
+    git_config(&["--add", &key, &format!("git@{host}:")])?;
+    git_config(&["--add", &key, &format!("ssh://git@{host}/")])
+}
+
+fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()> {
     git_config(&[
         "--replace-all",
         "credential.helper",
         credential_store_helper(),
     ])?;
-    git_config(&["--replace-all", "credential.https://github.com.helper", ""])?;
-    git_config(&["--add", "credential.https://github.com.helper", &helper])?;
-    git_config(&[
-        "--add",
-        "url.https://github.com/.insteadOf",
-        "git@github.com:",
-    ])?;
-    git_config(&[
-        "--add",
-        "url.https://github.com/.insteadOf",
-        "ssh://git@github.com/",
-    ])?;
+    install_host_helper(GITHUB_HOST, &directory.join("credentials"))?;
+    install_rewrites(GITHUB_HOST)?;
     for credential in credentials
         .iter()
         .filter(|credential| credential.host != GITHUB_HOST)
     {
-        let host = &credential.host;
-        git_config(&[
-            "--add",
-            &format!("url.https://{host}/.insteadOf"),
-            &format!("git@{host}:"),
-        ])?;
-        git_config(&[
-            "--add",
-            &format!("url.https://{host}/.insteadOf"),
-            &format!("ssh://git@{host}/"),
-        ])?;
+        install_rewrites(&credential.host)?;
     }
     Ok(())
 }
@@ -362,6 +389,49 @@ fn provider_for_host(host: &str) -> Option<TaskGitCredentialProvider> {
     }
 }
 
+fn managed_expiry(
+    credential: &RestrictedTaskGitCredential,
+    now: DateTime<Utc>,
+    received_at: Instant,
+) -> Result<Instant> {
+    let expiry = credential
+        .expires_at
+        .context("Missing GitHub credential expiry")?
+        .utc();
+    ensure!(
+        expiry > now + TimeDelta::minutes(5)
+            && credential
+                .repository_scope
+                .as_ref()
+                .is_some_and(|scope| !scope.trim().is_empty())
+            && credential
+                .username
+                .as_ref()
+                .is_some_and(|name| !name.trim().is_empty())
+            && credential
+                .email
+                .as_ref()
+                .is_some_and(|email| !email.trim().is_empty())
+            && !credential.token.is_empty()
+            && !credential.token.contains(['\n', '\r', '@', '/']),
+        "Restricted GitHub credential is missing valid expiry, repository scope, or bot identity",
+    );
+    received_at
+        .checked_add((expiry - now).to_std()?)
+        .context("Invalid GitHub credential expiry")
+}
+
+fn refresh_interval(credential: &RestrictedTaskGitCredential, now: DateTime<Utc>) -> Duration {
+    credential
+        .expires_at
+        .map_or(REFRESH_FALLBACK_INTERVAL, |expiry| {
+            (expiry.utc() - now - REFRESH_EXPIRY_BUFFER)
+                .to_std()
+                .unwrap_or_default()
+                .clamp(REFRESH_FALLBACK_INTERVAL, GIT_CREDENTIALS_REFRESH_INTERVAL)
+        })
+}
+
 fn validate_response(
     response: RestrictedTaskGitCredentialsOutput,
     now: DateTime<Utc>,
@@ -383,42 +453,10 @@ fn validate_response(
         let provider = provider_for_host(&credential.host)
             .context("Unexpected forge in restricted credential response")?;
         if credential.host == GITHUB_HOST {
-            ensure!(
-                credential
-                    .expires_at
-                    .is_some_and(|expiry| expiry.utc() > now + TimeDelta::minutes(5))
-                    && credential
-                        .repository_scope
-                        .as_ref()
-                        .is_some_and(|scope| !scope.is_empty())
-                    && credential
-                        .username
-                        .as_ref()
-                        .is_some_and(|name| !name.is_empty())
-                    && credential
-                        .email
-                        .as_ref()
-                        .is_some_and(|email| !email.is_empty())
-                    && !credential.token.is_empty()
-                    && !credential.token.contains(['\n', '\r', '@', '/']),
-                "Restricted GitHub credential is missing valid expiry, repository scope, or bot identity",
-            );
-            let credential_expiry = credential
-                .expires_at
-                .context("Missing GitHub credential expiry")?;
-            let remaining = (credential_expiry.utc() - now).to_std()?;
-            expires_at = Some(expires_at.map_or(received_at + remaining, |old: Instant| {
-                old.min(received_at + remaining)
-            }));
+            let expiry = managed_expiry(&credential, now, received_at)?;
+            expires_at = Some(expires_at.map_or(expiry, |old: Instant| old.min(expiry)));
         }
-        let interval = credential
-            .expires_at
-            .map_or(REFRESH_FALLBACK_INTERVAL, |expiry| {
-                (expiry.utc() - now - REFRESH_EXPIRY_BUFFER)
-                    .to_std()
-                    .unwrap_or_default()
-                    .clamp(REFRESH_FALLBACK_INTERVAL, GIT_CREDENTIALS_REFRESH_INTERVAL)
-            });
+        let interval = self::refresh_interval(&credential, now);
         refresh_interval = refresh_interval.min(interval);
         provider_refresh_at
             .entry(provider)
@@ -451,6 +489,7 @@ async fn fetch(
     ai_client: &Arc<dyn AIClient>,
     accepts_partial_refresh: bool,
     use_factory_repositories: bool,
+    per_host: bool,
     providers: Option<Vec<TaskGitCredentialProvider>>,
 ) -> Result<
     (
@@ -470,17 +509,21 @@ async fn fetch(
             token.clone(),
             accepts_partial_refresh,
             use_factory_repositories,
+            per_host,
             providers.clone(),
         )
         .await;
     match response {
-        Err(error) if providers.is_some() && is_unknown_provider_schema_error(&error) => {
+        Err(error)
+            if !per_host && providers.is_some() && is_unknown_provider_schema_error(&error) =>
+        {
             let response = ai_client
                 .get_restricted_task_git_credentials(
                     task_id.to_owned(),
                     token,
                     accepts_partial_refresh,
                     use_factory_repositories,
+                    false,
                     None,
                 )
                 .await?;
@@ -579,6 +622,7 @@ pub(crate) fn prepare_standby_credentials(
     prepare(owner)?;
     let result = validate_response(
         RestrictedTaskGitCredentialsOutput {
+            removed_hosts: None,
             github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
             credentials,
             failed_hosts: Vec::new(),
@@ -593,24 +637,47 @@ pub(crate) fn prepare_standby_credentials(
     result
 }
 
+pub(crate) fn require_checkout_hosts<'a>(
+    owner: &ManagedStoreOwner,
+    repositories: impl IntoIterator<Item = &'a SourceRepo>,
+) -> Result<()> {
+    with_store(owner, |store| {
+        let policies = store
+            .per_host
+            .as_ref()
+            .context("Missing per-host Git credentials")?;
+        per_host::require_checkout_hosts(policies, repositories)
+    })
+}
+
 pub(crate) async fn bootstrap_restricted_credentials(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
+    per_host_repositories: Option<&[SourceRepo]>,
 ) -> Result<(), TaskGitCredentialsError> {
-    bootstrap_task(task_id, ai_client, use_factory_repositories, None).await
+    bootstrap_task(
+        task_id,
+        ai_client,
+        use_factory_repositories,
+        per_host_repositories,
+        None,
+    )
+    .await
 }
 
 pub(crate) async fn install_assignment_credentials(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
+    per_host_repositories: Option<&[SourceRepo]>,
     repositories: &[(PathBuf, &str)],
 ) -> Result<(), TaskGitCredentialsError> {
     bootstrap_task(
         task_id,
         ai_client,
         use_factory_repositories,
+        per_host_repositories,
         Some(repositories),
     )
     .await
@@ -620,6 +687,7 @@ async fn bootstrap_task(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
+    per_host_repositories: Option<&[SourceRepo]>,
     repositories: Option<&[(PathBuf, &str)]>,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::from(task_id);
@@ -629,7 +697,16 @@ async fn bootstrap_task(
         // Preparation is single-use. Retry only the raw fetch, never validation or installation.
         let (response, _) = with_retry(
             "Restricted Git credentials bootstrap",
-            || fetch(task_id, ai_client, false, use_factory_repositories, None),
+            || {
+                fetch(
+                    task_id,
+                    ai_client,
+                    false,
+                    use_factory_repositories,
+                    per_host_repositories.is_some(),
+                    None,
+                )
+            },
             is_retryable,
             |delay| async move {
                 Timer::after(delay).await;
@@ -637,6 +714,12 @@ async fn bootstrap_task(
             |attempt| GIT_CREDENTIALS_BOOTSTRAP_BACKOFF.get(attempt).copied(),
         )
         .await?;
+        if let Some(expected) = per_host_repositories {
+            return with_store(&owner, |store| {
+                per_host::bootstrap(store, response, expected)
+            })
+            .map_err(TaskGitCredentialsError::Request);
+        }
         let response = validate_response(response, Utc::now(), Instant::now())
             .map_err(TaskGitCredentialsError::Request)?;
         if let Some(repositories) = repositories {
@@ -748,8 +831,13 @@ pub(crate) async fn refresh_restricted_credentials(
     use_factory_repositories: bool,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::from(task_id);
-    let providers = with_store(&owner, |store| Ok(due_providers(store, Instant::now())))
-        .map_err(TaskGitCredentialsError::Request)?;
+    let (providers, per_host) = with_store(&owner, |store| {
+        Ok((
+            due_providers(store, Instant::now()),
+            store.per_host.is_some(),
+        ))
+    })
+    .map_err(TaskGitCredentialsError::Request)?;
     if providers.is_empty() {
         return Ok(());
     }
@@ -760,12 +848,18 @@ pub(crate) async fn refresh_restricted_credentials(
             ai_client,
             true,
             use_factory_repositories,
+            per_host,
             Some(providers),
         ),
     )
     .await
     .map_err(TaskGitCredentialsError::Request)?;
     match fetched {
+        Ok((response, providers)) if per_host => per_host::refresh(
+            &owner,
+            response,
+            providers.as_deref().unwrap_or(&SUPPORTED_PROVIDERS),
+        ),
         Ok((response, providers)) => apply_partial_response(&owner, response, providers.as_deref()),
         Err(error) => apply_refresh(&owner, Err(error)),
     }
@@ -779,6 +873,7 @@ pub(crate) fn apply_standby_refresh(
         owner,
         validate_response(
             RestrictedTaskGitCredentialsOutput {
+                removed_hosts: None,
                 github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
                 credentials,
                 failed_hosts: Vec::new(),
@@ -829,6 +924,7 @@ fn apply_partial_response(
         let validated = validate_response(
             RestrictedTaskGitCredentialsOutput {
                 github_credential_mode: response.github_credential_mode,
+                removed_hosts: None,
                 credentials: response
                     .credentials
                     .iter()
@@ -914,7 +1010,16 @@ pub(crate) fn credential_fetch_failed(
 ) -> Result<()> {
     with_store(owner, |store| {
         retry_due_providers(store, now);
-        if !transient || store.expires_at.is_none_or(|expiry| expiry <= now) {
+        if store.per_host.is_some() {
+            if transient {
+                per_host::clear(store, |_, expiry| {
+                    expiry.is_some_and(|expiry| expiry <= now)
+                })?;
+            } else {
+                clear_store(store)?;
+                store.provider_refresh_at.clear();
+            }
+        } else if !transient || store.expires_at.is_none_or(|expiry| expiry <= now) {
             clear_store(store)?;
             store.provider_refresh_at.insert(
                 TaskGitCredentialProvider::Github,
@@ -970,6 +1075,9 @@ fn retry_due_providers(store: &mut ManagedStore, now: Instant) {
 
 fn clear_store(store: &mut ManagedStore) -> Result<()> {
     let mut cleanup_error = None;
+    if store.per_host.is_some() {
+        return per_host::clear(store, |_, _| true);
+    }
     if let Err(write_error) = write_store(&store.directory, "") {
         let remove_result = (|| {
             let metadata = fs::symlink_metadata(&store.directory)?;
@@ -1030,7 +1138,13 @@ pub(crate) fn refresh_delay(owner: impl Into<ManagedStoreOwner>, now: Instant) -
 fn expire_credentials(owner: &ManagedStoreOwner, now: Instant) -> Result<()> {
     with_store(owner, |store| {
         if store.expires_at.is_some_and(|expiry| expiry <= now) {
-            clear_store(store)?;
+            if store.per_host.is_some() {
+                per_host::clear(store, |_, expiry| {
+                    expiry.is_some_and(|expiry| expiry <= now)
+                })?;
+            } else {
+                clear_store(store)?;
+            }
         }
         Ok(())
     })
@@ -1093,15 +1207,16 @@ pub(crate) fn active_restricted_child_environment() -> Result<HashMap<OsString, 
         .lock()
         .map_err(|_| anyhow::anyhow!("GitHub store lock failed"))?
         .as_ref()
-        .map(|store| store.owner.clone());
+        .map(|store| (store.owner.clone(), store.per_host.is_some()));
     match owner {
-        Some(owner) => restricted_child_environment(owner),
+        Some((owner, per_host)) => restricted_child_environment(owner, per_host),
         None => Ok(HashMap::new()),
     }
 }
 
 pub(crate) fn restricted_child_environment(
     owner: impl Into<ManagedStoreOwner>,
+    per_host: bool,
 ) -> Result<HashMap<OsString, OsString>> {
     let owner = owner.into();
     let mut env = AUTH_ENV
@@ -1123,7 +1238,12 @@ pub(crate) fn restricted_child_environment(
     env.insert("GIT_CONFIG_COUNT".into(), "0".into());
     env.insert(
         "WARP_GITHUB_CREDENTIAL_MODE".into(),
-        "restricted_installation".into(),
+        if per_host {
+            "restricted_per_host"
+        } else {
+            "restricted_installation"
+        }
+        .into(),
     );
     Ok(env)
 }

@@ -489,7 +489,7 @@ fn retained_scope_refresh_subprocess() {
             "task-one",
             &ai_client,
             captured_scope,
-            GitHubCredentialMode::Legacy,
+            RunGitHubCredentialMode::Legacy,
         ))
         .unwrap();
     }

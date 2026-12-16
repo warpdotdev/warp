@@ -250,6 +250,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             "1",
             "token-success".into(),
             supports_deferred_repositories,
+            false,
         ))
         .unwrap();
         assert_eq!(data.config.task_id.inner(), "task-one");
@@ -331,7 +332,7 @@ fn execution_bootstrap_retries_without_instance_fields_on_an_older_schema() {
             })
             .with_status(200)
             .with_body(json!({"errors": [{"message": "Unknown argument \"supportsCodeForgeInstances\" on field \"Task.executionConfig\"."}]}).to_string())
-            .expect(1)
+            .expect(2)
             .create();
         let legacy = server
             .mock("POST", "/graphql/v2")
@@ -352,10 +353,21 @@ fn execution_bootstrap_retries_without_instance_fields_on_an_older_schema() {
             .create();
         (qualified, legacy)
     };
+    assert!(
+        block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+            "task-one",
+            "1",
+            "per-host-bootstrap".into(),
+            false,
+            true,
+        ))
+        .is_err()
+    );
     let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
         "task-one",
         "1",
         "legacy-bootstrap".into(),
+        false,
         false,
     ))
     .unwrap();
@@ -373,8 +385,14 @@ fn execution_bootstrap_uses_the_server_selected_message_owner() {
             json!(selected);
         let request = mock_execution_bootstrap(response, "token-success", false);
         let api = execution_bootstrap_server_api();
-        block_on(api.get_execution_bootstrap("task-one", "1", "token-success".into(), false))
-            .unwrap();
+        block_on(api.get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-success".into(),
+            false,
+            false,
+        ))
+        .unwrap();
 
         assert_eq!(api.uses_session_agent_messages("task-one"), selected);
         assert!(!api.uses_session_agent_messages("another-task"));
@@ -424,6 +442,7 @@ fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
             "task-one",
             "1",
             "token-lifecycle-owner".into(),
+            false,
             false,
         ))
         .unwrap();
@@ -665,6 +684,7 @@ fn execution_bootstrap_preserves_secret_errors_with_task_configuration() {
         "1",
         "token-errors".into(),
         false,
+        false,
     ))
     .unwrap();
     assert_eq!(data.config.execution_id.inner(), "1");
@@ -689,6 +709,7 @@ fn execution_bootstrap_rejects_configuration_errors() {
         "task-one",
         "1",
         "token-config-error".into(),
+        false,
         false,
     ))
     .err()

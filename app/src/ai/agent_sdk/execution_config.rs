@@ -13,9 +13,9 @@ use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
-    CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
-    SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
-    SourceRepo as ConfigSourceRepo,
+    CodeForge, ExecutionConfiguration, ExecutionRepository, ExecutionRepositoryRefType,
+    FactoryBranchExecutionConfig, SessionSharingAccessLevel, SessionSharingAclSpec,
+    SessionSharingSubjectType, SourceRepo as ConfigSourceRepo,
 };
 
 use super::driver::environment::ResolvedRepository;
@@ -102,6 +102,21 @@ pub(super) fn repositories(
             })
         })
         .collect()
+}
+
+pub(super) fn credential_repositories(
+    config: &ExecutionConfiguration,
+) -> anyhow::Result<Vec<SourceRepo>> {
+    let checkouts = config
+        .repositories
+        .iter()
+        .chain(config.deferred_repositories.iter().flatten())
+        .cloned()
+        .collect();
+    Ok(repositories(checkouts)?
+        .into_iter()
+        .flat_map(|repo| std::iter::once(repo.source).chain(repo.clone_from))
+        .collect())
 }
 
 pub(super) fn deferred_repositories(

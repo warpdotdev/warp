@@ -9,7 +9,7 @@ use futures::channel::oneshot;
 use mockito::Matcher;
 use session_sharing_protocol::common::ParticipantId;
 use warp_graphql::queries::execution_config::{
-    CodeForge, ExecutionRepository, FactoryBranchExecutionConfig,
+    CodeForge, ExecutionRepository, FactoryBranchExecutionConfig, SourceRepo as ConfigSourceRepo,
 };
 use warp_multi_agent_api as api;
 use warpui::App;
@@ -190,6 +190,49 @@ fn config() -> ExecutionConfiguration {
 }
 
 #[test]
+fn credential_bootstrap_includes_deferred_clone_and_target_hosts() {
+    let mut config = config();
+    let eager = ExecutionRepository {
+        forge: CodeForge::GitHub,
+        git_host: None,
+        code_forge_instance_uid: None,
+        owner: "owner".into(),
+        name: "eager".into(),
+        ref_: None,
+        clone_from: None,
+        preserve_origin: false,
+        expected_sha: None,
+    };
+    config.deferred_repositories = Some(vec![ExecutionRepository {
+        git_host: Some("target.example.test".into()),
+        code_forge_instance_uid: Some(cynic::Id::new("target")),
+        name: "deferred".into(),
+        clone_from: Some(ConfigSourceRepo {
+            code_forge: CodeForge::GitHub,
+            git_host: Some("clone.example.test:8443".into()),
+            code_forge_instance_uid: Some(cynic::Id::new("clone")),
+            owner: "fork".into(),
+            repo: "substitute".into(),
+        }),
+        preserve_origin: true,
+        ..eager.clone()
+    }]);
+    config.repositories = vec![eager];
+    let repositories = execution_config::credential_repositories(&config).unwrap();
+    assert_eq!(
+        repositories
+            .iter()
+            .map(|repo| repo.host())
+            .collect::<Vec<_>>(),
+        [
+            "github.com",
+            "target.example.test",
+            "clone.example.test:8443"
+        ]
+    );
+}
+
+#[test]
 fn runner_setup_consumes_only_the_exact_prepared_prefix() {
     let prepared = vec!["install-tools".into(), "configure-tools".into()];
     let mut assigned = vec![
@@ -297,7 +340,7 @@ fn runner_assignment_defers_workspace_and_switches_harness_with_run_values() {
             "RUN_SECRET".into(),
             warp_managed_secrets::ManagedSecretValue::raw_value("secret"),
         );
-        options.github_credential_mode = GitHubCredentialMode::RestrictedInstallation;
+        options.github_credential_mode = RunGitHubCredentialMode::RestrictedPerHost;
         let (terminal, config) = split_run_options(options).unwrap();
         driver.update(&mut app, |driver, ctx| {
             driver
@@ -316,7 +359,12 @@ fn runner_assignment_defers_workspace_and_switches_harness_with_run_values() {
             assert_eq!(driver.resolved_env_vars[OsStr::new("RUN_SECRET")], "secret");
             assert_eq!(
                 driver.github_credential_mode,
-                GitHubCredentialMode::RestrictedInstallation
+                RunGitHubCredentialMode::RestrictedPerHost
+            );
+            assert!(driver.strict_mcp_startup);
+            assert_eq!(
+                driver.resolved_env_vars[OsStr::new("WARP_GITHUB_CREDENTIAL_MODE")],
+                "restricted_per_host"
             );
             assert_eq!(driver.skill_dirs, [PathBuf::from("factory/.agents/skills")]);
         });

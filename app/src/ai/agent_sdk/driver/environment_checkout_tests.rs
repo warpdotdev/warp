@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -1875,6 +1876,8 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
             );
             let root = dunce::canonicalize(fixture.work()).unwrap();
             let mut selected = fixture.request("original", None);
+            selected.source.git_host = Some("source.example.test".into());
+            selected.source.code_forge_instance_uid = Some("enterprise".into());
             selected.source.repo_owner = "configured".into();
             selected.source.repo_name = "original".into();
             let mut frozen = fixture.request("original", Some(RepositoryHeadRef::Branch(branch)));
@@ -1891,6 +1894,10 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                 execution_id: "execution".into(),
                 working_dir: root.clone(),
                 supports_deferred_repositories: true,
+                deferred_git_identities: Some(HashMap::from([(
+                    frozen.source.host().to_owned(),
+                    ("remote-bot".into(), "remote-bot@example.test".into()),
+                )])),
                 eager: Vec::new(),
                 deferred: vec![
                     PreparationRepository {
@@ -2026,6 +2033,14 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                 Some(CheckoutFailureKind::VerifyHead)
             );
             assert_eq!(git(&root.join("original"), &["rev-parse", "HEAD"]), sha);
+            assert_eq!(
+                git(&root.join("original"), &["config", "--local", "user.name"]),
+                "remote-bot"
+            );
+            assert_eq!(
+                git(&root.join("original"), &["config", "--local", "user.email"]),
+                "remote-bot@example.test"
+            );
             eager.remove_origin = false;
             batch.repositories = vec![eager];
             invoke(&batch, &env, false, false, "success", "eager-clone");

@@ -210,7 +210,13 @@ async fn negotiate_session_capabilities(
         .expect(1)
         .create();
     server
-        .get_execution_bootstrap(&task_id.to_string(), "1", "workload-token".into(), false)
+        .get_execution_bootstrap(
+            &task_id.to_string(),
+            "1",
+            "workload-token".into(),
+            false,
+            false,
+        )
         .await
         .unwrap();
     request.assert();

@@ -427,6 +427,12 @@ pub(crate) struct ResolvedRepository {
 }
 
 impl WorkspaceConfiguration {
+    pub(super) fn checkout_repositories(&self) -> impl Iterator<Item = &SourceRepo> {
+        self.source_repos
+            .iter()
+            .chain(self.clone_requests.iter().map(|request| &request.remote))
+    }
+
     pub(crate) fn bind_execution(
         &mut self,
         task_id: String,
@@ -508,6 +514,7 @@ impl WorkspaceConfiguration {
             supports_deferred_repositories,
             eager,
             deferred,
+            deferred_git_identities: None,
             deferred_hooks,
         };
         policy.validate()?;

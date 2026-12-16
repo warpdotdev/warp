@@ -4064,6 +4064,7 @@ type TaskAttachment {
 
 """A set of git credentials for a single hosting provider."""
 type TaskGitCredential {
+  githubCredentialMode: GitHubCredentialMode
   expiresAt: Time
   repositoryScope: String
   codeForge: CodeForge

@@ -22,7 +22,9 @@ use cloud_objects::ids::{ServerId, SyncId};
 pub use driver::AgentDriver;
 use driver::AgentDriverError;
 use driver::agent_setup::configured_skills::{self, merge_skill_dirs};
-use driver::git_credentials::restricted::{CredentialStoreGuard, ManagedStoreOwner};
+use driver::git_credentials::restricted::{
+    CredentialStoreGuard, ManagedStoreOwner, RunGitHubCredentialMode,
+};
 pub(crate) use driver::harness::{ClaudeHarness, task_env_vars, validate_cli_installed};
 use telemetry::CliTelemetryEvent;
 use tracing::Instrument as _;
@@ -737,7 +739,7 @@ fn build_execution_task_and_options(
         task_id: Some(task_id),
         execution_id: Some(execution_id.to_owned()),
         use_factory_repositories,
-        github_credential_mode: GitHubCredentialMode::Legacy,
+        github_credential_mode: RunGitHubCredentialMode::Legacy,
         credential_store_owner: None,
         experimental: None,
         parent_run_id: config.parent_run_id.map(|id| id.into_inner()),
@@ -1229,6 +1231,9 @@ impl AgentDriverRunner {
         task_id: &str,
         execution_id: &str,
     ) -> Result<ExecutionTaskData, AgentDriverError> {
+        let require_instances = RunGitHubCredentialMode::from_environment()
+            .map_err(AgentDriverError::ConfigBuildFailed)?
+            == RunGitHubCredentialMode::RestrictedPerHost;
         let supports_deferred_repositories = FeatureFlag::FactoryDeferredRepositories.is_enabled();
         let use_factory_repositories = factory_repository_contract(
             task_id.parse().ok(),
@@ -1253,6 +1258,7 @@ impl AgentDriverRunner {
                     execution_id,
                     workload_token.clone(),
                     supports_deferred_repositories,
+                    require_instances,
                 )
             },
             retry::is_transient_graphql_or_http_error,
@@ -1343,7 +1349,8 @@ impl AgentDriverRunner {
         task_id_str: &str,
         configure_git_credentials_with_github: bool,
         use_factory_repositories: bool,
-        github_credential_mode: GitHubCredentialMode,
+        github_credential_mode: RunGitHubCredentialMode,
+        execution: Option<&ExecutionConfiguration>,
     ) -> Result<(), AgentDriverError> {
         Self::bootstrap_task_git_authentication(
             foreground,
@@ -1351,6 +1358,7 @@ impl AgentDriverRunner {
             configure_git_credentials_with_github,
             use_factory_repositories,
             github_credential_mode,
+            execution,
         )
         .await?;
         driver::git_credentials::ensure_default_git_identity();
@@ -1362,9 +1370,21 @@ impl AgentDriverRunner {
         task_id_str: &str,
         configure_git_credentials_with_github: bool,
         use_factory_repositories: bool,
-        github_credential_mode: GitHubCredentialMode,
+        github_credential_mode: RunGitHubCredentialMode,
+        execution: Option<&ExecutionConfiguration>,
     ) -> Result<(), AgentDriverError> {
-        if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+        if github_credential_mode.is_restricted() {
+            let expected = if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost {
+                Some(
+                    execution
+                        .map(execution_config::credential_repositories)
+                        .transpose()
+                        .map_err(AgentDriverError::ConfigBuildFailed)?
+                        .unwrap_or_default(),
+                )
+            } else {
+                None
+            };
             let ai_client = foreground
                 .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_ai_client())
                 .await?;
@@ -1372,6 +1392,7 @@ impl AgentDriverRunner {
                 task_id_str,
                 &ai_client,
                 use_factory_repositories,
+                expected.as_deref(),
             )
             .await
             .map_err(AgentDriverError::GitCredentialsFetchFailed);
@@ -1537,10 +1558,15 @@ impl AgentDriverRunner {
                     std::env::var_os(FACTORY_ID_ENV),
                 )
             });
-        let github_credential_mode = driver::git_credentials::credential_mode(
-            std::env::var("WARP_GITHUB_CREDENTIAL_MODE").ok().as_deref(),
-        )
-        .map_err(AgentDriverError::ConfigBuildFailed)?;
+        let github_credential_mode = RunGitHubCredentialMode::from_environment()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost
+            && args.task_id.is_none()
+        {
+            return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+                "Per-host GitHub credentials require a remote task"
+            )));
+        }
         if let Some(task_id_str) = args.task_id.as_ref() {
             Self::bootstrap_git_credentials_for_task(
                 foreground,
@@ -1548,6 +1574,7 @@ impl AgentDriverRunner {
                 args.configure_git_credentials_with_github,
                 use_factory_repositories,
                 github_credential_mode,
+                execution_data.as_ref().map(|data| &data.config),
             )
             .await?;
         }
@@ -1818,7 +1845,7 @@ impl AgentDriverRunner {
             .map_err(AgentDriverError::ConfigBuildFailed)?;
         Self::set_ambient_agent_task_id(foreground, Some(task_id)).await?;
         driver_options.task_id = Some(task_id);
-        driver_options.github_credential_mode = mode;
+        driver_options.github_credential_mode = RunGitHubCredentialMode::Legacy;
         if servers.values().any(|server| {
             server.get("warp_id").and_then(serde_json::Value::as_str) == Some("github")
         }) {

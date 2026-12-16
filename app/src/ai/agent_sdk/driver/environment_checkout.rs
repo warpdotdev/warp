@@ -506,6 +506,21 @@ async fn checkout_batch_with_preparation(
                             .and_then(|source| source.as_ref())
                     {
                         let target = batch.working_dir.join(&request.checkout_name);
+                        if let Some(authors) = &prep.policy.deferred_git_identities {
+                            let (name, email) = authors
+                                .get(request.source.host())
+                                .ok_or(CheckoutFailureKind::Checkout)?;
+                            for (key, value) in [("user.name", name), ("user.email", email)] {
+                                if git.run("checkout author", &target, &["config", "--local", key, value]).await.is_err() {
+                                    rollback_checkout_target(
+                                        &target,
+                                        "could not remove checkout after author configuration failure",
+                                        &mut git,
+                                    ).await?;
+                                    return Err(CheckoutFailureKind::Checkout);
+                                }
+                            }
+                        }
                         let matching_specs = prep
                             .policy
                             .deferred_hooks

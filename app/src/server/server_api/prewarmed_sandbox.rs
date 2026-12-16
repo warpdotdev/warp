@@ -533,7 +533,7 @@ impl PrewarmedSandboxClient for ServerApi {
                         standby_credential_renewal_contract_version: renewal.then_some(1),
                         supports_code_forge_instances: instances.then_some(true),
                         sandbox_id: sandbox_id.into(),
-                        github_credential_contract_version: Some(1),
+                        github_credential_contract_version: Some(if instances { 2 } else { 1 }),
                         runner_preparation_contract_version: Some(1),
                         supports_assignment_commands: Some(true),
                         supports_deferred_repositories: Some(supports_deferred_repositories),

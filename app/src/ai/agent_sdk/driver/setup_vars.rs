@@ -262,7 +262,9 @@ fn merge(
                 && managed_auth_environment_key(key))
             || (protected
                 .get(OsStr::new("WARP_GITHUB_CREDENTIAL_MODE"))
-                .is_some_and(|mode| mode == "restricted_installation")
+                .is_some_and(|mode| {
+                    mode == "restricted_installation" || mode == "restricted_per_host"
+                })
                 && protected_environment_key(&key.to_ascii_uppercase()))
         {
             log::warn!("Skipping protected .warp.vars key {key}");

@@ -340,7 +340,7 @@ fn configuration_uses_default_graphql_timeout_and_authentication() {
             payload["variables"]["input"],
             serde_json::json!({
                 "sandboxId": "11111111-2222-3333-4444-555555555555",
-                "githubCredentialContractVersion": 1,
+                "githubCredentialContractVersion": 2,
                 "runnerPreparationContractVersion": 1,
                 "standbyCredentialRenewalContractVersion": 1,
                 "supportsAssignmentCommands": true,
@@ -613,6 +613,48 @@ fn fresh_assignment_fixture_decodes_nullable_control_fields() {
     );
     assert_eq!(api_key, "wk-placeholder-not-a-real-key");
     assert_eq!(expires_at.to_rfc3339(), "2026-01-01T00:00:00+00:00");
+}
+
+#[test]
+fn assignment_keeps_qualified_github_checkout_and_clone_source() {
+    let mut fixture: serde_json::Value =
+        serde_json::from_str(include_str!("testdata/prewarmed_assignment_fresh_run.json")).unwrap();
+    fixture["runtime_env"]["WARP_GITHUB_CREDENTIAL_MODE"] = "restricted_per_host".into();
+    let repo = &mut fixture["execution_config"]["repositories"][0];
+    repo["gitHost"] = "github.example.test".into();
+    repo["codeForgeInstanceUid"] = "instance-1".into();
+    repo["cloneFrom"] = serde_json::json!({
+        "codeForge": "GITHUB",
+        "gitHost": "fork.example.test",
+        "codeForgeInstanceUid": "instance-2",
+        "owner": "team",
+        "repo": "warp"
+    });
+    let event: PrewarmedSandboxControlEvent = serde_json::from_value(fixture).unwrap();
+    let PrewarmedSandboxControlEvent::Assignment {
+        execution_config,
+        runtime_env,
+        ..
+    } = event
+    else {
+        panic!("expected assignment event");
+    };
+    let repo = &execution_config.repositories[0];
+    assert_eq!(repo.git_host.as_deref(), Some("github.example.test"));
+    assert_eq!(
+        repo.code_forge_instance_uid.as_ref().unwrap().inner(),
+        "instance-1"
+    );
+    let source = repo.clone_from.as_ref().unwrap();
+    assert_eq!(source.git_host.as_deref(), Some("fork.example.test"));
+    assert_eq!(
+        source.code_forge_instance_uid.as_ref().unwrap().inner(),
+        "instance-2"
+    );
+    assert_eq!(
+        runtime_env["WARP_GITHUB_CREDENTIAL_MODE"],
+        "restricted_per_host"
+    );
 }
 
 fn assignment_hook_sources(fixture: serde_json::Value) -> usize {

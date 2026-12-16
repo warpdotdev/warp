@@ -50,11 +50,25 @@ pub(super) struct PreparationPolicy {
     pub supports_deferred_repositories: bool,
     pub eager: Vec<PreparationRepository>,
     pub deferred: Vec<PreparationRepository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred_git_identities: Option<HashMap<String, (String, String)>>,
     #[serde(default)]
     pub deferred_hooks: Vec<DeferredHookSpec>,
 }
 
 impl PreparationPolicy {
+    pub(super) fn bind_deferred_git_identities(&mut self) -> anyhow::Result<()> {
+        let mut identities = HashMap::new();
+        for record in &self.deferred {
+            let host = record.request.source.host();
+            let identity = super::git_credentials::recorded_identity_for_host(host)
+                .context("Missing Git identity for deferred checkout host")?;
+            identities.insert(host.to_owned(), identity);
+        }
+        self.deferred_git_identities = Some(identities);
+        Ok(())
+    }
+
     pub(super) fn validate(&self) -> anyhow::Result<()> {
         ensure!(
             !self.task_id.is_empty() && !self.execution_id.is_empty(),
@@ -77,6 +91,14 @@ impl PreparationPolicy {
             "preparation repository limit exceeded"
         );
         let mut identities = HashSet::new();
+        if let Some(authors) = &self.deferred_git_identities {
+            ensure!(
+                self.deferred
+                    .iter()
+                    .all(|entry| authors.contains_key(entry.request.source.host())),
+                "missing Git identity for deferred checkout host"
+            );
+        }
         for record in self.eager.iter().chain(&self.deferred) {
             record.request.validate().map_err(anyhow::Error::msg)?;
             let original = CheckoutRequest {

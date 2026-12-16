@@ -2052,6 +2052,7 @@ pub trait AIClient: 'static + Send + Sync {
         workload_token: String,
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
+        per_host: bool,
         providers: Option<Vec<TaskGitCredentialProvider>>,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError>;
 
@@ -2220,6 +2221,7 @@ impl ServerApi {
         execution_id: &str,
         workload_token: String,
         supports_deferred_repositories: bool,
+        require_instances: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let build = |supports_code_forge_instances| {
             ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
@@ -2241,7 +2243,7 @@ impl ServerApi {
             })
         };
         let response = match self.send_graphql_request(build(true)?, None).await {
-            Err(error) if is_unknown_code_forge_schema_error(&error) => {
+            Err(error) if !require_instances && is_unknown_code_forge_schema_error(&error) => {
                 self.send_graphql_request(build(false)?, None).await?
             }
             result => result?,
@@ -2251,7 +2253,11 @@ impl ServerApi {
                 output
                     .task
                     .qualified_execution_config
-                    .or(output.task.execution_config)
+                    .or(if require_instances {
+                        None
+                    } else {
+                        output.task.execution_config
+                    })
                     .context("Missing execution configuration")?,
                 Ok(task_attachments_from_list(output.task.attachments)),
             ),
@@ -3813,6 +3819,7 @@ impl AIClient for ServerApi {
         workload_token: String,
         accepts_partial_refresh: bool,
         use_factory_repositories: bool,
+        per_host: bool,
         providers: Option<Vec<TaskGitCredentialProvider>>,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
         let variables = RestrictedTaskGitCredentialsVariables {
@@ -3821,12 +3828,14 @@ impl AIClient for ServerApi {
                 workload_token,
                 accepts_partial_refresh: Some(accepts_partial_refresh),
                 use_factory_repositories: use_factory_repositories.then_some(true),
-                github_credential_contract_version: Some(1),
+                github_credential_contract_version: Some(if per_host { 2 } else { 1 }),
+                supports_code_forge_instances: per_host.then_some(true),
                 providers,
             },
             request_context: get_request_context(),
         };
-        let operation = RestrictedTaskGitCredentials::build(variables);
+        let operation = RestrictedTaskGitCredentials::build_with_capabilities(variables)
+            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
         let response = self
             .send_graphql_request(operation, None)
             .await

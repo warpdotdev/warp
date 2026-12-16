@@ -85,7 +85,7 @@ fn bootstrap_retries_only_raw_fetch_with_one_prepared_store() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(4)
-                .returning(move |task, workload, partial, factory, providers| {
+                .returning(move |task, workload, partial, factory, _, providers| {
                     assert_eq!(task, "task");
                     assert_eq!(workload, "workload-test-token");
                     assert!(!partial);
@@ -107,7 +107,9 @@ fn bootstrap_retries_only_raw_fetch_with_one_prepared_store() -> Result<()> {
                     Ok(response)
                 });
             let client: Arc<dyn AIClient> = Arc::new(client);
-            block_on(bootstrap_restricted_credentials("task", &client, true))?;
+            block_on(bootstrap_restricted_credentials(
+                "task", &client, true, None,
+            ))?;
             assert!(!fs::read_to_string(directory.join("credentials"))?.is_empty());
             assert!(directory.join("gh/hosts.yml").is_file());
             close_restricted_credentials("task")?;
@@ -129,7 +131,7 @@ fn bootstrap_validation_failure_is_not_retried_and_closes_store() -> Result<()> 
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, _, providers| {
+                .returning(|_, _, partial, _, _, providers| {
                     assert!(!partial);
                     assert!(providers.is_none());
                     let mut response = response();
@@ -137,7 +139,12 @@ fn bootstrap_validation_failure_is_not_retried_and_closes_store() -> Result<()> 
                     Ok(response)
                 });
             let client: Arc<dyn AIClient> = Arc::new(client);
-            assert!(block_on(bootstrap_restricted_credentials("task", &client, false)).is_err());
+            assert!(
+                block_on(bootstrap_restricted_credentials(
+                    "task", &client, false, None
+                ))
+                .is_err()
+            );
             assert_eq!(
                 fs::read_to_string(home.join(".warp/github-git/task/credentials"))?,
                 ""

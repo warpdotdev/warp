@@ -34,7 +34,6 @@ use warp_core::{safe_debug, safe_error, safe_info, safe_warn, send_telemetry_fro
 use warp_errors::{ErrorExt, ReportErrorLogMode, register_error, report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
@@ -143,7 +142,7 @@ pub(crate) mod terminal;
 mod termination;
 
 use environment::PrepareEnvironmentError;
-use git_credentials::ManagedStoreOwner;
+use git_credentials::{ManagedStoreOwner, RunGitHubCredentialMode};
 pub(crate) use mcp_startup::MCP_SERVER_STARTUP_TIMEOUT;
 use preview_retention::PreviewRetention;
 pub(crate) use snapshot::upload_snapshot_for_handoff;
@@ -172,10 +171,7 @@ where
     F: Future<Output = Result<T, AgentDriverError>>,
     M: Future<Output = ()>,
 {
-    let mode = foreground
-        .spawn(|me, _| me.github_credential_mode)
-        .await
-        .unwrap_or(GitHubCredentialMode::RestrictedInstallation);
+    let mode = foreground.spawn(|me, _| me.github_credential_mode).await?;
     let git_refresh = async move {
         match git_task_id {
             Some(task_id) => {
@@ -785,7 +781,7 @@ pub struct AgentDriverOptions {
     /// Execution identity supplied by the cloud launch.
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
-    pub github_credential_mode: GitHubCredentialMode,
+    pub github_credential_mode: RunGitHubCredentialMode,
     pub(crate) credential_store_owner: Option<ManagedStoreOwner>,
     /// Server-provided experiments for this run.
     pub experimental: Option<serde_json::Map<String, serde_json::Value>>,
@@ -858,7 +854,7 @@ struct RunConfiguration {
     task_id: Option<AmbientAgentTaskId>,
     execution_id: Option<String>,
     use_factory_repositories: bool,
-    github_credential_mode: GitHubCredentialMode,
+    github_credential_mode: RunGitHubCredentialMode,
     credential_store_owner: Option<ManagedStoreOwner>,
     experimental: Option<serde_json::Map<String, serde_json::Value>>,
     parent_run_id: Option<String>,
@@ -910,7 +906,7 @@ fn split_run_options(
         idle_on_fail,
         resume,
         cloud_providers,
-        workspace,
+        mut workspace,
         computer_use_config,
         selected_harness,
         harness_transport,
@@ -1005,22 +1001,41 @@ fn split_run_options(
     }
     let credential_store_owner = credential_store_owner
         .or_else(|| task_id.map(|id| ManagedStoreOwner::Task(id.to_string())));
-    if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+    if github_credential_mode.is_restricted() {
         git_credentials::validate_restricted_child_environment(&env_vars)
             .map_err(AgentDriverError::ConfigBuildFailed)?;
     }
     git_credentials::protect_managed_auth_environment(&mut env_vars);
-    if github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+    if github_credential_mode.is_restricted() {
         let owner = credential_store_owner
             .as_ref()
             .ok_or(AgentDriverError::InvalidRuntimeState)?;
         env_vars.extend(
-            git_credentials::restricted_child_environment(owner)
-                .map_err(AgentDriverError::ConfigBuildFailed)?,
+            git_credentials::restricted_child_environment(
+                owner,
+                github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost,
+            )
+            .map_err(AgentDriverError::ConfigBuildFailed)?,
         );
     }
-    if github_credential_mode == GitHubCredentialMode::Legacy {
+    if github_credential_mode == RunGitHubCredentialMode::Legacy {
         env_vars.insert("WARP_GITHUB_CREDENTIAL_MODE".into(), "legacy".into());
+    }
+    if github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost {
+        if let Some(policy) = workspace.preparation_policy.as_mut() {
+            policy
+                .bind_deferred_git_identities()
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+        } else {
+            // Task-only runs do not resolve their workspace until after credential bootstrap.
+            git_credentials::restricted::require_checkout_hosts(
+                credential_store_owner
+                    .as_ref()
+                    .ok_or(AgentDriverError::InvalidRuntimeState)?,
+                workspace.checkout_repositories(),
+            )
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        }
     }
     let preparation_file = environment_preparation::launch_environment(
         workspace.preparation_policy.as_ref(),
@@ -1105,7 +1120,8 @@ fn split_run_options(
             checkpoint_interval: checkpoint_interval
                 .unwrap_or(checkpoint_coordinator::DEFAULT_CHECKPOINT_INTERVAL),
             skip_initial_turn,
-            strict_mcp_startup,
+            strict_mcp_startup: strict_mcp_startup
+                || github_credential_mode == RunGitHubCredentialMode::RestrictedPerHost,
             mcp_startup_timeout: mcp_startup_timeout.unwrap_or(MCP_SERVER_STARTUP_TIMEOUT),
             harness_transport_fallback,
         },
@@ -1165,7 +1181,7 @@ pub struct AgentDriver {
     execution_id: Option<String>,
     preview_proxy: Option<preview_proxy::Manager>,
     use_factory_repositories: bool,
-    github_credential_mode: GitHubCredentialMode,
+    github_credential_mode: RunGitHubCredentialMode,
     credential_store_owner: Option<ManagedStoreOwner>,
     #[allow(
         dead_code,
@@ -1777,7 +1793,7 @@ impl AgentDriver {
             execution_id: None,
             preview_proxy: None,
             use_factory_repositories: false,
-            github_credential_mode: GitHubCredentialMode::Legacy,
+            github_credential_mode: RunGitHubCredentialMode::Legacy,
             credential_store_owner: None,
             experimental: None,
             team_scope: None,
@@ -2881,7 +2897,7 @@ impl AgentDriver {
             ) = foreground
                 .spawn(|me, ctx| {
                     let task_id = if FeatureFlag::GitCredentialRefresh.is_enabled()
-                        || me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation
+                        || me.github_credential_mode.is_restricted()
                     {
                         me.task_id.map(|id| id.to_string())
                     } else {

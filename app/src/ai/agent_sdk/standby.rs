@@ -34,7 +34,7 @@ use crate::ai::agent_sdk::driver::agent_setup::configured_skills::{
 use crate::ai::agent_sdk::driver::agent_setup::resolve_global_skills;
 use crate::ai::agent_sdk::driver::environment::{WorkspaceConfiguration, merge_repos_deduped};
 use crate::ai::agent_sdk::driver::git_credentials::restricted::{
-    self, CredentialStoreGuard, ManagedStoreOwner,
+    self, CredentialStoreGuard, ManagedStoreOwner, RunGitHubCredentialMode,
 };
 use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
 use crate::ai::agent_sdk::driver::{
@@ -964,7 +964,12 @@ async fn prepare(
         Vec::new()
     };
     let options = AgentDriverOptions {
-        github_credential_mode: config.github_credential_mode,
+        github_credential_mode: match config.github_credential_mode {
+            GitHubCredentialMode::Legacy => RunGitHubCredentialMode::Legacy,
+            GitHubCredentialMode::RestrictedInstallation => {
+                RunGitHubCredentialMode::RestrictedInstallation
+            }
+        },
         credential_store_owner: Some(ManagedStoreOwner::Standby {
             sandbox_id: config.sandbox_id,
             generation: config.generation,

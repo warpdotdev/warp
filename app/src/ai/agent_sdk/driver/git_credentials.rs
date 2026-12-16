@@ -21,7 +21,6 @@ use anyhow::{Context, Result, bail};
 // disallowed by clippy rules because it flashes a terminal window on Windows).
 use command::blocking::Command as BlockingCommand;
 use instant::Instant;
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_isolation_platform::IsolationPlatformError;
 use warp_util::path::resolve_executable;
 
@@ -31,8 +30,9 @@ use crate::server::server_api::ai::{
 
 pub(crate) mod restricted;
 pub(crate) use restricted::{
-    ManagedStoreOwner, bootstrap_restricted_credentials, close_restricted_credentials,
-    credential_mode, restricted_child_environment, validate_restricted_child_environment,
+    ManagedStoreOwner, RunGitHubCredentialMode, bootstrap_restricted_credentials,
+    close_restricted_credentials, credential_mode, restricted_child_environment,
+    validate_restricted_child_environment,
 };
 
 /// How long to wait between credential refresh attempts (~50 minutes, staying
@@ -1176,7 +1176,7 @@ fn select_host_identity<'a>(
     identities.iter().find(|identity| identity.host == host)
 }
 
-fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
+pub(super) fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
     let stored = HOST_IDENTITIES.read().ok()?;
     let matched = select_host_identity(&stored, host)?;
     Some((matched.name.clone(), matched.email.clone()))
@@ -1360,9 +1360,9 @@ async fn try_refresh(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
-    mode: GitHubCredentialMode,
+    mode: RunGitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
-    if mode == GitHubCredentialMode::RestrictedInstallation {
+    if mode.is_restricted() {
         return restricted::refresh_restricted_credentials(
             task_id,
             ai_client,
@@ -1415,11 +1415,11 @@ pub(crate) async fn refresh_loop(
     task_id: String,
     ai_client: Arc<dyn AIClient>,
     use_factory_repositories: bool,
-    mode: GitHubCredentialMode,
+    mode: RunGitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::Task(task_id.clone());
     loop {
-        let interval = if mode == GitHubCredentialMode::RestrictedInstallation {
+        let interval = if mode.is_restricted() {
             restricted::refresh_delay(&task_id, Instant::now())
         } else {
             GIT_CREDENTIALS_REFRESH_INTERVAL
@@ -1455,7 +1455,7 @@ pub(crate) async fn refresh_loop(
             }
         }
         if failed {
-            if mode == GitHubCredentialMode::RestrictedInstallation
+            if mode.is_restricted()
                 && let Err(error) = restricted::schedule_refresh_retry(&owner, Instant::now())
             {
                 log::error!("Could not schedule restricted GitHub refresh retry: {error:#}");

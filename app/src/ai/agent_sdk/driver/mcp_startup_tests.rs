@@ -28,7 +28,6 @@ use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_graphql::response_context::ResponseContext;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
@@ -43,6 +42,7 @@ use super::{
     computer_use_mcp_server, start_task_and_profile_mcp_servers,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
+use crate::ai::agent_sdk::driver::git_credentials::RunGitHubCredentialMode;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
 use crate::ai::agent_sdk::driver::terminal::TerminalDriver;
 use crate::ai::agent_sdk::driver::{AgentRunPrompt, Task};
@@ -380,7 +380,7 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
         initialize_app_for_terminal_view(&mut app);
         let driver = setup_agent_driver(&mut app);
         let foreground = driver.update(&mut app, |driver, ctx| {
-            driver.github_credential_mode = GitHubCredentialMode::RestrictedInstallation;
+            driver.github_credential_mode = RunGitHubCredentialMode::RestrictedInstallation;
             ctx.spawner()
         });
         let mut client = MockManagedMcpClient::new();
@@ -394,6 +394,32 @@ fn restricted_standby_does_not_resolve_task_bound_github_mcp() {
         )
         .await
         .unwrap();
+    });
+}
+
+#[test]
+#[serial_test::serial]
+fn per_host_run_rejects_missing_managed_github_mcp() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let driver = setup_agent_driver(&mut app);
+        let foreground = driver.update(&mut app, |driver, ctx| {
+            driver.github_credential_mode = RunGitHubCredentialMode::RestrictedPerHost;
+            ctx.spawner()
+        });
+        let resolved = AgentDriver::resolve_mcp_specs_to_json(
+            &[MCPSpec::Json(
+                r#"{"github":{"command":"custom-github"}}"#.to_owned(),
+            )],
+            Arc::new(HashMap::new()),
+            Arc::new(MockManagedMcpClient::new()),
+            &foreground,
+        )
+        .await;
+        assert!(matches!(
+            resolved,
+            Err(AgentDriverError::MCPStartupFailed { .. })
+        ));
     });
 }
 

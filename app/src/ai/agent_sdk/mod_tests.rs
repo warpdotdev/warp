@@ -146,7 +146,8 @@ fn git_identity_bootstrap_subprocess() {
             TASK_ID,
             false,
             false,
-            super::GitHubCredentialMode::Legacy,
+            super::RunGitHubCredentialMode::Legacy,
+            None,
         )
         .await
         .unwrap();
@@ -1810,7 +1811,7 @@ fn local_task_keeps_git_configuration_and_managed_mcp() {
         assert!(matches!(specs.as_slice(), [MCPSpec::WellKnown(id)] if id == "github"));
         assert_eq!(
             options.github_credential_mode,
-            super::GitHubCredentialMode::Legacy
+            super::RunGitHubCredentialMode::Legacy
         );
         assert!(options.strict_mcp_startup);
         assert!(options.execution_id.is_none());

@@ -7,7 +7,9 @@ use crate::server::server_api::ai::MockAIClient;
 fn other_response(host: &str) -> RestrictedTaskGitCredentialsOutput {
     RestrictedTaskGitCredentialsOutput {
         github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+        removed_hosts: None,
         credentials: vec![RestrictedTaskGitCredential {
+            github_credential_mode: None,
             code_forge: None,
             host: host.into(),
             token: "other-test-token".into(),
@@ -33,14 +35,16 @@ fn bootstrap_accepts_code_storage_without_github() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, _, providers| {
+                .returning(|_, _, partial, _, _, providers| {
                     assert!(!partial);
                     assert!(providers.is_none());
                     Ok(other_response("warp-staging.code.storage"))
                 });
             let client: Arc<dyn AIClient> = Arc::new(client);
 
-            block_on(bootstrap_restricted_credentials("task", &client, true))?;
+            block_on(bootstrap_restricted_credentials(
+                "task", &client, true, None,
+            ))?;
 
             assert_eq!(
                 fs::read_to_string(home.join(".git-credentials"))?,
@@ -337,7 +341,7 @@ fn selective_request_uses_due_providers_only() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|task, token, partial, factory, providers| {
+                .returning(|task, token, partial, factory, _, providers| {
                     assert_eq!(task, "task");
                     assert_eq!(token, "test-workload");
                     assert!(partial && factory);
@@ -373,7 +377,7 @@ fn schema_fallback_retains_restricted_contract_and_reports_full_selection() -> R
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(2)
-                .returning(move |task, token, partial, factory, providers| {
+                .returning(move |task, token, partial, factory, _, providers| {
                     assert_eq!(task, "task");
                     assert_eq!(token, "test-workload");
                     assert!(partial && factory);
@@ -394,6 +398,7 @@ fn schema_fallback_retains_restricted_contract_and_reports_full_selection() -> R
                 &client,
                 true,
                 true,
+                false,
                 Some(vec![TaskGitCredentialProvider::Gitlab]),
             ))?;
             assert!(providers.is_none());
@@ -425,7 +430,7 @@ fn unrelated_errors_do_not_trigger_provider_fallback() -> Result<()> {
                 client
                     .expect_get_restricted_task_git_credentials()
                     .times(1)
-                    .returning(move |_, _, _, _, _| {
+                    .returning(move |_, _, _, _, _, _| {
                         Err(TaskGitCredentialsError::Request(anyhow::anyhow!(message)))
                     });
                 let client: Arc<dyn AIClient> = Arc::new(client);
@@ -434,6 +439,7 @@ fn unrelated_errors_do_not_trigger_provider_fallback() -> Result<()> {
                         "task",
                         &client,
                         true,
+                        false,
                         false,
                         Some(vec![TaskGitCredentialProvider::Gitlab])
                     ))

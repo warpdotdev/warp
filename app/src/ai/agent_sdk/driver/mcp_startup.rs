@@ -28,7 +28,6 @@ use warp_cli::{
 use warp_core::execution_mode::AppExecutionMode;
 use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_managed_mcp_client_config::CreateManagedMcpClientConfigOutput;
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
@@ -36,6 +35,7 @@ use warp_server_client::base_client::AMBIENT_WORKLOAD_TOKEN_HEADER;
 use warpui::r#async::{FutureExt as _, TimeoutError};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::git_credentials::RunGitHubCredentialMode;
 use super::harness::{HarnessMcpSettings, ResolvedMCPServers};
 use super::managed_mcp_refresh::{self, ManagedMcpLease, ManagedMcpRefresh};
 use super::{AgentDriver, AgentDriverError, git_credentials};
@@ -528,7 +528,7 @@ fn start_mcp_servers_concurrently(
     mode: McpStartupMode,
     ctx: &mut ModelContext<AgentDriver>,
 ) -> impl Future<Output = Result<(), AgentDriverError>> + use<> {
-    if me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation
+    if me.github_credential_mode.is_restricted()
         && !matches!(mode, McpStartupMode::Standby)
         && !ephemeral_installations
             .iter()
@@ -773,10 +773,16 @@ impl AgentDriver {
     ) -> Result<Vec<TemplatableMCPServerInstallation>, AgentDriverError> {
         let protected = foreground
             .spawn(|me, _| {
-                if me.github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+                if me.github_credential_mode.is_restricted() {
                     me.credential_store_owner
                         .as_ref()
-                        .map(git_credentials::restricted_child_environment)
+                        .map(|owner| {
+                            git_credentials::restricted_child_environment(
+                                owner,
+                                me.github_credential_mode
+                                    == RunGitHubCredentialMode::RestrictedPerHost,
+                            )
+                        })
                         .transpose()
                 } else {
                     Ok(None)
@@ -890,8 +896,9 @@ impl AgentDriver {
             &ambient_headers,
         ));
         let resolved = Self::mcp_installations_to_json(installations, secrets.as_ref())?;
-        if foreground.spawn(|me, _| me.github_credential_mode).await?
-            == GitHubCredentialMode::RestrictedInstallation
+        if foreground
+            .spawn(|me, _| me.github_credential_mode.is_restricted())
+            .await?
         {
             Self::require_managed_github_mcp(&resolved)?;
         }

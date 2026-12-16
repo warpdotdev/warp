@@ -27,7 +27,7 @@ struct AssignmentInstallationContext {
     setup_events: SetupClientEventReporter,
     server_api: Arc<ServerApi>,
     working_dir: PathBuf,
-    assigned_mode: GitHubCredentialMode,
+    assigned_mode: RunGitHubCredentialMode,
     use_factory_repositories: bool,
     supports_deferred_repositories: bool,
     retained_mcp: Vec<TemplatableMCPServerInstallation>,
@@ -261,7 +261,7 @@ impl AgentDriver {
             git_credentials::close_restricted_credentials(&owner)
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
         }
-        if prepared_mode == GitHubCredentialMode::Legacy {
+        if prepared_mode == RunGitHubCredentialMode::Legacy {
             git_credentials::clear_standby_credentials()
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
         } else {
@@ -333,7 +333,14 @@ impl AgentDriver {
                 )
             })
             .await?;
-        let repositories = if runner_preparation {
+        let expected = (assigned_mode == RunGitHubCredentialMode::RestrictedPerHost)
+            .then(|| execution_config::credential_repositories(&config))
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
+        let repositories = if expected.is_some() {
+            // Runner pools have no prior checkouts. Workspace preparation sets local authors.
+            Vec::new()
+        } else if runner_preparation {
             execution_config::repositories(config.repositories.clone())
                 .map_err(AgentDriverError::ConfigBuildFailed)?
                 .into_iter()
@@ -362,14 +369,16 @@ impl AgentDriver {
             .iter()
             .map(|(path, host)| (path.clone(), host.as_str()))
             .collect::<Vec<_>>();
-        let restricted_owner = (assigned_mode == GitHubCredentialMode::RestrictedInstallation)
+        let restricted_owner = assigned_mode
+            .is_restricted()
             .then(|| ManagedStoreOwner::Task(task_id.to_string()));
         let git = async {
-            if assigned_mode == GitHubCredentialMode::RestrictedInstallation {
+            if assigned_mode.is_restricted() {
                 git_credentials::restricted::install_assignment_credentials(
                     &task_id.to_string(),
                     ai_client,
                     use_factory_repositories,
+                    expected.as_deref(),
                     &repositories,
                 )
                 .await
