@@ -32,6 +32,7 @@ use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
+use warp_terminal::shell::ShellType;
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
 
@@ -1684,6 +1685,10 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             "task/config and profile MCP servers must remain stopped while environment setup is pending"
         );
         let session_info = SessionInfo::new_for_test();
+        let ci_cleanup = match session_info.shell.shell_type() {
+            ShellType::PowerShell => "Remove-Item Env:CI",
+            ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+        };
         let session_id = session_info.session_id;
         terminal_view.update(&mut app, |terminal, ctx| {
             terminal
@@ -1744,7 +1749,7 @@ fn configured_and_profile_mcp_servers_wait_for_environment_setup() {
             executed_commands.push(executed_command);
             if executed_commands
                 .last()
-                .is_some_and(|command| command == "unset CI")
+                .is_some_and(|command| command == ci_cleanup)
             {
                 break;
             }

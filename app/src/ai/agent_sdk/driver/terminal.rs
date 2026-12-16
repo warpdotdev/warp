@@ -1156,3 +1156,7 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "assignment_commands_tests.rs"]
 mod assignment_commands_tests;
+
+#[cfg(test)]
+#[path = "powershell_setup_tests.rs"]
+mod powershell_setup_tests;
