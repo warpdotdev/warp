@@ -1,6 +1,6 @@
 ---
 name: factory-files
-description: Create and edit file-based Warp software factory definitions in a tree rooted at factory.yaml. Use for Factory objects such as blueprints, workers, automations, runners, model routers, scorers, benchmarks, and webhooks, for shared component imports and skill references, and for Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live Factory through Factory MCP.
+description: Create and edit file-based Warp software factory definitions in a tree rooted at factory.yaml. Use for Factory objects such as blueprints, workers, automations, runners, model routers, scorers, benchmarks, and webhooks, for skill references, and for Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live Factory through Factory MCP.
 ---
 
 # Factory Files
@@ -36,7 +36,6 @@ agent tooling; stop and say so rather than imposing this schema on them.
 
 ```
 factory.yaml                        required, exactly one
-imports/<label>.yaml or .yml        shared component selections
 stages/**/*.md                      conventional location for local blueprint prompts
 workers/<name>/worker.md            worker in the workers layout
 workers/<name>/skills/<file>.yaml   skill reference for that worker
@@ -59,18 +58,7 @@ Choose `workers/` or `agents/`; do not mix them in one Factory tree. The
 `workers/` layout also accepts `workers/<name>/agent.md`. Worker names come
 from the path, so renaming a worker means moving its directory.
 
-Author a local blueprint under `blueprint:` in `factory.yaml`. A customer-hosted
-shared source defines blueprints at `blueprints/<name>/blueprint.yaml` with
-prompt Markdown under `blueprints/<name>/stages/`. The validator collects these
-paths, plus a root-level `blueprint.yaml` if present; collecting a file does not
-make it a substitute for the `blueprint:` field in the Factory tree. Import a
-shared blueprint through `imports/<label>.yaml` and reference the selected
-Factory object from `factory.yaml`.
-
-In authored YAML, reference a customer-hosted shared component as
-`<alias>/<name>`. For example, write `extends: shared/linux`
-or `runner: shared/linux` when `imports/shared.yaml` selects the `linux`
-runner.
+Author a blueprint under `blueprint:` in `factory.yaml`.
 
 `automations/<name>.md` is a legacy flat form the parser still accepts. Create
 the directory form; when editing an existing flat file, leave it where it is
@@ -94,10 +82,9 @@ curl -s https://app.warp.dev/api/v1/factory-files/schemas/<schemaVersion>
 ```
 
 The registry lists the versions the server supports. The version endpoint
-returns every document describing one version, keyed by file name:
-for example, `factory.schema.json` for `factory.yaml` and `import.schema.json`
-for a shared component import. Both endpoints are
-unauthenticated. They are exact for the version they describe: an unknown
+returns every document describing one version, keyed by file name, such as
+`factory.schema.json` for `factory.yaml`. Both endpoints are unauthenticated.
+They are exact for the version they describe: an unknown
 field is an error, and each enumerated value is one the server accepts today.
 
 If the server does not publish the declared version, stop. Do not measure the
@@ -120,17 +107,9 @@ It selects the tree's resource files and submits them to the server, which runs
 the real parser. Add `--json` for machine-readable output and `--server-root
 <url>`, or `WARP_SERVER_ROOT` (or `WARP_SERVER_ROOT_URL`, the name an Oz
 sandbox exports), to point at a local, staging, or self-hosted server. Use only
-a trusted server when forwarding credentials. Without `--factory-uid`, no
-credential is required. The validator forwards `WARP_API_KEY` if present and
+a trusted server when forwarding credentials. No credential is required for
+the command shown above. The validator forwards `WARP_API_KEY` if present and
 drops it for a single retry if the server answers with HTTP 401 or 403.
-
-For a registered Factory whose tree uses customer-hosted `imports/*.yaml` or
-`imports/*.yml`, pass `--factory-uid <uid>` with `WARP_API_KEY` set to a token
-that has read access to that Factory. This dry run uses the Factory's server
-context to resolve shared components and does not save or apply changes. A
-missing or rejected key produces exit `2`, with no unauthenticated retry.
-Without a Factory UID, the validator cannot resolve imported blueprints or
-staffing and warns when it finds import files.
 
 The exit code distinguishes three outcomes, and so must you:
 
@@ -150,11 +129,10 @@ On exit `0`, repeat the sentence the validator prints rather than paraphrasing
 it into something stronger. A pass means the parser and the state-independent
 checks agreed; it does not mean the tree will apply.
 
-Even if shared component checks ran, the dry run does not prove that the plan
-will apply. Model IDs, environment IDs, secret names, runner names, Scorer model
+Model IDs, environment IDs, secret names, runner names, Scorer model
 IDs, MCP server IDs, integration availability, and the values of Linear and
 Slack name aliases still need apply-time checks. Report deferred resolutions
-and whether the server ran shared component checks.
+and which checks the server did not run.
 
 If no Python 3 interpreter is available, do not install one or claim the tree
 was validated without the user's approval. Check the changed document against
@@ -167,8 +145,7 @@ read them.
 
 ## Rules that are easy to get wrong
 - A tree that declares its own staff needs exactly one foreman. In the legacy
-  agent layout, `agentType: FOREMAN` is canonical and `MAIN` is an alias. A
-  blueprint can also staff the Factory with imported workers.
+  agent layout, `agentType: FOREMAN` is canonical and `MAIN` is an alias.
 - `model` and `harness` are mutually exclusive everywhere. `model: <id>` is
   shorthand for the Oz harness.
 - `agentDefaults` must declare one of them; agents and automations may declare
