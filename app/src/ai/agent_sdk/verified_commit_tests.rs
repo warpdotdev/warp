@@ -1077,6 +1077,155 @@ async fn merge_skips_blobs_present_in_either_parent_and_uses_smaller_tree_diff()
 }
 
 #[tokio::test]
+async fn merge_falls_back_to_representable_parent_diff_without_inferring_remote_blobs() {
+    let dir = TempDir::new().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let author = Signature::now("Test", "test@example.com").unwrap();
+    let empty_tree = repo
+        .find_tree(repo.treebuilder(None).unwrap().write().unwrap())
+        .unwrap();
+    let root = repo
+        .commit(
+            Some("refs/heads/topic"),
+            &author,
+            &author,
+            "root",
+            &empty_tree,
+            &[],
+        )
+        .unwrap();
+    let root_commit = repo.find_commit(root).unwrap();
+
+    let bad_blob = repo.blob(b"from-base").unwrap();
+    let mut base_builder = repo.treebuilder(None).unwrap();
+    base_builder
+        .insert(&b"bad-\xff.txt"[..], bad_blob, 0o100644)
+        .unwrap();
+    let merge_tree_id = base_builder.write().unwrap();
+    let merge_tree = repo.find_tree(merge_tree_id).unwrap();
+    let base = repo
+        .commit(
+            Some("refs/heads/integration"),
+            &author,
+            &author,
+            "base",
+            &merge_tree,
+            &[&root_commit],
+        )
+        .unwrap();
+
+    let pr_blob = repo.blob(b"\x00\xff").unwrap();
+    let mut head_builder = repo.treebuilder(None).unwrap();
+    head_builder.insert("pr.bin", pr_blob, 0o100644).unwrap();
+    let head_tree = repo.find_tree(head_builder.write().unwrap()).unwrap();
+    repo.commit(
+        Some("refs/heads/topic"),
+        &author,
+        &author,
+        "head",
+        &head_tree,
+        &[&root_commit],
+    )
+    .unwrap();
+    repo.set_head("refs/heads/topic").unwrap();
+
+    let resolved_blob = repo.blob(b"\x01\xff").unwrap();
+    let mut index = repo.index().unwrap();
+    for (path, oid) in [
+        (b"bad-\xff.txt".as_slice(), bad_blob),
+        (b"pr.bin".as_slice(), pr_blob),
+        (b"resolved.bin".as_slice(), resolved_blob),
+    ] {
+        index
+            .add(&git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: oid,
+                flags: 0,
+                flags_extended: 0,
+                path: path.to_vec(),
+            })
+            .unwrap();
+    }
+    index.write().unwrap();
+    fs::write(dir.path().join(".git/MERGE_HEAD"), format!("{base}\n")).unwrap();
+    drop((
+        empty_tree,
+        root_commit,
+        base_builder,
+        merge_tree,
+        head_builder,
+        head_tree,
+        index,
+    ));
+
+    let git = LocalIndex::capture(dir.path()).unwrap();
+    let merge = Merge {
+        dir,
+        repo,
+        git,
+        base,
+    };
+
+    let mut server = mockito::Server::new_async().await;
+    let target = Merge::expect_target(&mut server, merge.remote(), 2).await;
+    let pr_upload = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .match_body(Matcher::Json(json!({"content":"AP8=","encoding":"base64"})))
+        .with_body(json!({"sha":pr_blob.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let resolved_upload = server
+        .mock("POST", format!("{ROOT}/blobs").as_str())
+        .match_body(Matcher::Json(json!({"content":"Af8=","encoding":"base64"})))
+        .with_body(json!({"sha":resolved_blob.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let tree = server
+        .mock("POST", format!("{ROOT}/trees").as_str())
+        .match_body(Matcher::Json(json!({
+            "base_tree": merge_tree_id.to_string(),
+            "tree": [
+                {"path":"pr.bin","type":"blob","mode":"100644","sha":pr_blob.to_string()},
+                {"path":"resolved.bin","type":"blob","mode":"100644","sha":resolved_blob.to_string()}
+            ]
+        })))
+        .with_body(json!({"sha":merge.git.tree.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = merge
+        .expect_commit(&mut server, [merge.git.parent, merge.base])
+        .await;
+    let advance = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":CREATED,"refUpdates":[{
+                "name":"refs/heads/topic","beforeOid":merge.git.parent.to_string(),"afterOid":CREATED,"force":false
+            }]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":CREATED}}}).to_string())
+        .create_async()
+        .await;
+
+    assert_eq!(merge.publish(&server).await.unwrap().to_string(), CREATED);
+    target.assert_async().await;
+    pr_upload.assert_async().await;
+    resolved_upload.assert_async().await;
+    tree.assert_async().await;
+    commit.assert_async().await;
+    advance.assert_async().await;
+}
+
+#[tokio::test]
 async fn inlines_lf_utf8_blobs_and_uploads_crlf_and_binary_blobs() {
     let dir = TempDir::new().unwrap();
     let repo = Repository::init(dir.path()).unwrap();

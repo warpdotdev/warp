@@ -936,21 +936,31 @@ impl Github {
             let objects = if let Some(merge_parent) = git.merge_parent {
                 let merge_tree = commit_tree(workdir, merge_parent)?;
                 let mut from_merge = ObjectWrites::default();
-                from_merge.compare(workdir, Some(merge_tree), git.tree)?;
+                let merge_diff = from_merge.compare(workdir, Some(merge_tree), git.tree);
                 let mut from_head = ObjectWrites::default();
-                from_head.compare(workdir, Some(head_tree), git.tree)?;
-                // Any blob missing from one parent's diff already exists in that parent on GitHub.
-                let (chosen, other_blobs) = if from_merge.trees.len() <= from_head.trees.len() {
-                    (from_merge, from_head.blobs)
-                } else {
-                    (from_head, from_merge.blobs)
-                };
-                for oid in &chosen.blobs {
-                    if !other_blobs.contains(oid) {
-                        known_remote_blobs.insert(*oid);
+                let head_diff = from_head.compare(workdir, Some(head_tree), git.tree);
+                match (merge_diff, head_diff) {
+                    (Ok(()), Ok(())) => {
+                        // Any blob missing from one parent's diff already exists in that parent on GitHub.
+                        let (chosen, other_blobs) =
+                            if from_merge.trees.len() <= from_head.trees.len() {
+                                (from_merge, from_head.blobs)
+                            } else {
+                                (from_head, from_merge.blobs)
+                            };
+                        for oid in &chosen.blobs {
+                            if !other_blobs.contains(oid) {
+                                known_remote_blobs.insert(*oid);
+                            }
+                        }
+                        chosen
                     }
+                    // Preserve whichever parent diff is representable without inferring remote blobs
+                    // from an incomplete diff on the other parent.
+                    (Ok(()), Err(_)) => from_merge,
+                    (Err(_), Ok(())) => from_head,
+                    (Err(err), Err(_)) => return Err(err),
                 }
-                chosen
             } else {
                 let mut objects = ObjectWrites::default();
                 objects.compare(workdir, Some(head_tree), git.tree)?;
