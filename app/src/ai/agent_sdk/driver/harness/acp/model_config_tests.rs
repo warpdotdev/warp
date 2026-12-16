@@ -37,20 +37,26 @@ fn selection_uses_categories_and_grouped_values_instead_of_adapter_ids() {
 }
 
 #[test]
-fn requested_unsupported_reasoning_is_rejected_during_setting_resolution() {
+fn claude_uses_the_advertised_reasoning_setting() {
     let config = HarnessModelConfig {
-        model_id: "sonnet".into(),
-        reasoning_level: Some("high".into()),
+        model_id: "default".into(),
+        reasoning_level: Some("medium".into()),
     };
+    let settings: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([{
+        "id": "effort",
+        "category": "thought_level",
+        "type": "select",
+        "options": [{"value": "medium", "name": "Medium"}]
+    }]))
+    .unwrap();
 
     let methods = AcpHarness::model_config_methods(Harness::Claude);
     let (category, method, value) = methods.requested_settings(&config)[1];
-    let error = method
-        .acp_setting_id(&[], category, value.unwrap())
-        .unwrap_err();
     assert_eq!(
-        error.to_string(),
-        "Configuring thought_level is unsupported"
+        method
+            .acp_setting_id(&settings, category, value.unwrap())
+            .unwrap(),
+        Some("effort")
     );
 }
 

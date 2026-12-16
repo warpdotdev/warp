@@ -158,7 +158,7 @@ impl AcpHarness {
             },
             Harness::Claude => ModelConfigMethods {
                 model: ConfigMethod::NativeConfig,
-                reasoning: ConfigMethod::Unsupported,
+                reasoning: ConfigMethod::Acp,
             },
             Harness::Pi | Harness::Gemini => ModelConfigMethods {
                 model: ConfigMethod::Acp,
