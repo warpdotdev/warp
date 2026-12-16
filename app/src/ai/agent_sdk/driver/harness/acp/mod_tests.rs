@@ -27,10 +27,11 @@ use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_te
 
 #[test]
 fn acp_auth_check_detail_appends_redacted_stderr_excerpt() {
-    let detail = format_acp_auth_check_detail(
-        "Authentication required".to_owned(),
-        Some("Bedrock HTTP 403 for AKIAIOSFODNN7EXAMPLE: expired token"),
-    );
+    let sanitized = sanitize_acp_terminal_output(Some(
+        "Bedrock HTTP 403 for AKIAIOSFODNN7EXAMPLE: expired token",
+    ));
+    let detail =
+        format_acp_auth_check_detail("Authentication required".to_owned(), sanitized.as_deref());
     assert!(detail.starts_with("Authentication required\n"));
     assert!(detail.contains("Bedrock HTTP 403"));
     assert!(
@@ -39,11 +40,17 @@ fn acp_auth_check_detail_appends_redacted_stderr_excerpt() {
     );
 
     assert_eq!(
-        format_acp_auth_check_detail("Authentication required".to_owned(), None),
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(None).as_deref(),
+        ),
         "Authentication required",
     );
     assert_eq!(
-        format_acp_auth_check_detail("Authentication required".to_owned(), Some("   \n")),
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(Some("   \n")).as_deref(),
+        ),
         "Authentication required",
     );
 }

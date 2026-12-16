@@ -656,13 +656,18 @@ pub(crate) struct AcpHarnessRunner {
     turn_state: Arc<TurnState>,
 }
 
-/// Formats an ACP `-32000` authentication failure detail with an optional sanitized terminal
-/// stderr excerpt so underlying provider/CLI auth errors remain diagnosable without leaking secrets.
-fn format_acp_auth_check_detail(rpc_detail: String, terminal_output: Option<&str>) -> String {
-    let excerpt = terminal_output
+/// Sanitizes terminal output captured during an ACP handshake failure so diagnostics are bounded
+/// and free of credentials.
+fn sanitize_acp_terminal_output(terminal_output: Option<&str>) -> Option<String> {
+    terminal_output
         .map(prepare_harness_failure_output)
-        .filter(|output| !output.is_empty());
-    match excerpt {
+        .filter(|output| !output.is_empty())
+}
+
+/// Formats an ACP `-32000` authentication failure detail with an already-sanitized terminal
+/// stderr excerpt so underlying provider/CLI auth errors remain diagnosable.
+fn format_acp_auth_check_detail(rpc_detail: String, sanitized_output: Option<&str>) -> String {
+    match sanitized_output {
         Some(excerpt) => format!("{rpc_detail}\n{excerpt}"),
         None => rpc_detail,
     }
@@ -684,9 +689,7 @@ impl AcpHarnessRunner {
         stage: HarnessSetupStage,
         terminal_output: Option<&str>,
     ) -> AgentDriverError {
-        let sanitized_output = terminal_output
-            .map(prepare_harness_failure_output)
-            .filter(|output| !output.is_empty());
+        let sanitized_output = sanitize_acp_terminal_output(terminal_output);
         match error {
             HandshakeError::Protocol(error) => {
                 // Code -32000 is the agent refusing the session for lack of credentials, which
