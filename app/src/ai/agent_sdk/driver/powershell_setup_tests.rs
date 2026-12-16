@@ -23,19 +23,31 @@ use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_te
 fn powershell_setup_sets_ci_and_clears_it_before_the_harness() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::Builder::new().prefix("setup~").tempdir().unwrap();
         let view = add_window_with_terminal(&mut app, None);
-        let session = SessionInfo::new_for_test().with_shell_type(ShellType::PowerShell);
-        let session_id = session.session_id;
+        let session_id = async {
+            loop {
+                let session_id = view.read(&app, |terminal, ctx| {
+                    let id = terminal.active_block_session_id()?;
+                    terminal.sessions_model().as_ref(ctx).get(id)?;
+                    Some(id)
+                });
+                if let Some(id) = session_id {
+                    break id;
+                }
+                Timer::after(Duration::from_millis(1)).await;
+            }
+        }
+        .with_timeout(Duration::from_secs(15))
+        .await
+        .expect("test terminal should bootstrap before selecting PowerShell");
         view.update(&mut app, |terminal, ctx| {
-            terminal
-                .model
-                .lock()
-                .block_list_mut()
-                .active_block_for_test()
-                .set_session_id(session_id);
             terminal.sessions_model().update(ctx, |sessions, _| {
-                sessions.register_session_for_test(session);
+                sessions.register_session_for_test(
+                    SessionInfo::new_for_test()
+                        .with_id(session_id)
+                        .with_shell_type(ShellType::PowerShell),
+                );
             });
         });
         let report_prompt = |app: &mut App| {
