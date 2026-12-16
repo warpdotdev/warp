@@ -2475,3 +2475,240 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
 }
+
+#[cfg(unix)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(256)
+}
+
+#[cfg(windows)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::windows::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(1)
+}
+
+#[test]
+fn task_git_credentials_request_error_preserves_sanitized_category_without_leaking_secrets() {
+    use warp_graphql::client::GraphQLError;
+    use warp_isolation_platform::IsolationPlatformError;
+    use warp_server_client::HttpStatusError;
+    use warp_server_client::auth::UserAuthenticationError;
+    use warp_server_client::graphql_helpers::AUTH_REJECTED_MESSAGE;
+
+    let secret = "super-secret-token-value";
+    let cases: Vec<(anyhow::Error, &str)> = vec![
+        (
+            IsolationPlatformError::NoIsolationPlatformDetected.into(),
+            "Failed to fetch task git credentials (no isolation platform detected)",
+        ),
+        (
+            anyhow::Error::from(IsolationPlatformError::GenericWorkloadTokenMissing)
+                .context("Failed to get ambient agent workload token"),
+            "Failed to fetch task git credentials (workload token missing)",
+        ),
+        (
+            IsolationPlatformError::CommandUnavailable {
+                command: format!("/private/{secret}/nsc"),
+                source: std::io::Error::from(std::io::ErrorKind::NotFound),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command unavailable)",
+        ),
+        (
+            IsolationPlatformError::CommandFailed {
+                command: format!("/private/{secret}/nsc"),
+                status: non_zero_exit_status(),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command failed)",
+        ),
+        (
+            IsolationPlatformError::Other(anyhow::anyhow!("token={secret}")).into(),
+            "Failed to fetch task git credentials (workload token issuance failed)",
+        ),
+        (
+            GraphQLError::StagingAccessBlocked.into(),
+            "Failed to fetch task git credentials (staging access blocked)",
+        ),
+        (
+            GraphQLError::IapChallengeBlocked.into(),
+            "Failed to fetch task git credentials (IAP challenge blocked)",
+        ),
+        (
+            GraphQLError::AnonymousSessionRejected.into(),
+            "Failed to fetch task git credentials (anonymous session rejected)",
+        ),
+        (
+            GraphQLError::HttpError {
+                status: http::StatusCode::BAD_GATEWAY,
+                body: format!("upstream body with {secret}"),
+            }
+            .into(),
+            "Failed to fetch task git credentials (HTTP 502)",
+        ),
+        (
+            HttpStatusError::new(503, format!("service unavailable {secret}")).into(),
+            "Failed to fetch task git credentials (HTTP 503)",
+        ),
+        (
+            anyhow::anyhow!(AUTH_REJECTED_MESSAGE),
+            "Failed to fetch task git credentials (authentication rejected)",
+        ),
+        (
+            UserAuthenticationError::MissingStateParameter.into(),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("internal detail {secret}")
+                .context("Failed to get access token for GraphQL request"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing authentication credentials"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing response data for TaskGitCredentials: {secret}"),
+            "Failed to fetch task git credentials (GraphQL response missing data)",
+        ),
+        (
+            anyhow::anyhow!("Unknown taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("Unknown restricted taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("token={secret} https://internal.example/secret"),
+            "Failed to fetch task git credentials",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let rendered = TaskGitCredentialsError::Request(source).to_string();
+        assert_eq!(rendered, expected);
+        assert!(!rendered.contains(secret));
+    }
+}
+
+#[test]
+fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_urls() {
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use warp_graphql::client::GraphQLError;
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let timeout_client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(100))
+            .no_proxy()
+            .build()
+            .unwrap();
+
+        let build_err = client
+            .get("://invalid-url?token=secret-build")
+            .build()
+            .unwrap_err();
+        let build_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(build_err).into())
+                .to_string();
+        assert_eq!(
+            build_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!build_msg.contains("secret-build"));
+
+        let direct_build_err = client
+            .get("://invalid-url?token=secret-direct")
+            .build()
+            .unwrap_err();
+        let direct_msg = TaskGitCredentialsError::Request(
+            anyhow::Error::from(direct_build_err)
+                .context("Failed to get access token for GraphQL request"),
+        )
+        .to_string();
+        assert_eq!(
+            direct_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!direct_msg.contains("secret-direct"));
+
+        // Bind a port and immediately drop the listener to trigger a connection-refused error.
+        let closed_port = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let connect_err = client
+            .get(format!("http://127.0.0.1:{closed_port}/secret-connect"))
+            .send()
+            .await
+            .unwrap_err();
+        let connect_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(connect_err).into())
+                .to_string();
+        assert_eq!(
+            connect_msg,
+            "Failed to fetch task git credentials (HTTP connection error)"
+        );
+        assert!(!connect_msg.contains("secret-connect"));
+        assert!(!connect_msg.contains("127.0.0.1"));
+
+        // Hold an accepted TCP socket open without replying to trigger a request timeout.
+        let stall_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stall_port = stall_listener.local_addr().unwrap().port();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let accept_thread = std::thread::spawn(move || {
+            let _conn = stall_listener.accept().ok();
+            let _ = release_rx.recv();
+        });
+        let timeout_err = timeout_client
+            .get(format!("http://127.0.0.1:{stall_port}/secret-timeout"))
+            .send()
+            .await
+            .unwrap_err();
+        drop(release_tx);
+        let _ = accept_thread.join();
+        let timeout_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(timeout_err).into())
+                .to_string();
+        assert_eq!(
+            timeout_msg,
+            "Failed to fetch task git credentials (HTTP request timeout)"
+        );
+        assert!(!timeout_msg.contains("secret-timeout"));
+
+        let mut server = Server::new_async().await;
+        let _mock = server
+            .mock("GET", "/secret-decode")
+            .with_status(200)
+            .with_body("not-json-secret-body")
+            .create_async()
+            .await;
+        let decode_err = client
+            .get(format!("{}/secret-decode", server.url()))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_err();
+        let decode_msg =
+            TaskGitCredentialsError::Request(GraphQLError::ResponseError(decode_err).into())
+                .to_string();
+        assert_eq!(
+            decode_msg,
+            "Failed to fetch task git credentials (HTTP response decode error)"
+        );
+        assert!(!decode_msg.contains("secret-decode"));
+        assert!(!decode_msg.contains("not-json-secret-body"));
+    });
+}
