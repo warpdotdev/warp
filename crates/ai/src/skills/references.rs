@@ -13,13 +13,6 @@ use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
 use yaml_rust::scanner::Marker;
 use yaml_rust::{Yaml, YamlLoader};
 
-mod imports;
-
-pub use imports::{
-    ImportedSkillEntry, ImportedSkillSelection, SHARED_SOURCE_EXPORTS_FILE, SharedImportFile,
-    parse_shared_exports_skill_bundles, parse_shared_import_file,
-};
-
 /// A parsed reference file: one source repository and the skills to load from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillReferenceFile {
@@ -67,6 +60,11 @@ pub enum SkillSourceRef {
 }
 
 impl SkillSourceRef {
+    /// A commit ref, or `None` unless `value` is a 40-character lowercase hexadecimal SHA.
+    pub fn sha(value: &str) -> Option<Self> {
+        is_lowercase_hex(value, 40).then(|| Self::Sha(value.to_owned()))
+    }
+
     pub fn value(&self) -> &str {
         match self {
             Self::Sha(value) | Self::Named(value) => value,
@@ -113,17 +111,22 @@ impl SkillReferenceEntry {
         }
     }
 
+    /// A repository path entry, or a path glob entry when `glob`, checked as an authored path is.
+    pub fn from_path(value: &str, glob: bool) -> Result<Self, SkillReferenceParseError> {
+        check_relative_path(value)?;
+        if glob {
+            compile_glob(value).map_err(|_| SkillReferenceParseError::InvalidGlob)?;
+            return Ok(Self::PathGlob(value.to_owned()));
+        }
+        Ok(Self::Path(value.to_owned()))
+    }
+
     fn classify(value: &str) -> Result<Self, SkillReferenceParseError> {
         let value = value.to_owned();
         let is_glob = value.contains(['*', '?', '[']);
         let is_path = value.contains('/');
         if is_path {
-            if value.starts_with('/') {
-                return Err(SkillReferenceParseError::AbsolutePath);
-            }
-            if value.split('/').any(|segment| segment == "..") {
-                return Err(SkillReferenceParseError::ParentPath);
-            }
+            check_relative_path(&value)?;
         }
         if is_glob {
             compile_glob(&value).map_err(|_| SkillReferenceParseError::InvalidGlob)?;
@@ -135,6 +138,16 @@ impl SkillReferenceEntry {
             (false, false) => Self::Name(value),
         })
     }
+}
+
+fn check_relative_path(value: &str) -> Result<(), SkillReferenceParseError> {
+    if value.starts_with('/') {
+        return Err(SkillReferenceParseError::AbsolutePath);
+    }
+    if value.split('/').any(|segment| segment == "..") {
+        return Err(SkillReferenceParseError::ParentPath);
+    }
+    Ok(())
 }
 
 /// Why a reference file is invalid. Each kind's snake_case name is a code shared with the server.

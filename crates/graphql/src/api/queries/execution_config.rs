@@ -28,8 +28,11 @@ pub struct ExecutionBootstrap {
 }
 
 impl ExecutionBootstrap {
+    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
+    /// before it would reject, so it must be set only once the server is known to have it.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
+        supports_factory_skill_references: bool,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -48,6 +51,9 @@ impl ExecutionBootstrap {
         }
         if supports_session_lifecycle_events {
             builder = builder.with_feature_enabled("session_lifecycle_events");
+        }
+        if supports_factory_skill_references {
+            builder = builder.with_feature_enabled("factory_skill_references");
         }
         builder.build()
     }
@@ -98,6 +104,8 @@ pub struct ExecutionConfiguration {
     pub mcp_servers_json: String,
     pub skills: Vec<ExecutionSkillSpec>,
     pub factory_skill_dirs: Vec<String>,
+    #[cynic(feature = "factory_skill_references")]
+    pub factory_skill_references: Option<Vec<FactoryImportedSkillReference>>,
     pub factory_branch: Option<FactoryBranchExecutionConfig>,
     pub computer_use_enabled: bool,
     pub computer_use_model_id: Option<String>,
@@ -171,6 +179,35 @@ pub struct ExecutionSkillSpec {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct FactoryBranchExecutionConfig {
     pub source_sha: String,
+}
+
+#[derive(cynic::QueryFragment, Clone, Debug)]
+pub struct FactoryImportedSkillReference {
+    pub import_file: String,
+    pub forge: CodeForge,
+    pub owner: String,
+    pub repo: String,
+    pub commit_sha: String,
+    pub requested_ref: Option<String>,
+    pub include: Vec<FactorySkillSelector>,
+    pub exclude: Vec<FactorySkillSelector>,
+}
+
+#[derive(cynic::QueryFragment, Clone, Debug)]
+pub struct FactorySkillSelector {
+    pub kind: FactorySkillSelectorKind,
+    pub value: String,
+    pub label: String,
+}
+
+#[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FactorySkillSelectorKind {
+    #[cynic(rename = "PATH")]
+    Path,
+    #[cynic(rename = "PATH_GLOB")]
+    PathGlob,
+    #[cynic(fallback)]
+    Unknown,
 }
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]

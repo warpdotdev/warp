@@ -136,6 +136,7 @@ mod prewarmed;
 mod restored_children;
 mod setup_vars;
 mod skill_references;
+pub(crate) use skill_references::ImportedSkillReference;
 mod snapshot;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod standby_renewal;
@@ -870,6 +871,7 @@ struct RunConfiguration {
     workspace: environment::WorkspaceConfiguration,
     skill_dirs: Vec<PathBuf>,
     skill_reference_dirs: Vec<PathBuf>,
+    imported_skill_references: Vec<ImportedSkillReference>,
     hooks: hooks::RunHooks,
     computer_use_config: Option<(bool, Option<LLMId>)>,
     third_party_harness_model_config: Option<HarnessModelConfig>,
@@ -1073,6 +1075,7 @@ fn split_run_options(
         .definition_skill_dirs
         .clone()
         .unwrap_or_else(|| skill_dirs.clone());
+    let imported_skill_references = workspace.imported_skill_references.clone();
     Ok((
         TerminalLaunchInputs {
             should_share,
@@ -1102,6 +1105,7 @@ fn split_run_options(
             workspace,
             skill_dirs,
             skill_reference_dirs,
+            imported_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1217,6 +1221,7 @@ pub struct AgentDriver {
     skill_dirs: Vec<PathBuf>,
     /// The Factory definition's entries in `skill_dirs`, the only ones that hold reference files.
     skill_reference_dirs: Vec<PathBuf>,
+    imported_skill_references: Vec<ImportedSkillReference>,
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
@@ -1804,6 +1809,7 @@ impl AgentDriver {
             )),
             skill_dirs: parse_skills_dirs_env(),
             skill_reference_dirs: Vec::new(),
+            imported_skill_references: Vec::new(),
             skill_dirs_first_name_wins: false,
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
@@ -1856,6 +1862,7 @@ impl AgentDriver {
             workspace,
             skill_dirs,
             skill_reference_dirs,
+            imported_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1922,6 +1929,7 @@ impl AgentDriver {
         };
         self.skill_dirs = skill_dirs;
         self.skill_reference_dirs = skill_reference_dirs;
+        self.imported_skill_references = imported_skill_references;
         self.skill_dirs_first_name_wins = false;
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;

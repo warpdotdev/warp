@@ -174,3 +174,63 @@ fn execution_factory_definition_sha_accepts_only_full_commit_ids() {
     assert!(factory_definition_sha(branch(&sha.to_uppercase())).is_err());
     assert!(factory_definition_sha(branch(&format!("{}; rm", &sha[..36]))).is_err());
 }
+
+#[test]
+fn imported_skill_references_load_only_when_this_client_opts_in() {
+    let selector = |kind, value: &str, label: &str| FactorySkillSelector {
+        kind,
+        value: value.to_owned(),
+        label: label.to_owned(),
+    };
+    let reference = |forge, commit_sha: &str| FactoryImportedSkillReference {
+        import_file: "imports/slim.yaml".to_owned(),
+        forge,
+        owner: "acme".to_owned(),
+        repo: "shared".to_owned(),
+        commit_sha: commit_sha.to_owned(),
+        requested_ref: None,
+        include: vec![selector(
+            FactorySkillSelectorKind::PathGlob,
+            "shared[[]1]/skills/qa-*",
+            "qa-*",
+        )],
+        exclude: vec![selector(
+            FactorySkillSelectorKind::Path,
+            "shared[1]/skills/old",
+            "old",
+        )],
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let references = || Some(vec![reference(CodeForge::GitHub, commit)]);
+
+    {
+        let _disabled = FeatureFlag::FactoryImportedSkillReferences.override_enabled(false);
+        assert!(imported_skill_references(references()).is_empty());
+    }
+
+    let _enabled = FeatureFlag::FactoryImportedSkillReferences.override_enabled(true);
+    let [loaded] = imported_skill_references(references()).try_into().unwrap();
+    let file = loaded.reference.unwrap();
+    assert_eq!(file.source.reference, SkillSourceRef::sha(commit));
+    assert_eq!(
+        file.include,
+        [SkillReferenceEntry::PathGlob(
+            "shared[[]1]/skills/qa-*".to_owned()
+        )]
+    );
+    assert_eq!(
+        file.exclude,
+        [SkillReferenceEntry::Path("shared[1]/skills/old".to_owned())]
+    );
+    assert_eq!(loaded.labels["shared[[]1]/skills/qa-*"], "qa-*");
+    assert!(imported_skill_references(None).is_empty());
+
+    // An unusable reference is kept so the run reports it under its import file.
+    for (forge, commit_sha) in [(CodeForge::Unknown, commit), (CodeForge::GitHub, "main")] {
+        let [invalid] = imported_skill_references(Some(vec![reference(forge, commit_sha)]))
+            .try_into()
+            .unwrap();
+        assert_eq!(invalid.import_file, "imports/slim.yaml");
+        assert!(invalid.reference.is_err());
+    }
+}
