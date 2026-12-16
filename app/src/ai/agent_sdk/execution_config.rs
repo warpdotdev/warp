@@ -1,23 +1,29 @@
 use std::path::{Component, PathBuf};
 
 use ai::hooks::{HookFormat, HookOnAsk, HookSourceKind, HookSourcePolicy};
+use ai::skills::{
+    SkillReferenceEntry, SkillReferenceFile, SkillReferenceParseError, SkillSource, SkillSourceRef,
+};
 use anyhow::{Context as _, bail};
 use cloud_object_models::{
     AwsProviderConfig, CodeForge as RuntimeForge, GcpProviderConfig, ProvidersConfig, SourceRepo,
 };
 use cloud_objects::ids::ServerId;
 use serde_json::{Map, Value};
-use warp_cli::agent::{Harness, RepositoryHeadRef};
+use warp_cli::agent::{Harness, RepositoryForge, RepositoryHeadRef};
 use warp_cli::mcp::MCPSpec;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
+use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
     CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
+    FactoryImportedSkillReference, FactorySkillSelector, FactorySkillSelectorKind,
     SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
     SourceRepo as ConfigSourceRepo,
 };
 
+use super::driver::ImportedSkillReference;
 use super::driver::environment::ResolvedRepository;
 use super::driver::hooks::{ConfiguredHookLocation, ConfiguredHookSource};
 use super::{config_file, mcp_config};
@@ -188,6 +194,76 @@ pub(super) fn factory_skill_dirs(dirs: Vec<String>) -> anyhow::Result<Vec<PathBu
             Ok(path)
         })
         .collect()
+}
+
+/// The skills the Factory's imports select. Empty unless this client loads them, so a server's
+/// references never reach a client that hasn't opted in, whichever path delivered them. A
+/// reference this client can't use is kept as an error so the run reports it.
+pub(super) fn imported_skill_references(
+    references: Option<Vec<FactoryImportedSkillReference>>,
+) -> Vec<ImportedSkillReference> {
+    if !FeatureFlag::FactoryImportedSkillReferences.is_enabled() {
+        return Vec::new();
+    }
+    references
+        .into_iter()
+        .flatten()
+        .map(|reference| {
+            let mut labels = Vec::new();
+            let import_file = reference.import_file.clone();
+            let requested_ref = reference.requested_ref.clone();
+            ImportedSkillReference {
+                import_file,
+                reference: imported_skill_reference_file(reference, &mut labels),
+                requested_ref,
+                labels,
+            }
+        })
+        .collect()
+}
+
+fn imported_skill_reference_file(
+    reference: FactoryImportedSkillReference,
+    labels: &mut Vec<String>,
+) -> Result<SkillReferenceFile, SkillReferenceParseError> {
+    let code_forge = match reference.forge {
+        CodeForge::GitHub => RepositoryForge::GitHub,
+        CodeForge::GitLab => RepositoryForge::GitLab,
+        CodeForge::AzureDevOps => RepositoryForge::AzureDevOps,
+        CodeForge::Unknown => return Err(SkillReferenceParseError::UnknownCodeForge),
+    };
+    let commit =
+        SkillSourceRef::sha(&reference.commit_sha).ok_or(SkillReferenceParseError::MalformedRef)?;
+    let mut include = Vec::with_capacity(reference.include.len());
+    for selector in reference.include {
+        let entry = skill_selector_entry(&selector)?;
+        labels.push(selector.label);
+        include.push(entry);
+    }
+    Ok(SkillReferenceFile {
+        source: SkillSource {
+            code_forge: Some(code_forge),
+            owner: reference.owner,
+            repo: reference.repo,
+            reference: Some(commit),
+        },
+        include,
+        exclude: reference
+            .exclude
+            .iter()
+            .map(skill_selector_entry)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+fn skill_selector_entry(
+    selector: &FactorySkillSelector,
+) -> Result<SkillReferenceEntry, SkillReferenceParseError> {
+    match selector.kind {
+        FactorySkillSelectorKind::Path => SkillReferenceEntry::from_path(&selector.value, false),
+        FactorySkillSelectorKind::PathGlob => SkillReferenceEntry::from_path(&selector.value, true),
+        FactorySkillSelectorKind::Unknown => Err(SkillReferenceParseError::UnknownKey),
+    }
 }
 
 /// The hook directories the execution configuration selected, in the order the server sent them.

@@ -2216,22 +2216,25 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
-            execution_id: execution_id.to_string().into(),
-            supports_assignment_commands: true,
-            supports_deferred_repositories,
-            supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
-            supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
-            secrets_input: TaskSecretsInput {
-                include_gateway: Some(true),
-                task_id: task_id.to_string().into(),
-                workload_token,
+        let operation = ExecutionBootstrap::build_with_capabilities(
+            ExecutionBootstrapVariables {
+                execution_id: execution_id.to_string().into(),
+                supports_assignment_commands: true,
+                supports_deferred_repositories,
+                supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+                supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
+                secrets_input: TaskSecretsInput {
+                    include_gateway: Some(true),
+                    task_id: task_id.to_string().into(),
+                    workload_token,
+                },
+                task_input: TaskInput {
+                    task_id: task_id.to_string().into(),
+                },
+                request_context: get_request_context(),
             },
-            task_input: TaskInput {
-                task_id: task_id.to_string().into(),
-            },
-            request_context: get_request_context(),
-        })?;
+            FeatureFlag::FactoryImportedSkillReferences.is_enabled(),
+        )?;
         let response = self.send_graphql_request(operation, None).await?;
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
