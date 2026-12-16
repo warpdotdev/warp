@@ -1,13 +1,12 @@
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, ModelHandle};
 
-use crate::search::SyncDataSource;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::navigation::search::{
     FuzzySessionSearcher, MatchedSession, SessionMatchResult, SessionSearcher,
 };
 use crate::search::command_palette::navigation::search_item::SearchItem;
-use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::session_management::{SessionNavigationData, SessionSource};
 use crate::workspace::PaneViewLocator;
 
@@ -19,7 +18,7 @@ pub struct DataSource {
 impl DataSource {
     #[cfg(not(target_family = "wasm"))]
     pub fn new(active_session_handle: ModelHandle<SessionSource>) -> Self {
-        if warp_core::features::FeatureFlag::UseTantivySearch.is_enabled() {
+        if warp_features::FeatureFlag::UseTantivySearch.is_enabled() {
             Self::new_full_text(active_session_handle)
         } else {
             Self::new_fuzzy(active_session_handle)

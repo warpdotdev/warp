@@ -1,5 +1,9 @@
+use cloud_object_models::CloudEnvVarCollection;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Flex, Highlight, Icon, MainAxisAlignment,
     MainAxisSize, ParentElement, Text,
@@ -8,12 +12,8 @@ use warpui::fonts::{Properties, Weight};
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
-use crate::env_vars::CloudEnvVarCollection;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::search::env_var_collections::fuzzy_match::FuzzyMatchEnvVarCollectionResult;
-use crate::search::item::SearchItem;
-use crate::search::result_renderer::ItemHighlightState;
 
 const ENV_VAR_COLLECTION_ICON_PATH: &str = "bundled/svg/env-var-collection.svg";
 

@@ -124,6 +124,38 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
+        AgentDriverError::HookSourcesUnavailable { details } => {
+            let source_lines = details
+                .iter()
+                .map(|detail| format!("- {detail}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                AgentTaskState::Failed,
+                TaskStatusUpdate::with_error_code(
+                    format!(
+                        "One or more agent hook sources marked strict could not be loaded:\n\n{source_lines}\n\nCheck that each hook directory is in a repository attached to the factory, or exists on the machine running the agent, and holds a valid hooks.json."
+                    ),
+                    PlatformErrorCode::EnvironmentSetupFailed,
+                ),
+            )
+        }
+        AgentDriverError::HooksRequireOzHarness { harness } => (
+            AgentTaskState::Failed,
+            TaskStatusUpdate::with_error_code(
+                format!(
+                    "This run's agent has hooks, but its harness ({harness}) does not run Warp agent hooks. Use the Oz harness or remove the hooks."
+                ),
+                PlatformErrorCode::EnvironmentSetupFailed,
+            ),
+        ),
+        AgentDriverError::HooksUnsupportedByThisBuild => (
+            AgentTaskState::Error,
+            TaskStatusUpdate::with_error_code(
+                "This run has hooks, but this build of Warp cannot run hooks. The run was stopped so that its hooks are not skipped.",
+                PlatformErrorCode::InternalError,
+            ),
+        ),
         AgentDriverError::MCPJsonParseError(msg) => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
@@ -189,11 +221,16 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
         ),
         AgentDriverError::SetupCommandFailed {
             command, output, ..
+        }
+        | AgentDriverError::AssignmentCommandFailed {
+            command, output, ..
         } => (
             AgentTaskState::Failed,
             setup_command_status_update(error, command, output.as_deref()),
         ),
-        AgentDriverError::SetupCommandTimedOut { .. } => (
+        AgentDriverError::SetupCommandTimedOut { .. }
+        | AgentDriverError::AssignmentCommandTimedOut { .. }
+        | AgentDriverError::AssignmentCommandExitedShell { .. } => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
                 error.to_string(),
@@ -363,6 +400,22 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 },
             )
         }
+        AgentDriverError::HarnessConversationSaveFailed { harness, detail } => {
+            let mut platform_error =
+                PlatformErrorInfo::new(PlatformErrorCode::InternalError, false);
+            platform_error.detail = Some(detail.clone());
+            (
+                AgentTaskState::Failed,
+                TaskStatusUpdate {
+                    message: format!(
+                        "The '{harness}' agent finished its work successfully, but its conversation \
+                         could not be saved. Follow-ups may be unavailable. Details: {detail}"
+                    ),
+                    error_code: Some(PlatformErrorCode::InternalError),
+                    platform_error: Some(Box::new(platform_error)),
+                },
+            )
+        }
         AgentDriverError::HarnessSetupFailed {
             harness,
             stage,
@@ -456,7 +509,13 @@ pub(super) fn setup_command_status_update(
     command: &str,
     output: Option<&str>,
 ) -> TaskStatusUpdate {
-    let plain_text = format!("{error}. Check your repository URLs and setup commands.");
+    let (kind, guidance) = match error {
+        AgentDriverError::AssignmentCommandFailed { .. } => {
+            ("assignment", "Check your assignment commands.")
+        }
+        _ => ("setup", "Check your repository URLs and setup commands."),
+    };
+    let plain_text = format!("{error}. {guidance}");
     let mut update = TaskStatusUpdate::with_error_code(
         plain_text.clone(),
         PlatformErrorCode::EnvironmentSetupFailed,
@@ -465,7 +524,7 @@ pub(super) fn setup_command_status_update(
     if let Some(output) = output {
         // Indentation keeps arbitrary backticks in the output from closing a fenced code block.
         let markdown = format!(
-            "Failed to run setup command {}:\n\n    {}\n\nCheck your repository URLs and setup commands.",
+            "Failed to run {kind} command {}:\n\n    {}\n\n{guidance}",
             markdown_code_span(command),
             output.replace('\n', "\n    "),
         );

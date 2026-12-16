@@ -8,6 +8,8 @@
 use std::future::Future;
 
 #[cfg(not(target_family = "wasm"))]
+use ::remote_server::manager::RemoteServerManager;
+#[cfg(not(target_family = "wasm"))]
 use futures::future::Either;
 use futures::future::ready;
 #[cfg(not(target_family = "wasm"))]
@@ -18,9 +20,6 @@ use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::AppContext;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;
-
-#[cfg(not(target_family = "wasm"))]
-use crate::remote_server::manager::RemoteServerManager;
 
 /// Describes whether the active session is local or remote.
 pub enum RepoDetectionSessionType {

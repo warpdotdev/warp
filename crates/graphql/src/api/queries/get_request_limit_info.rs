@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::RequestLimitInfo;
 use crate::billing::{BonusGrant, BonusGrantsInfo};
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
 use crate::scalars::Time;
-use crate::schema;
 
 /*
 query GetRequestLimitInfo($requestContext: RequestContext!) {

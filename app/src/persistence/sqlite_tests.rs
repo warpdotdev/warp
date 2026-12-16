@@ -4,12 +4,24 @@ use std::sync::Arc;
 
 use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
+use cloud_object_models::{CloudNotebook, CloudNotebookModel, UserProfileWithUID};
 use cloud_object_persistence::to_cloud_object_permissions;
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, ObjectIdType, ObjectType, Owner,
+};
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use diesel::connection::SimpleConnection;
+use diesel::prelude::*;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use warp_core::features::FeatureFlag;
+use persistence::model::ObjectPermissions;
+use persistence::schema::{notebooks, object_metadata};
+use warp_core::SessionId;
+use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::shell::ShellLaunchData;
 
 use super::{
     app_database_file_path, database_file_path_for_current_scope, database_file_path_for_scope,
@@ -20,23 +32,14 @@ use crate::app_state::{
     AppState, CodePaneSnapShot, CodePaneTabSnapshot, LeafContents, LeafSnapshot, PaneNodeSnapshot,
     TabGroupSnapshot, TabSnapshot, TerminalPaneSnapshot, WindowSnapshot,
 };
-use crate::auth::UserUid;
-use crate::cloud_object::{CloudObjectPermissions, Owner};
 use crate::code::editor_management::CodeSource;
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-use crate::persistence::model::ObjectPermissions;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
-use crate::server::ids::{ClientId, ServerId};
 use crate::tab::SelectedTabColor;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::model::block::SerializedBlock;
-use crate::terminal::model::session::SessionId;
-use crate::themes::theme::AnsiColorIdentifier;
 use crate::workspace::tab_group::TabGroupId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::Workspace;
 
 #[test]
@@ -86,7 +89,7 @@ fn remote_server_daemon_scope_database_path_uses_identity_data_dir() {
         identity_key: "user@example.com/ssh host".to_string(),
     });
     let expected_data_dir =
-        remote_server::setup::remote_server_daemon_data_dir("user@example.com/ssh host");
+        ::remote_server::setup::remote_server_daemon_data_dir("user@example.com/ssh host");
 
     assert!(path.is_absolute());
     assert_eq!(
@@ -100,7 +103,7 @@ fn remote_server_daemon_scope_database_path_handles_empty_identity_key() {
     let path = database_file_path_for_scope(&PersistenceScope::RemoteServerDaemon {
         identity_key: String::new(),
     });
-    let expected_data_dir = remote_server::setup::remote_server_daemon_data_dir("");
+    let expected_data_dir = ::remote_server::setup::remote_server_daemon_data_dir("");
 
     assert_eq!(
         path,
@@ -385,7 +388,7 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
                     cwd: Some("/tmp".to_string()),
                     shell_launch_data: Some(ShellLaunchData::Executable {
                         executable_path: PathBuf::from("/bin/zsh"),
-                        shell_type: crate::terminal::shell::ShellType::Zsh,
+                        shell_type: warp_terminal::shell::ShellType::Zsh,
                     }),
                     is_active: true,
                     is_read_only: false,
@@ -500,7 +503,7 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
                         cwd: Some("/tmp".to_string()),
                         shell_launch_data: Some(ShellLaunchData::Executable {
                             executable_path: PathBuf::from("/bin/zsh"),
-                            shell_type: crate::terminal::shell::ShellType::Zsh,
+                            shell_type: warp_terminal::shell::ShellType::Zsh,
                         }),
                         is_active: true,
                         is_read_only: false,
@@ -584,7 +587,7 @@ fn test_sqlite_round_trips_code_pane_with_multiple_tabs() {
                         ],
                         active_tab_index: 1,
                         source: Some(CodeSource::FileTree {
-                            location: crate::code::buffer_location::LocalOrRemotePath::Local(
+                            location: warp_util::local_or_remote_path::LocalOrRemotePath::Local(
                                 PathBuf::from("/tmp/main.rs"),
                             ),
                         }),
@@ -666,7 +669,7 @@ fn test_sqlite_round_trips_tab_groups() {
                 cwd: Some("/tmp/grouped".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: true,
                 is_read_only: false,
@@ -694,7 +697,7 @@ fn test_sqlite_round_trips_tab_groups() {
                 cwd: Some("/tmp/ungrouped".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,
@@ -790,7 +793,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/pinned".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: true,
                 is_read_only: false,
@@ -818,7 +821,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/unpinned".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,
@@ -846,7 +849,7 @@ fn test_sqlite_round_trips_pinned_state() {
                 cwd: Some("/tmp/pinned-group".to_string()),
                 shell_launch_data: Some(ShellLaunchData::Executable {
                     executable_path: PathBuf::from("/bin/zsh"),
-                    shell_type: crate::terminal::shell::ShellType::Zsh,
+                    shell_type: warp_terminal::shell::ShellType::Zsh,
                 }),
                 is_active: false,
                 is_read_only: false,
@@ -1001,7 +1004,7 @@ fn test_deserialize_corrupted_guests() {
         cloud_permissions,
         Some(CloudObjectPermissions {
             owner: Owner::Team {
-                team_uid: crate::server::ids::ServerId::from_string_lossy("team_uid12345678912345"),
+                team_uid: cloud_objects::ids::ServerId::from_string_lossy("team_uid12345678912345"),
             },
             permissions_last_updated_ts: Some(permissions_ts),
             anyone_with_link: None,
@@ -1017,8 +1020,7 @@ fn test_deserialize_corrupted_guests() {
 #[test]
 fn test_sqlite_drops_too_small_bounds_on_save() {
     use diesel::prelude::*;
-
-    use crate::persistence::schema::windows;
+    use persistence::schema::windows;
 
     let tempdir = tempfile::tempdir().expect("tempdir should be created");
     let database_path = tempdir.path().join("warp.sqlite");
@@ -1158,4 +1160,145 @@ fn team_member_is_disabled_round_trips_through_sqlite_cache() {
         .expect("disabled member should be present");
     assert!(!active_member.is_disabled);
     assert!(disabled_member.is_disabled);
+}
+
+fn insert_notebook_row(
+    conn: &mut SqliteConnection,
+    data: &str,
+    server_id: &str,
+    client_id: Option<&str>,
+) {
+    diesel::insert_into(notebooks::dsl::notebooks)
+        .values((
+            notebooks::dsl::title.eq(Some("stale")),
+            notebooks::dsl::data.eq(Some(data)),
+        ))
+        .execute(conn)
+        .expect("notebook row should insert");
+    let content_id: i32 = notebooks::dsl::notebooks
+        .select(notebooks::dsl::id)
+        .order(notebooks::dsl::id.desc())
+        .first(conn)
+        .expect("notebook id should load");
+    diesel::insert_into(object_metadata::dsl::object_metadata)
+        .values((
+            object_metadata::dsl::is_pending.eq(false),
+            object_metadata::dsl::object_type.eq(ObjectType::Notebook
+                .sqlite_object_type_as_str()
+                .into_owned()),
+            object_metadata::dsl::shareable_object_id.eq(content_id),
+            object_metadata::dsl::retry_count.eq(0),
+            object_metadata::dsl::is_welcome_object.eq(false),
+            object_metadata::dsl::server_id.eq(Some(server_id)),
+            object_metadata::dsl::client_id.eq(client_id.map(str::to_owned)),
+        ))
+        .execute(conn)
+        .expect("metadata row should insert");
+}
+
+/// Mirrors the duplicate produced when a server insert races the client-id ack: two notebook
+/// and metadata rows sharing one server id.
+fn seed_duplicate_notebook(conn: &mut SqliteConnection, sync_id: SyncId) {
+    let hashed_server_id = sync_id.sqlite_uid_hash(ObjectIdType::Notebook);
+    let hashed_client_id =
+        SyncId::ClientId(ClientId::new()).sqlite_uid_hash(ObjectIdType::Notebook);
+    insert_notebook_row(
+        conn,
+        "stale-client",
+        &hashed_server_id,
+        Some(&hashed_client_id),
+    );
+    insert_notebook_row(conn, "stale-server", &hashed_server_id, None);
+}
+
+fn server_notebook(sync_id: SyncId, data: &str) -> CloudNotebook {
+    CloudNotebook::new(
+        sync_id,
+        CloudNotebookModel {
+            title: "fresh".to_string(),
+            data: data.to_string(),
+            ai_document_id: None,
+            conversation_id: None,
+        },
+        CloudObjectMetadata::mock(),
+        CloudObjectPermissions::mock_personal(),
+    )
+}
+
+#[test]
+fn upsert_notebook_updates_every_duplicate_row() {
+    let tempdir = tempfile::tempdir().expect("tempdir should be created");
+    let database_path = tempdir.path().join("warp.sqlite");
+    let mut conn = setup_database(&database_path).expect("database should initialize");
+    let sync_id = SyncId::ServerId(ServerId::from_string_lossy("duplicate-notebook-001"));
+    seed_duplicate_notebook(&mut conn, sync_id);
+
+    let writer = start_writer(conn, database_path.clone()).expect("writer should start");
+    writer
+        .sender
+        .send(ModelEvent::UpsertNotebook {
+            notebook: server_notebook(sync_id, "fresh"),
+        })
+        .expect("upsert notebook event should send");
+    writer
+        .sender
+        .send(ModelEvent::Terminate)
+        .expect("terminate event should send");
+    writer.handle.join().expect("writer should terminate");
+
+    let mut conn = setup_database(&database_path).expect("database should reopen");
+    let content: Vec<Option<String>> = notebooks::dsl::notebooks
+        .select(notebooks::dsl::data)
+        .load(&mut conn)
+        .expect("notebook rows should load");
+    assert_eq!(content.len(), 2, "the duplicate content rows must remain");
+    assert!(
+        content.iter().all(|data| data.as_deref() == Some("fresh")),
+        "every duplicate row must receive the new content, got {content:?}"
+    );
+    let metadata_rows: i64 = object_metadata::dsl::object_metadata
+        .count()
+        .get_result(&mut conn)
+        .expect("metadata count should load");
+    assert_eq!(metadata_rows, 2, "the duplicate metadata rows must remain");
+}
+
+#[test]
+fn delete_notebook_removes_every_duplicate_row() {
+    let tempdir = tempfile::tempdir().expect("tempdir should be created");
+    let database_path = tempdir.path().join("warp.sqlite");
+    let mut conn = setup_database(&database_path).expect("database should initialize");
+    let sync_id = SyncId::ServerId(ServerId::from_string_lossy("duplicate-notebook-001"));
+    seed_duplicate_notebook(&mut conn, sync_id);
+
+    let writer = start_writer(conn, database_path.clone()).expect("writer should start");
+    writer
+        .sender
+        .send(ModelEvent::DeleteObjects {
+            ids: vec![(sync_id, ObjectIdType::Notebook)],
+        })
+        .expect("delete objects event should send");
+    writer
+        .sender
+        .send(ModelEvent::Terminate)
+        .expect("terminate event should send");
+    writer.handle.join().expect("writer should terminate");
+
+    let mut conn = setup_database(&database_path).expect("database should reopen");
+    let content_rows: i64 = notebooks::dsl::notebooks
+        .count()
+        .get_result(&mut conn)
+        .expect("notebook count should load");
+    assert_eq!(
+        content_rows, 0,
+        "every duplicate content row must be deleted"
+    );
+    let metadata_rows: i64 = object_metadata::dsl::object_metadata
+        .count()
+        .get_result(&mut conn)
+        .expect("metadata count should load");
+    assert_eq!(
+        metadata_rows, 0,
+        "every duplicate metadata row must be deleted"
+    );
 }

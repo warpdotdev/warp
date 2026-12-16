@@ -28,6 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ai_types::AmbientAgentTaskId;
 use session_sharing_protocol::common::SessionId;
 use warp_multi_agent_api as api;
 use warpui::{ModelContext, SingletonEntity};
@@ -42,7 +43,7 @@ use crate::ai::agent::conversation::ConversationStatus;
 // without installing the full model singleton graph.
 #[cfg(not(test))]
 use crate::ai::agent_conversations_model::AgentConversationsModel;
-use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 
 /// Every way a child run can become known funnels into
 /// [`OrchestrationChildTracker::observe_child`].
@@ -220,12 +221,12 @@ impl OrchestrationChildTracker {
         kind: api::LifecycleEventType,
         ctx: &mut ModelContext<OrchestrationEventStreamer>,
     ) {
+        let status = conversation_status_from_lifecycle_event_type(kind);
         let tracker_known = self.children.contains_key(&task_id);
         if tracker_known {
             if let Some(child) = self.children.get_mut(&task_id) {
                 child.last_lifecycle = Some(kind);
             }
-            let status = conversation_status_from_lifecycle_event_type(kind);
             let child_info = {
                 let history = BlocklistAIHistoryModel::as_ref(ctx);
                 history
@@ -267,7 +268,6 @@ impl OrchestrationChildTracker {
         if let Some(child) = self.children.get_mut(&task_id) {
             child.last_lifecycle = Some(kind);
         }
-        let status = conversation_status_from_lifecycle_event_type(kind);
         ctx.emit(OrchestrationEventStreamerEvent::ChildStatusChanged {
             parent_task_id: self.parent_task_id,
             run_id: run_id.to_string(),

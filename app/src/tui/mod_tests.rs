@@ -3,6 +3,9 @@ use std::rc::Rc;
 
 use warp_core::channel::ChannelState;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
+use warp_server_auth::credentials::Credentials;
+use warp_server_client::auth::UserAuthenticationError;
 use warpui::{App, SingletonEntity};
 
 use super::telemetry::TuiOnboardingTelemetry;
@@ -11,12 +14,8 @@ use super::{
     has_validated_identity, initial_login_phase, set_logged_out_phase, set_login_phase,
     start_tui_device_login, tui_verification_url,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-use crate::auth::auth_state::AuthState;
-use crate::auth::credentials::Credentials;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::auth::UserAuthenticationError;
 fn login_model(phase: TuiLoginPhase) -> TuiLoginModel {
     let logged_in = matches!(phase, TuiLoginPhase::LoggedIn);
     TuiLoginModel {

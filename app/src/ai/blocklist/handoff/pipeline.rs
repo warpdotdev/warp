@@ -23,7 +23,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
+use cloud_object_models::{AgentConfigSnapshot, CloudAmbientAgentEnvironment};
+use cloud_objects::ids::{ServerId, SyncId};
 use futures::channel::oneshot;
 use futures::future::{Either, select};
 use warp_core::send_telemetry_from_ctx;
@@ -34,9 +38,8 @@ use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 use super::snapshot::{HandoffUploadResult, SnapshotUploadTarget, upload_handoff_snapshot};
 use super::touched_repos::extract_paths_from_conversation;
 use super::{HandoffLaunchAttachments, PendingCloudLaunch};
-use crate::ai::agent::conversation::{AIConversation, AIConversationId};
+use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{CancellationReason, extract_user_query_mode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::telemetry::{
     CloudAgentTelemetryEvent, HandoffEntryPoint, HandoffInjectionPath, HandoffSurface,
 };
@@ -44,18 +47,16 @@ use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
     classify_cloud_agent_startup_error, oz_run_url, resolve_default_environment_id,
     resolve_default_host_slug, should_disable_snapshot,
 };
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
+    AIClient, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
 };
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::AISettings;
@@ -733,7 +734,7 @@ async fn execute_validated_handoff(
 ) -> HandoffCommitOutcome {
     let mut forked = match fork_source_conversation(pending, &ai_client).await {
         Ok(forked) => forked,
-        Err(failure) => return HandoffCommitOutcome::Failed(failure),
+        Err(failure) => return HandoffCommitOutcome::Failed(*failure),
     };
     let mut cancellation = caller_cancellation;
     if let Some(materialize_handoff_target) = materialize_handoff_target {
@@ -862,7 +863,7 @@ fn handoff_cancellation_requested(cancellation: &mut oneshot::Receiver<()>) -> b
 async fn fork_source_conversation(
     mut pending: PendingHandoff,
     ai_client: &Arc<dyn AIClient>,
-) -> Result<ForkedHandoff, HandoffCommitFailure> {
+) -> Result<ForkedHandoff, Box<HandoffCommitFailure>> {
     let forked_conversation_id = match pending.source_token.as_ref() {
         Some(source_token) => match ai_client
             .fork_conversation(source_token.clone(), pending.title.clone())
@@ -870,13 +871,13 @@ async fn fork_source_conversation(
         {
             Ok(response) => Some(response.forked_conversation_id),
             Err(error) => {
-                return Err(HandoffCommitFailure {
+                return Err(Box::new(HandoffCommitFailure {
                     issue: classify_cloud_agent_startup_error(&error),
                     request: None,
                     restoration: pending.take_restoration(),
                     derived_workspace_had_content: None,
                     snapshot_failed: false,
-                });
+                }));
             }
         },
         None => None,

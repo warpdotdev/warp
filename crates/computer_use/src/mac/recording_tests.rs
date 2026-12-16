@@ -22,52 +22,19 @@ fn argv(config: &RecordingConfig) -> Vec<String> {
 }
 
 #[test]
-fn applies_setpts_filter_when_playback_speed_exceeds_one() {
-    let config = RecordingConfig {
-        playback_speed_multiplier: 4.0,
-        ..RecordingConfig::default()
-    };
-    let args = argv(&config);
+fn captures_at_real_time() {
+    let args = argv(&RecordingConfig::default());
 
-    // 1.0 / 4.0 = 0.25, formatted to six decimals — matches Linux's setpts format.
-    let setpts = args
-        .iter()
-        .find(|arg| arg.starts_with("setpts="))
-        .expect("argv should contain a setpts filter when multiplier > 1.0");
-    assert_eq!(setpts, "setpts=0.250000*PTS");
-
-    // The filter is passed via the `-vf` output video-filter option.
     assert!(
-        args.iter().any(|arg| arg == "-vf"),
-        "argv should pass setpts via -vf, got {args:?}"
+        !args
+            .iter()
+            .any(|arg| arg == "-vf" || arg.contains("setpts")),
+        "capture must preserve wall-clock action offsets, got {args:?}"
     );
 }
 
 #[test]
-fn omits_setpts_filter_when_playback_speed_is_real_time() {
-    for multiplier in [0.0_f32, 1.0] {
-        let config = RecordingConfig {
-            playback_speed_multiplier: multiplier,
-            ..RecordingConfig::default()
-        };
-        let args = argv(&config);
-
-        assert!(
-            !args.iter().any(|arg| arg.starts_with("setpts=")),
-            "argv should omit setpts at multiplier {multiplier}, got {args:?}"
-        );
-        assert!(
-            !args.iter().any(|arg| arg == "-vf"),
-            "argv should omit -vf at multiplier {multiplier}, got {args:?}"
-        );
-    }
-}
-
-#[test]
 fn limits_duration_as_an_input_option_before_i() {
-    // `-t` must precede `-i` so `max_duration` is an input option independent of
-    // the setpts speedup (mirrors Linux). As an output option, a 4x multiplier
-    // would stretch the effective duration to ~40 min.
     let config = RecordingConfig::default();
     let args = argv(&config);
 
@@ -92,6 +59,9 @@ fn limits_duration_as_an_input_option_before_i() {
         Some(&expected_duration),
         "duration after -t should be {expected_duration}, got {args:?}"
     );
+    let size_index = args.iter().position(|arg| arg == "-fs").unwrap();
+    assert!(size_index > i_index);
+    assert_eq!(args[size_index + 1], config.max_size_bytes.to_string());
 }
 
 #[test]

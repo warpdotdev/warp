@@ -1,33 +1,35 @@
 use std::path::PathBuf;
 
-use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode};
+use ai::agent::action::{
+    AIAgentActionType, RunAgentsAgentRunConfig, RunAgentsExecutionMode, StartAgentExecutionMode,
+};
 use ai::skills::SkillReference;
+use ai_types::AmbientAgentTaskId;
+#[cfg(feature = "local_fs")]
+use cloud_object_models::UserProfileWithUID;
 use settings::Setting;
 use warp_core::channel::ChannelState;
+use warp_server_auth::user_uid::UserUid;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use warp_util::path::LineAndColumnArg;
 use warpui::{App, SingletonEntity};
 
-#[cfg(feature = "local_fs")]
-use super::{AIBlockEvent, open_code_action_event};
 use super::{
-    CollapsibleElementState, CollapsibleExpansionState, UserAvatarInfo,
+    AIBlockEvent, CollapsibleElementState, CollapsibleExpansionState, UserAvatarInfo,
     default_collapsible_state_for_orchestration_action,
-    default_collapsible_state_for_orchestration_message, received_message_collapsible_id,
-    recording_artifact_view_url, user_avatar_info_for_conversation_creator,
+    default_collapsible_state_for_orchestration_message, open_code_action_event,
+    received_message_collapsible_id, recording_artifact_view_url,
+    user_avatar_info_for_conversation_creator,
 };
-use crate::ai::agent::{AIAgentActionType, StartAgentExecutionMode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::{
     compose_run_agents_child_prompt, run_agents_to_start_agent_mode,
 };
-use crate::auth::UserUid;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
 use crate::settings::{AISettings, OrchestrationMessageDisplayMode};
 use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 
 #[test]
 fn reasoning_auto_collapses_when_user_has_not_manually_toggled() {

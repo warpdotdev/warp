@@ -7,14 +7,13 @@ use anyhow::{Result, anyhow};
 use command::r#async::Command;
 #[cfg(feature = "local_tty")]
 use futures::future::{BoxFuture, FutureExt};
+use warp_terminal::local_tty::shell::{ShellStarter, ShellStarterSourceOrWslName};
+use warp_terminal::shell::ShellType;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use super::local_tty::shell::ShellStarter;
 #[cfg(feature = "local_tty")]
 use super::model::session::LocalCommandExecutor;
-use super::shell::ShellType;
 use crate::terminal::available_shells::AvailableShells;
-use crate::terminal::local_tty::shell::ShellStarterSourceOrWslName;
 
 #[derive(Debug)]
 pub enum LocalShellState {
@@ -141,6 +140,23 @@ impl LocalShellState {
             LocalShellState::Loaded(shell_state) => Some(shell_state),
             LocalShellState::NotLoaded => None,
         }
+    }
+
+    /// Reads the interactive login shell's PATH again, separately from the cached value the other
+    /// callers share, for a caller that must see changes made to shell startup files after the
+    /// first read. The read starts when the returned future is first polled.
+    pub fn read_interactive_path_env_var_now(&self) -> BoxFuture<'static, Option<String>> {
+        let LocalShellState::Loaded(local_shell) = self else {
+            return futures::future::ready(None).boxed();
+        };
+        let shell_type = local_shell.shell_type;
+        let shell_path = local_shell.shell_path.clone();
+        async move {
+            capture_interactive_shell_env(shell_type, shell_path)
+                .await
+                .ok()
+        }
+        .boxed()
     }
 
     /// Returns a future that will yield the PATH from an interactive login shell.

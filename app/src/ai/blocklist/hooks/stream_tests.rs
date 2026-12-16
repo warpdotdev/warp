@@ -1,14 +1,20 @@
+use std::sync::Arc;
+
 use ai::hooks::test_util::{test_binding, test_source_id};
 use ai::hooks::{HookBoundary, HookPayload};
 use warp_multi_agent_api::client_action::{
     AddMessagesToTask, AppendToMessageContent, UpdateTaskMessage,
 };
+use warp_multi_agent_api::message::tool_call::{Server, Tool};
 use warp_multi_agent_api::message::{AgentOutput, AgentReasoning, ToolCall};
+use warp_multi_agent_api::response_event;
 use warpui::App;
 
 use super::*;
-use crate::ai::blocklist::hooks::test_utils::{hook_test_app, settle};
-use crate::features::FeatureFlag;
+use crate::ai::blocklist::hooks::test_utils::{
+    controller_harness, hook_test_app, root_task_id, settle, stream_init_event, text_message,
+};
+use crate::server::server_api::AIApiError;
 
 fn stream_id() -> ResponseStreamId {
     ResponseStreamId::new_for_test()
@@ -206,6 +212,36 @@ fn a_conversation_split_attributes_messages_to_the_right_conversation() {
     assert_eq!(completed[0].conversation_id, Some(after));
 }
 
+#[test]
+fn reasoning_completes_once_on_the_first_update_that_carries_a_duration() {
+    let mut state = StreamObserverState::default();
+    let stream = stream_id();
+    let conversation = AIConversationId::new();
+    let completed = state.apply_batch(
+        &stream,
+        conversation,
+        Some(conversation),
+        vec![
+            reasoning("r1", TextUpdate::Set("first ".to_owned()), None),
+            reasoning(
+                "r1",
+                TextUpdate::Append("thought".to_owned()),
+                Some(Duration::from_secs(1)),
+            ),
+            // A later replacement of the same message, as the server sometimes sends, is not
+            // a second completion.
+            reasoning(
+                "r1",
+                TextUpdate::Set("first thought, revised".to_owned()),
+                Some(Duration::from_secs(1)),
+            ),
+            reasoning("r1", TextUpdate::Append(" more".to_owned()), None),
+        ],
+    );
+    assert_eq!(completed_ids(&completed), vec![("r1", "first thought")]);
+    assert!(state.finish(&stream, false).is_empty());
+}
+
 fn message(id: &str, body: Message) -> api::Message {
     api::Message {
         id: id.to_owned(),
@@ -215,9 +251,56 @@ fn message(id: &str, body: Message) -> api::Message {
 }
 
 #[test]
+fn a_stream_that_errors_still_reports_the_text_it_streamed() {
+    App::test((), |mut app| async move {
+        let harness = controller_harness(&mut app);
+        app.update(|ctx| {
+            harness.hooks.install_bindings(
+                vec![test_binding(
+                    test_source_id("s"),
+                    HookBoundary::ResponseComplete,
+                    0,
+                    None,
+                )],
+                ctx,
+            )
+        });
+        let (conversation_id, stream) = harness.mock_stream(&mut app);
+        let task_id = root_task_id(&app, conversation_id);
+        stream.update(&mut app, |stream, ctx| {
+            stream.emit_response_event_for_test(stream_init_event(), ctx);
+            stream.emit_response_event_for_test(
+                api::ResponseEvent {
+                    r#type: Some(response_event::Type::ClientActions(
+                        response_event::ClientActions {
+                            actions: vec![api::ClientAction {
+                                action: Some(Action::AddMessagesToTask(AddMessagesToTask {
+                                    task_id: task_id.clone(),
+                                    messages: vec![text_message(&task_id, "Half an ans")],
+                                })),
+                            }],
+                        },
+                    )),
+                },
+                ctx,
+            );
+            stream.exhaust_recovery_budget_for_test(ctx);
+            stream.emit_error_event_for_test(Arc::new(AIApiError::UnexpectedEof), ctx);
+            stream.emit_after_stream_finished_for_test(ctx);
+        });
+        settle(&mut app, |_| harness.hooks.adapter.encoded_count() == 1).await;
+        let envelope = &harness.hooks.adapter.encoded_envelopes()[0];
+        assert_eq!(envelope.conversation_id, conversation_id);
+        assert!(matches!(
+            &envelope.payload,
+            HookPayload::ResponseComplete { text, .. } if text == "Half an ans"
+        ));
+    });
+}
+
+#[test]
 fn an_update_to_an_earlier_tool_call_does_not_end_the_streaming_text() {
     App::test((), |mut app| async move {
-        let _flag = FeatureFlag::AgentHooks.override_enabled(true);
         let harness = hook_test_app(&mut app);
         app.update(|ctx| {
             harness.hooks.install_bindings(
@@ -275,7 +358,7 @@ fn an_update_to_an_earlier_tool_call_does_not_end_the_streaming_text() {
             },
         ];
         let observations =
-            app.read(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
+            app.update(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
         assert_eq!(
             observations,
             vec![
@@ -302,10 +385,90 @@ fn an_update_to_an_earlier_tool_call_does_not_end_the_streaming_text() {
     });
 }
 
+/// An Oz run's final answer is the summary of a server tool call, which the server sends as a
+/// text message that keeps growing after the call is added, so the call must not end the text.
+#[test]
+fn a_server_tool_call_does_not_end_the_text_streaming_beside_it() {
+    App::test((), |mut app| async move {
+        let harness = hook_test_app(&mut app);
+        app.update(|ctx| {
+            harness.hooks.install_bindings(
+                vec![test_binding(
+                    test_source_id("s"),
+                    HookBoundary::ResponseComplete,
+                    0,
+                    None,
+                )],
+                ctx,
+            )
+        });
+        let actions = vec![
+            api::ClientAction {
+                action: Some(Action::AddMessagesToTask(AddMessagesToTask {
+                    task_id: "task".to_owned(),
+                    messages: vec![message(
+                        "t1",
+                        Message::AgentOutput(AgentOutput {
+                            text: "The".to_owned(),
+                        }),
+                    )],
+                })),
+            },
+            api::ClientAction {
+                action: Some(Action::AddMessagesToTask(AddMessagesToTask {
+                    task_id: "task".to_owned(),
+                    messages: vec![message(
+                        "finish",
+                        Message::ToolCall(ToolCall {
+                            tool_call_id: "finish".to_owned(),
+                            tool: Some(Tool::Server(Server {
+                                payload: "{}".to_owned(),
+                            })),
+                        }),
+                    )],
+                })),
+            },
+            api::ClientAction {
+                action: Some(Action::AppendToMessageContent(AppendToMessageContent {
+                    task_id: "task".to_owned(),
+                    message: Some(message(
+                        "t1",
+                        Message::AgentOutput(AgentOutput {
+                            text: " answer".to_owned(),
+                        }),
+                    )),
+                    mask: None,
+                })),
+            },
+        ];
+        let observations =
+            app.update(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
+        assert_eq!(
+            observations,
+            vec![
+                text("t1", TextUpdate::Set("The".to_owned())),
+                text("t1", TextUpdate::Append(" answer".to_owned())),
+            ],
+            "the server tool call is not observed"
+        );
+
+        let mut state = StreamObserverState::default();
+        let stream = stream_id();
+        let completed = state.apply_batch(
+            &stream,
+            harness.conversation_id,
+            Some(harness.conversation_id),
+            observations,
+        );
+        assert!(completed.is_empty());
+        let completed = state.finish(&stream, false);
+        assert_eq!(completed_ids(&completed), vec![("t1", "The answer")]);
+    });
+}
+
 #[test]
 fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
     App::test((), |mut app| async move {
-        let _flag = FeatureFlag::AgentHooks.override_enabled(true);
         let harness = hook_test_app(&mut app);
         let actions = vec![
             api::ClientAction {
@@ -349,7 +512,7 @@ fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
         ];
 
         let conversation_id = harness.conversation_id;
-        let observations = app.read(|ctx| collect_observations(&actions, conversation_id, ctx));
+        let observations = app.update(|ctx| collect_observations(&actions, conversation_id, ctx));
         assert!(
             observations.is_empty(),
             "an empty registry means nothing is collected"
@@ -366,11 +529,11 @@ fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
             )
         });
         assert!(
-            app.read(|ctx| collect_observations(&actions, AIConversationId::new(), ctx))
+            app.update(|ctx| collect_observations(&actions, AIConversationId::new(), ctx))
                 .is_empty(),
             "a conversation this client does not drive is not observed"
         );
-        let observations = app.read(|ctx| collect_observations(&actions, conversation_id, ctx));
+        let observations = app.update(|ctx| collect_observations(&actions, conversation_id, ctx));
         assert_eq!(
             observations,
             vec![
@@ -414,6 +577,7 @@ fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
                 | HookPayload::ToolPre { .. }
                 | HookPayload::ToolResult { .. }
                 | HookPayload::ToolFailure { .. }
+                | HookPayload::SubagentStart { .. }
                 | HookPayload::TurnStop { .. } => "other".to_owned(),
             })
             .collect::<HashSet<_>>();

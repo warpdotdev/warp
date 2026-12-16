@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use parking_lot::{FairMutex, Mutex};
+use warp_core::SessionId;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{Handler, PreexecValue};
 use warpui::App;
 
 use super::*;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::model::StartCommandOutcome;
-use crate::terminal::model::ansi::{Handler, PreexecValue};
-use crate::terminal::model::session::{SessionId, SessionInfo, Sessions};
+use crate::terminal::model::session::{SessionInfo, Sessions};
 
 #[derive(Clone, Default)]
 struct TestEventLoopSender {

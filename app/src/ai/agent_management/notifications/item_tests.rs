@@ -1,7 +1,7 @@
+use ai_types::AIConversationId;
 use warpui::EntityId;
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::CLIAgent;
 
 fn make_conversation_notification(

@@ -1,18 +1,25 @@
 use std::ffi::{OsStr, c_void};
 use std::io;
 use std::os::windows::process::CommandExt as _;
+use std::sync::Once;
 
 use anyhow::{Context, Result};
 use warp_errors::report_error;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT,
+    JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JOBOBJECT_BASIC_LIMIT_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicAccountingInformation, JobObjectBasicLimitInformation,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
-use windows::core::PCWSTR;
+use windows::Win32::System::Threading::{
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, GetCurrentProcess, OpenProcess, PROCESS_SET_QUOTA,
+    PROCESS_TERMINATE,
+};
+use windows::core::{BOOL, PCWSTR};
 
 #[derive(Debug, thiserror::Error)]
 pub enum JobObjectError {
@@ -132,6 +139,64 @@ pub fn init() {
     }
 }
 
+/// Creation flags for a child that should not be killed along with this process: no console
+/// window, and `CREATE_BREAKAWAY_FROM_JOB` so the child leaves this process's Job Object.
+///
+/// Breakaway is only requested when the current job permits it. `CreateProcess` fails with
+/// `ERROR_ACCESS_DENIED` when the flag is set inside a job without a breakaway limit, such as the
+/// one Task Scheduler places hosted Windows cloud agents in. Children then stay in that job, which
+/// is the only option the job allows.
+pub(crate) fn default_creation_flags() -> u32 {
+    if current_job_permits_breakaway() {
+        CREATE_NO_WINDOW.0 | CREATE_BREAKAWAY_FROM_JOB.0
+    } else {
+        static LOG_ONCE: Once = Once::new();
+        LOG_ONCE.call_once(|| {
+            log::info!(
+                "Current Job Object does not permit breakaway; spawning children without \
+                 CREATE_BREAKAWAY_FROM_JOB"
+            );
+        });
+        CREATE_NO_WINDOW.0
+    }
+}
+
+/// Queried on every spawn rather than cached because the program assigns itself to a new job in
+/// [`init`], which can change the answer. Errors fall back to requesting breakaway.
+fn current_job_permits_breakaway() -> bool {
+    let mut in_job = BOOL::default();
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle that needs no closing, and `in_job` is a
+    // valid, writable `BOOL`.
+    if unsafe { IsProcessInJob(GetCurrentProcess(), None, &mut in_job) }.is_err() {
+        return true;
+    }
+    if !in_job.as_bool() {
+        return true;
+    }
+
+    let mut limits = JOBOBJECT_BASIC_LIMIT_INFORMATION::default();
+    // SAFETY: a `None` job handle queries the calling process's immediate job, and `limits` is a
+    // correctly sized, writable buffer for the requested class.
+    let queried = unsafe {
+        QueryInformationJobObject(
+            None,
+            JobObjectBasicLimitInformation,
+            &mut limits as *mut JOBOBJECT_BASIC_LIMIT_INFORMATION as *mut c_void,
+            size_of::<JOBOBJECT_BASIC_LIMIT_INFORMATION>() as u32,
+            None,
+        )
+    };
+    match queried {
+        Ok(()) => limits_permit_breakaway(limits.LimitFlags),
+        Err(_) => true,
+    }
+}
+
+fn limits_permit_breakaway(limit_flags: JOB_OBJECT_LIMIT) -> bool {
+    let breakaway_limits = JOB_OBJECT_LIMIT_BREAKAWAY_OK.0 | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK.0;
+    limit_flags.0 & breakaway_limits != 0
+}
+
 /// Exit code the processes in a terminated job report; nonzero so an ended child is never mistaken
 /// for a successful one.
 const TERMINATED_EXIT_CODE: u32 = 1;
@@ -231,3 +296,7 @@ impl CommandExt for crate::r#async::Command {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod tests;

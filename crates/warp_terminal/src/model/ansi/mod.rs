@@ -29,9 +29,9 @@ use itertools::Itertools;
 use lazy_static::lazy_static;
 use log::debug;
 use vte::{Params, Parser as VteParser, Perform as VtePerform};
-use warp_core::features::FeatureFlag;
 use warp_core::{safe_debug, safe_error, safe_warn};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui_core::color::ColorU;
 
 use super::kitty::parse_kitty_chunk;
@@ -210,12 +210,11 @@ fn parse_number(input: &[u8]) -> Option<u8> {
     let mut num: u8 = 0;
     for c in input {
         let c = *c as char;
-        if let Some(digit) = c.to_digit(10) {
+        {
+            let digit = c.to_digit(10)?;
             num = num
                 .checked_mul(10)
                 .and_then(|v| v.checked_add(digit as u8))?
-        } else {
-            return None;
         }
     }
     Some(num)

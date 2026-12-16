@@ -1,8 +1,9 @@
+use ai_types::AIConversationId;
 use warp::tui_export::{
-    AIConversationId, BlocklistAIHistoryModel, ConversationStatus, ReceivedMessageDisplay,
+    BlocklistAIHistoryModel, ConversationStatus, ReceivedMessageDisplay,
     register_tui_session_view_test_singletons,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity;
 use warpui_core::elements::tui::{Modifier, TuiBufferExt, TuiRect};
 use warpui_core::presenter::tui::TuiPresenter;

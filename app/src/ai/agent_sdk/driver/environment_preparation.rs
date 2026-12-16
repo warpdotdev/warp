@@ -4,6 +4,7 @@ use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use ai::hooks::HookFormat;
 #[cfg(feature = "local_fs")]
 use anyhow::bail;
 use anyhow::{Context as _, ensure};
@@ -16,6 +17,22 @@ use super::environment_checkout_protocol::CheckoutRequest;
 
 pub(super) const MODE_ENV: &str = "OZ_REPOSITORY_PREPARATION_MODE";
 pub(super) const FILE_ENV: &str = "OZ_REPOSITORY_PREPARATION_FILE";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DeferredHookSpec {
+    pub repo: RepositoryIdentity,
+    pub path: String,
+    pub format: HookFormat,
+    pub strict: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CheckoutMarker {
+    pub repo: RepositoryIdentity,
+    pub checkout_path: PathBuf,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +50,8 @@ pub(super) struct PreparationPolicy {
     pub supports_deferred_repositories: bool,
     pub eager: Vec<PreparationRepository>,
     pub deferred: Vec<PreparationRepository>,
+    #[serde(default)]
+    pub deferred_hooks: Vec<DeferredHookSpec>,
 }
 
 impl PreparationPolicy {
@@ -48,6 +67,10 @@ impl PreparationPolicy {
         ensure!(
             self.supports_deferred_repositories || self.deferred.is_empty(),
             "disabled deferred preparation has repositories"
+        );
+        ensure!(
+            self.supports_deferred_repositories || self.deferred_hooks.is_empty(),
+            "disabled deferred preparation has deferred hooks"
         );
         ensure!(
             self.eager.len() <= 128 && self.deferred.len() <= 128,
@@ -71,6 +94,17 @@ impl PreparationPolicy {
                 "duplicate preparation identity"
             );
         }
+        let deferred_identities = self
+            .deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        for hook in &self.deferred_hooks {
+            ensure!(
+                deferred_identities.contains(&hook.repo.identity()),
+                "deferred hook references repository not in deferred preparation"
+            );
+        }
         Ok(())
     }
 
@@ -80,7 +114,7 @@ impl PreparationPolicy {
         batch: &mut CheckoutBatch,
         strict: bool,
         cleanup: bool,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Vec<Option<RepositoryIdentity>>> {
         self.validate()?;
         ensure!(
             batch.working_dir == self.working_dir,
@@ -90,6 +124,7 @@ impl PreparationPolicy {
             !strict || !cleanup,
             "strict checkout cannot clean up origins"
         );
+        let mut logical_sources = Vec::with_capacity(batch.repositories.len());
         for request in &mut batch.repositories {
             if strict {
                 let record = self
@@ -100,6 +135,7 @@ impl PreparationPolicy {
                 let checkout_name = request.checkout_name.clone();
                 *request = record.request.clone();
                 request.checkout_name = checkout_name;
+                logical_sources.push(Some(record.source.clone()));
             } else {
                 let permitted = self.eager.iter().any(|record| {
                     let mut eager = record.request.clone();
@@ -110,10 +146,11 @@ impl PreparationPolicy {
                     permitted,
                     "explicit checkout does not match execution eager preparation"
                 );
+                logical_sources.push(None);
             }
         }
         batch.validate().map_err(anyhow::Error::msg)?;
-        Ok(())
+        Ok(logical_sources)
     }
 }
 
@@ -142,12 +179,17 @@ impl PreparationFile {
         #[cfg(not(unix))]
         let directory = tempfile::tempdir()?;
         let file = Self { directory };
+        std::fs::create_dir(file.checkouts_dir())?;
         std::fs::write(file.path(), serde_json::to_vec(policy)?)?;
         Ok(file)
     }
 
     fn path(&self) -> PathBuf {
         self.directory.path().join("preparation.json")
+    }
+
+    pub(super) fn checkouts_dir(&self) -> PathBuf {
+        self.directory.path().join("checkouts")
     }
 }
 
@@ -189,11 +231,43 @@ pub(super) fn launch_environment(
 }
 
 #[cfg(feature = "local_fs")]
+pub(super) struct ResolvedPreparation {
+    pub policy: PreparationPolicy,
+    pub checkouts_dir: PathBuf,
+    pub logical_sources: Vec<Option<RepositoryIdentity>>,
+}
+
+#[cfg(feature = "local_fs")]
+pub(super) fn write_checkout_marker(
+    checkouts_dir: &Path,
+    marker: &CheckoutMarker,
+) -> anyhow::Result<()> {
+    use std::io::Write as _;
+
+    let bytes = serde_json::to_vec(marker)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".marker-")
+        .suffix(".tmp")
+        .tempfile_in(checkouts_dir)
+        .context("could not create temporary checkout marker")?;
+    temp.write_all(&bytes)
+        .context("could not write checkout marker")?;
+    temp.as_file()
+        .sync_all()
+        .context("could not sync checkout marker")?;
+    let target = checkouts_dir.join(format!("{}.json", uuid::Uuid::new_v4()));
+    temp.persist(&target)
+        .map_err(|error| error.error)
+        .context("could not persist checkout marker")?;
+    Ok(())
+}
+
+#[cfg(feature = "local_fs")]
 pub(super) fn resolve_from_environment(
     batch: &mut CheckoutBatch,
     strict: bool,
     cleanup: bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<ResolvedPreparation>> {
     let env: HashMap<_, _> = std::env::vars_os().collect();
     let value = |name: &str| env.get(OsStr::new(name)).filter(|value| !value.is_empty());
     let mode = value(MODE_ENV)
@@ -202,11 +276,13 @@ pub(super) fn resolve_from_environment(
     match mode {
         Some("execution") => {
             let path = value(FILE_ENV).context("execution preparation file is missing")?;
+            let policy_path = Path::new(path);
             ensure!(
-                Path::new(path).is_absolute(),
+                policy_path.is_absolute(),
                 "execution preparation path must be absolute"
             );
-            let bytes = std::fs::read(path).context("could not read execution preparation")?;
+            let bytes =
+                std::fs::read(policy_path).context("could not read execution preparation")?;
             let policy: PreparationPolicy =
                 serde_json::from_slice(&bytes).context("invalid execution preparation")?;
             for name in ["OZ_RUN_ID", "WARP_RUN_ID"] {
@@ -229,16 +305,25 @@ pub(super) fn resolve_from_environment(
                 dunce::canonicalize(&policy.working_dir)? == policy.working_dir,
                 "execution preparation root is not canonical"
             );
-            policy.resolve(batch, strict, cleanup)
+            let logical_sources = policy.resolve(batch, strict, cleanup)?;
+            let checkouts_dir = policy_path
+                .parent()
+                .context("execution preparation path has no parent directory")?
+                .join("checkouts");
+            Ok(Some(ResolvedPreparation {
+                policy,
+                checkouts_dir,
+                logical_sources,
+            }))
         }
         Some("legacy") => {
             ensure!(
                 value(FILE_ENV).is_none() && value("WARP_EXECUTION_ID").is_none(),
                 "legacy preparation inherited execution state"
             );
-            Ok(())
+            Ok(None)
         }
-        None if value(FILE_ENV).is_none() && value("WARP_EXECUTION_ID").is_none() => Ok(()),
+        None if value(FILE_ENV).is_none() && value("WARP_EXECUTION_ID").is_none() => Ok(None),
         Some(_) | None => bail!("execution preparation mode is missing or invalid"),
     }
 }

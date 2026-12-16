@@ -8,8 +8,6 @@ use std::ops::Range;
 
 use string_offset::CharOffset;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
-use warp::search::data_source::QueryResult;
-use warp::search::mixer::SearchMixerEvent;
 use warp::settings::{AISettings, AppEditorSettings, TuiTheme, TuiThemeSettings};
 use warp::tui_export::{
     AcceptSlashCommandOrSavedPrompt, Appearance, ConversationSelectionHandle,
@@ -18,7 +16,9 @@ use warp::tui_export::{
     should_close_slash_command_menu_for_exact_match, slash_command_query, slash_commands,
 };
 use warp_editor::model::CoreEditorModel;
+use warp_search_core::data_source::QueryResult;
 use warp_search_core::inline_menu::{InlineMenuResultsUpdate, InputDrivenInlineMenuLifecycle};
+use warp_search_core::mixer::SearchMixerEvent;
 use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity, ModelContext, ModelHandle};
 
@@ -428,7 +428,7 @@ impl TuiSlashCommandModel {
                 };
                 if !self.opened_telemetry_emitted {
                     self.opened_telemetry_emitted = true;
-                    warp::send_telemetry_from_ctx!(
+                    warp_core::send_telemetry_from_ctx!(
                         TelemetryEvent::OpenSlashMenu {
                             source: SlashMenuSource::UserTyped,
                             is_inline_ui_enabled: true,

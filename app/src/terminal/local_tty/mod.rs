@@ -11,7 +11,6 @@ pub use terminal_view_adaptor::shutdown_all_pty_event_loops;
 pub(crate) use terminal_view_adaptor::{
     TerminalViewSurfaceConfig, create_terminal_view_surface, terminal_view_restored_blocks,
 };
-pub use warp_terminal::local_tty::*;
 
 #[cfg(unix)]
 pub fn run_terminal_server(args: &warp_cli::TerminalServerArgs) {
@@ -22,8 +21,8 @@ pub fn run_terminal_server(args: &warp_cli::TerminalServerArgs) {
     );
 }
 
-impl event_loop::ActiveTerminal for crate::terminal::TerminalModel {
-    fn exit(&mut self, reason: crate::terminal::model::terminal_model::ExitReason) {
+impl warp_terminal::local_tty::event_loop::ActiveTerminal for crate::terminal::TerminalModel {
+    fn exit(&mut self, reason: warp_terminal::event::ExitReason) {
         crate::terminal::TerminalModel::exit(self, reason);
     }
 }

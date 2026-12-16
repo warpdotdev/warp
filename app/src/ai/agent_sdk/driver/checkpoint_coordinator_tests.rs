@@ -19,8 +19,9 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::test_support::build_test_http_client;
 use crate::ai::artifacts::Artifact;
 use crate::server::server_api::harness_support::{
-    CommitSnapshotRequest, CommitSnapshotResponse, ReportArtifactResponse, ResolvePromptRequest,
-    ResolvedHarnessPrompt, SnapshotUploadRequest, UploadTarget,
+    CommitSnapshotRequest, CommitSnapshotResponse, PullRequestMediaMarkdown,
+    ReportArtifactResponse, ResolvePromptRequest, ResolvedHarnessPrompt,
+    ScreenshotUploadTargetResponse, SnapshotUploadRequest, UploadTarget, WaitForEventsResponse,
 };
 
 fn fresh_task_id() -> AmbientAgentTaskId {
@@ -92,6 +93,10 @@ impl FailingUploadTargetsClient {
 
 #[async_trait]
 impl HarnessSupportClient for FailingUploadTargetsClient {
+    async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+
     async fn create_external_conversation(
         &self,
         _format: &str,
@@ -126,6 +131,22 @@ impl HarnessSupportClient for FailingUploadTargetsClient {
         unimplemented!("not used by the coordinator")
     }
     async fn report_artifact(&self, _artifact: &Artifact) -> Result<ReportArtifactResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn get_screenshot_upload_target(
+        &self,
+        _mime_type: &str,
+        _size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
         unimplemented!("not used by the coordinator")
     }
     async fn notify_user(&self, _message: &str) -> Result<()> {
@@ -213,6 +234,10 @@ impl RecordingClient {
 
 #[async_trait]
 impl HarnessSupportClient for RecordingClient {
+    async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+
     async fn create_external_conversation(
         &self,
         _format: &str,
@@ -247,6 +272,22 @@ impl HarnessSupportClient for RecordingClient {
         unimplemented!("not used by the coordinator")
     }
     async fn report_artifact(&self, _artifact: &Artifact) -> Result<ReportArtifactResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn get_screenshot_upload_target(
+        &self,
+        _mime_type: &str,
+        _size_bytes: u64,
+    ) -> Result<ScreenshotUploadTargetResponse> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
+        unimplemented!("not used by the coordinator")
+    }
+    async fn media_artifact_links(
+        &self,
+        _include_embeddable_urls: bool,
+    ) -> Result<serde_json::Value> {
         unimplemented!("not used by the coordinator")
     }
     async fn notify_user(&self, _message: &str) -> Result<()> {

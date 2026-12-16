@@ -3,8 +3,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -12,8 +14,11 @@ use tempfile::NamedTempFile;
 use warp_cli::agent::Harness;
 use warp_errors::report_error;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 use warpui::{ModelHandle, ModelSpawner};
 
+use super::super::gateway::ResolvedGateway;
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::harness_persistence::{HarnessPersistence, PersistenceOutcome};
@@ -26,13 +31,9 @@ use super::{
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
-use crate::ai::mcp::{JSONMCPServer, JSONTransportType};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessSupportClient;
 use crate::terminal::CLIAgent;
-use crate::terminal::model::block::BlockId;
 
 pub(crate) struct GeminiHarness;
 
@@ -68,6 +69,7 @@ impl ThirdPartyHarness for GeminiHarness {
         _task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        _: ShellType,
         _resume: Option<ResumePayload>,
         _resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -75,6 +77,7 @@ impl ThirdPartyHarness for GeminiHarness {
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
+        _gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_gemini_environment_config(

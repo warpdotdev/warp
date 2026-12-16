@@ -99,3 +99,29 @@ fn requests_match_contract_fixtures() {
         );
     }
 }
+
+#[test]
+fn native_session_origin_is_optional_and_serializes_as_wire_values() {
+    let snapshot = HarnessUsageSnapshot::ClaudeCode(UsageSnapshot {
+        coverage: Coverage {
+            token_status: CoverageStatus::Partial,
+            tool_status: CoverageStatus::Unavailable,
+        },
+        payload: UsagePayload {
+            usage: None,
+            attribution: Vec::new(),
+            tool_calls: None,
+        },
+    });
+    let mut report = request(snapshot);
+    let value = serde_json::to_value(&report).unwrap();
+    assert!(value.get("session_origin").is_none());
+    for (origin, expected) in [
+        (HarnessSessionOrigin::Fresh, "fresh"),
+        (HarnessSessionOrigin::Resumed, "resumed"),
+    ] {
+        report.session_origin = Some(origin);
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["session_origin"], expected);
+    }
+}

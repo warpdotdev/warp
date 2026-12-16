@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ai::skills::SkillPathOrigin;
+use ai::skills::{SkillDescriptor, SkillPathOrigin, SkillReference};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 mod telemetry;
@@ -24,8 +24,6 @@ cfg_if::cfg_if! {
         pub use dummy_skill_manager::SkillManager;
     }
 }
-
-pub use ai::skills::SkillReference;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -57,7 +55,6 @@ impl ActiveSkillLookupError {
 
 #[cfg(not(target_family = "wasm"))]
 mod global_skills;
-pub use ai::skills::SkillDescriptor;
 #[cfg(not(target_family = "wasm"))]
 pub use global_skills::{filter_skills_by_spec, resolve_skill_repos};
 

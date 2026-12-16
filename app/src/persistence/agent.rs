@@ -5,14 +5,16 @@ use diesel::SqliteConnection;
 use diesel::associations::HasTable;
 use diesel::prelude::*;
 use diesel::result::Error;
+use persistence::model::{
+    AgentConversation, AgentConversationData, AgentConversationRecord, AgentConversationSummary,
+    AgentTaskRecord,
+};
+use persistence::schema::{self, agent_conversations, agent_tasks};
 use prost::Message;
 use warp_errors::report_error;
 use warp_multi_agent_api as api;
 
 use super::ConversationSummaryBackfill;
-use super::model::{AgentConversation, AgentConversationData, AgentConversationSummary};
-use crate::persistence::model::{AgentConversationRecord, AgentTaskRecord};
-use crate::persistence::schema::{self, agent_conversations, agent_tasks};
 
 #[derive(Debug, Insertable, AsChangeset)]
 #[diesel(table_name = agent_conversations)]

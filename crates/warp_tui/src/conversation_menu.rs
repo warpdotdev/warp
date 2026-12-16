@@ -117,7 +117,7 @@ impl TuiConversationMenuModel {
         let mut list = TuiInlineMenuListState::default();
         list.set_loading(true);
         self.state = TuiConversationMenuState::Open { list };
-        warp::send_telemetry_from_ctx!(TuiConversationMenuTelemetryEvent::Opened, ctx);
+        warp_core::send_telemetry_from_ctx!(TuiConversationMenuTelemetryEvent::Opened, ctx);
         self.cloud_warning_shown = false;
         let window_id = self.window_id;
         let model_id = ctx.model_id();

@@ -1,6 +1,7 @@
+use warp_features::FeatureFlag;
+
 use super::parse_markdown_into_text_and_code_sections;
 use crate::ai::agent::{AIAgentTextSection, AgentOutputImageLayout, AgentOutputTableRendering};
-use crate::features::FeatureFlag;
 
 #[test]
 fn extracts_gfm_pipe_table_into_table_section() {

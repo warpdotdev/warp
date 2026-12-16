@@ -1,6 +1,15 @@
+use cloud_object_models::{
+    CloudEnvVarCollection, CloudEnvVarCollectionModel, EnvVar, EnvVarCollection, EnvVarValue,
+};
+use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, Owner};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ServerId, SyncId};
 use pathfinder_geometry::vector::{Vector2F, vec2f};
-use warp_core::features::FeatureFlag;
+use secret_redaction::{SecretLevel, find_secrets_in_text_with_levels};
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, AnchorPair, ChildAnchor, Clipped, ClippedScrollStateHandle, ClippedScrollable,
@@ -20,20 +29,15 @@ use warpui::{
 
 use super::command_dialog::EnvVarCommandDialog;
 use super::menus::Menus;
-use crate::ai::blocklist::block::secret_redaction::find_secrets_in_text_with_levels;
 use crate::cloud_object::breadcrumbs::ContainingObject;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{CloudObjectEventEntrypoint, Owner};
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::{ContentEditability, ShareableObject};
 use crate::editor::EditorView;
+use crate::env_vars::EnvVarCollectionType;
 use crate::env_vars::active_env_var_collection_data::{
     ActiveEnvVarCollection, ActiveEnvVarCollectionData, ActiveEnvVarCollectionDataEvent,
     SavingStatus, TrashStatus,
-};
-use crate::env_vars::{
-    CloudEnvVarCollection, CloudEnvVarCollectionModel, EnvVar, EnvVarCollection,
-    EnvVarCollectionType, EnvVarValue,
 };
 use crate::external_secrets::SecretManager;
 use crate::menu::MenuItem;
@@ -43,12 +47,9 @@ use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::search::external_secrets::view::ExternalSecretsMenu;
 use crate::server::cloud_objects::update_manager::{FetchSingleObjectOption, UpdateManager};
-use crate::server::ids::{ServerId, SyncId};
-use crate::terminal::model::secrets::SecretLevel;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::ui_components::breadcrumb::{BreadcrumbState, render_breadcrumbs};
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::ui_components::menu_button::{
     MenuDirection, highlight_icon_button_with_context_menu, icon_button_with_context_menu,
 };
@@ -56,8 +57,7 @@ use crate::util::bindings::CustomAction;
 use crate::view_components::alert::AlertConfig;
 use crate::view_components::{Alert, DismissibleToast, ToastType};
 use crate::workspace::ToastStack;
-use crate::{Appearance, CloudObjectTypeAndId, TelemetryEvent, send_telemetry_from_ctx};
-
+use crate::{Appearance, TelemetryEvent};
 // Universal
 pub(super) const CORE_HORIZONATAL_MARGIN: f32 = 24.;
 pub(super) const CORE_MAX_WIDTH: f32 = 800.;

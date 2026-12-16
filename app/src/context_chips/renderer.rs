@@ -2,6 +2,8 @@
 
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, DraggableState, Flex, Hoverable,
@@ -15,8 +17,6 @@ use warpui::{Action, Element};
 use super::context_chip::ContextChip;
 use super::display_chip::{chip_container, udi_font_size};
 use super::{ChipAvailability, ChipValue, ContextChipKind, spacing};
-use crate::appearance::Appearance;
-use crate::ui_components::icons;
 
 /// Styling consts.
 const CORNER_RADIUS_PIXELS: f32 = 4.;

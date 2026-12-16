@@ -7,12 +7,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
-use ai::agent::action_result::{RunAgentsAgentOutcomeKind, RunAgentsResult};
+use ai::agent::action_result::{
+    AIAgentActionResultType, RunAgentsAgentOutcomeKind, RunAgentsResult,
+};
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::skills::SkillReference;
+use ai_types::{AIAgentActionId, AIConversationId};
 use pathfinder_geometry::vector::vec2f;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warp_graphql::queries::get_runners::RunnerSortBy;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, Container, CornerRadius, CrossAxisAlignment, Empty, Flex,
@@ -24,8 +31,7 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{AIAgentActionId, AIAgentActionResultType, icons};
+use crate::ai::agent::icons;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel, RunAgentsExecutor,
     RunAgentsExecutorEvent, RunAgentsSpawningSnapshot,
@@ -58,14 +64,10 @@ use crate::ai::harness_availability::{
     AuthSecretFetchState, HarnessAvailabilityEvent, HarnessAvailabilityModel,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
-use crate::features::FeatureFlag;
 use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ButtonSize, KeystrokeSource, NakedTheme};
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, MEDIUM_SIZE_SWITCH_THRESHOLD, RenderCompactibleActionButton,
@@ -1591,7 +1593,7 @@ fn render_summary(card: &RunAgentsCardFields, appearance: &Appearance) -> Box<dy
         appearance.ui_font_family(),
         appearance.monospace_font_size(),
     )
-    .with_color(blended_colors::text_main(theme, theme.background()))
+    .with_color(internal_colors::text_main(theme, theme.background()))
     .with_selectable(true)
     .finish();
 
@@ -1610,7 +1612,7 @@ fn render_summary(card: &RunAgentsCardFields, appearance: &Appearance) -> Box<dy
                     appearance.ui_font_family(),
                     appearance.monospace_font_size() - 1.,
                 )
-                .with_color(blended_colors::text_disabled(theme, theme.background()))
+                .with_color(internal_colors::text_disabled(theme, theme.background()))
                 .finish(),
             )
             .with_margin_top(4.)
@@ -1631,7 +1633,7 @@ fn render_agents_section(card: &RunAgentsCardFields, app: &AppContext) -> Box<dy
         appearance.ui_font_family(),
         appearance.monospace_font_size() - 1.,
     )
-    .with_color(blended_colors::text_disabled(theme, theme.background()))
+    .with_color(internal_colors::text_disabled(theme, theme.background()))
     .finish();
 
     let pills_row = Wrap::row()
@@ -1795,7 +1797,7 @@ fn render_status_only_card(
         app,
     );
     Container::new(row)
-        .with_background_color(blended_colors::neutral_2(theme))
+        .with_background_color(internal_colors::neutral_2(theme))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
         .finish()
         .with_agent_output_item_spacing(app)

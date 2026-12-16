@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use warp_server_auth::auth_state::AuthState;
 use warpui::r#async::executor::Background;
 
-use crate::auth::auth_state::AuthState;
 use crate::send_telemetry_on_executor;
 use crate::server::telemetry::{DownloadSource, TelemetryEvent};
 

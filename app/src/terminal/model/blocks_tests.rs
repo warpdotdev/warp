@@ -1,15 +1,15 @@
+use ai_types::AIAgentActionId;
 use float_cmp::{approx_eq, assert_approx_eq};
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_terminal::model::ansi::Handler;
 use warpui::App;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::units::IntoLines;
 
 use super::*;
-use crate::ai::agent::AIAgentActionId;
 use crate::settings::TerminalSpacing;
 use crate::terminal::event::Event;
-use crate::terminal::model::ansi::Handler;
 use crate::terminal::model::block::AgentInteractionMetadata;
 use crate::terminal::model::test_utils::TestBlockListBuilder;
 use crate::terminal::model::{TerminalModel, test_utils};
@@ -228,7 +228,7 @@ fn test_invalid_iterm_image_does_not_render_in_script_execution_block() {
     let mut image = test_utils::test_iterm_image(1);
     image.metadata.desired_width = Some((
         0,
-        crate::terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
+        warp_terminal::model::iterm_image::ITermImageDimensionUnit::Cell,
     ));
     advance_to_script_execution(&mut block_list);
 
@@ -1883,6 +1883,129 @@ fn unfiltered_transcript_scope_shows_restored_conversation_command_blocks() {
         AgentViewVisibility::Agent { .. }
     ));
     assert!(restored_block.is_visible(block_list.transcript_scope()));
+}
+
+#[test]
+fn replayed_conversation_commands_do_not_emit_user_completions() {
+    let (tx, rx) = async_channel::unbounded();
+    let listener = ChannelEventListener::builder_for_test()
+        .with_terminal_events_tx(tx)
+        .build();
+    let mut blocks = new_bootstrapped_block_list(None, None, listener);
+    let _ = drain_terminal_events(&rx);
+    for _ in 0..2 {
+        let command = SerializedBlock::new_for_test(b"checkout".to_vec(), b"done".to_vec());
+        blocks.insert_restored_block(&command);
+    }
+    blocks.active_block_mut().start();
+    blocks.active_block_mut().finish(1);
+
+    let completions: Vec<_> = drain_terminal_events(&rx)
+        .into_iter()
+        .filter_map(|event| {
+            if let Event::BlockCompleted(event) = event {
+                Some(event.block_type)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(matches!(
+        completions.as_slice(),
+        [BlockType::Restored, BlockType::Restored, BlockType::User(_)]
+    ));
+}
+
+#[test]
+fn inserted_restored_block_is_not_shared_session_scrollback() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    let serialized_block =
+        SerializedBlock::new_for_test(b"echo restored".to_vec(), b"restored\r\n".to_vec());
+    let block_id = serialized_block.id.clone();
+
+    block_list.insert_restored_block(&serialized_block);
+
+    let transcript_scope = block_list.transcript_scope();
+    let restored_block = block_list
+        .block_with_id(&block_id)
+        .expect("restored command block should exist");
+    assert!(restored_block.is_visible(transcript_scope));
+    assert!(!restored_block.is_scrollback_block_for_shared_session(transcript_scope));
+    assert!(
+        block_list
+            .active_block()
+            .is_scrollback_block_for_shared_session(transcript_scope)
+    );
+}
+
+#[test]
+fn empty_restored_batch_leaves_active_block_in_place() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    let original_count = block_list.blocks().len();
+    let original_active_id = block_list.active_block_id().clone();
+
+    block_list.insert_restored_blocks(std::iter::empty());
+
+    assert_eq!(block_list.blocks().len(), original_count);
+    assert_eq!(block_list.active_block_id(), &original_active_id);
+}
+
+#[test]
+fn restored_batch_keeps_snapshot_order_without_sharing_parser_state_or_scrollback() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    let first_restored_index = block_list.blocks().len();
+    let mut incomplete =
+        SerializedBlock::new_for_test(b"echo incomplete".to_vec(), b"output\x1b[".to_vec());
+    incomplete.completed_ts = None;
+    let completed =
+        SerializedBlock::new_for_test(b"echo completed".to_vec(), b"output\r\n".to_vec());
+
+    block_list.insert_restored_blocks([&incomplete, &completed].into_iter());
+
+    let restored = &block_list.blocks()[first_restored_index..block_list.active_block_index().0];
+    assert_eq!(
+        restored.iter().map(|block| block.id()).collect::<Vec<_>>(),
+        [&incomplete.id, &completed.id]
+    );
+    assert!(restored.iter().all(|block| {
+        !block.is_scrollback_block_for_shared_session(block_list.transcript_scope())
+    }));
+    assert!(restored[0].started());
+    assert!(!restored[0].finished());
+    assert!(restored[1].finished());
+    assert_eq!(restored[1].command_to_string(), "echo completed");
+}
+
+#[test]
+fn next_live_command_after_restored_batch_uses_the_live_prompt_metadata() {
+    let mut block_list =
+        new_bootstrapped_block_list(None, None, ChannelEventListener::new_for_test());
+    block_list.apply_precmd_to_active(PromptMetadata {
+        pwd: Some("/live".into()),
+        git_branch: Some("live-branch".into()),
+        ..Default::default()
+    });
+    let original_active_id = block_list.active_block_id().clone();
+    let mut first = SerializedBlock::new_for_test(b"echo first".to_vec(), vec![]);
+    first.pwd = Some("/history".into());
+    let second = SerializedBlock::new_for_test(b"echo second".to_vec(), vec![]);
+
+    block_list.insert_restored_blocks([&first, &second].into_iter());
+    let live_index = insert_block(&mut block_list, "echo live", "live output");
+
+    let live_block = block_list.block_at(live_index).unwrap();
+    assert_ne!(live_block.id(), &original_active_id);
+    assert_ne!(live_block.id(), &first.id);
+    assert_ne!(live_block.id(), &second.id);
+    assert_eq!(live_block.command_to_string(), "echo live");
+    assert_eq!(live_block.pwd().map(String::as_str), Some("/live"));
+    assert_eq!(
+        live_block.git_branch_name().map(String::as_str),
+        Some("live-branch")
+    );
 }
 
 #[test]

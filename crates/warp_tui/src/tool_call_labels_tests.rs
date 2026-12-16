@@ -4,9 +4,10 @@ use ai::agent::action_result::{
     RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
     RunAgentsResult,
 };
+use ai_types::{AIAgentActionId, TaskId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, Appearance, BlockId, RequestCommandOutputResult, TaskId,
+    AIActionStatus, AIAgentAction, AIAgentActionResult, AIAgentActionResultType, AIAgentActionType,
+    Appearance, BlockId, RequestCommandOutputResult,
 };
 use warp_core::command::ExitCode;
 use warpui::App;

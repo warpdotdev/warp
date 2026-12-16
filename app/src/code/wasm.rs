@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use ai::diff_validation::DiffDelta;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::elements::{DraggableState, Empty, MouseStateHandle};
 use warpui::{
     AppContext, Element, Entity, ModelHandle, TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use super::buffer_location::LocalOrRemotePath;
 use super::editor_management::CodeSource;
 use super::local_code_editor::LocalCodeEditorView;
 use crate::pane_group::focus_state::PaneFocusHandle;

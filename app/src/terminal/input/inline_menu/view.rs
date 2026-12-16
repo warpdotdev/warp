@@ -3,12 +3,17 @@ use std::sync::LazyLock;
 
 use itertools::Itertools;
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warp_search_core::inline_menu::{InlineMenuResultsUpdate, InlineMenuSelection};
+use warp_search_core::item::IconLocation;
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{
+    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
+};
 use warpui::color::ColorU;
 use warpui::elements::drag_resize::drag_resize_handle;
 use warpui::elements::{
@@ -33,11 +38,6 @@ use warpui::{
 };
 
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
-use crate::search::item::IconLocation;
-use crate::search::mixer::{SearchMixer, SearchMixerEvent};
-use crate::search::result_renderer::{
-    ItemHighlightState, QueryResultRenderer, QueryResultRendererStyles,
-};
 use crate::terminal::input::inline_menu::message_bar::{
     InlineMenuMessageBar, InlineMenuMessageBarArgs,
 };

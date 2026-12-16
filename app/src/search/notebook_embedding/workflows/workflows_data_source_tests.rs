@@ -1,6 +1,8 @@
-use crate::cloud_object::{Owner, Space};
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::ids::ServerId;
+
+use crate::cloud_object::Space;
 use crate::search::notebook_embedding::is_embed_accessible;
-use crate::server::ids::ServerId;
 
 #[test]
 fn test_embed_in_personal_object() {

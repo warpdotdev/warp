@@ -3,12 +3,12 @@ use async_trait::async_trait;
 use cynic::QueryBuilder;
 #[cfg(test)]
 use mockall::automock;
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::queries::tui_onboarding_markers::{
     TuiOnboardingMarkers, TuiOnboardingMarkersResult, TuiOnboardingMarkersVariables,
 };
 
 use super::ServerApi;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TuiOnboardingMarkersSnapshot {

@@ -11,7 +11,6 @@ async-broadcast.workspace = true
 async-channel.workspace = true
 base64.workspace = true
 bimap = "0.6.2"
-bincode.workspace = true
 bitflags.workspace = true
 bitflags-serde-legacy.workspace = true
 bounded-vec-deque.workspace = true
@@ -64,9 +63,9 @@ vte.workspace = true
 warp_cli.workspace = true
 warp_completer.workspace = true
 warp_assets.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
-warp_isolation_platform.workspace = true
 warp_util.workspace = true
 warpui_core.workspace = true
 
@@ -76,6 +75,7 @@ gethostname = "1.1.0"
 mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
 
 [target.'cfg(unix)'.dependencies]
+bincode.workspace = true
 cvt = "0.1.1"
 nix = { workspace = true, features = [
     "fs",
@@ -90,6 +90,9 @@ nix = { workspace = true, features = [
 ] }
 signal-hook = "0.3.17"
 signal-hook-mio = { version = "0.2.4", features = ["support-v1_0"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+warp_isolation_platform.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 bytemuck.workspace = true

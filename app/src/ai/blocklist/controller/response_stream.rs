@@ -3,9 +3,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::convert::ConvertToAPITypeError;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local, TimeDelta};
 use futures::channel::oneshot;
 use uuid::Uuid;
+use warp_core::send_telemetry_from_ctx;
 use warp_errors::report_error;
 #[cfg(not(target_family = "wasm"))]
 use warp_multi_agent_api as maa_api;
@@ -13,11 +16,9 @@ use warp_multi_agent_api::response_event;
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::ai::agent::api::{self, ConvertToAPITypeError, generate_multi_agent_output};
-use crate::ai::agent::conversation::AIConversationId;
+use crate::ai::agent::api::{self, generate_multi_agent_output};
 use crate::ai::agent::{AIIdentifiers, CancellationReason};
 use crate::network::NetworkStatus;
-use crate::send_telemetry_from_ctx;
 use crate::server::retry_strategies::backoff_after_attempts;
 use crate::server::server_api::{AIApiError, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
@@ -580,9 +581,10 @@ impl ResponseStream {
         #[cfg(not(target_family = "wasm"))]
         {
             use ::ai::api_keys::{ApiKeyManager, GeapRefreshOutcome, GrokRefreshOutcome};
+            use ai::llm_provider::LLMProvider;
             use warpui::r#async::FutureExt as _;
 
-            use crate::ai::llms::{LLMModelHost, LLMPreferences, LLMProvider};
+            use crate::ai::llms::{LLMModelHost, LLMPreferences};
             use crate::workspaces::user_workspaces::UserWorkspaces;
 
             // Only touch the Grok token for requests that actually use the Grok

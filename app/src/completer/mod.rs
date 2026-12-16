@@ -15,13 +15,13 @@ use warp_completer::completer::{
     GeneratorContext, PathCompletionContext, PathSeparators, TopLevelCommandCaseSensitivity,
 };
 use warp_completer::signatures::CommandRegistry;
-use warp_core::features::FeatureFlag;
+use warp_core::safe_warn;
+use warp_features::FeatureFlag;
+use warp_util::AsciiDebug;
 use warp_util::path::{EscapeChar, ShellFamily};
 use warpui::{AppContext, SingletonEntity};
 
-use crate::safe_warn;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session, SessionType};
-use crate::util::AsciiDebug;
 use crate::workflows::aliases::WorkflowAliases;
 
 lazy_static! {

@@ -4,7 +4,9 @@ use std::time::Duration;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::UiBuilder;
+use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::accessibility::{AccessibilityContent, ActionAccessibilityContent, WarpA11yRole};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
@@ -24,8 +26,6 @@ use warpui::{
 };
 
 use super::action_button::ActionButton;
-use crate::appearance::Appearance;
-use crate::themes::theme::Fill;
 
 const TOAST_WIDTH: f32 = 464.;
 const TOAST_CORNER_RADIUS: f32 = 4.;

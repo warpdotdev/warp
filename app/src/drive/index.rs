@@ -2,15 +2,31 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ::settings::Setting;
+use ai::document::AIDocumentId;
+use cloud_object_models::{
+    AIFact, AIMemory, CloudEnvVarCollection, CloudFolder, CloudNotebookModel, CloudWorkflow,
+};
+use cloud_objects::cloud_object::{
+    CloudObjectEventEntrypoint, CloudObjectSyncStatus, GenericCloudObject,
+    GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectType,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ObjectUid, ServerId, SyncId};
 use futures::Future;
 use itertools::Itertools;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use url::Url;
 use warp_core::context_flag::ContextFlag;
-use warp_core::settings::Setting;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::icons::{ICON_DIMENSIONS, Icon};
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::{AuthState, AuthStateProvider};
 use warp_util::sync::Condition;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
@@ -42,7 +58,6 @@ use super::drive_helpers::{
 use super::empty_trash_confirmation_dialog::{
     EmptyTrashConfirmationDialog, EmptyTrashConfirmationEvent,
 };
-use super::folders::CloudFolder;
 use super::items::WarpDriveItemId;
 use super::items::ai_fact_collection::WarpDriveAIFactCollection;
 use super::items::item::{ItemStates, WarpDriveRow, tools_panel_menu_direction};
@@ -50,33 +65,21 @@ use super::items::mcp_server_collection::WarpDriveMCPServerCollection;
 use super::settings::WarpDriveSettings;
 use super::sharing::dialog::{SharingDialog, SharingDialogEvent};
 use super::sharing::{ContentEditability, ShareableObject};
-use super::{CloudObjectTypeAndId, DriveObjectType, DriveSortOrder};
-use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::facts::{AIFact, AIMemory};
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
+use super::{DriveObjectType, DriveSortOrder};
+use crate::ObjectActions;
 use crate::auth::auth_manager::{AuthManager, LoginGatedFeature};
-use crate::auth::auth_state::AuthState;
 use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::banner::BannerState;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::{CloudViewModel, CloudViewModelEvent, UpdateTimestamp};
-use crate::cloud_object::{
-    CloudObject, CloudObjectEventEntrypoint, CloudObjectLocation, CloudObjectSyncStatus,
-    GenericCloudObject, GenericStringObjectFormat, JsonObjectType, NumInFlightRequests, ObjectType,
-    Space,
-};
+use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
 use crate::drive::panel::DrivePanelAction;
 use crate::editor::{EditorView, Event as EditorEvent, SingleLineEditorOptions};
-use crate::env_vars::CloudEnvVarCollection;
-use crate::features::FeatureFlag;
 use crate::menu::{Event, Menu, MenuItem, MenuItemFields};
 use crate::network::NetworkStatus;
-use crate::notebooks::CloudNotebookModel;
 use crate::server::cloud_objects::update_manager::{
     FetchSingleObjectOption, InitiatedBy, UpdateManager,
 };
-use crate::server::ids::{ClientId, ObjectUid, ServerId, SyncId};
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::{
     AnonymousUserSignupEntrypoint, SharingDialogSource, TelemetryEvent,
@@ -85,21 +88,16 @@ use crate::settings::SharedObjectLimitBannerSettings;
 use crate::settings::app_installation_detection::{
     UserAppInstallDetectionSettings, UserAppInstallStatus,
 };
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::{highlight, icon_button};
-use crate::ui_components::icons::{ICON_DIMENSIONS, Icon};
 use crate::ui_components::menu_button::{MenuDirection, icon_button_with_context_menu};
 #[cfg(target_family = "wasm")]
 use crate::uri::web_intent_parser::open_url_on_desktop;
-use crate::util::color::coloru_with_opacity;
 use crate::view_components::{Dropdown, DropdownItem};
-use crate::workflows::{CloudWorkflow, WorkflowViewMode};
+use crate::workflows::WorkflowViewMode;
 use crate::workspace::active_terminal_in_window;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-use crate::{ObjectActions, send_telemetry_from_ctx};
-
 const WARP_DRIVE_TITLE: &str = "Warp Drive";
 
 // Team zero state consts
@@ -1593,13 +1591,13 @@ impl DriveIndex {
                 .is_some_and(|item| item == &WarpDriveItemId::Space(space_clone))
             {
                 (
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background()),
                     appearance.theme().active_ui_text_color().into(),
                 )
             } else {
                 (
                     appearance.theme().active_ui_text_color().into(),
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background()),
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background()),
                 )
             };
 
@@ -1741,7 +1739,7 @@ impl DriveIndex {
                     && self.ordered_items.get(self.focused_index.unwrap())
                         == Some(&WarpDriveItemId::Space(space))
                 {
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background())
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background())
                 } else {
                     appearance.theme().active_ui_text_color().into()
                 };
@@ -2965,7 +2963,7 @@ impl DriveIndex {
                     && self.ordered_items.get(self.focused_index.unwrap())
                         == Some(&WarpDriveItemId::Space(space))
                 {
-                    blended_colors::text_main(appearance.theme(), appearance.theme().background())
+                    internal_colors::text_main(appearance.theme(), appearance.theme().background())
                         .into()
                 } else {
                     appearance.theme().foreground()
@@ -3223,7 +3221,7 @@ impl DriveIndex {
         if self.focused_index.is_some()
             && self.ordered_items.get(self.focused_index.unwrap()) == Some(&item)
         {
-            blended_colors::text_main(appearance.theme(), appearance.theme().background())
+            internal_colors::text_main(appearance.theme(), appearance.theme().background())
         } else {
             appearance.theme().active_ui_text_color().into()
         }
@@ -3339,16 +3337,16 @@ impl DriveIndex {
                         return;
                     }
                 }
-                CloudObjectTypeAndId::Workflow(_) => {
-                    if !UserWorkspaces::has_capacity_for_shared_workflows(team_uid, ctx, 1) {
-                        // If team has reached the limit for workflows, show the modal
-                        // and return early.
-                        ctx.emit(DriveIndexEvent::OpenSharedObjectsCreationDeniedModal(
-                            DriveObjectType::Workflow,
-                            team_uid,
-                        ));
-                        return;
-                    }
+                CloudObjectTypeAndId::Workflow(_)
+                    if !UserWorkspaces::has_capacity_for_shared_workflows(team_uid, ctx, 1) =>
+                {
+                    // If team has reached the limit for workflows, show the modal
+                    // and return early.
+                    ctx.emit(DriveIndexEvent::OpenSharedObjectsCreationDeniedModal(
+                        DriveObjectType::Workflow,
+                        team_uid,
+                    ));
+                    return;
                 }
                 _ => (),
             }
@@ -3671,10 +3669,8 @@ impl DriveIndex {
                         object_type:
                             GenericStringObjectFormat::Json(JsonObjectType::EnvVarCollection),
                         id: _,
-                    } => {
-                        if has_feature_gated_anonymous_user_reached_env_var_limit(ctx) {
-                            return;
-                        }
+                    } if has_feature_gated_anonymous_user_reached_env_var_limit(ctx) => {
+                        return;
                     }
                     _ => {}
                 },
@@ -4001,7 +3997,7 @@ impl DriveIndex {
         let theme = appearance.theme();
         let background_color = theme.surface_2();
         let border_color = theme.outline().into();
-        let sub_text_color = blended_colors::text_sub(theme, background_color);
+        let sub_text_color = internal_colors::text_sub(theme, background_color);
 
         let close_icon_button = Hoverable::new(
             self.mouse_state_handles
@@ -5221,8 +5217,8 @@ impl View for DriveIndex {
                     self.clipped_scroll_state.clone(),
                     content.finish(),
                     SCROLLBAR_WIDTH,
-                    blended_colors::text_disabled(theme, theme.background()).into(),
-                    blended_colors::text_main(theme, theme.background()).into(),
+                    internal_colors::text_disabled(theme, theme.background()).into(),
+                    internal_colors::text_main(theme, theme.background()).into(),
                     theme.surface_1().into(),
                 )
                 .with_overlayed_scrollbar()

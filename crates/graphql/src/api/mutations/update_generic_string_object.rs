@@ -1,10 +1,11 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::generic_string_object::GenericStringObject;
 use crate::object::ObjectUpdateSuccess;
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
 use crate::scalars::Time;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct UpdateGenericStringObjectVariables {

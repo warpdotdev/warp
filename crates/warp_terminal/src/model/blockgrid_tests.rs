@@ -1,4 +1,4 @@
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use crate::SizeInfo;
 use crate::event_listener::ChannelEventListener;

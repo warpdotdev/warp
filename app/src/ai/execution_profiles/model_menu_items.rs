@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use ai::llm_id::LLMId;
 use itertools::Itertools;
 use warp_core::ui::Icon;
 use warpui::elements::{
@@ -12,7 +13,7 @@ use warpui::{Action, AppContext, Element, SingletonEntity as _};
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::custom_model_routers::is_custom_router_id;
 use crate::ai::llms::{
-    DisableReason, LLMId, LLMInfo, LLMPreferences, ModelIconFlags, is_model_allowed_for_scope,
+    DisableReason, LLMInfo, LLMPreferences, ModelIconFlags, is_model_allowed_for_scope,
     model_leading_icon, should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };

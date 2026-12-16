@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AIAgentActionResultType, TransferShellCommandControlToUserResult};
+use ai_types::TaskId;
 use chrono::{DateTime, Utc};
 use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockId;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    BaseUserQuery, RunningCommand, TransferShellCommandControlToUserResult, UserQueryMode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
+    RunningCommand, UserQueryMode,
 };
-use crate::terminal::model::block::BlockId;
 
 #[test]
 fn git_context_converts_repository_and_pull_request_metadata() {
@@ -571,7 +572,8 @@ fn mcp_context_servers_carry_their_identity_alongside_the_installation_id() {
     }
 
     let github = proto.servers[4].identity.as_ref().expect("identity");
-    assert_eq!(github.integration(), api::McpIntegration::Unspecified);
-    assert_eq!(github.managed_server_uid, "github");
+    assert_eq!(github.integration(), api::McpIntegration::Github);
+    assert_eq!(github.managed_server_uid, "");
+    assert_eq!(proto.servers[4].id, "7c9e2d4a-0000-4000-8000-000000000004");
     assert_eq!(github.display_name, "");
 }

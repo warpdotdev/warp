@@ -25,12 +25,12 @@ pub(crate) mod diff_selector;
 pub(crate) mod file_invalidation_queue;
 
 use code_review_view::CodeReviewAction;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::keymap::{EditableBinding, FixedBinding};
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, SingletonEntity, WeakViewHandle, WindowId, id,
 };
 
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::terminal::CLIAgent;
 use crate::terminal::view::TerminalView;
@@ -77,7 +77,7 @@ pub fn init(app: &mut AppContext) {
         )
         .with_context_predicate(id!("CodeReviewView"))
         .with_key_binding("cmdorctrl-f")
-        .with_enabled(|| crate::features::FeatureFlag::CodeReviewFind.is_enabled()),
+        .with_enabled(|| warp_features::FeatureFlag::CodeReviewFind.is_enabled()),
         EditableBinding::new(
             "code_review:toggle_file_navigation",
             "Toggle file navigation in code review",
@@ -85,7 +85,7 @@ pub fn init(app: &mut AppContext) {
         )
         .with_context_predicate(id!("CodeReviewView_NotEditing"))
         .with_key_binding("f")
-        .with_enabled(|| crate::features::FeatureFlag::GitOperationsInCodeReview.is_enabled()),
+        .with_enabled(|| warp_features::FeatureFlag::GitOperationsInCodeReview.is_enabled()),
     ]);
 
     app.register_fixed_bindings([

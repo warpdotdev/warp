@@ -4,20 +4,21 @@ use std::collections::HashMap;
 #[cfg(not(target_family = "wasm"))]
 use std::future::Future;
 
+#[cfg(not(target_family = "wasm"))]
+use ai::llm_id::LLMId;
+#[cfg(not(target_family = "wasm"))]
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 #[cfg(not(target_family = "wasm"))]
 use {
-    crate::ai::agent::conversation::AIConversationId,
     crate::ai::ambient_agents::task::normalize_orchestrator_agent_name,
-    crate::ai::ambient_agents::{AgentConfigSnapshot, AmbientAgentTaskId},
     crate::ai::blocklist::{BlocklistAIHistoryModel, StartAgentRequestId},
     crate::server::server_api::ServerApiProvider,
     crate::server::team_scope::RequestTeamScope,
+    cloud_object_models::AgentConfigSnapshot,
 };
 
 use crate::AIExecutionProfilesModel;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::llms::LLMId;
 use crate::ai::llms::LLMPreferences;
 use crate::workspaces::user_workspaces::TeamScope;
 

@@ -1,7 +1,6 @@
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
-
-use crate::channel::ChannelState;
+use warp_core::channel::ChannelState;
 
 unsafe extern "C" {
     /// ObjC function to create and register the NSServices provider for the

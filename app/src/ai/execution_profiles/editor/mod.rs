@@ -1,9 +1,16 @@
 use std::path::{Path, PathBuf};
 
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
+use ai::llm_id::LLMId;
+use ai::paths::host_native_absolute_path;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AgentModeCommandExecutionPredicate, RunAgentsPermission,
+    WriteToPtyPermission,
+};
 use itertools::Itertools;
 use regex::Regex;
 use thousands::Separable;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Align, Border, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
@@ -26,22 +33,17 @@ use crate::ai::execution_profiles::model_menu_items::{
 use crate::ai::execution_profiles::profiles::{
     AIExecutionProfilesModel, AIExecutionProfilesModelEvent,
 };
-use crate::ai::execution_profiles::{
-    AIExecutionProfile, AIExecutionProfileAppExt as _, ActionPermission, ExecutionProfileId,
-    RunAgentsPermission, WriteToPtyPermission,
-};
+use crate::ai::execution_profiles::{AIExecutionProfileAppExt as _, ExecutionProfileId};
 use crate::ai::llms::{
-    DisableReason, LLMContextWindow, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent,
+    DisableReason, LLMContextWindow, LLMInfo, LLMPreferences, LLMPreferencesEvent,
 };
-use crate::ai::paths::host_native_absolute_path;
 use crate::editor::{
     EditorView, Event as EditorEvent, InteractionState, SingleLineEditorOptions, TextOptions,
 };
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
-use crate::settings::{AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate};
-use crate::ui_components::icons::Icon;
+use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::view_components::action_button::{ActionButton, DangerSecondaryTheme};
 use crate::view_components::dropdown::DropdownAction;
 use crate::view_components::{

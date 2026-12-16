@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cloud_object_models::CodeForge;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
@@ -52,6 +53,7 @@ impl Fixture {
         let resolved_dirs = resolve_skills_dirs(&self.root, configured_dirs.clone());
         SkillReferenceDiscovery {
             root: self.root.join("out"),
+            workspace_root: self.root.clone(),
             levels: discover(&resolved_dirs, &resolved_dirs, forge),
             configured_dirs,
             resolved_dirs,
@@ -192,6 +194,41 @@ fn skill_sources_use_the_assigned_factory_forge() {
 }
 
 #[test]
+fn workspace_reuse_requires_a_matching_forge_and_repository_owner() {
+    let fixture = Fixture::new(&[
+        (
+            "skills/a.yaml",
+            "source: github.com:acme/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/b.yaml",
+            "source: github.com:other/shared\ninclude: [deploy]\n",
+        ),
+        (
+            "skills/c.yaml",
+            "source: gitlab.com:acme/shared\ninclude: [deploy]\n",
+        ),
+    ]);
+    let discovery = fixture.discovery(GITHUB);
+    let workspace = [SourceRepo::new(
+        CodeForge::GitHub,
+        "Acme".into(),
+        "Shared".into(),
+    )];
+
+    let (batch, _) = discovery.plan_sources(&workspace);
+
+    assert_eq!(
+        batch
+            .repositories
+            .into_iter()
+            .map(|request| request.reuse_objects_from)
+            .collect::<Vec<_>>(),
+        [Some(fixture.root.join("Shared")), None, None]
+    );
+}
+
+#[test]
 fn entries_resolve_by_name_path_and_glob_and_excludes_apply_last() {
     let fixture = Fixture::new(&[
         (
@@ -300,6 +337,46 @@ fn only_factory_definition_levels_hold_reference_files() {
     );
     fs::remove_file(fixture.root.join(FACTORY_FILE)).unwrap();
     assert!(discover(&skill_dirs[..1], &skill_dirs[..1], GITHUB).is_empty());
+}
+
+#[test]
+fn worker_references_load_at_agent_level_with_definition_relative_labels() {
+    let reference_file = "workers/foreman/skills/shared.yaml";
+    let fixture = Fixture::new(&[(
+        reference_file,
+        "source: acme/shared\ninclude: [shared, missing]\n",
+    )]);
+    let configured_dirs = vec![PathBuf::from("workers/foreman/skills")];
+    let resolved_dirs = resolve_skills_dirs(&fixture.root, configured_dirs.clone());
+    assert_eq!(
+        definition_level(&resolved_dirs[0]),
+        Some(Some("foreman".to_owned()))
+    );
+    let discovery = SkillReferenceDiscovery {
+        root: fixture.root.join("out"),
+        workspace_root: fixture.root.clone(),
+        levels: discover(&resolved_dirs, &resolved_dirs, GITHUB),
+        configured_dirs,
+        resolved_dirs,
+    };
+    let checkout = fixture.root.join("source");
+    write_skill(&checkout.join(".agents/skills/shared"));
+    let source = &discovery.levels[0].files[0].1.as_ref().unwrap().source;
+    let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
+    let (skill_dirs, report) = materialize(&discovery, &checkouts);
+    let [file] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(file.level, ReferenceLevel::Agent);
+    assert_eq!(file.agent.as_deref(), Some("foreman"));
+    assert_eq!(file.reference_file, reference_file);
+    assert_eq!(loaded(file), [".agents/skills/shared"]);
+    assert_eq!(unresolved(file), [("missing", UnresolvedReason::NoMatch)]);
+    assert_eq!(read_skills(&skill_dirs[1])[0].name, "shared");
+    assert_eq!(
+        report.timeline_payload()["references"][0]["reference_file"],
+        reference_file
+    );
 }
 
 #[test]

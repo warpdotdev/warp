@@ -6,6 +6,10 @@
 
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Empty, Expanded, Fill as UiFill, Flex, FormattedTextElement,
@@ -29,14 +33,10 @@ use crate::ai::execution_profiles::model_menu_items::{
     CollapsedModelVariants, available_model_menu_items,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::editor::{EditorView, SingleLineEditorOptions, TextOptions};
 use crate::pane_group::focus_state::PaneFocusHandle;
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 #[cfg(feature = "local_fs")]
 use crate::user_config::WarpConfig;
 use crate::view_components::FilterableDropdown;
@@ -703,7 +703,7 @@ impl CustomRouterEditorView {
                         11.,
                         appearance.ui_font_family(),
                         appearance.ui_font_family(),
-                        blended_colors::text_sub(
+                        internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().surface_1(),
                         ),
@@ -774,7 +774,7 @@ impl CustomRouterEditorView {
                                 11.,
                                 appearance.ui_font_family(),
                                 appearance.ui_font_family(),
-                                blended_colors::text_sub(
+                                internal_colors::text_sub(
                                     appearance.theme(),
                                     appearance.theme().surface_1(),
                                 ),

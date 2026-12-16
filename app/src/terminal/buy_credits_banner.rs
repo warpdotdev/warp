@@ -5,10 +5,13 @@ use itertools::Itertools as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warp_graphql::billing::AddonCreditsOption;
 use warp_graphql::error::BudgetExceededError;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, DropShadow, Expanded, Flex, FormattedTextElement, HighlightedHyperlink,
@@ -28,13 +31,9 @@ use crate::ai::blocklist::view_util::usage_display_unit;
 use crate::ai::request_usage_model::{
     AIRequestUsageModel, AIRequestUsageModelEvent, BuyCreditsBannerDisplayState,
 };
-use crate::auth::AuthStateProvider;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::pricing::addon_pack::{PackAmount, pack_menu_label};
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
-use crate::send_telemetry_from_ctx;
-use crate::server::ids::ServerId;
 use crate::server::telemetry::{OutOfCreditsBannerAction, TelemetryEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent, UsageDisplayUnit};
 use crate::settings_view::create_discount_badge;
@@ -253,14 +252,14 @@ impl BuyCreditsBanner {
                     ctx.notify();
                 }
             }
-            UserWorkspacesEvent::UpdateWorkspaceSettingsRejected(_) => {
-                if self.banner_auto_reload_update_in_flight {
-                    self.banner_auto_reload_update_in_flight = false;
-                    ctx.emit(BuyCreditsBannerEvent::ShowAutoReloadError {
+            UserWorkspacesEvent::UpdateWorkspaceSettingsRejected(_)
+                if self.banner_auto_reload_update_in_flight =>
+            {
+                self.banner_auto_reload_update_in_flight = false;
+                ctx.emit(BuyCreditsBannerEvent::ShowAutoReloadError {
                         error_message: "Failed to enable auto-reload for your team. Please try again in Settings > Billing and Usage.",
                     });
-                    ctx.notify();
-                }
+                ctx.notify();
             }
             _ => {}
         }
@@ -825,12 +824,13 @@ impl BuyCreditsBanner {
         };
 
         let make_buy_button = || {
-            let team_uid = current_team.map(|team| team.uid);
-
             let buy_button_disabled = self.purchase_addon_credits_loading
                 || delinquent_due_to_payment_issue
                 || is_at_monthly_limit
-                || would_purchase_exceed_limit;
+                || would_purchase_exceed_limit
+                || selected_option
+                    .and_then(AddonCreditsOption::purchasable_usage_cents)
+                    .is_none();
 
             let button_text = if self.purchase_addon_credits_loading {
                 "Buying…".to_string()
@@ -866,8 +866,8 @@ impl BuyCreditsBanner {
                 })
                 .with_text_label(button_text)
                 .build()
-                .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(Action::PurchaseAddonCredits { team_uid });
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(Action::PurchaseUsage);
                 });
 
             if buy_button_disabled {
@@ -1037,7 +1037,7 @@ impl View for BuyCreditsBanner {
 pub enum Action {
     SelectDenomination(usize),
     Close,
-    PurchaseAddonCredits { team_uid: Option<ServerId> },
+    PurchaseUsage,
     ManageBilling,
     ToggleAutoReload,
 }
@@ -1080,15 +1080,15 @@ impl warpui::TypedActionView for BuyCreditsBanner {
                 });
                 ctx.notify();
             }
-            Action::PurchaseAddonCredits { team_uid } => {
-                if let Some(option) = self
+            Action::PurchaseUsage => {
+                if let Some(usage_cents) = self
                     .addon_credits_options
                     .get(self.selected_denomination_index)
+                    .and_then(AddonCreditsOption::purchasable_usage_cents)
                 {
-                    let credits = option.credits;
                     self.purchase_addon_credits_loading = true;
                     UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-                        user_workspaces.purchase_addon_credits(*team_uid, credits, ctx);
+                        user_workspaces.purchase_usage(usage_cents, ctx);
                     });
                     ctx.notify();
                 }

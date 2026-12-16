@@ -1,6 +1,6 @@
+use ::remote_server::protocol::RequestId;
 use warp_util::standardized_path::StandardizedPath;
 
-use super::super::protocol::RequestId;
 use super::super::server_model::ConnectionId;
 use super::{DiffModelKey, RemoteDiffStateManager};
 use crate::code_review::diff_state::{BackendOrigin, DiffMode, LocalDiffStateModel};

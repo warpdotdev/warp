@@ -14,8 +14,9 @@ use warp_server_auth::auth_state::AuthState;
 use warp_server_auth::credentials::AuthToken;
 #[cfg(feature = "agent_mode_evals")]
 use warp_server_auth::credentials::Credentials;
+use warp_server_auth::user_uid::UserUid;
 
-use crate::auth::{AuthEvent, AuthSession, UserUid};
+use crate::auth::{AuthEvent, AuthSession};
 
 /// Header key for the ambient agent workload token attached to authenticated requests.
 pub const AMBIENT_WORKLOAD_TOKEN_HEADER: &str = "X-Warp-Ambient-Workload-Token";
@@ -514,6 +515,7 @@ impl BaseClient {
 
     /// Wraps an eventsource stream so IAP challenges notify the application without changing the
     /// original stream result or reconnecting it.
+    #[allow(clippy::result_large_err)]
     pub fn wrap_eventsource_with_iap_detection(
         &self,
         stream: http_client::EventSourceStream,

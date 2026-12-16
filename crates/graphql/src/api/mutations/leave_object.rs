@@ -1,6 +1,7 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct LeaveObjectVariables {

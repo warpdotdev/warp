@@ -1,8 +1,7 @@
 use warp_cli::agent::Harness;
-
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 #[cfg(not(target_family = "wasm"))]
-use crate::util::path::resolve_executable;
+use warp_util::path::resolve_executable;
 
 /// Tooltip shown when a local harness is product-enabled but its CLI is missing.
 pub(crate) const LOCAL_HARNESS_INSTALLATION_REQUIRED_TOOLTIP: &str =

@@ -1,18 +1,19 @@
 use std::sync::Arc;
 
+use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
+use cloud_objects::ids::{ClientId, SyncId};
 use string_offset::CharOffset;
 use warp_editor::model::CoreEditorModel;
 use warpui::integration::TestStep;
 use warpui::windowing::WindowManager;
 use warpui::{App, SingletonEntity, ViewHandle, WindowId, async_assert};
 
+use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectEventEntrypoint, Space};
 use crate::drive::OpenWarpDriveObjectSettings;
 use crate::integration_testing::view_getters::{notebook_view, workspace_view};
 use crate::notebooks::manager::NotebookSource;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, SyncId};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 fn notebook_editor(

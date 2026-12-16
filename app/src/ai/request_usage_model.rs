@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
+use ai_types::AIConversationId;
 use anyhow::Context as _;
 use chrono::{DateTime, Local, Utc};
 use futures::channel::oneshot::{self, Receiver};
@@ -8,16 +9,15 @@ use instant::Instant;
 use serde::{Deserialize, Serialize};
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::report_error;
-pub use warp_graphql::billing::BonusGrantType;
+use warp_graphql::billing::BonusGrantType;
 use warp_graphql::queries::get_request_limit_info::WorkspaceIncludedUsageInfo;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason, AICreditSource};
-use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
 use crate::server::server_api::ai::AIClient;
 use crate::settings::AISettings;
@@ -600,13 +600,9 @@ impl AIRequestUsageModel {
             .custom_endpoints()
             .iter()
             .any(|endpoint| !endpoint.api_key.trim().is_empty());
-        if user_workspaces.is_byo_endpoint_enabled(ctx)
+        user_workspaces.is_byo_endpoint_enabled(ctx)
             && user_workspaces.are_member_byo_endpoints_allowed(scope)
             && has_custom_endpoint_key
-        {
-            return true;
-        }
-        false
     }
 
     /// Prefetch fallback used only before any successful server availability decision this session.

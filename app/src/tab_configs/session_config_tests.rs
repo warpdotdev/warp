@@ -557,13 +557,13 @@ fn snapshot_preserves_custom_title_and_color() {
     let config = tab_config_from_pane_snapshot(
         &snapshot,
         Some("My Project".to_string()),
-        Some(crate::themes::theme::AnsiColorIdentifier::Blue),
+        Some(warp_core::ui::theme::AnsiColorIdentifier::Blue),
     );
 
     assert_eq!(config.title.as_deref(), Some("My Project"));
     assert_eq!(
         config.color,
-        Some(crate::themes::theme::AnsiColorIdentifier::Blue)
+        Some(warp_core::ui::theme::AnsiColorIdentifier::Blue)
     );
 }
 
@@ -597,7 +597,8 @@ fn snapshot_round_trip_toml() {
 
 // ── snapshot pane_type derivation ──
 
-use crate::ai::agent::conversation::AIConversationId;
+use ai_types::AIConversationId;
+
 use crate::app_state::AmbientAgentPaneSnapshot;
 
 fn make_agent_leaf(cwd: Option<&str>, is_focused: bool) -> PaneNodeSnapshot {

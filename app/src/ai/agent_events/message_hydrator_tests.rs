@@ -3,12 +3,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mockall::predicate::eq;
+use warp_server_client::HttpStatusError;
 
 use super::*;
 use crate::server::server_api::ai::{
     AIClient, AgentRunEvent, MockAIClient, ReadAgentMessageResponse,
 };
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 fn make_run_event(
     sequence: i64,

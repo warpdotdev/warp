@@ -6,6 +6,7 @@
 //! option lists cannot drift between the GUI and the TUI.
 
 use ai::agent::action::RunAgentsExecutionMode;
+use cloud_object_models::CloudAmbientAgentEnvironment;
 use warp_cli::agent::Harness;
 use warpui::{AppContext, SingletonEntity};
 
@@ -16,7 +17,7 @@ use super::providers::{
 };
 use crate::LLMPreferences;
 use crate::ai::auth_secret_types::auth_secret_types_for_harness;
-use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, environment_matches_scope};
+use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
 use crate::ai::harness_availability::{AuthSecretFetchState, HarnessAvailabilityModel};
 use crate::ai::harness_display;

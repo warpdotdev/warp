@@ -3,6 +3,7 @@ use settings_page::{
     Category, CategoryHeader, FilteredPageType, MatchData, PageTitle, PageType, SettingsWidget,
     categories_with_visible_content, search_terms_match,
 };
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{
@@ -10,7 +11,6 @@ use warpui::{
 };
 
 use super::*;
-use crate::appearance::Appearance;
 use crate::workspaces::workspace::{BillingMetadata, CustomerType};
 
 fn billing_metadata(customer_type: CustomerType) -> BillingMetadata {

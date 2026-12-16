@@ -2,18 +2,18 @@ use std::collections::HashMap;
 use std::io::{Sink, sink};
 use std::sync::Arc;
 
+use ai_types::AIAgentActionId;
 use parking_lot::FairMutex;
 use session_sharing_protocol::common::{
     OrderedTerminalEvent, OrderedTerminalEventType, Scrollback, WindowSize,
 };
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{self};
 use warpui::{Entity, ModelContext, SingletonEntity, WeakViewHandle};
 
-use crate::ai::agent::AIAgentActionId;
 use crate::ai::blocklist::block::cli_controller::LongRunningCommandControlState;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::features::FeatureFlag;
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::ansi::{self};
 use crate::terminal::model::block::AgentInteractionMetadata;
 use crate::terminal::shared_session::ai_agent::decode_agent_response_event;
 use crate::terminal::shared_session::shared_handlers::RemoteUpdateGuard;

@@ -6,6 +6,7 @@ use warp_completer::completer::{
     SuggestionResults, SuggestionType, TopLevelCommandCaseSensitivity,
 };
 use warp_completer::meta::Span;
+use warp_core::SessionId;
 use warp_core::ui::appearance::Appearance;
 use warpui::App;
 use warpui::platform::WindowStyle;
@@ -14,7 +15,6 @@ use super::{HistoryInputSuggestion, InputSuggestions, TabCompletionsPreselectOpt
 use crate::ai::blocklist::AIQueryHistory;
 use crate::input_suggestions::{HistoryOrder, filter_tab_suggestions};
 use crate::terminal::HistoryEntry;
-use crate::terminal::model::session::SessionId;
 
 fn prefix_matched_suggestion(name: &str) -> MatchedSuggestion {
     let suggestion = Suggestion::with_same_display_and_replacement(

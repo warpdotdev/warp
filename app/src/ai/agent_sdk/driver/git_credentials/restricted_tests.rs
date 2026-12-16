@@ -60,6 +60,45 @@ pub(super) fn with_home(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[test]
+fn publisher_uses_the_driver_managed_github_store() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut response = validated_response()?;
+    response.credentials[0].token = "ghs_test-installation".into();
+    let expected = response.credentials[0].token.clone();
+    let mut store = ManagedStore {
+        owner: ManagedStoreOwner::Task("test".into()),
+        directory: directory.path().to_owned(),
+        refresh_at: None,
+        provider_refresh_at: HashMap::new(),
+        expires_at: None,
+    };
+    apply_github(&mut store, &response)?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    assert_eq!(read_publish_token(&path)?, expected);
+
+    clear_store(&mut store)?;
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn publisher_refuses_a_symlink_to_a_credential_file() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let target = tempfile::tempdir()?;
+    write_store(
+        target.path(),
+        "https://x-access-token:ghs_test-installation@github.com\n",
+    )?;
+    let path = directory.path().join(GITHUB_CREDENTIAL_FILE);
+    std::os::unix::fs::symlink(target.path().join(GITHUB_CREDENTIAL_FILE), &path)?;
+
+    assert!(read_publish_token(&path).is_err());
+    Ok(())
+}
+
 fn now() -> DateTime<Utc> {
     DateTime::from_timestamp(1_800_000_000, 0).unwrap()
 }
@@ -401,6 +440,7 @@ fn github_refresh_failure_preserves_other_forge_store() -> Result<()> {
                 token: "gitlab-test-token".into(),
                 username: Some("oauth2".into()),
                 email: None,
+                refresh_after: None,
             });
             apply_refresh("task", Ok(credentials))?;
 
@@ -569,9 +609,9 @@ fn inherited_github_token_is_cleared_from_child_environment() -> Result<()> {
 }
 
 #[test]
-fn restricted_store_does_not_write_gh_credentials() -> Result<()> {
+fn restricted_store_installs_and_refreshes_bot_gh_credentials() -> Result<()> {
     with_home(
-        "restricted_store_does_not_write_gh_credentials",
+        "restricted_store_installs_and_refreshes_bot_gh_credentials",
         &[],
         |home| {
             let directory = prepare("task")?;
@@ -584,6 +624,15 @@ fn restricted_store_does_not_write_gh_credentials() -> Result<()> {
             );
             assert!(!home.join(".git-credentials").exists());
             assert!(!gh_config_dir(home).join("hosts.yml").exists());
+            let hosts = directory.join("gh/hosts.yml");
+            let configuration: serde_yaml::Value =
+                serde_yaml::from_str(&fs::read_to_string(&hosts)?)?;
+            assert_eq!(
+                configuration["github.com"]["oauth_token"],
+                "installation-test-token"
+            );
+            assert_eq!(configuration["github.com"]["git_protocol"], "https");
+            assert_eq!(configuration["github.com"]["user"], "test-bot[bot]");
             #[cfg(unix)]
             {
                 assert_eq!(
@@ -593,7 +642,15 @@ fn restricted_store_does_not_write_gh_credentials() -> Result<()> {
                         & 0o777,
                     0o600
                 );
+                assert_eq!(fs::metadata(&hosts)?.permissions().mode() & 0o777, 0o600);
             }
+            let mut refreshed = response();
+            refreshed.credentials[0].token = "refreshed-bot-token".into();
+            apply_refresh(
+                "task",
+                Ok(validate_response(refreshed, now(), Instant::now())?),
+            )?;
+            assert!(fs::read_to_string(hosts)?.contains("oauth_token: refreshed-bot-token"));
             Ok(())
         },
     )
@@ -611,6 +668,7 @@ fn unstructured_failed_refresh_clears_managed_github_store() -> Result<()> {
             let error = TaskGitCredentialsError::Request(anyhow::anyhow!("transient test failure"));
             assert!(apply_refresh("task", Err(error)).is_err());
             assert_eq!(fs::read_to_string(directory.join("credentials"))?, "");
+            assert!(!directory.join("gh/hosts.yml").exists());
             let delay = refresh_delay("task", Instant::now());
             assert!(delay <= Duration::from_secs(60) && delay > Duration::ZERO);
             Ok(())
@@ -632,6 +690,7 @@ fn missing_github_credential_clears_managed_store() -> Result<()> {
             response.credentials.clear();
             apply_refresh("task", Ok(validate_response(response, now(), received_at)?))?;
             assert_eq!(fs::read_to_string(directory.join("credentials"))?, "");
+            assert!(!directory.join("gh/hosts.yml").exists());
             assert_eq!(refresh_delay("task", received_at), Duration::from_secs(60));
             Ok(())
         },
@@ -647,6 +706,7 @@ fn completed_run_cannot_restore_credentials() -> Result<()> {
 
         assert!(apply_refresh("task", Ok(validated_response()?)).is_err());
         assert_eq!(fs::read_to_string(directory.join("credentials"))?, "");
+        assert!(!directory.join("gh/hosts.yml").exists());
         assert_eq!(
             refresh_delay("task", Instant::now()),
             Duration::from_secs(60)
@@ -921,7 +981,7 @@ fn partial_refresh_keeps_valid_github_when_other_forge_write_fails() -> Result<(
         &[],
         |home| {
             let directory = prepare("task")?;
-            fs::create_dir(home.join(".git-credentials.tmp"))?;
+            fs::create_dir(home.join(".git-credentials"))?;
             let mut response = response();
             response.credentials[0].expires_at = Some((Utc::now() + TimeDelta::hours(1)).into());
             response

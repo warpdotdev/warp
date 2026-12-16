@@ -1,6 +1,7 @@
-use crate::cloud_object::ObjectType;
+use cloud_objects::cloud_object::ObjectType;
+use warp_search_core::mixer::SearchMixer;
+
 use crate::code_review::diff_state::DiffMode;
-use crate::search::mixer::SearchMixer;
 
 pub type AIContextMenuMixer = SearchMixer<AIContextMenuSearchableAction>;
 

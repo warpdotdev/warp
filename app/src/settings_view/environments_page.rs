@@ -1,8 +1,15 @@
 use std::collections::HashMap;
 
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, Owner};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use instant::Instant;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill as ThemeFill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_graphql::scalars::time::ServerTimestamp;
@@ -39,14 +46,9 @@ use super::update_environment_form::{
 };
 use super::{SettingsSection, editor_text_colors};
 use crate::ai::ambient_agents::github_auth_url::GithubAuthRedirectTarget;
-use crate::ai::cloud_environments::{self, CloudAmbientAgentEnvironment};
-use crate::appearance::Appearance;
+use crate::ai::cloud_environments::{self};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{
-    CloudObjectLocation, CloudObjectLookup as _, GenericStringObjectFormat, JsonObjectType, Owner,
-    Space,
-};
-use crate::drive::CloudObjectTypeAndId;
+use crate::cloud_object::{CloudObjectLocation, CloudObjectLookup as _, Space};
 use crate::editor::{
     EditorView, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
@@ -54,14 +56,10 @@ use crate::root_view::CreateEnvironmentArg;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::terminal::view::init_environment::mode_selector::{
     EnvironmentSetupMode, EnvironmentSetupModeSelector, EnvironmentSetupModeSelectorEvent,
 };
-use crate::themes::theme::Fill as ThemeFill;
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button_with_color;
-use crate::ui_components::icons::Icon;
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::view_components::{
     COPY_FEEDBACK_DURATION, CopyButtonPlacement, CopyableTextFieldConfig, DismissibleToast,
@@ -1242,7 +1240,7 @@ impl EnvironmentsPageWidget {
 
         let search_icon = ConstrainedBox::new(
             Icon::Search
-                .to_warpui_icon(blended_colors::text_sub(theme, theme.surface_2()).into())
+                .to_warpui_icon(internal_colors::text_sub(theme, theme.surface_2()).into())
                 .finish(),
         )
         .with_width(icon_size)
@@ -1344,7 +1342,7 @@ impl EnvironmentsPageWidget {
             appearance.overline_font_family(),
             appearance.overline_font_size(),
         )
-        .with_color(blended_colors::text_sub(
+        .with_color(internal_colors::text_sub(
             appearance.theme(),
             appearance.theme().surface_2(),
         ))
@@ -1759,7 +1757,7 @@ impl EnvironmentsPageWidget {
             let env_id_with_copy = render_copyable_text_field(
                 CopyableTextFieldConfig::new(format!("Env ID: {}", env_id_str.clone()))
                     .with_font_size(appearance.ui_font_size() * 0.9)
-                    .with_text_color(blended_colors::text_sub(theme, theme.surface_1()))
+                    .with_text_color(internal_colors::text_sub(theme, theme.surface_1()))
                     .with_icon_size(12.)
                     .with_mouse_state(copy_button_mouse_state.clone())
                     .with_last_copied_at(last_copied_at.as_ref())
@@ -1845,12 +1843,12 @@ impl EnvironmentsPageWidget {
                     appearance.ui_font_size() * 0.9,
                 )
                 .soft_wrap(true)
-                .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                 .with_selectable(true)
                 .finish(),
             );
 
-            let timestamp_color = blended_colors::text_sub(theme, theme.surface_1());
+            let timestamp_color = internal_colors::text_sub(theme, theme.surface_1());
 
             // Add "Last edited" and "Last used" text with a "View my runs" link.
             let view_runs_env_id = env_id_str.clone();

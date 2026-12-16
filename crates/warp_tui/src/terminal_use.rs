@@ -2,11 +2,9 @@
 
 use std::sync::Arc;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use parking_lot::FairMutex;
-use warp::tui_export::{
-    AIAgentActionId, AIConversationId, Block, BlockId, LongRunningCommandControlState,
-    TerminalModel,
-};
+use warp::tui_export::{Block, BlockId, LongRunningCommandControlState, TerminalModel};
 
 /// Keeps an agent-requested command's canonical block out of the TUI's
 /// top-level transcript. The shell-command action embeds the block's terminal

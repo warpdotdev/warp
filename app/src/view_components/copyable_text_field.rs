@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use instant::Instant;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::color::ColorU;
 use warpui::elements::{
     ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex, MouseStateHandle,
@@ -12,9 +14,6 @@ use warpui::elements::{
 use warpui::text_layout::ClipConfig;
 use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, SingletonEntity};
-
-use crate::appearance::Appearance;
-use crate::ui_components::icons::Icon;
 
 /// Duration to show the checkmark after copying.
 pub const COPY_FEEDBACK_DURATION: Duration = Duration::from_secs(2);

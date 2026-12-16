@@ -8,6 +8,7 @@
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::PathBuf;
 
+use ::settings::Setting as _;
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use anyhow::{Context, Result, anyhow};
@@ -24,7 +25,6 @@ use warp::tui_export::{
 };
 use warp::{TuiLoginEvent, TuiLoginModel, TuiLoginPhase};
 use warp_core::channel::ChannelState;
-use warp_core::settings::Setting as _;
 use warp_core::telemetry::TelemetryEvent as _;
 use warp_errors::report_error;
 use warpui::SingletonEntity as _;
@@ -230,8 +230,13 @@ pub fn run() -> Result<()> {
                         ctx.terminate_app(TerminationMode::ForceTerminate, None);
                         return;
                     };
-                    let login_hint =
-                        "You are not logged in - please open Warp Agent CLI to log in.";
+                    let login_hint = if args.api_key.is_some() {
+                        "Git access requires browser login and does not support \
+                         API-key authentication. Unset WARP_API_KEY, restart Warp \
+                         Agent CLI without --api-key, and sign in again using your browser."
+                    } else {
+                        "Please open Warp Agent CLI to log in again."
+                    };
                     if let Err(error) =
                         authenticate_then_execute(None, login_hint, ctx, move |ctx| {
                             let factory = ServerApiProvider::as_ref(ctx).get_factory_client();

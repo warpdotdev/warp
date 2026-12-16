@@ -3,15 +3,14 @@ use instant::Duration;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::{Role, Scrollback, ScrollbackBlock, SessionId};
 use session_sharing_protocol::sharer::SessionSourceType;
+use warp_core::channel::{Channel, ChannelState};
+use warp_features::FeatureFlag;
 use warpui::keymap::ContextPredicate;
 use warpui::{AppContext, WindowId, id};
 
 use super::model::block::SerializedBlock;
-use super::model::terminal_model::BlockIndex;
 use super::{GridType, TerminalModel};
-use crate::channel::{Channel, ChannelState};
 use crate::editor::{InteractionState, ReplicaId};
-use crate::features::FeatureFlag;
 
 pub mod ai_agent;
 pub mod manager;
@@ -31,6 +30,7 @@ pub mod viewer;
 
 #[cfg(test)]
 pub use tests::MAX_BYTES_SHAREABLE;
+use warp_terminal::model::BlockIndex;
 
 /// The toast copy when copying a shared session link.
 pub const COPY_LINK_TEXT: &str = "Sharing link copied";

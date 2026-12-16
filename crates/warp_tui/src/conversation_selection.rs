@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIConversationAutoexecuteMode, AIConversationId, AgentConversationEntry,
-    AgentConversationListEntryState, AgentConversationListPolicy, AgentRunDisplayStatus,
-    AgentViewEntryOrigin, BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationSelection,
+    AIConversationAutoexecuteMode, AgentConversationEntry, AgentConversationListEntryState,
+    AgentConversationListPolicy, AgentRunDisplayStatus, AgentViewEntryOrigin,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationSelection,
     ConversationSelectionEvent, EnterAgentViewError, Harness, PendingQueryState, TerminalModel,
 };
 use warpui::{AppContext, EntityId, ModelContext, SingletonEntity};

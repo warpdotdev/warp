@@ -6,8 +6,17 @@ use std::rc::Rc;
 
 use ::settings::{Setting, SettingSection, ToggleableSetting};
 use enum_iterator::all;
+use warp_core::channel::{Channel, ChannelState};
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::{Appearance, AppearanceEvent};
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_terminal::SizeInfo;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
     Align, Border, ChildView, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -42,8 +51,6 @@ use super::settings_page::{
     render_dropdown_item,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
-use crate::appearance::{Appearance, AppearanceEvent};
-use crate::channel::{Channel, ChannelState};
 use crate::context_chips::ChipAvailability;
 use crate::context_chips::prompt::{Prompt, PromptEvent};
 use crate::context_chips::renderer::{ChipDragState, Renderer as ContextChipRenderer};
@@ -52,7 +59,6 @@ use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, InteractionState, SingleLineEditorOptions,
     TextOptions,
 };
-use crate::features::FeatureFlag;
 use crate::gpu_state::{GPUState, GPUStateEvent};
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::server::telemetry::{InputUXChangeOrigin, TelemetryEvent};
@@ -68,19 +74,14 @@ use crate::settings::{
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::ligature_settings::{LigatureRenderingEnabled, LigatureSettings};
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::settings::{
     AltScreenPadding, AltScreenPaddingMode, Spacing, SpacingMode, TerminalSettings,
 };
-use crate::terminal::{
-    BlockListSettings, ShowBlockDividers, ShowJumpToBottomOfBlockButton, SizeInfo,
-};
-use crate::themes::theme::{self, RespectSystemTheme, SelectedSystemThemes, ThemeKind, WarpTheme};
+use crate::terminal::{BlockListSettings, ShowBlockDividers, ShowJumpToBottomOfBlockButton};
+use crate::themes::theme::{RespectSystemTheme, SelectedSystemThemes, ThemeKind, render_preview};
 use crate::themes::theme_chooser::ThemeChooserMode;
 use crate::ui_components::color_dot::{TAB_COLOR_OPTIONS, render_color_dot};
-use crate::ui_components::icons::Icon;
 use crate::user_config::WarpConfig;
 use crate::util::bindings;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
@@ -97,7 +98,6 @@ use crate::workspace::tab_settings::{
     TabSettings, TabSettingsChangedEvent, UseLatestUserPromptAsConversationTitleInTabNames,
     UseVerticalTabs, WorkspaceDecorationVisibility, canonical_directory_key,
 };
-use crate::{send_telemetry_from_ctx, themes};
 
 const FONT_SIZE_INPUT_BOX_WIDTH: f32 = 80.;
 const NOTEBOOK_FONT_SIZE_INPUT_BOX_WIDTH: f32 = 50.;
@@ -2896,7 +2896,7 @@ impl ThemeSelectWidget {
                                 .build()
                                 .finish(),
                         )
-                        .with_child(theme::render_preview(
+                        .with_child(render_preview(
                             &theme,
                             appearance.monospace_font_family(),
                             Some(0.6),
@@ -3168,9 +3168,9 @@ impl SettingsWidget for CustomWindowSizeWidget {
     ) -> Box<dyn Element> {
         let window_settings = WindowSettings::as_ref(app);
         let column_border_color: Option<Fill> =
-            (!view.valid_new_window_columns).then(|| themes::theme::Fill::error().into());
+            (!view.valid_new_window_columns).then(|| warp_core::ui::theme::Fill::error().into());
         let row_border_color: Option<Fill> =
-            (!view.valid_new_window_rows).then(|| themes::theme::Fill::error().into());
+            (!view.valid_new_window_rows).then(|| warp_core::ui::theme::Fill::error().into());
         let mut column = Flex::column().with_child(render_body_item::<AppearancePageAction>(
             "Open new windows with custom size".into(),
             None,
@@ -5477,7 +5477,7 @@ impl SettingsWidget for AltScreenPaddingWidget {
             let buffer_text = view.alt_screen_padding_editor.as_ref(app).buffer_text(app);
             let border_color = match buffer_text.parse::<f32>() {
                 Ok(p) if p >= 0. => None,
-                _ => Some(themes::theme::Fill::error().into()),
+                _ => Some(warp_core::ui::theme::Fill::error().into()),
             };
 
             let editor_style = UiComponentStyles {

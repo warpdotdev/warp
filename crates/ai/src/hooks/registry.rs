@@ -1,51 +1,53 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use warpui_core::{Entity, SingletonEntity};
 
-use crate::hooks::adapters::{DeclaredBinding, HookFormatAdapter};
+use crate::hooks::adapters::{DeclaredBinding, HookConfigError, HookFormatAdapter};
 #[cfg(feature = "local_fs")]
-use crate::hooks::adapters::{HookConfigError, ParsedHookConfig, adapter_for};
+use crate::hooks::adapters::{ParsedHookConfig, adapter_for};
 #[cfg(feature = "local_fs")]
 use crate::hooks::model::{
-    DiagnosticSeverity, HookFormat, HookSourceId, HookSourceKind, HookSourceLocation,
-    validate_capabilities,
+    DiagnosticSeverity, HookSourceId, HookSourceLocation, validate_capabilities,
 };
-use crate::hooks::model::{HookBoundary, HookDiagnostic, HookExecutionHost};
+use crate::hooks::model::{HookBoundary, HookDiagnostic, HookExecutionHost, HookSourcePolicy};
+#[cfg(feature = "local_fs")]
+use crate::hooks::sources::ExplicitHookSource;
 
-/// Which working directories a binding applies to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BindingScope {
-    /// Only operations whose working directory is inside this root.
-    Root(PathBuf),
-    /// Every operation on the host, regardless of working directory.
-    Everywhere,
+/// One loaded slot in the registry's frozen manifest.
+#[cfg(feature = "local_fs")]
+#[derive(Clone, Debug)]
+pub(crate) struct ManifestSource {
+    pub source: ExplicitHookSource,
+    pub deferred: bool,
 }
 
-/// A binding whose source passed the trust policy and is ready to run.
+/// A binding from a configured source that is ready to run.
 #[derive(Clone)]
 pub struct ActiveBinding {
     pub binding: DeclaredBinding,
     pub adapter: Arc<dyn HookFormatAdapter>,
-    pub scope: BindingScope,
     pub host: HookExecutionHost,
     /// The directory the hook command runs in and resolves relative paths against.
     pub working_directory: PathBuf,
+    /// The project directory the hook is told it runs for, when its source fixes one.
+    pub project_dir: Option<PathBuf>,
+    pub policy: HookSourcePolicy,
 }
 
 impl std::fmt::Debug for ActiveBinding {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ActiveBinding")
             .field("binding", &self.binding)
-            .field("scope", &self.scope)
             .field("host", &self.host)
             .field("working_directory", &self.working_directory)
+            .field("project_dir", &self.project_dir)
+            .field("policy", &self.policy)
             .finish_non_exhaustive()
     }
 }
 
-/// An immutable view of the active hook set. Dispatch pins one snapshot for the whole of a
-/// boundary firing so a reload in the middle cannot change which hooks ran.
+/// An immutable view of the active hook set. Dispatch uses one snapshot for a boundary firing.
 #[derive(Debug, Default)]
 pub struct RegistrySnapshot {
     pub revision: u64,
@@ -58,29 +60,24 @@ impl RegistrySnapshot {
         self.bindings.is_empty()
     }
 
-    /// Bindings for `boundary` that apply at `cwd` on `host`, sorted by source priority with the
-    /// source's own order preserved within a priority.
+    /// Bindings for `boundary` on `host`, sorted by source priority with the source's own order
+    /// preserved within a priority.
     pub fn bindings_for(
         &self,
         boundary: HookBoundary,
-        cwd: Option<&Path>,
         host: HookExecutionHost,
     ) -> Vec<ActiveBinding> {
         let mut matching = self
             .bindings
             .iter()
             .filter(|active| active.binding.boundary == boundary && active.host == host)
-            .filter(|active| match &active.scope {
-                BindingScope::Everywhere => true,
-                BindingScope::Root(root) => cwd.is_some_and(|cwd| cwd.starts_with(root)),
-            })
             .cloned()
             .collect::<Vec<_>>();
         matching.sort_by_key(|active| active.binding.id.source.kind.priority());
         matching
     }
 
-    /// Whether any binding exists for `boundary` at all, before scope and matcher filtering.
+    /// Whether any binding exists for `boundary` at all, before matcher filtering.
     pub fn has_bindings_for(&self, boundary: HookBoundary) -> bool {
         self.bindings
             .iter()
@@ -88,10 +85,12 @@ impl RegistrySnapshot {
     }
 }
 
-/// Holds the current snapshot of active bindings. A loader replaces the snapshot wholesale;
-/// discovery and trust are not wired yet.
+/// Holds the bindings selected for this worker and freezes them before hooks may execute.
 pub struct HookRegistry {
     snapshot: Arc<RegistrySnapshot>,
+    finalized: bool,
+    #[cfg(feature = "local_fs")]
+    manifest: Vec<Option<ManifestSource>>,
 }
 
 impl Default for HookRegistry {
@@ -104,6 +103,9 @@ impl HookRegistry {
     pub fn new() -> Self {
         Self {
             snapshot: Arc::new(RegistrySnapshot::default()),
+            finalized: false,
+            #[cfg(feature = "local_fs")]
+            manifest: Vec::new(),
         }
     }
 
@@ -115,18 +117,47 @@ impl HookRegistry {
         self.snapshot.revision
     }
 
+    /// Whether the resolved source set has been frozen for this worker run.
+    pub fn is_finalized(&self) -> bool {
+        self.finalized
+    }
+
+    /// Freezes the resolved source set. A worker process finalizes exactly once, including when
+    /// the resolved set is empty.
+    pub fn finalize(&mut self) -> Result<u64, HookConfigError> {
+        if self.finalized {
+            return Err(HookConfigError::Invalid(
+                "the resolved hook source set is already finalized".to_owned(),
+            ));
+        }
+        self.finalized = true;
+        Ok(self.snapshot.revision)
+    }
+
     pub fn bindings_for(
         &self,
         boundary: HookBoundary,
-        cwd: Option<&Path>,
         host: HookExecutionHost,
     ) -> Vec<ActiveBinding> {
-        self.snapshot.bindings_for(boundary, cwd, host)
+        self.snapshot.bindings_for(boundary, host)
     }
 
-    /// Replaces the active set with the given bindings and bumps the revision.
+    /// Replaces the active set with the given bindings, bumps the revision, and finalizes.
     #[cfg(any(test, feature = "test-util"))]
     pub fn install_snapshot_for_test(
+        &mut self,
+        bindings: Vec<ActiveBinding>,
+        diagnostics: Vec<HookDiagnostic>,
+    ) -> u64 {
+        let revision = self.stage_snapshot_for_test(bindings, diagnostics);
+        self.finalized = true;
+        revision
+    }
+
+    /// Replaces the active set with the given bindings and bumps the revision without
+    /// finalizing, as the loader does before it has finished.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn stage_snapshot_for_test(
         &mut self,
         bindings: Vec<ActiveBinding>,
         diagnostics: Vec<HookDiagnostic>,
@@ -141,87 +172,67 @@ impl HookRegistry {
     }
 }
 
-/// Loading one named file. This is the one explicit way to activate a source until discovery,
-/// trust, and run-delivered sources arrive; it consults no trust policy and applies the file
-/// everywhere on the local host.
+/// Loading one configured file. Explicit sources are selected by the resolved run configuration,
+/// so they require no source-location trust decision and apply everywhere on the local host.
 #[cfg(feature = "local_fs")]
 impl HookRegistry {
-    /// Reads `path`, parses it with the adapter for `format`, and publishes a new snapshot in
-    /// which this file's bindings replace any loaded from the same file before. Relative commands
-    /// in the file resolve against the file's directory.
-    pub fn install_explicit_source(
-        &mut self,
-        path: &Path,
-        format: HookFormat,
-        kind: HookSourceKind,
-    ) -> Result<(), HookConfigError> {
+    pub(crate) fn manifest(&self) -> &[Option<ManifestSource>] {
+        &self.manifest
+    }
+
+    pub(crate) fn manifest_mut(&mut self) -> &mut Vec<Option<ManifestSource>> {
+        &mut self.manifest
+    }
+
+    /// Parses `source`'s configuration file into active bindings and diagnostics without mutating
+    /// the registry.
+    pub(crate) fn parse_explicit_source(
+        source: &ExplicitHookSource,
+    ) -> Result<(HookSourceId, Vec<ActiveBinding>, Vec<HookDiagnostic>), HookConfigError> {
+        let path = &source.config_file;
         let unreadable = |error: std::io::Error| {
             HookConfigError::Unreadable(format!("{}: {error}", path.display()))
         };
-        let canonical_path = std::fs::canonicalize(path).map_err(unreadable)?;
+        let canonical_path = dunce::canonicalize(path).map_err(unreadable)?;
         let bytes = std::fs::read(&canonical_path).map_err(unreadable)?;
-        let working_directory =
-            canonical_path
-                .parent()
-                .map(Path::to_path_buf)
-                .ok_or_else(|| {
-                    HookConfigError::Unreadable(format!(
-                        "{} has no parent directory",
-                        path.display()
-                    ))
-                })?;
+        let format = source.format;
         let adapter = adapter_for(format).ok_or_else(|| {
             HookConfigError::Invalid(format!("no adapter is registered for {format:?}"))
         })?;
-        let source = HookSourceId {
-            kind,
+        let source_id = HookSourceId {
+            kind: source.kind,
             location: HookSourceLocation::CanonicalPath(canonical_path),
         };
-        let config = adapter.parse(&bytes, &source)?;
-        let (bindings, diagnostics) = activate(&adapter, &config, &working_directory);
-        self.replace_source(&source, bindings, diagnostics);
-        Ok(())
+        let config = adapter.parse(&bytes, &source_id)?;
+        let (bindings, diagnostics) = activate(&adapter, &config, source);
+        Ok((source_id, bindings, diagnostics))
     }
 
-    /// Publishes a snapshot in which `source`'s bindings and diagnostics are the given ones and
-    /// every other source is unchanged.
-    fn replace_source(
+    /// Publishes a rebuilt snapshot with a bumped revision.
+    pub(crate) fn publish_snapshot(
         &mut self,
-        source: &HookSourceId,
         bindings: Vec<ActiveBinding>,
         diagnostics: Vec<HookDiagnostic>,
-    ) {
-        let previous = &self.snapshot;
-        let mut next_bindings = previous
-            .bindings
-            .iter()
-            .filter(|active| active.binding.id.source != *source)
-            .cloned()
-            .collect::<Vec<_>>();
-        next_bindings.extend(bindings);
-        let mut next_diagnostics = previous
-            .diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.source != *source)
-            .cloned()
-            .collect::<Vec<_>>();
-        next_diagnostics.extend(diagnostics);
+    ) -> u64 {
+        let revision = self.snapshot.revision + 1;
         self.snapshot = Arc::new(RegistrySnapshot {
-            revision: previous.revision + 1,
-            bindings: next_bindings,
-            diagnostics: next_diagnostics,
+            revision,
+            bindings,
+            diagnostics,
         });
+        revision
     }
 }
 
-/// Turns a parsed source into bindings that apply everywhere on the local host and run in
-/// `working_directory`, plus the source's parse warnings and one warning per capability the
-/// boundary cannot honor yet.
+/// Turns a parsed source into bindings that apply everywhere on the local host and run where
+/// `source` says, plus the source's parse warnings and one `Info` diagnostic per capability the
+/// boundary cannot honor yet. Those are `Info` because they only predict what a hook might emit;
+/// `Warning` is for something that has already changed what the source does.
 #[cfg(feature = "local_fs")]
 fn activate(
     adapter: &Arc<dyn HookFormatAdapter>,
     config: &ParsedHookConfig,
-    working_directory: &Path,
+    source: &ExplicitHookSource,
 ) -> (Vec<ActiveBinding>, Vec<HookDiagnostic>) {
     let mut diagnostics = config.warnings.clone();
     let mut bindings = Vec::new();
@@ -229,16 +240,17 @@ fn activate(
         for warning in validate_capabilities(binding.boundary, &binding.capabilities) {
             diagnostics.push(HookDiagnostic {
                 source: config.source.clone(),
-                severity: DiagnosticSeverity::Warning,
+                severity: DiagnosticSeverity::Info,
                 message: format!("{}: {}", binding.id, warning.message),
             });
         }
         bindings.push(ActiveBinding {
             binding,
             adapter: adapter.clone(),
-            scope: BindingScope::Everywhere,
             host: HookExecutionHost::Local,
-            working_directory: working_directory.to_path_buf(),
+            working_directory: source.working_directory.clone(),
+            project_dir: source.project_dir.clone(),
+            policy: source.policy,
         });
     }
     (bindings, diagnostics)

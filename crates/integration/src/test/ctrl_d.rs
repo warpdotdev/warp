@@ -11,8 +11,8 @@ use warp::integration_testing::view_getters::assert_no_views_of_type;
 use warp::pane_group::PaneGroup;
 use warp::terminal::TerminalView;
 use warp::terminal::model::bootstrap::BootstrapStage;
-use warp::terminal::shell::ShellType;
 use warp::workspace::Workspace;
+use warp_terminal::shell::ShellType;
 use warpui_core::integration::TestStep;
 
 use super::{Builder, new_builder};

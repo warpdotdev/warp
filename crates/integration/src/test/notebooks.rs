@@ -1,5 +1,4 @@
 use warp::cmd_or_ctrl_shift;
-use warp::features::FeatureFlag;
 use warp::integration_testing::command_palette::open_command_palette_and_run_action;
 use warp::integration_testing::notebook::{
     assert_notebook_contents, assert_notebook_id, assert_notebook_not_open, assert_notebook_open,
@@ -15,6 +14,7 @@ use warp::integration_testing::terminal::{
 };
 use warp::integration_testing::view_getters::terminal_view;
 use warp::integration_testing::window::{add_and_save_window, close_window, save_active_window_id};
+use warp_features::FeatureFlag;
 use warpui_core::integration::TestStep;
 
 use super::{Builder, new_builder};

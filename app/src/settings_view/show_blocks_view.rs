@@ -3,7 +3,10 @@ use std::sync::Arc;
 use anyhow::Result;
 use chrono::{DateTime, FixedOffset, Local};
 use pathfinder_geometry::vector::vec2f;
+use warp_core::channel::{Channel, ChannelState};
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::clipboard::ClipboardContent;
 use warpui::color::ColorU;
 use warpui::elements::{
@@ -25,9 +28,6 @@ use super::settings_page::{
     HEADER_FONT_SIZE, MatchData, PAGE_PADDING, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_page_title,
 };
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
-use crate::channel::{Channel, ChannelState};
 use crate::menu::{Event as MenuEvent, Event, Menu, MenuItem, MenuItemFields};
 use crate::server::block::Block;
 use crate::server::server_api::block::BlockClient;
@@ -474,7 +474,7 @@ impl ShowBlocksView {
     ) {
         match result {
             Ok(mut blocks) => {
-                blocks.sort_by(|b1, b2| b2.time_started.cmp(&b1.time_started));
+                blocks.sort_by_key(|block| std::cmp::Reverse(block.time_started));
 
                 self.get_blocks_for_user_status = GetBlocksForUserRequestState::Done(blocks)
             }
@@ -539,10 +539,7 @@ impl ShowBlocksView {
         (request_result, block_index): (Result<()>, usize),
         ctx: &mut ViewContext<Self>,
     ) {
-        log::info!(
-            "on_block_unshare_complete with result {:?}",
-            &request_result
-        );
+        log::info!("on_block_unshare_complete with result {:?}", request_result);
         if let GetBlocksForUserRequestState::Done(blocks) = &mut self.get_blocks_for_user_status {
             let user_block = &mut blocks[block_index];
             match request_result {

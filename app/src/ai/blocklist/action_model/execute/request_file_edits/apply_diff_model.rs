@@ -8,16 +8,17 @@
 //! - **Local**: calls [`apply_edits`] with a `std::fs`-backed closure.
 //! - **Remote**: calls [`apply_edits`] with a [`RemoteServerClient`]-backed closure.
 
+use ai::agent::action::FileEdit;
 use ai::diff_validation::AIRequestedCodeDiff;
 use futures::FutureExt;
 use vec1::Vec1;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::BoxFuture;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity as _};
 
 use super::diff_application::{DiffApplicationError, FileReadResult, apply_edits};
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
-use crate::auth::AuthStateProvider;
 use crate::terminal::model::session::active_session::ActiveSession;
 
 /// Entity submodel that encapsulates filesystem access for diff application.
@@ -51,7 +52,7 @@ impl ApplyDiffModel {
         let ai_identifiers = ai_identifiers.clone();
 
         let host_request_handle = session_context.host_id().map(|host_id| {
-            remote_server::manager::RemoteServerManager::as_ref(ctx).host_request_handle(host_id)
+            ::remote_server::manager::RemoteServerManager::as_ref(ctx).host_request_handle(host_id)
         });
 
         let is_remote = session_context.is_remote();
@@ -106,11 +107,11 @@ impl ApplyDiffModel {
 const MAX_DIFF_READ_BYTES: u32 = 10_000_000;
 
 async fn read_remote_file(
-    handle: &remote_server::manager::HostRequestHandle,
+    handle: &::remote_server::manager::HostRequestHandle,
     path: &str,
 ) -> FileReadResult {
-    let request = remote_server::proto::ReadFileContextRequest {
-        files: vec![remote_server::proto::ReadFileContextFile {
+    let request = ::remote_server::proto::ReadFileContextRequest {
+        files: vec![::remote_server::proto::ReadFileContextFile {
             path: path.to_string(),
             line_ranges: vec![],
         }],
@@ -131,10 +132,10 @@ async fn read_remote_file(
                     ));
                 }
                 match fc.content {
-                    Some(remote_server::proto::file_context_proto::Content::TextContent(
+                    Some(::remote_server::proto::file_context_proto::Content::TextContent(
                         content,
                     )) => FileReadResult::Found(content),
-                    Some(remote_server::proto::file_context_proto::Content::BinaryContent(_)) => {
+                    Some(::remote_server::proto::file_context_proto::Content::BinaryContent(_)) => {
                         // apply-diff only works with text files
                         FileReadResult::ReadError("File is binary".to_string())
                     }

@@ -3,6 +3,11 @@ use std::sync::Arc;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
+use warp_search_core::item::SearchItem;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     Align, ConstrainedBox, Container, Flex, Highlight, ParentElement, Shrinkable, Text,
 };
@@ -11,17 +16,12 @@ use warpui::keymap::{DescriptionContext, Keystroke};
 use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
-use crate::features::FeatureFlag;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::{
     colors, render_search_item_icon, render_search_item_icon_placeholder,
 };
-use crate::search::item::SearchItem;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::{BindingGroup, CommandBinding};
 
 /// A matched binding from a search query.
@@ -149,8 +149,7 @@ impl SearchItem for MatchedBinding {
 
         format!(
             "Selected {}, {}.",
-            &self
-                .binding
+            self.binding
                 .description
                 .in_context(DescriptionContext::Default),
             trigger.map(Keystroke::normalized).unwrap_or_default()

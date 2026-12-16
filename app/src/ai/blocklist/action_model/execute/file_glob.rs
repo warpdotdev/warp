@@ -2,27 +2,27 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{
+    AIAgentActionResultType, FileGlobResult, FileGlobV2Match, FileGlobV2Result,
+};
+use ai::paths::{host_native_absolute_path, join_paths, shell_native_absolute_path};
+use ai_types::AIConversationId;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use itertools::Itertools;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_app_ctx;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::{ShellLaunchData, ShellType, shell_quote_arg};
 use warpui::r#async::FutureExt as AsyncFutureExt;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, FileGlobResult, FileGlobV2Match,
-    FileGlobV2Result,
-};
+use crate::TelemetryEvent;
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::BlocklistAIPermissions;
-use crate::ai::paths::{host_native_absolute_path, join_paths, shell_native_absolute_path};
-use crate::terminal::ShellLaunchData;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::command_executor::shell_quote_arg;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
-use crate::terminal::shell::ShellType;
 use crate::workspaces::user_workspaces::TeamContext;
-use crate::{TelemetryEvent, send_telemetry_from_app_ctx};
 
 const FILE_GLOB_TIMEOUT: Duration = Duration::from_secs(10);
 

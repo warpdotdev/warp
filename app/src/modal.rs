@@ -1,4 +1,8 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
@@ -12,10 +16,6 @@ use warpui::{
     AppContext, Entity, FocusContext, ModelHandle, SingletonEntity, TypedActionView, View,
     ViewContext, ViewHandle,
 };
-
-use crate::appearance::Appearance;
-use crate::themes::theme::Fill;
-use crate::ui_components::{blended_colors, icons};
 
 pub const MODAL_CORNER_RADIUS: Radius = Radius::Pixels(8.);
 pub const MODAL_WIDTH: f32 = 440.;
@@ -278,7 +278,7 @@ impl<T: View> Modal<T> {
                             keystroke: keystroke.clone(),
                             options: keyboard_shortcut::Options {
                                 font_color: Some(theme.nonactive_ui_text_color().into()),
-                                background: Some(blended_colors::neutral_3(theme).into()),
+                                background: Some(internal_colors::neutral_3(theme).into()),
                                 border_fill: None,
                                 sizing: keyboard_shortcut::Sizing {
                                     font_size: 11.,
@@ -491,7 +491,7 @@ impl<T: View> View for Modal<T> {
 
         let modal = ConstrainedBox::new(
             Container::new(contents)
-                .with_background(blended_colors::neutral_2(appearance.theme()))
+                .with_background(internal_colors::neutral_2(appearance.theme()))
                 .with_corner_radius(self.modal_styles.border_radius.unwrap_or_default())
                 .with_border(
                     Border::all(self.modal_styles.border_width.unwrap())

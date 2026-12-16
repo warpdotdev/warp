@@ -169,15 +169,43 @@ fn inference_usage_with_web_search(
             output,
             ..Default::default()
         }),
-        token_cost: Some(api::TokenCost {
+        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
             input_cost_in_cents,
             output_cost_in_cents,
             ..Default::default()
-        }),
+        })),
         web_search_count,
         web_search_cost_in_cents,
         ..Default::default()
     }
+}
+
+#[test]
+fn charged_usage_totals_excludes_estimated_token_cost() {
+    let mut usage = inference_usage_with_web_search(1000, 200, 0.0, 0.0, 1, 0.5);
+    usage.cost = Some(api::inference_usage::Cost::EstimatedTokenCost(
+        api::TokenCost {
+            input_cost_in_cents: 10.0,
+            input_cost_in_credits: 5.0,
+            ..Default::default()
+        },
+    ));
+    usage.web_search_cost_in_credits = 0.25;
+    let charges = api::RequestCharges {
+        usage_by_category: HashMap::from([(
+            "primary_agent".to_string(),
+            api::ChargedUsage {
+                byok_inference_usage: HashMap::from([("model".to_string(), usage)]),
+                ..Default::default()
+            },
+        )]),
+    };
+
+    let totals = ChargedUsageTotals::from(&charges);
+
+    assert_eq!(totals.total_tokens(), 1200);
+    assert_eq!(totals.total_cost_in_cents(), 0.5);
+    assert_eq!(totals.total_cost_in_credits(), 0.25);
 }
 
 #[test]
@@ -244,13 +272,13 @@ fn charged_usage_totals_sums_credit_fields() {
                     "claude-4.5".to_string(),
                     api::InferenceUsage {
                         token_count: None,
-                        token_cost: Some(api::TokenCost {
+                        cost: Some(api::inference_usage::Cost::TokenCost(api::TokenCost {
                             input_cost_in_credits: 1.0,
                             output_cost_in_credits: 2.0,
                             input_cache_read_cost_in_credits: 3.0,
                             input_cache_write_cost_in_credits: 4.0,
                             ..Default::default()
-                        }),
+                        })),
                         web_search_cost_in_credits: 5.0,
                         ..Default::default()
                     },

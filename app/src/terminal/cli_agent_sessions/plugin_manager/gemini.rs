@@ -5,13 +5,13 @@ use std::{fs, io};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use warp_terminal::shell::ShellType;
 
 use super::{
     CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
     compare_versions, run_cli_command_logged,
 };
 use crate::terminal::model::session::LocalCommandExecutor;
-use crate::terminal::shell::ShellType;
 
 const EXTENSION_REPO: &str = "https://github.com/warpdotdev/gemini-cli-warp";
 const EXTENSION_NAME: &str = "gemini-warp";

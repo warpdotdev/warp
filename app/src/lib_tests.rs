@@ -1,10 +1,10 @@
 use clap::Parser as _;
+#[cfg(feature = "tui")]
+use warp_server_auth::credentials::Credentials;
 
 use super::*;
 #[cfg(feature = "tui")]
 use crate::ai::agent_sdk::authenticate_then_execute;
-#[cfg(feature = "tui")]
-use crate::auth::credentials::Credentials;
 
 #[cfg(feature = "tui")]
 fn initialize_tui_command_auth(app: &mut App) {

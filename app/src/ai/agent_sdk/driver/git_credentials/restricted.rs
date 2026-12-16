@@ -20,17 +20,17 @@ use warp_graphql::queries::task_restricted_git_credentials::{
     GitHubCredentialMode, RestrictedTaskGitCredential, RestrictedTaskGitCredentialsOutput,
     TaskGitCredentialProvider,
 };
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 
 use super::{
     GIT_CREDENTIALS_BOOTSTRAP_BACKOFF, GIT_CREDENTIALS_REFRESH_INTERVAL, GITHUB_HOST,
     GitCredential, READ_ONLY_CREDENTIAL_HELPER, TaskGitCredentialsError,
     ensure_workload_token_available, home_dir, is_retryable, record_host_identities,
-    unique_credentials_by_host, write_git_credentials,
+    unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
 };
 use crate::server::retry_strategies::with_retry;
 use crate::server::server_api::ai::AIClient;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 const AUTH_ENV: &[&str] = &[
     "GH_TOKEN",
@@ -42,11 +42,16 @@ const AUTH_ENV: &[&str] = &[
 ];
 pub(super) const REFRESH_FALLBACK_INTERVAL: Duration = Duration::from_secs(60);
 const REFRESH_EXPIRY_BUFFER: TimeDelta = TimeDelta::minutes(10);
-const SUPPORTED_PROVIDERS: [TaskGitCredentialProvider; 3] = [
+const SUPPORTED_PROVIDERS: [TaskGitCredentialProvider; 4] = [
     TaskGitCredentialProvider::Github,
     TaskGitCredentialProvider::Gitlab,
     TaskGitCredentialProvider::AzureDevops,
+    TaskGitCredentialProvider::CodeStorage,
 ];
+
+const GITHUB_CREDENTIAL_FILE: &str = "credentials";
+const GITHUB_CREDENTIAL_URL_PREFIX: &str = "https://x-access-token:";
+const GITHUB_CREDENTIAL_URL_SUFFIX: &str = "@github.com";
 
 const GIT_OVERRIDE_ENV: &[&str] = &[
     "GIT_CONFIG_PARAMETERS",
@@ -158,6 +163,10 @@ fn validate_owner_component(value: &str) -> Result<()> {
     Ok(())
 }
 
+fn managed_github_root(home: &Path) -> PathBuf {
+    home.join(".warp").join("github-git")
+}
+
 fn owner_dir(owner: &ManagedStoreOwner) -> Result<PathBuf> {
     let component = match owner {
         ManagedStoreOwner::Task(task_id) => {
@@ -173,7 +182,7 @@ fn owner_dir(owner: &ManagedStoreOwner) -> Result<PathBuf> {
             format!("standby-{sandbox_id}-{generation}")
         }
     };
-    Ok(home_dir()?.join(".warp").join("github-git").join(component))
+    Ok(managed_github_root(&home_dir()?).join(component))
 }
 
 fn private_directory(path: &Path) -> Result<()> {
@@ -204,7 +213,7 @@ fn write_store(directory: &Path, content: &str) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
     temporary.write_all(content.as_bytes())?;
     temporary
-        .persist(directory.join("credentials"))
+        .persist(directory.join(GITHUB_CREDENTIAL_FILE))
         .map_err(|error| error.error)?;
     Ok(())
 }
@@ -281,7 +290,7 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
         directory.display()
     );
     private_directory(&home.join(".warp"))?;
-    private_directory(&home.join(".warp/github-git"))?;
+    private_directory(&managed_github_root(&home))?;
     private_directory(&directory)?;
     private_directory(&directory.join("gh"))?;
     write_store(&directory, "")?;
@@ -296,7 +305,7 @@ fn prepare(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
 }
 
 fn install_helper(directory: &Path, credentials: &[GitCredential]) -> Result<()> {
-    let store = directory.join("credentials");
+    let store = directory.join(GITHUB_CREDENTIAL_FILE);
     let store = store
         .to_str()
         .context("GitHub credential path is not UTF-8")?;
@@ -345,6 +354,17 @@ fn provider_for_host(host: &str) -> Option<TaskGitCredentialProvider> {
         GITHUB_HOST => Some(TaskGitCredentialProvider::Github),
         "gitlab.com" => Some(TaskGitCredentialProvider::Gitlab),
         "dev.azure.com" => Some(TaskGitCredentialProvider::AzureDevops),
+        host if host
+            .strip_suffix(".code.storage")
+            .is_some_and(|organization| {
+                !organization.is_empty()
+                    && organization
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            }) =>
+        {
+            Some(TaskGitCredentialProvider::CodeStorage)
+        }
         _ => None,
     }
 }
@@ -418,6 +438,7 @@ fn validate_response(
             username: credential.username,
             email: credential.email,
             host: credential.host,
+            refresh_after: None,
         });
     }
     let credentials = unique_credentials_by_host(&credentials)?;
@@ -495,13 +516,20 @@ fn apply_github(store: &mut ManagedStore, response: &ValidatedCredentials) -> Re
             .is_none_or(|expiry| expiry > Instant::now()),
         "Restricted GitHub credential expired before installation"
     );
-    let content = response
+    let Some(github) = response
         .credentials
         .iter()
         .find(|credential| credential.host == GITHUB_HOST)
-        .map(|credential| format!("https://x-access-token:{}@github.com\n", credential.token))
-        .unwrap_or_default();
-    if let Err(error) = write_store(&store.directory, &content) {
+    else {
+        return clear_store(store);
+    };
+    let content = format!(
+        "{GITHUB_CREDENTIAL_URL_PREFIX}{}{GITHUB_CREDENTIAL_URL_SUFFIX}\n",
+        github.token
+    );
+    if let Err(error) = write_store(&store.directory, &content).and_then(|()| {
+        write_gh_hosts_yml(std::slice::from_ref(github), &store.directory.join("gh"))
+    }) {
         store.refresh_at = None;
         if let Err(cleanup) = clear_store(store) {
             log::error!(
@@ -698,7 +726,9 @@ pub(crate) fn is_transient_request_error(error: &anyhow::Error) -> bool {
                     }
                     transient |= error.is_timeout() || error.is_connect() || error.is_body();
                 }
-                GraphQLError::StagingAccessBlocked | GraphQLError::IapChallengeBlocked => {
+                GraphQLError::StagingAccessBlocked
+                | GraphQLError::IapChallengeBlocked
+                | GraphQLError::AnonymousSessionRejected => {
                     return false;
                 }
             }
@@ -949,6 +979,7 @@ fn retry_due_providers(store: &mut ManagedStore, now: Instant) {
 }
 
 fn clear_store(store: &mut ManagedStore) -> Result<()> {
+    let mut cleanup_error = None;
     if let Err(write_error) = write_store(&store.directory, "") {
         let remove_result = (|| {
             let metadata = fs::symlink_metadata(&store.directory)?;
@@ -956,15 +987,25 @@ fn clear_store(store: &mut ManagedStore) -> Result<()> {
                 metadata.is_dir() && !metadata.file_type().is_symlink(),
                 "Unsafe managed GitHub credential path"
             );
-            match fs::remove_file(store.directory.join("credentials")) {
+            match fs::remove_file(store.directory.join(GITHUB_CREDENTIAL_FILE)) {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(anyhow::Error::new(error)),
             }
         })();
         if let Err(remove_error) = remove_result {
-            return Err(CredentialStoreCleanupError(remove_error.context(write_error)).into());
+            cleanup_error = Some(remove_error.context(write_error));
         }
+    }
+    for name in ["hosts.yml", "hosts.yml.tmp"] {
+        if let Err(error) = fs::remove_file(store.directory.join("gh").join(name))
+            && error.kind() != ErrorKind::NotFound
+        {
+            cleanup_error = Some(anyhow::Error::new(error));
+        }
+    }
+    if let Some(error) = cleanup_error {
+        return Err(CredentialStoreCleanupError(error).into());
     }
     store.expires_at = None;
     Ok(())
@@ -1111,6 +1152,129 @@ pub(crate) fn protected_environment_key(key: &str) -> bool {
 
 fn valid_config_count(value: Option<&OsStr>) -> bool {
     value.is_none_or(|value| value.is_empty() || value == "0")
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub(crate) fn existing_publish_token() -> Result<String> {
+    ensure!(
+        std::env::var("WARP_GITHUB_CREDENTIAL_MODE").as_deref() == Ok("restricted_installation"),
+        "Verified publication requires a restricted hosted GitHub run"
+    );
+    let home = home_dir()?;
+    ensure!(
+        !GIT_OVERRIDE_ENV
+            .iter()
+            .chain(&[
+                "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES"
+            ])
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            && valid_config_count(std::env::var_os("GIT_CONFIG_COUNT").as_deref())
+            && std::env::var_os("GIT_CONFIG_GLOBAL")
+                .is_none_or(|path| path == home.join(".gitconfig").as_os_str()),
+        "Verified publication does not allow Git environment overrides"
+    );
+    let store_root = managed_github_root(&home);
+    let gh_dir =
+        PathBuf::from(std::env::var_os("GH_CONFIG_DIR").context("No managed GitHub store")?);
+    let mut components = gh_dir.strip_prefix(&store_root)?.components();
+    let (Some(std::path::Component::Normal(owner)), Some(std::path::Component::Normal(gh)), None) =
+        (components.next(), components.next(), components.next())
+    else {
+        bail!("Invalid managed GitHub store");
+    };
+    validate_owner_component(
+        owner
+            .to_str()
+            .context("Invalid managed GitHub store owner")?,
+    )?;
+    ensure!(gh == "gh", "Invalid managed GitHub store");
+    let dir = store_root.join(owner);
+    for path in [home.join(".warp"), store_root, dir.clone()] {
+        validate_publish_credential_path(&fs::symlink_metadata(path)?, true)?;
+    }
+
+    read_publish_token(&dir.join(GITHUB_CREDENTIAL_FILE))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn validate_publish_credential_path(metadata: &fs::Metadata, directory: bool) -> Result<()> {
+    ensure!(
+        if directory {
+            metadata.is_dir()
+        } else {
+            metadata.is_file()
+        },
+        "Unsafe managed GitHub credential path"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let denied_mode = if directory { 0o022 } else { 0o077 };
+        ensure!(
+            metadata.uid() == nix::unistd::Uid::effective().as_raw()
+                && metadata.mode() & denied_mode == 0,
+            "Unsafe managed GitHub credential permissions"
+        );
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        ensure!(
+            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0,
+            "Unsafe managed GitHub credential path"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn read_publish_token(path: &Path) -> Result<String> {
+    use std::io::Read as _;
+
+    const MAX_CREDENTIAL_BYTES: u64 = 16 * 1024;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0);
+    }
+    let file = options.open(path)?;
+    validate_publish_credential_path(&file.metadata()?, false)?;
+
+    let mut contents = String::new();
+    file.take(MAX_CREDENTIAL_BYTES + 1)
+        .read_to_string(&mut contents)
+        .map_err(|_| anyhow::anyhow!("Could not read managed GitHub credential file"))?;
+    ensure!(
+        contents.len() as u64 <= MAX_CREDENTIAL_BYTES,
+        "Invalid managed GitHub credential"
+    );
+    let token = contents
+        .trim_end_matches(['\r', '\n'])
+        .strip_prefix(GITHUB_CREDENTIAL_URL_PREFIX)
+        .and_then(|value| value.strip_suffix(GITHUB_CREDENTIAL_URL_SUFFIX))
+        .filter(|value| {
+            value
+                .strip_prefix("ghs_")
+                .is_some_and(|secret| !secret.is_empty())
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        })
+        .context("No GitHub App installation credential in the managed store")?;
+    Ok(token.to_owned())
 }
 
 pub(crate) fn validate_restricted_child_environment(

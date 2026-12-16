@@ -1,28 +1,27 @@
 use std::fs;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Local};
 use vec1::vec1;
 use warp_completer::completer::MatchedSuggestion;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
-use warp_terminal::model::ansi::ClearMode;
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::ansi::{ClearMode, CompletionMetadata, Handler, Processor};
+use warp_terminal::model::grid::Dimensions as _;
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::Side;
+use warp_terminal::model::secrets::ObfuscateSecrets;
+use warp_terminal::model::selection::ExpandedSelectionRange;
 use warpui::r#async::executor::Background;
 use warpui::text::{SelectionType, str_to_byte_vec};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::color;
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::ansi::{CompletionMetadata, Handler, Processor};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::grid::Dimensions as _;
-use crate::terminal::model::image_map::StoredImageMetadata;
-use crate::terminal::model::index::Side;
-use crate::terminal::model::selection::ExpandedSelectionRange;
 use crate::terminal::model::test_utils::block_size;
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
 
@@ -86,7 +85,7 @@ fn take_typeahead_for_input_advances_incremental_typeahead() {
 fn take_typeahead_for_input_ignores_agent_requested_commands() {
     let mut model = TerminalModel::mock(None, None);
     model.simulate_long_running_block("sleep 5", "");
-    let action_id: crate::ai::agent::AIAgentActionId = "action".to_owned().into();
+    let action_id: ai_types::AIAgentActionId = "action".to_owned().into();
     model
         .block_list_mut()
         .active_block_mut()

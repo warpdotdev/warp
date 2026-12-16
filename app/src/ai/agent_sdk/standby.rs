@@ -20,8 +20,8 @@ use futures::{FutureExt as _, Sink, SinkExt as _, StreamExt as _, sink, stream};
 use instant::Instant;
 use warp_cli::agent::{Harness, RunCloudStandbyArgs};
 use warp_cli::skill::SkillSpec;
-use warp_core::features::FeatureFlag;
 use warp_core::{safe_info, safe_warn};
+use warp_features::FeatureFlag;
 use warp_graphql::queries::execution_config::ExecutionConfiguration;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warpui::r#async::Timer;
@@ -36,8 +36,10 @@ use crate::ai::agent_sdk::driver::environment::{WorkspaceConfiguration, merge_re
 use crate::ai::agent_sdk::driver::git_credentials::restricted::{
     self, CredentialStoreGuard, ManagedStoreOwner,
 };
+use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
 use crate::ai::agent_sdk::driver::{
     AgentDriver, AgentDriverError, AgentDriverOptions, Task, cloud_provider, git_credentials,
+    standby_renewal,
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::agent_sdk::{AgentDriverRunner, config_file, execution_config, mcp_config};
@@ -70,11 +72,12 @@ const DELIVERY_CONFIRMATION_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 /// Starts the standby lifecycle and exits the app after expiry or a fatal error.
 pub(super) fn run(ctx: &mut AppContext, args: RunCloudStandbyArgs) -> anyhow::Result<()> {
+    let supports_deferred_repositories = FeatureFlag::FactoryDeferredRepositories.is_enabled();
     let runner = ctx.add_singleton_model(|_| AgentDriverRunner);
     runner.update(ctx, move |_, ctx| {
         let spawner = ctx.spawner();
         ctx.spawn(
-            prepare_and_wait(spawner, args.standby_id),
+            prepare_and_wait(spawner, args.standby_id, supports_deferred_repositories),
             |_, result, ctx| match result {
                 Ok(()) => ctx.terminate_app(TerminationMode::ForceTerminate, None),
                 Err(err) => super::report_fatal_error(err, ctx),
@@ -90,6 +93,7 @@ pub(super) fn run(ctx: &mut AppContext, args: RunCloudStandbyArgs) -> anyhow::Re
 async fn prepare_and_wait(
     foreground: ModelSpawner<AgentDriverRunner>,
     sandbox_id: String,
+    supports_deferred_repositories: bool,
 ) -> anyhow::Result<()> {
     let api = foreground
         .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_prewarmed_sandbox_client())
@@ -101,7 +105,9 @@ async fn prepare_and_wait(
         })
         .await?;
 
-    let config = api.fetch_configuration(&sandbox_id).await?;
+    let config = api
+        .fetch_configuration(&sandbox_id, supports_deferred_repositories)
+        .await?;
     anyhow::ensure!(
         config.sandbox_id == sandbox_id,
         "Standby configuration sandbox ID does not match"
@@ -121,6 +127,10 @@ async fn prepare_and_wait(
         restricted::prepare_standby_credentials(&owner, config.git_credentials.clone())?;
     }
     let expires_at = config.expires_at;
+    let (registration, supervisor) =
+        standby_renewal::registry(expires_at, config.assignment_margin);
+    let preparation_registration = config.standby_renewal.then(|| registration.clone());
+    let renewal_config = config.clone();
     safe_info!(
         safe: ("Preparing pre-warmed sandbox {sandbox_id}"),
         full: (
@@ -141,7 +151,14 @@ async fn prepare_and_wait(
                 api.as_ref(),
                 &sandbox_id,
                 &generation,
-                prepare(&foreground, config, &setup_events).await,
+                prepare(
+                    &foreground,
+                    config,
+                    supports_deferred_repositories,
+                    &setup_events,
+                    preparation_registration,
+                )
+                .await,
             )
             .await
         },
@@ -159,7 +176,7 @@ async fn prepare_and_wait(
         },
         |driver_spawner, assignment| {
             *assigned_driver.lock().unwrap() = Some(driver_spawner.clone());
-            graduate_sandbox(driver_spawner, assignment).boxed()
+            graduate_sandbox(driver_spawner, assignment, supports_deferred_repositories).boxed()
         },
         |(spawner, task, credentials)| {
             async move {
@@ -172,14 +189,57 @@ async fn prepare_and_wait(
         },
         &clock,
         async {
-            if mode == GitHubCredentialMode::RestrictedInstallation {
-                renew_standby_credentials(api.as_ref(), &owner, expires_at, &clock).await
-            } else {
-                future::pending().await
-            }
+            let git = async {
+                if renewal_config.standby_renewal {
+                    renew_configuration_credentials(
+                        api.clone(),
+                        renewal_config,
+                        &owner,
+                        registration,
+                        supports_deferred_repositories,
+                    )
+                    .await
+                } else if mode == GitHubCredentialMode::RestrictedInstallation {
+                    renew_standby_credentials(
+                        api.as_ref(),
+                        &owner,
+                        expires_at,
+                        supports_deferred_repositories,
+                        &clock,
+                    )
+                    .await
+                } else {
+                    future::pending().await
+                }
+            };
+            futures::try_join!(supervisor, git)?;
+            Ok(())
         },
     )
     .await;
+    if assigned_driver.lock().unwrap().is_none() {
+        if result.is_err() {
+            let _ = bounded_control(
+                &clock,
+                api.report_status(&sandbox_id, &generation, PrewarmedSandboxState::Failed),
+            )
+            .await;
+        }
+        if let Ok(Some(spawner)) = foreground
+            .spawn(|_, ctx| {
+                ctx.has_singleton_model::<AgentDriver>()
+                    .then(|| AgentDriver::handle(ctx).update(ctx, |_, ctx| ctx.spawner()))
+            })
+            .await
+        {
+            AgentDriver::cleanup_prewarmed_resources(&spawner).await;
+        }
+        if mode == GitHubCredentialMode::Legacy {
+            git_credentials::clear_standby_credentials()?;
+        } else {
+            git_credentials::clear_standby_provider_credentials()?;
+        }
+    }
     if let Err(error) = &result
         && error.downcast_ref::<AgentDriverError>().is_none()
     {
@@ -191,10 +251,114 @@ async fn prepare_and_wait(
     result
 }
 
+fn configuration_credential_expiry(
+    config: &PrewarmedSandboxConfiguration,
+) -> anyhow::Result<Option<DateTime<Utc>>> {
+    let mut earliest = None;
+    let mut hosts = std::collections::HashSet::new();
+    for credential in &config.git_credentials {
+        anyhow::ensure!(
+            !credential.token.is_empty()
+                && !credential.host.is_empty()
+                && hosts.insert(&credential.host),
+            "Standby Git credential has an empty value or duplicate host"
+        );
+        let expiry = credential
+            .expires_at
+            .as_ref()
+            .context("Standby Git credential has no issuer expiry")?
+            .utc();
+        anyhow::ensure!(expiry > Utc::now(), "Standby Git credential is expired");
+        earliest = Some(earliest.map_or(expiry, |current: DateTime<Utc>| current.min(expiry)));
+    }
+    Ok(earliest)
+}
+
+fn validate_configuration_refresh(
+    expected: &PrewarmedSandboxConfiguration,
+    refreshed: &PrewarmedSandboxConfiguration,
+) -> anyhow::Result<DateTime<Utc>> {
+    anyhow::ensure!(
+        refreshed.standby_renewal
+            && refreshed.sandbox_id == expected.sandbox_id
+            && refreshed.generation == expected.generation
+            && refreshed.runner_preparation == expected.runner_preparation
+            && refreshed.github_credential_mode == expected.github_credential_mode
+            && refreshed.expires_at == expected.expires_at
+            && refreshed.assignment_margin == expected.assignment_margin,
+        "Standby credential renewal changed its identity or contract"
+    );
+    anyhow::ensure!(
+        refreshed.git_credentials.len() == expected.git_credentials.len()
+            && refreshed.git_credentials.iter().all(|credential| {
+                expected.git_credentials.iter().any(|previous| {
+                    credential.host == previous.host
+                        && credential.username == previous.username
+                        && credential.email == previous.email
+                        && credential.repository_scope == previous.repository_scope
+                })
+            }),
+        "Standby credential renewal changed its credential scope"
+    );
+    configuration_credential_expiry(refreshed)?
+        .context("Standby credential renewal omitted required credentials")
+}
+
+async fn renew_configuration_credentials(
+    api: Arc<dyn PrewarmedSandboxClient>,
+    config: PrewarmedSandboxConfiguration,
+    owner: &ManagedStoreOwner,
+    registration: standby_renewal::Registration,
+    supports_deferred_repositories: bool,
+) -> anyhow::Result<()> {
+    let Some(initial_expiry) = configuration_credential_expiry(&config)? else {
+        return future::pending().await;
+    };
+    let sandbox_id = config.sandbox_id.clone();
+    standby_renewal::renew(
+        standby_renewal::CredentialFamily::Git,
+        initial_expiry,
+        &registration,
+        &standby_renewal::Clock::default(),
+        move || {
+            let api = api.clone();
+            let sandbox_id = sandbox_id.clone();
+            async move {
+                api.fetch_configuration(&sandbox_id, supports_deferred_repositories)
+                    .await
+            }
+            .boxed()
+        },
+        |replacement| validate_configuration_refresh(&config, replacement),
+        |replacement| {
+            if replacement.github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+                restricted::apply_standby_refresh(owner, replacement.git_credentials)?;
+            } else {
+                let credentials = replacement
+                    .git_credentials
+                    .into_iter()
+                    .map(|credential| GitCredential {
+                        host: credential.host,
+                        username: credential.username,
+                        token: credential.token,
+                        email: credential.email,
+                        refresh_after: None,
+                    })
+                    .collect::<Vec<_>>();
+                git_credentials::write_git_credentials(&credentials)?;
+            }
+            Ok(())
+        },
+        restricted::is_transient_request_error,
+    )
+    .await
+}
+
 pub(super) async fn renew_standby_credentials(
     api: &dyn PrewarmedSandboxClient,
     owner: &ManagedStoreOwner,
     expires_at: DateTime<Utc>,
+    supports_deferred_repositories: bool,
     clock: &StandbyClock,
 ) -> anyhow::Result<()> {
     let ManagedStoreOwner::Standby {
@@ -213,7 +377,10 @@ pub(super) async fn renew_standby_credentials(
         for attempt in 0..=3 {
             let fetched = restricted::with_expiry(
                 owner,
-                bounded_control(clock, api.fetch_configuration(sandbox_id)),
+                bounded_control(
+                    clock,
+                    api.fetch_configuration(sandbox_id, supports_deferred_repositories),
+                ),
             )
             .await?;
             let fetched = fetched.and_then(|result| result);
@@ -424,6 +591,7 @@ async fn wait_for_assignment<P>(
     preparation: impl Future<Output = anyhow::Result<P>>,
     events: &async_channel::Receiver<PrewarmedSandboxControlEvent>,
     clock: &StandbyClock,
+    stop_renewal: future::AbortHandle,
 ) -> anyhow::Result<Option<(P, Assignment)>> {
     let preparation = preparation.fuse();
     futures::pin_mut!(preparation);
@@ -455,6 +623,9 @@ async fn wait_for_assignment<P>(
                         "Assignment does not match the prepared generation"
                     );
                     anyhow::ensure!(expires_at > (clock.now)(), "Assignment deadline has expired");
+                    stop_renewal.abort();
+                    let run_id = execution_config.task_id.inner();
+                    log::info!("Pre-warmed sandbox assigned to run {run_id}");
                     held = Some(Assignment {
                         execution_config: *execution_config,
                         runtime_env,
@@ -482,10 +653,17 @@ async fn wait_in_standby<'a, P>(
     renewal: impl Future<Output = anyhow::Result<()>>,
 ) -> anyhow::Result<Option<(P, Assignment)>> {
     let (event_tx, events) = async_channel::unbounded();
+    let (stop_renewal, cancellation) = future::AbortHandle::new_pair();
     let transport = maintain_standby_connection(generation, connect, event_tx, clock).fuse();
-    let waiting = wait_for_assignment(generation, preparation, &events, clock).fuse();
+    let waiting = wait_for_assignment(generation, preparation, &events, clock, stop_renewal).fuse();
     let expiry = (clock.sleep)(wait_window(expires_at, (clock.now)())).fuse();
-    let renewal = renewal.fuse();
+    let renewal = async {
+        match future::Abortable::new(renewal, cancellation).await {
+            Ok(result) => result,
+            Err(_) => future::pending().await,
+        }
+    }
+    .fuse();
     futures::pin_mut!(transport, waiting, expiry, renewal);
     futures::select_biased! {
         () = expiry => Ok(None),
@@ -601,6 +779,7 @@ async fn run_lifecycle<'a, P, R>(
 async fn graduate_sandbox(
     driver_spawner: ModelSpawner<AgentDriver>,
     assignment: Assignment,
+    supports_deferred_repositories: bool,
 ) -> anyhow::Result<(ModelSpawner<AgentDriver>, Task, CredentialStoreGuard)> {
     let credentials = CredentialStoreGuard::new(ManagedStoreOwner::Task(
         assignment.execution_config.task_id.inner().to_owned(),
@@ -611,6 +790,7 @@ async fn graduate_sandbox(
         assignment.runtime_env,
         assignment.api_key,
         assignment.expires_at,
+        supports_deferred_repositories,
     )
     .await
     .context("Failed to prepare pre-warmed sandbox assignment")?;
@@ -630,9 +810,32 @@ fn wait_window(expires_at: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 async fn prepare(
     foreground: &ModelSpawner<AgentDriverRunner>,
     config: PrewarmedSandboxConfiguration,
+    supports_deferred_repositories: bool,
     setup_events: &SetupClientEventReporter,
+    registration: Option<standby_renewal::Registration>,
 ) -> Result<ModelSpawner<AgentDriver>, AgentDriverError> {
+    let runner_preparation = config.runner_preparation;
     let preparation = config.preparation;
+    if runner_preparation
+        && (!preparation.repositories.is_empty()
+            || !preparation.deferred_repositories.is_empty()
+            || !preparation.skills.is_empty()
+            || !preparation.factory_skill_dirs.is_empty()
+            || !preparation.mcp_servers.is_empty()
+            || preparation.providers.is_some()
+            || !config.environment_variables.is_empty()
+            || !config.managed_secrets.is_empty()
+            || !config.git_credentials.is_empty())
+    {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Runner standby contains run resources"
+        )));
+    }
+    if !supports_deferred_repositories && !preparation.deferred_repositories.is_empty() {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Pre-warmed preparation has deferred repositories this client cannot prepare"
+        )));
+    }
     let harness = Harness::from_config_name(&preparation.harness)
         .with_context(|| {
             format!(
@@ -679,48 +882,6 @@ async fn prepare(
     let preparation_repositories =
         merge_repos_deduped(workspace.source_repos.clone(), skill_repositories)
             .map_err(|error| AgentDriverError::ConfigBuildFailed(error.into()))?;
-    let global_skills = setup_events
-        .record_result(
-            SetupStep::GlobalSkillResolution,
-            resolve_global_skills(foreground),
-        )
-        .await?;
-    merge_repos_deduped(
-        preparation_repositories,
-        global_skills.repos.iter().map(SourceRepo::from).collect(),
-    )
-    .map_err(|error| AgentDriverError::ConfigBuildFailed(error.into()))?;
-    let secrets = config.managed_secrets;
-    let working_dir = workspace_root().map_err(AgentDriverError::ConfigBuildFailed)?;
-
-    setup_events
-        .record_result(SetupStep::TeamMetadataRefresh, async {
-            foreground
-                .spawn(|_, ctx| {
-                    Box::pin(super::common::refresh_workspace_metadata(ctx))
-                        as std::pin::Pin<
-                            Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
-                        >
-                })
-                .await?
-                .await
-                .map_err(AgentDriverError::TeamMetadataRefreshFailed)
-        })
-        .await?;
-    setup_events
-        .record_result(SetupStep::WarpDriveSync, async {
-            if foreground
-                .spawn(|_, ctx| super::common::refresh_warp_drive(ctx))
-                .await?
-                .await
-                .is_err()
-            {
-                return Err(AgentDriverError::WarpDriveSyncFailed);
-            }
-            Ok(())
-        })
-        .await?;
-
     setup_events
         .record_result(SetupStep::AgentCredentialsFetch, async {
             if config.github_credential_mode == GitHubCredentialMode::Legacy {
@@ -732,6 +893,7 @@ async fn prepare(
                         token: credential.token.clone(),
                         username: credential.username.clone(),
                         email: credential.email.clone(),
+                        refresh_after: None,
                     })
                     .collect::<Vec<_>>();
                 apply_git_credentials(&credentials)?;
@@ -739,7 +901,56 @@ async fn prepare(
             Ok::<_, AgentDriverError>(())
         })
         .await?;
+    let global_skills = if runner_preparation {
+        super::driver::agent_setup::GlobalSkillResolution {
+            specs: Vec::new(),
+            repos: Vec::new(),
+        }
+    } else {
+        setup_events
+            .record_result(
+                SetupStep::GlobalSkillResolution,
+                resolve_global_skills(foreground),
+            )
+            .await?
+    };
+    merge_repos_deduped(
+        preparation_repositories,
+        global_skills.repos.iter().map(SourceRepo::from).collect(),
+    )
+    .map_err(|error| AgentDriverError::ConfigBuildFailed(error.into()))?;
+    let secrets = config.managed_secrets;
+    let working_dir = workspace_root().map_err(AgentDriverError::ConfigBuildFailed)?;
 
+    if !runner_preparation {
+        setup_events
+            .record_result(SetupStep::TeamMetadataRefresh, async {
+                foreground
+                    .spawn(|_, ctx| {
+                        Box::pin(super::common::refresh_workspace_metadata(ctx))
+                            as std::pin::Pin<
+                                Box<dyn std::future::Future<Output = anyhow::Result<()>> + Send>,
+                            >
+                    })
+                    .await?
+                    .await
+                    .map_err(AgentDriverError::TeamMetadataRefreshFailed)
+            })
+            .await?;
+        setup_events
+            .record_result(SetupStep::WarpDriveSync, async {
+                if foreground
+                    .spawn(|_, ctx| super::common::refresh_warp_drive(ctx))
+                    .await?
+                    .await
+                    .is_err()
+                {
+                    return Err(AgentDriverError::WarpDriveSyncFailed);
+                }
+                Ok(())
+            })
+            .await?;
+    }
     let (_, discovery_dirs) =
         resolve_configured_skills(foreground, skills, true, &working_dir, setup_events).await?;
     workspace.definition_skill_dirs = Some(skill_dirs.clone());
@@ -762,7 +973,7 @@ async fn prepare(
         environment_variables: config.environment_variables,
         workspace,
         cloud_providers,
-        computer_use_config: (harness == Harness::Oz)
+        computer_use_config: harness_takes_computer_use_config(harness)
             .then_some((preparation.computer_use_enabled, None)),
         selected_harness: harness,
         ..Default::default()
@@ -770,7 +981,12 @@ async fn prepare(
     let driver_spawner = foreground
         .spawn(move |_, ctx| {
             let driver = AgentDriver::create(options, ctx)?;
-            Ok::<_, AgentDriverError>(driver.update(ctx, |_, ctx| ctx.spawner()))
+            Ok::<_, AgentDriverError>(driver.update(ctx, |me, ctx| {
+                if let Some(registration) = registration {
+                    me.set_standby_renewal(registration);
+                }
+                ctx.spawner()
+            }))
         })
         .await??;
     AgentDriver::prepare_resources(
@@ -779,6 +995,7 @@ async fn prepare(
         mcp_specs,
         global_skills,
         setup_events,
+        runner_preparation,
     )
     .await?;
     Ok(driver_spawner)

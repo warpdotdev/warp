@@ -13,7 +13,7 @@ pub fn query_conversation_entries(
 ) -> Vec<AgentConversationQueryResult> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
-        entries.sort_by(|a, b| b.display.last_updated.cmp(&a.display.last_updated));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.display.last_updated));
         entries.truncate(DEFAULT_RESULT_COUNT);
         entries.reverse();
         return entries

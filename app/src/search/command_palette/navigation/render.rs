@@ -1,4 +1,9 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_search_core::result_renderer::ItemHighlightState;
+use warp_terminal::SizeInfo;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::Dimensions;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, Highlight,
     ParentElement, Radius, Shrinkable, Wrap,
@@ -8,7 +13,6 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::units::IntoPixels;
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
 use crate::context_chips::display_chip::{
     GitLineChanges, UdiChipConfig, chip_container, render_git_diff_stats_content, render_udi_chip,
     udi_font_size,
@@ -16,15 +20,11 @@ use crate::context_chips::display_chip::{
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
 use crate::context_chips::{ChipValue, ContextChipKind};
 use crate::search::command_palette::navigation::search::SessionHighlightIndices;
-use crate::search::result_renderer::ItemHighlightState;
 use crate::session_management::{CommandContext, SessionNavigationData};
 use crate::settings::FontSettings;
-use crate::terminal::SizeInfo;
 use crate::terminal::blockgrid_element::BlockGridElement;
 use crate::terminal::grid_size_util::grid_cell_dimensions;
 use crate::terminal::ligature_settings::should_use_ligature_rendering;
-use crate::terminal::model::blockgrid::BlockGrid;
-use crate::terminal::model::grid::Dimensions;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 
 /// Renders a navigation session.

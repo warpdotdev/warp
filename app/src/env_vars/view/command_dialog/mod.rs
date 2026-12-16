@@ -1,8 +1,7 @@
-pub use cloud_object_models::EnvVarSecretCommand;
+use cloud_object_models::{EnvVarSecretCommand, EnvVarValue};
 use warpui::ViewContext;
 
 use super::env_var_collection::{EnvVarCollectionView, VariableRowIndex};
-use crate::env_vars::EnvVarValue;
 use crate::env_vars::active_env_var_collection_data::SavingStatus;
 
 mod command_dialog_view;

@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 
 use super::*;
 use crate::ai::blocklist::action_model::RecordingTelemetryEvent;
-use crate::ai::blocklist::action_model::recording_finalize::FinalizeReason;
 
 fn success_result(
     completion_status: computer_use::RecordingCompletionStatus,

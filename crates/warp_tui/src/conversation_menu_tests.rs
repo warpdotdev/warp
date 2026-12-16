@@ -1,4 +1,4 @@
-use warp::tui_export::AIConversationId;
+use ai_types::AIConversationId;
 
 use super::*;
 

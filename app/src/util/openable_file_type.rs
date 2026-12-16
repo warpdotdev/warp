@@ -3,10 +3,8 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use warp_core::features::FeatureFlag;
-pub use warp_util::file_type::{
-    is_binary_file, is_file_content_binary, is_jupyter_notebook_file, is_markdown_file,
-};
+use warp_features::FeatureFlag;
+use warp_util::file_type::{is_binary_file, is_jupyter_notebook_file, is_markdown_file};
 
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::{Editor, EditorSettings, settings::EditorChoice};
@@ -110,7 +108,7 @@ pub(crate) fn starts_with_shebang(path: &Path) -> bool {
     use std::io::Read;
     let mut prefix = [0u8; 2];
     match std::fs::File::open(path) {
-        Ok(mut file) => file.read_exact(&mut prefix).is_ok() && prefix == [b'#', b'!'],
+        Ok(mut file) => file.read_exact(&mut prefix).is_ok() && prefix == *b"#!",
         Err(_) => false,
     }
 }

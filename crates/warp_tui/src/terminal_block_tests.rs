@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIAgentActionId, AIConversationId, AgentInteractionMetadata, Appearance, BlockId,
-    TerminalModel, TranscriptScope,
+    AgentInteractionMetadata, Appearance, BlockId, TerminalModel, TranscriptScope,
 };
 use warpui::App;
 use warpui_core::r#async::Timer;

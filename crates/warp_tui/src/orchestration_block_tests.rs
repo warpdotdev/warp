@@ -4,15 +4,16 @@ use std::rc::Rc;
 use ai::agent::orchestration_config::{
     OrchestrationConfig, OrchestrationConfigStatus, OrchestrationExecutionMode,
 };
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId,
-    Appearance, AuthSecretSelection, Harness, OptionRow, OptionSnapshot, OptionSourceStatus,
-    OrchestrationConfigState, OrchestrationEditState, ResolvedTeamScope, RunAgentsAgentRunConfig,
-    RunAgentsExecutionMode, RunAgentsRequest, ServerApiProvider, TaskId, TeamContext,
-    UserWorkspaces, register_tui_session_view_test_singletons,
-    set_tui_auth_secret_preference_for_test, set_tui_workspace_teams_for_test,
+    AIActionStatus, AIAgentAction, AIAgentActionType, Appearance, AuthSecretSelection, Harness,
+    OptionRow, OptionSnapshot, OptionSourceStatus, OrchestrationConfigState,
+    OrchestrationEditState, ResolvedTeamScope, RunAgentsAgentRunConfig, RunAgentsExecutionMode,
+    RunAgentsRequest, ServerApiProvider, TeamContext, UserWorkspaces,
+    register_tui_session_view_test_singletons, set_tui_auth_secret_preference_for_test,
+    set_tui_workspace_teams_for_test,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, App, SingletonEntity as _, ViewHandle};
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect};

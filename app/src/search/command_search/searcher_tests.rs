@@ -3,18 +3,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
+use cloud_object_models::Workflow;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{
+    AddAsyncSourceOptions, AsyncDataSource, DataSourceRunErrorWrapper, SyncDataSource,
+};
+use warp_search_core::result_renderer::ItemHighlightState;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::Timer;
 use warpui::elements::Empty;
 use warpui::{App, AppContext, Element, SingletonEntity};
+use warpui_core::r#async::BoxFuture;
 
 use super::*;
 use crate::ai::blocklist::AIQueryHistoryOutputStatus;
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::search::ai_queries::fuzzy_match::FuzzyMatchAIQueryResults;
 use crate::search::command_search::ai_queries::AIQuerySearchResultItem;
@@ -23,21 +32,13 @@ use crate::search::command_search::history::{
 };
 use crate::search::command_search::searcher::CommandSearchMixer;
 use crate::search::command_search::workflows::{WorkflowIdentity, WorkflowSearchItem};
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::item::SearchItem;
-use crate::search::mixer::{
-    AddAsyncSourceOptions, AsyncDataSource, BoxFuture, DataSourceRunErrorWrapper,
-};
-use crate::search::result_renderer::ItemHighlightState;
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
-use crate::search::{QueryFilter, SyncDataSource};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-use crate::terminal::model::session::{Session, SessionId, SessionInfo};
+use crate::terminal::model::session::{Session, SessionInfo};
 use crate::terminal::{History, HistoryEntry};
 use crate::test_util::assert_eventually;
-use crate::workflows::workflow::Workflow;
 use crate::workflows::{WorkflowSource, WorkflowType};
 
 #[derive(Clone, Debug)]

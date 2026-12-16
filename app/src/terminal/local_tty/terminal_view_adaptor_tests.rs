@@ -2,19 +2,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use base64::Engine as _;
 use prost::Message as _;
 use session_sharing_protocol::common::{
     AgentPromptRequest, AgentPromptRequestId, ParticipantId, ProfileData,
 };
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, SingletonEntity};
 
 use super::{accept_agent_prompt, is_setup_failure_debug_prompt_authorized};
 use crate::ai::agent::BaseUserQuery;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::pending_cli_harness_prompt_queue::PendingCliHarnessPromptQueue;
-use crate::auth::UserUid;
 use crate::server::server_api::ai::{AIClient, MockAIClient};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{
@@ -63,6 +63,13 @@ fn pending_cli_prompts_keep_independent_identity_in_fifo_order() {
             LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, _| {
                 model.register_cli_session_for_test(terminal.id(), fixed_task_id());
             });
+            terminal
+                .as_ref(ctx)
+                .ai_controller()
+                .clone()
+                .update(ctx, |controller, _| {
+                    controller.set_harness_commit_attribution(true);
+                });
             for (text, encoded, participant) in [
                 ("first", Some(encoded_author("alice")), alice.clone()),
                 ("second", Some(encoded_author("bob")), bob.clone()),
@@ -103,6 +110,13 @@ fn live_cli_prompts_format_identity_without_changing_raw_control_submission() {
         let writes = Rc::new(RefCell::new(Vec::new()));
         let captured = writes.clone();
         app.update(|ctx| {
+            LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, _| {
+                model.register_cli_session_for_test(terminal.id(), fixed_task_id());
+            });
+            let controller = terminal.as_ref(ctx).ai_controller().clone();
+            controller.update(ctx, |controller, _| {
+                controller.set_harness_commit_attribution(true)
+            });
             ctx.subscribe_to_view(&terminal, move |_, event, _| {
                 if let Event::WriteBytesToPty { bytes } = event {
                     captured.borrow_mut().push(bytes.to_vec());
@@ -140,10 +154,19 @@ fn live_cli_prompts_format_identity_without_changing_raw_control_submission() {
                     ctx,
                 );
             }
+            controller.update(ctx, |controller, _| {
+                controller.set_harness_commit_attribution(false)
+            });
+            accept_agent_prompt(
+                &terminal,
+                prompt_request("no commit credit", Some(encoded_author("alice"))),
+                ParticipantId::new(),
+                ctx,
+            );
         });
 
         let writes = writes.borrow();
-        assert_eq!(writes.len(), 4);
+        assert_eq!(writes.len(), 5);
         let first = String::from_utf8(writes[0].clone()).unwrap();
         let second = String::from_utf8(writes[1].clone()).unwrap();
         let unknown = String::from_utf8(writes[2].clone()).unwrap();
@@ -154,6 +177,67 @@ fn live_cli_prompts_format_identity_without_changing_raw_control_submission() {
         assert!(!second.contains("alice"));
         assert!(unknown.contains("coauthor_user_uid: \"\""));
         assert_eq!(writes[3], b"/clear\r");
+        assert_eq!(writes[4], b"no commit credit\r");
+    });
+}
+
+#[test]
+fn cancelled_cli_accepts_shared_prompts_only_without_a_task() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        let writes = Rc::new(RefCell::new(Vec::new()));
+        let captured = writes.clone();
+        app.update(|ctx| {
+            ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                if let Event::WriteBytesToPty { bytes } = event {
+                    captured.borrow_mut().push(bytes.to_vec());
+                }
+            });
+            CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
+                sessions.set_session(
+                    terminal.id(),
+                    CLIAgentSession {
+                        agent: CLIAgent::Pi,
+                        status: CLIAgentSessionStatus::Cancelled,
+                        session_context: Default::default(),
+                        input_state: CLIAgentInputState::Closed,
+                        should_auto_toggle_input: false,
+                        listener: None,
+                        remote_host: None,
+                        plugin_version: None,
+                        draft_text: None,
+                        custom_command_prefix: None,
+                        received_rich_notification: false,
+                    },
+                    ctx,
+                );
+            });
+            accept_agent_prompt(
+                &terminal,
+                prompt_request("continue", None),
+                ParticipantId::new(),
+                ctx,
+            );
+        });
+        assert_eq!(writes.borrow().len(), 1);
+        assert_eq!(writes.borrow()[0], b"continue\r");
+
+        app.update(|ctx| {
+            LocalAgentTaskSyncModel::handle(ctx).update(ctx, |model, _| {
+                model.register_cli_session_for_test(terminal.id(), fixed_task_id());
+            });
+            accept_agent_prompt(
+                &terminal,
+                prompt_request("must not restart", None),
+                ParticipantId::new(),
+                ctx,
+            );
+            PendingCliHarnessPromptQueue::handle(ctx).update(ctx, |queue, _| {
+                assert!(queue.drain(fixed_task_id()).is_empty());
+            });
+        });
+        assert_eq!(writes.borrow().len(), 1);
     });
 }
 

@@ -1,6 +1,6 @@
 //! Shared message producers for displaying attached blocks/text context.
 
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::keymap::Keystroke;
 
 use crate::ai::blocklist::agent_view::{AgentMessageBarMouseStates, AgentViewController};

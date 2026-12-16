@@ -1,3 +1,4 @@
+use warp_core::ui::appearance::Appearance;
 use warpui::elements::{Container, CornerRadius, Dismiss, MouseStateHandle, Radius};
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
@@ -8,7 +9,6 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{EditorOptions, EditorView, Event as EditorEvent, TextOptions};
 
 /// This View is a text that can be hovered over. Upon clicking,

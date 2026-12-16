@@ -6,7 +6,7 @@ use std::{env, fmt};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use url::Url;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use crate::agent::OutputFormat;
 
@@ -22,6 +22,7 @@ pub use sort_order::SortOrderArg;
 pub mod agent;
 pub mod api_key;
 pub mod completions;
+pub mod computer_use_mcp;
 pub mod config_file;
 mod date_time;
 pub mod environment;
@@ -535,6 +536,11 @@ pub enum WorkerCommand {
         launch_file: std::path::PathBuf,
     },
 
+    /// Serve computer-use tools to an external agent harness over MCP on stdin/stdout.
+    #[cfg(not(target_family = "wasm"))]
+    #[clap(hide = true)]
+    ComputerUseMcp(computer_use_mcp::ComputerUseMcpArgs),
+
     /// Run a headless ripgrep search worker.
     #[cfg(not(target_family = "wasm"))]
     #[clap(hide = true)]
@@ -668,6 +674,31 @@ pub enum Command {
     #[clap(flatten)]
     CommandLine(Box<CliCommand>),
 
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    #[command(hide = true)]
+    PublishVerifiedCommit {
+        #[arg(short = 'F', long, required_unless_present = "rewrite_stack")]
+        message_file: Option<std::path::PathBuf>,
+        /// Remote base branch, required only when publishing a new branch.
+        #[arg(long)]
+        base: Option<String>,
+        /// Publish a resolved merge of this same-repository pull request's base into its head.
+        #[arg(long, conflicts_with = "base", value_parser = clap::value_parser!(i32).range(1..))]
+        merge_pr: Option<i32>,
+        /// Publish signed replacements for an existing linear PR stack.
+        ///
+        /// The JSON plan has base_branch, base_oid, and layers (bottom to top). Each layer has
+        /// pr, branch (head name), before (remote head OID), and prepared (local head OID).
+        /// Supports multiple commits per PR. Prepare one replacement per original commit, in order,
+        /// on base_oid or the preceding prepared head. The installation bot signs and authors
+        /// every replacement; preserve co-author credit in the prepared commit messages.
+        /// Requires verified bot-authored originals. Human-authored or unverified commits stop
+        /// the rewrite before signing, even when the PR tip is bot-authored.
+        /// Do not push the prepared commits. Local branches and worktrees are not updated.
+        #[arg(long, conflicts_with_all = ["message_file", "base", "merge_pr"])]
+        rewrite_stack: Option<std::path::PathBuf>,
+    },
+
     /// Generate shell completions for your shell to stdout.
     ///
     ///
@@ -713,6 +744,8 @@ impl Command {
         match self {
             Command::Worker(_) => false,
             Command::CommandLine(_) | Command::DumpDebugInfo => true,
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            Command::PublishVerifiedCommit { .. } => true,
             Command::Completions { .. } => true,
             #[cfg(not(target_family = "wasm"))]
             Command::DumpSettingsSchema { output_path } => output_path.is_none(),

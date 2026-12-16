@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
-pub use cloud_object_client::ObjectUpdateMessage;
+use cloud_object_client::{ObjectClient, ObjectUpdateMessage};
 use futures_util::stream::AbortHandle;
 use instant::Instant;
 use warp_errors::report_error;
@@ -13,7 +13,6 @@ use super::update_manager::UpdateManager;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
 use crate::server::retry_strategies::LISTENER_RETRY_STRATEGY;
-use crate::server::server_api::object::ObjectClient;
 use crate::system::{SystemStats, SystemStatsEvent};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 

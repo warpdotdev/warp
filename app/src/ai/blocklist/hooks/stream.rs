@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message;
 use warp_multi_agent_api::{self as api};
@@ -10,7 +11,6 @@ use super::envelope::{
     EnvelopeSite, envelope_for_reasoning_complete, envelope_for_response_complete,
 };
 use super::{HookRuntime, owns_turn_lifecycle};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::ResponseStreamId;
 use crate::terminal::model::session::active_session::ActiveSession;
 
@@ -240,6 +240,13 @@ fn observe_message(
                 .as_ref()
                 .and_then(proto_duration),
         }),
+        // A server tool call is not shown and can stream beside the text it belongs to: an Oz
+        // run's final answer is the `finish_task` call's summary, which the server also sends
+        // as a text message that grows while the call does, so the call must not end it.
+        Some(Message::ToolCall(api::message::ToolCall {
+            tool: Some(api::message::tool_call::Tool::Server(_)),
+            ..
+        })) => {}
         // Only a message that is new to the stream ends the text before it. An update to an
         // earlier tool call, for example, says nothing about whether the text is finished.
         Some(_) => match delivery {
@@ -257,9 +264,9 @@ fn observe_message(
 pub(crate) fn collect_observations(
     actions: &[api::ClientAction],
     conversation_id: AIConversationId,
-    ctx: &AppContext,
+    ctx: &mut AppContext,
 ) -> Vec<StreamObservation> {
-    if !HookRuntime::is_active(ctx) || !owns_turn_lifecycle(conversation_id, ctx) {
+    if HookRuntime::active_snapshot(ctx).is_none() || !owns_turn_lifecycle(conversation_id, ctx) {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -310,7 +317,7 @@ pub(crate) fn observe(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) {
-    if observations.is_empty() || !HookRuntime::is_active(ctx) {
+    if observations.is_empty() || HookRuntime::active_snapshot(ctx).is_none() {
         return;
     }
     let completed = HookRuntime::handle(ctx).update(ctx, |runtime, _| {
@@ -332,7 +339,7 @@ pub(crate) fn flush_on_stream_end(
     active_session: &ModelHandle<ActiveSession>,
     ctx: &mut AppContext,
 ) {
-    if !HookRuntime::is_active(ctx) {
+    if HookRuntime::active_snapshot(ctx).is_none() {
         return;
     }
     let completed = HookRuntime::handle(ctx).update(ctx, |runtime, _| {

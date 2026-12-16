@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::Setting;
 use warp::settings::{TuiZeroStateObject, TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent};
 use warp_core::safe_warn;
-use warp_core::settings::Setting;
 use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity};
 
