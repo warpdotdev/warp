@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Component, PathBuf};
 
 use ai::hooks::{HookFormat, HookOnAsk, HookSourceKind, HookSourcePolicy};
@@ -210,7 +209,7 @@ pub(super) fn imported_skill_references(
         .into_iter()
         .flatten()
         .map(|reference| {
-            let mut labels = HashMap::new();
+            let mut labels = Vec::new();
             let import_file = reference.import_file.clone();
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
@@ -225,7 +224,7 @@ pub(super) fn imported_skill_references(
 
 fn imported_skill_reference_file(
     reference: FactoryImportedSkillReference,
-    labels: &mut HashMap<String, String>,
+    labels: &mut Vec<String>,
 ) -> Result<SkillReferenceFile, SkillReferenceParseError> {
     let code_forge = match reference.forge {
         CodeForge::GitHub => RepositoryForge::GitHub,
@@ -238,7 +237,7 @@ fn imported_skill_reference_file(
     let mut include = Vec::with_capacity(reference.include.len());
     for selector in reference.include {
         let entry = skill_selector_entry(&selector)?;
-        labels.insert(entry.value().to_owned(), selector.label);
+        labels.push(selector.label);
         include.push(entry);
     }
     Ok(SkillReferenceFile {

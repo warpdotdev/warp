@@ -579,6 +579,7 @@ fn sample_report() -> SkillSourcesReport {
                     owner: "acme".to_owned(),
                     repo: "shared-skills".to_owned(),
                     requested_ref: Some("v1.4.0".to_owned()),
+                    pinned_sha: None,
                     resolved_sha: Some(SHA.to_owned()),
                 }),
                 loaded: vec![LoadedSkill {
@@ -813,7 +814,7 @@ fn imported(
         requested_ref: Some("main".to_owned()),
         labels: include
             .iter()
-            .map(|(value, _, label)| ((*value).to_owned(), (*label).to_owned()))
+            .map(|(_, _, label)| (*label).to_owned())
             .collect(),
     }
 }
@@ -832,6 +833,7 @@ fn imported_skills_load_after_the_factory_level_and_report_their_selectors() {
             &[
                 ("shared/skills/*", true, "*"),
                 ("shared/skills/missing", false, "missing"),
+                ("shared/skills/missing", false, "skills/missing"),
             ],
             &[("shared/skills/dropped", false)],
         ),
@@ -869,12 +871,18 @@ fn imported_skills_load_after_the_factory_level_and_report_their_selectors() {
         ("imports/slim.yaml", ReferenceLevel::Factory)
     );
     assert_eq!(loaded(slim), ["shared/skills/new"]);
-    assert_eq!(unresolved(slim), [("missing", UnresolvedReason::NoMatch)]);
+    // Selectors that resolve to the same path keep their own labels.
+    assert_eq!(
+        unresolved(slim),
+        [
+            ("missing", UnresolvedReason::NoMatch),
+            ("skills/missing", UnresolvedReason::NoMatch)
+        ]
+    );
     assert_eq!(unresolved(tools), [("new", UnresolvedReason::Collision)]);
     let source = slim.source.as_ref().unwrap();
     assert_eq!(source.requested_ref.as_deref(), Some("main"));
     assert!(source.resolved_sha.is_some());
-    // The Factory's own skills folder is absent, so the imports' generated folder follows its slot.
     assert_eq!(
         skill_dirs,
         [
@@ -909,6 +917,69 @@ fn imported_skills_check_out_the_applied_commit_not_the_named_ref() {
         [
             Some(RepositoryHeadRef::Branch("main".to_owned())),
             Some(RepositoryHeadRef::CommitSha(APPLIED_COMMIT.to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn imported_skills_load_without_a_factory_skills_folder() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/slim.yaml",
+        "shared",
+        &[("shared/skills/*", true, "*")],
+        &[],
+    )];
+    let (skill_dirs, report) = fixture.resolve(
+        GITHUB,
+        &[("shared", Source::Skills(&["shared/skills/new"]))],
+    );
+    let [slim] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(loaded(slim), ["shared/skills/new"]);
+    assert_eq!(
+        skill_dirs,
+        [
+            AGENT_SKILLS.into(),
+            FACTORY_SKILLS.into(),
+            fixture.generated(1)
+        ]
+    );
+}
+
+#[test]
+fn a_failed_pinned_checkout_reports_the_commit_and_each_selector() {
+    let mut fixture = Fixture::new(&[]);
+    fixture.imports = vec![imported(
+        "imports/slim.yaml",
+        "shared",
+        &[
+            ("shared/skills/guard", false, "guard"),
+            ("shared/skills/guard", false, "skills/guard"),
+        ],
+        &[],
+    )];
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[("shared", Source::Fails(CheckoutFailureKind::Checkout))],
+    );
+    let [slim] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    let source = slim.source.as_ref().unwrap();
+    assert_eq!(
+        (
+            source.requested_ref.as_deref(),
+            source.pinned_sha.as_deref()
+        ),
+        (Some("main"), Some(APPLIED_COMMIT))
+    );
+    assert_eq!(
+        unresolved(slim),
+        [
+            ("guard", UnresolvedReason::RefNotFound),
+            ("skills/guard", UnresolvedReason::RefNotFound)
         ]
     );
 }

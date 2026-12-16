@@ -222,7 +222,7 @@ fn imported_skill_references_load_only_when_this_client_opts_in() {
         file.exclude,
         [SkillReferenceEntry::Path("shared[1]/skills/old".to_owned())]
     );
-    assert_eq!(loaded.labels["shared[[]1]/skills/qa-*"], "qa-*");
+    assert_eq!(loaded.labels, ["qa-*"]);
     assert!(imported_skill_references(None).is_empty());
 
     // An unusable reference is kept so the run reports it under its import file.

@@ -151,6 +151,9 @@ pub(crate) struct ReferencedSource {
     pub repo: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_ref: Option<String>,
+    /// The commit an imported reference checks out instead of `requested_ref`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_sha: Option<String>,
     /// Absent when the checkout failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_sha: Option<String>,
@@ -180,8 +183,8 @@ pub(crate) struct ImportedSkillReference {
     pub reference: Result<SkillReferenceFile, SkillReferenceParseError>,
     /// The ref the import names; `None` for the source's default branch.
     pub requested_ref: Option<String>,
-    /// Maps each include entry to the selector the import or its bundle wrote.
-    pub labels: HashMap<String, String>,
+    /// The selector the import or its bundle wrote for each include entry, in the same order.
+    pub labels: Vec<String>,
 }
 
 /// Reference files found in a run's skill folders.
@@ -239,7 +242,7 @@ struct LevelFile {
 
 struct ImportProvenance {
     requested_ref: Option<String>,
-    labels: HashMap<String, String>,
+    labels: Vec<String>,
 }
 
 /// Case-insensitive repository identity plus the requested ref.
@@ -628,15 +631,9 @@ fn materialize(
                 loaded: Vec::new(),
                 unresolved: Vec::new(),
             };
-            let label = |entry: &str| {
-                import
-                    .as_ref()
-                    .and_then(|import| import.labels.get(entry))
-                    .map_or(entry, String::as_str)
-                    .to_owned()
-            };
+            let labels = import.as_ref().map_or(&[][..], |import| &import.labels[..]);
             let unresolve = |entry: &str, reason| UnresolvedEntry {
-                entry: label(entry),
+                entry: entry.to_owned(),
                 reason,
             };
             let Ok(file) = parsed else {
@@ -663,6 +660,10 @@ fn materialize(
                 owner: file.source.owner.clone(),
                 repo: file.source.repo.clone(),
                 requested_ref,
+                pinned_sha: import
+                    .as_ref()
+                    .and(file.source.reference.as_ref())
+                    .map(|reference| reference.value().to_owned()),
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
             });
             let checkout_dir = match checkout {
@@ -671,17 +672,15 @@ fn materialize(
                     report.unresolved = file
                         .include
                         .iter()
-                        .map(|entry| unresolve(entry.value(), reason))
+                        .enumerate()
+                        .map(|(index, entry)| unresolve(&entry_label(labels, index, entry), reason))
                         .collect();
                     references.push(report);
                     continue;
                 }
             };
-            let (candidates, unresolved) = select_skills(file, &checkout_dir);
-            report.unresolved = unresolved
-                .into_iter()
-                .map(|entry| unresolve(&entry.entry, entry.reason))
-                .collect();
+            let (candidates, unresolved) = select_skills(file, labels, &checkout_dir);
+            report.unresolved = unresolved;
             let (tier_names, outranked) = match import {
                 Some(_) => (&mut imported_names, Some(&referenced_names)),
                 None => (&mut referenced_names, None),
@@ -743,12 +742,19 @@ struct Candidate {
 
 /// Resolves `file`'s includes in the checkout at `root`, then applies its excludes. Candidates are
 /// in `include` order, without repeats of the same folder.
-fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec<UnresolvedEntry>) {
+/// `labels` names each include entry in diagnostics, by position; an entry without one is named by
+/// its value.
+fn select_skills(
+    file: &SkillReferenceFile,
+    labels: &[String],
+    root: &Path,
+) -> (Vec<Candidate>, Vec<UnresolvedEntry>) {
     let standard = standard_skills(root);
     let mut walked = None;
     let mut candidates = Vec::new();
     let mut unresolved = Vec::new();
-    for entry in &file.include {
+    for (index, entry) in file.include.iter().enumerate() {
+        let label = entry_label(labels, index, entry);
         let matcher = entry.glob_matcher();
         let results: Vec<_> = match entry {
             SkillReferenceEntry::Name(_) | SkillReferenceEntry::NameGlob(_) => standard
@@ -773,10 +779,10 @@ fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec
                 Ok((name, rel_dir)) => candidates.push(Candidate {
                     name,
                     rel_dir,
-                    entry: entry.value().to_owned(),
+                    entry: label.clone(),
                 }),
                 Err(reason) => unresolved.push(UnresolvedEntry {
-                    entry: entry.value().to_owned(),
+                    entry: label.clone(),
                     reason,
                 }),
             }
@@ -795,6 +801,12 @@ fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec
             })
     });
     (candidates, unresolved)
+}
+
+fn entry_label(labels: &[String], index: usize, entry: &SkillReferenceEntry) -> String {
+    labels
+        .get(index)
+        .map_or_else(|| entry.value().to_owned(), Clone::clone)
 }
 
 /// Valid skills in the standard skill folders as `(name, folder)`, keeping the first of each name
