@@ -87,11 +87,11 @@ use self::resume::{
     restorable_transcript,
 };
 use self::turn_driver::{
-    EXIT_CANCEL_DEADLINE, STEER_CANCEL_DEADLINE, STEER_SETTLE_DEADLINE, TurnCancellation,
-    TurnDriver, TurnHost, TurnState, cancel_deadline,
+    ACP_PROGRESS_TIMEOUT, EXIT_CANCEL_DEADLINE, STEER_CANCEL_DEADLINE, STEER_SETTLE_DEADLINE,
+    TurnCancellation, TurnDriver, TurnHost, TurnState, cancel_deadline,
 };
 use super::super::terminal::{CommandHandle, TerminalDriver};
-use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage};
+use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage, sandbox_deadline};
 use super::claude_code::{
     default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
@@ -1278,6 +1278,7 @@ impl HarnessRunner for AcpHarnessRunner {
             telemetry: Arc::new(setup_events.clone()),
             state: self.turn_state.clone(),
             harness: self.harness,
+            watch_progress: self.task_id.is_some() && sandbox_deadline().is_some(),
             turn,
             session_id,
             suppressed_startup_message,
@@ -1357,6 +1358,11 @@ impl HarnessRunner for AcpHarnessRunner {
     /// answer it before closing the connection, so an agent that persists its session at the end
     /// of a turn gets to. The driver's exit ladder only starts once this returns.
     async fn exit(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
+        if self.turn_state.progress_timed_out() {
+            // The turn driver is closing the connection. Do not wait on a stalled agent's
+            // socket before the exit ladder can start.
+            return Ok(());
+        }
         let Some((connection, session_id)) = self.running_agent() else {
             return Ok(());
         };
@@ -1388,6 +1394,15 @@ impl HarnessRunner for AcpHarnessRunner {
 
     fn is_settling_turn(&self) -> bool {
         self.turn_state.is_settling()
+    }
+
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        self.turn_state
+            .progress_timed_out()
+            .then_some(AgentDriverError::AcpTurnTimedOut {
+                harness: self.harness,
+                timeout: ACP_PROGRESS_TIMEOUT,
+            })
     }
 
     fn graceful_exit_strategy(&self) -> GracefulExitStrategy {
