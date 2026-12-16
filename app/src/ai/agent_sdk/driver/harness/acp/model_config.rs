@@ -15,7 +15,6 @@ use super::protocol::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ConfigMethod {
     Acp,
-    AcpIfAdvertised,
     NativeConfig,
     Unsupported,
 }
@@ -27,19 +26,14 @@ impl ConfigMethod {
         category: &str,
         value: &str,
     ) -> Result<Option<&'a str>> {
-        let advertised = || {
-            settings
-                .iter()
-                .any(|setting| setting.category.as_deref() == Some(category))
-        };
         match self {
-            Self::AcpIfAdvertised if !advertised() => Ok(None),
-            Self::Acp | Self::AcpIfAdvertised => {
-                find_supported_setting_id(settings, category, value).map(Some)
-            }
+            Self::Acp => find_supported_setting_id(settings, category, value).map(Some),
             Self::Unsupported => Err(anyhow!("Configuring {category} is unsupported")),
             Self::NativeConfig => {
-                if advertised() {
+                if settings
+                    .iter()
+                    .any(|setting| setting.category.as_deref() == Some(category))
+                {
                     find_supported_setting_id(settings, category, value)?;
                 }
                 Ok(None)
@@ -82,12 +76,11 @@ pub(super) async fn configure_model_and_thinking_through_acp(
     session: &mut NewSessionResponse,
     model_config: Option<&HarnessModelConfig>,
     harness: Harness,
-    has_gateway: bool,
 ) -> Result<()> {
     let Some(config) = model_config else {
         return Ok(());
     };
-    let methods = AcpHarness::model_config_methods(harness, has_gateway);
+    let methods = AcpHarness::model_config_methods(harness);
     // Changing the model can change which thinking levels the adapter offers.
     for (category, method, value) in methods.requested_settings(config) {
         let Some(value) = value else {

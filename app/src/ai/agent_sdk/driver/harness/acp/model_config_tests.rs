@@ -37,25 +37,7 @@ fn selection_uses_categories_and_grouped_values_instead_of_adapter_ids() {
 }
 
 #[test]
-fn claude_gateway_reasoning_is_rejected_during_setting_resolution() {
-    let config = HarnessModelConfig {
-        model_id: "sonnet".into(),
-        reasoning_level: Some("high".into()),
-    };
-
-    let methods = AcpHarness::model_config_methods(Harness::Claude, true);
-    let (category, method, value) = methods.requested_settings(&config)[1];
-    let error = method
-        .acp_setting_id(&[], category, value.unwrap())
-        .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Configuring thought_level is unsupported"
-    );
-}
-
-#[test]
-fn standard_claude_uses_reasoning_only_when_advertised() {
+fn claude_uses_the_advertised_reasoning_setting() {
     let config = HarnessModelConfig {
         model_id: "default".into(),
         reasoning_level: Some("medium".into()),
@@ -68,15 +50,14 @@ fn standard_claude_uses_reasoning_only_when_advertised() {
     }]))
     .unwrap();
 
-    let methods = AcpHarness::model_config_methods(Harness::Claude, false);
+    let methods = AcpHarness::model_config_methods(Harness::Claude);
     let (category, method, value) = methods.requested_settings(&config)[1];
-    let level = value.unwrap();
     assert_eq!(
-        method.acp_setting_id(&settings, category, level).unwrap(),
+        method
+            .acp_setting_id(&settings, category, value.unwrap())
+            .unwrap(),
         Some("effort")
     );
-    assert_eq!(method.acp_setting_id(&[], category, level).unwrap(), None);
-    assert!(method.acp_setting_id(&settings, category, "low").is_err());
 }
 
 #[test]
@@ -85,7 +66,7 @@ fn unsupported_settings_are_allowed_when_default_or_empty() {
         model_id: "default".into(),
         reasoning_level: Some(String::new()),
     };
-    let methods = AcpHarness::model_config_methods(Harness::Unknown, false);
+    let methods = AcpHarness::model_config_methods(Harness::Unknown);
 
     assert_eq!(
         methods.requested_settings(&config),
