@@ -110,7 +110,7 @@ impl LocalCommit {
     }
 }
 
-fn single_parent_and_tree(workdir: &Path, oid: Oid) -> Result<Option<(Oid, Oid)>> {
+fn first_parent_and_tree(workdir: &Path, oid: Oid) -> Result<(Option<Oid>, Oid)> {
     let raw = git_bytes(workdir, &["cat-file", "commit", &oid.to_string()])?;
     let raw = std::str::from_utf8(&raw)?;
     let (headers, _) = raw.split_once("\n\n").context("Invalid commit object")?;
@@ -119,14 +119,59 @@ fn single_parent_and_tree(workdir: &Path, oid: Oid) -> Result<Option<(Oid, Oid)>
         .next()
         .and_then(|line| line.strip_prefix("tree "))
         .context("Commit has no tree")?;
-    let mut parents = headers.filter_map(|line| line.strip_prefix("parent "));
-    let Some(first) = parents.next() else {
-        return Ok(None);
-    };
-    if parents.next().is_some() {
-        return Ok(None);
+    let first_parent = headers
+        .find_map(|line| line.strip_prefix("parent "))
+        .map(parse_oid)
+        .transpose()?;
+    Ok((first_parent, parse_oid(tree)?))
+}
+
+fn collect_tree_diff_blobs(
+    workdir: &Path,
+    old_tree: Option<Oid>,
+    new_tree: Oid,
+    blobs: &mut BTreeSet<Oid>,
+) -> Result<()> {
+    if old_tree == Some(new_tree) {
+        return Ok(());
     }
-    Ok(Some((parse_oid(first)?, parse_oid(tree)?)))
+    const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    let old = old_tree
+        .map(|oid| oid.to_string())
+        .unwrap_or_else(|| EMPTY_TREE.to_owned());
+    let new = new_tree.to_string();
+    let output = git_bytes(
+        workdir,
+        &[
+            "diff-tree",
+            "-r",
+            "--no-renames",
+            "--no-commit-id",
+            "--no-abbrev",
+            "--raw",
+            "-z",
+            &old,
+            &new,
+        ],
+    )?;
+    let mut fields = output.split(|&byte| byte == b'\0');
+    while let Some(header) = fields.next() {
+        if header.is_empty() {
+            break;
+        }
+        fields.next().context("Missing Git diff-tree path")?;
+        let header = std::str::from_utf8(header)?;
+        let mut parts = header
+            .strip_prefix(':')
+            .context("Invalid Git diff-tree header")?
+            .split(' ');
+        let new_mode = parts.nth(1).context("Missing Git diff-tree new mode")?;
+        let new_oid = parts.nth(1).context("Missing Git diff-tree new OID")?;
+        if matches!(new_mode, "100644" | "100755" | "120000") {
+            blobs.insert(parse_oid(new_oid)?);
+        }
+    }
+    Ok(())
 }
 
 fn original_range(workdir: &Path, stop_base: Oid, tip: Oid, limit: usize) -> Result<Vec<Oid>> {
@@ -263,12 +308,16 @@ impl Plan {
             remaining_originals -= originals.len();
             remaining_replacements -= replacements.len();
             for &orig_oid in &originals {
-                if let Some((orig_parent, orig_tree)) = single_parent_and_tree(workdir, orig_oid)? {
-                    let orig_parent_tree = commit_tree(workdir, orig_parent)?;
-                    let mut orig_diff = ObjectWrites::default();
-                    orig_diff.compare(workdir, Some(orig_parent_tree), orig_tree)?;
-                    known_remote_blobs.extend(orig_diff.blobs);
-                }
+                let (orig_parent, orig_tree) = first_parent_and_tree(workdir, orig_oid)?;
+                let orig_parent_tree = orig_parent
+                    .map(|parent| commit_tree(workdir, parent))
+                    .transpose()?;
+                collect_tree_diff_blobs(
+                    workdir,
+                    orig_parent_tree,
+                    orig_tree,
+                    &mut known_remote_blobs,
+                )?;
             }
             let mut previous_replacement_tree = commit_tree(workdir, parent_prepared)?;
             let mut prepared_commits = Vec::with_capacity(replacements.len());
