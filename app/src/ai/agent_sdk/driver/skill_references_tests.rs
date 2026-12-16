@@ -21,6 +21,11 @@ enum Source {
     /// Succeeds with a skill in each folder, named after the folder; a trailing `!` writes an
     /// invalid `SKILL.md` instead.
     Skills(&'static [&'static str]),
+    /// Like `Skills`, plus files written with the given contents.
+    SkillsAndFiles(
+        &'static [&'static str],
+        &'static [(&'static str, &'static str)],
+    ),
     /// Like `Skills`, but the helper reports no outcome, as when it was interrupted; `true`
     /// leaves HEAD detached.
     Unreported(&'static [&'static str], bool),
@@ -79,10 +84,17 @@ impl Fixture {
                     .iter()
                     .find(|(name, _)| *name == request.source.repo_name)?;
                 let failure = match source {
-                    Source::Skills(folders) | Source::Unreported(folders, _) => {
+                    Source::Skills(folders)
+                    | Source::SkillsAndFiles(folders, _)
+                    | Source::Unreported(folders, _) => {
                         let checkout = batch.working_dir.join(&request.checkout_name);
                         for folder in *folders {
                             write_skill(&checkout.join(folder));
+                        }
+                        if let Source::SkillsAndFiles(_, files) = source {
+                            for (path, contents) in *files {
+                                fs::write(checkout.join(path), contents).unwrap();
+                            }
                         }
                         let repository = git2::Repository::init(&checkout).unwrap();
                         let signature =
@@ -779,4 +791,112 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         None,
     );
     assert_eq!(planned[&nested], Err(UnresolvedReason::CloneFailed));
+}
+
+const SHARED_EXPORTS: &str = "shared/warp-factory-object-exports.yaml";
+
+#[test]
+fn imports_load_bundled_and_listed_skills_from_the_shared_source_folder() {
+    let fixture = Fixture::new(&[
+        (
+            "imports/slim.yaml",
+            "source: acme/shared\npath: shared\nbundles: [engineering, absent]\n\
+             skills:\n  include: [extra, \"tool*\", unknown]\n  exclude: [dropped]\n",
+        ),
+        (
+            "imports/runners.yaml",
+            "source: acme/runners\npath: shared\nrunners:\n  include: [standard]\n",
+        ),
+    ]);
+    let (skill_dirs, report) = fixture.resolve(
+        GITHUB,
+        &[(
+            "shared",
+            Source::SkillsAndFiles(
+                &[
+                    "shared/skills/guard",
+                    "shared/skills/dropped",
+                    "shared/skills/extra",
+                    "shared/skills/tooling",
+                    ".agents/skills/unknown",
+                ],
+                &[(
+                    SHARED_EXPORTS,
+                    "schemaVersion: v1alpha2\nbundles:\n  engineering:\n    \
+                     runners: [standard]\n    skills: [guard, dropped]\n",
+                )],
+            ),
+        )],
+    );
+    // An import that selects no skills is neither checked out nor reported.
+    let [slim] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(
+        (slim.reference_file.as_str(), slim.level),
+        ("imports/slim.yaml", ReferenceLevel::Factory)
+    );
+    assert_eq!(
+        loaded(slim),
+        [
+            "shared/skills/guard",
+            "shared/skills/extra",
+            "shared/skills/tooling"
+        ]
+    );
+    // A name selects only the shared source's own skills folder, so `unknown` elsewhere in the
+    // repository doesn't load.
+    assert_eq!(
+        unresolved(slim),
+        [
+            ("absent", UnresolvedReason::NoMatch),
+            ("unknown", UnresolvedReason::NoMatch)
+        ]
+    );
+    assert_eq!(
+        skill_dirs,
+        [
+            AGENT_SKILLS.into(),
+            FACTORY_SKILLS.into(),
+            fixture.generated(1)
+        ]
+    );
+}
+
+#[test]
+fn factory_skills_and_reference_files_win_over_imported_skills() {
+    let fixture = Fixture::new(&[
+        (
+            "skills/a.yaml",
+            "source: acme/referenced\ninclude: [extra]\n",
+        ),
+        (
+            "imports/slim.yaml",
+            "source: acme/shared\npath: shared\nskills:\n  include: [\"*\"]\n",
+        ),
+    ]);
+    write_skill(&fixture.root.join(FACTORY_SKILLS).join("guard"));
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            ("referenced", Source::Skills(&[".agents/skills/extra"])),
+            (
+                "shared",
+                Source::Skills(&[
+                    "shared/skills/guard",
+                    "shared/skills/extra",
+                    "shared/skills/new",
+                ]),
+            ),
+        ],
+    );
+    let [referenced, imported] = report.references.as_slice() else {
+        panic!("{report:?}");
+    };
+    assert_eq!(loaded(referenced), [".agents/skills/extra"]);
+    // Losing on name to the Factory's own skill or a reference file isn't a warning.
+    assert_eq!(
+        (loaded(imported), unresolved(imported)),
+        (vec!["shared/skills/new"], vec![])
+    );
 }

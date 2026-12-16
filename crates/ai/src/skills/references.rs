@@ -13,6 +13,13 @@ use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
 use yaml_rust::scanner::Marker;
 use yaml_rust::{Yaml, YamlLoader};
 
+mod imports;
+
+pub use imports::{
+    ImportedSkillEntry, ImportedSkillSelection, SHARED_SOURCE_EXPORTS_FILE, SharedImportFile,
+    parse_shared_exports_skill_bundles, parse_shared_import_file,
+};
+
 /// A parsed reference file: one source repository and the skills to load from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillReferenceFile {
