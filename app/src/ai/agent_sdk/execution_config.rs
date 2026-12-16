@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use warp_cli::agent::{Harness, RepositoryForge, RepositoryHeadRef};
 use warp_cli::mcp::MCPSpec;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
+use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
@@ -28,7 +29,6 @@ use super::driver::environment::ResolvedRepository;
 use super::driver::hooks::{ConfiguredHookLocation, ConfiguredHookSource};
 use super::{config_file, mcp_config};
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
-use warp_features::FeatureFlag;
 pub(super) fn team_scope(team_id: Option<&cynic::Id>) -> anyhow::Result<HeadlessTeamScope> {
     match team_id {
         Some(team_id) => Ok(HeadlessTeamScope::Team(
