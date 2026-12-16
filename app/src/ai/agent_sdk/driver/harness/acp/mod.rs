@@ -149,7 +149,7 @@ pub(super) struct AcpHarness {
 }
 
 impl AcpHarness {
-    fn model_config_methods(harness: Harness) -> ModelConfigMethods {
+    fn model_config_methods(harness: Harness, has_gateway: bool) -> ModelConfigMethods {
         match harness {
             // Resume can retain the old model, but Codex loads effort from its startup config.
             Harness::Codex => ModelConfigMethods {
@@ -158,7 +158,11 @@ impl AcpHarness {
             },
             Harness::Claude => ModelConfigMethods {
                 model: ConfigMethod::NativeConfig,
-                reasoning: ConfigMethod::Unsupported,
+                reasoning: if has_gateway {
+                    ConfigMethod::Unsupported
+                } else {
+                    ConfigMethod::AcpIfAdvertised
+                },
             },
             Harness::Pi | Harness::Gemini => ModelConfigMethods {
                 model: ConfigMethod::Acp,
@@ -515,6 +519,7 @@ impl ThirdPartyHarness for AcpHarness {
             initial_attachments: self.initial_attachments.clone(),
             harness_working_dir: harness_working_dir.to_path_buf(),
             model_config: third_party_harness_model_config.cloned(),
+            has_gateway: gateway.is_some(),
             task_id,
             inbox_server,
             client: server_api,
@@ -630,6 +635,7 @@ pub(crate) struct AcpHarnessRunner {
     initial_attachments: Vec<DownloadedAttachment>,
     harness_working_dir: PathBuf,
     model_config: Option<HarnessModelConfig>,
+    has_gateway: bool,
     task_id: Option<AmbientAgentTaskId>,
     inbox_server: Option<Arc<ServerApi>>,
     client: Arc<dyn HarnessSupportClient>,
@@ -1103,6 +1109,7 @@ impl HarnessRunner for AcpHarnessRunner {
                         &mut session,
                         self.model_config.as_ref(),
                         self.harness,
+                        self.has_gateway,
                     ),
                 )
                 .await?;

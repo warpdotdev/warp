@@ -37,13 +37,13 @@ fn selection_uses_categories_and_grouped_values_instead_of_adapter_ids() {
 }
 
 #[test]
-fn requested_unsupported_reasoning_is_rejected_during_setting_resolution() {
+fn claude_gateway_reasoning_is_rejected_during_setting_resolution() {
     let config = HarnessModelConfig {
         model_id: "sonnet".into(),
         reasoning_level: Some("high".into()),
     };
 
-    let methods = AcpHarness::model_config_methods(Harness::Claude);
+    let methods = AcpHarness::model_config_methods(Harness::Claude, true);
     let (category, method, value) = methods.requested_settings(&config)[1];
     let error = method
         .acp_setting_id(&[], category, value.unwrap())
@@ -55,12 +55,37 @@ fn requested_unsupported_reasoning_is_rejected_during_setting_resolution() {
 }
 
 #[test]
+fn standard_claude_uses_reasoning_only_when_advertised() {
+    let config = HarnessModelConfig {
+        model_id: "default".into(),
+        reasoning_level: Some("medium".into()),
+    };
+    let settings: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([{
+        "id": "effort",
+        "category": "thought_level",
+        "type": "select",
+        "options": [{"value": "medium", "name": "Medium"}]
+    }]))
+    .unwrap();
+
+    let methods = AcpHarness::model_config_methods(Harness::Claude, false);
+    let (category, method, value) = methods.requested_settings(&config)[1];
+    let level = value.unwrap();
+    assert_eq!(
+        method.acp_setting_id(&settings, category, level).unwrap(),
+        Some("effort")
+    );
+    assert_eq!(method.acp_setting_id(&[], category, level).unwrap(), None);
+    assert!(method.acp_setting_id(&settings, category, "low").is_err());
+}
+
+#[test]
 fn unsupported_settings_are_allowed_when_default_or_empty() {
     let config = HarnessModelConfig {
         model_id: "default".into(),
         reasoning_level: Some(String::new()),
     };
-    let methods = AcpHarness::model_config_methods(Harness::Unknown);
+    let methods = AcpHarness::model_config_methods(Harness::Unknown, false);
 
     assert_eq!(
         methods.requested_settings(&config),
