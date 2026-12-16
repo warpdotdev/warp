@@ -56,7 +56,7 @@ use crate::ai::blocklist::{
 /// Follow-up cancellation grace period, and the hard bound for an explicit interrupt.
 pub(super) const STEER_CANCEL_DEADLINE: Duration = Duration::from_secs(15);
 
-pub(super) const CODEX_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub(super) const ACP_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Maximum follow-up cancellation attempts, including the initial attempt.
 const MAX_FOLLOW_UP_CANCEL_ATTEMPTS: usize = 3;
@@ -173,7 +173,7 @@ pub(super) struct TurnState {
     settling: AtomicBool,
     /// A `session/prompt` is outstanding.
     in_turn: AtomicBool,
-    codex_turn_timed_out: AtomicBool,
+    progress_timed_out: AtomicBool,
     changed: Event,
 }
 
@@ -186,8 +186,8 @@ impl TurnState {
         self.in_turn.load(Ordering::SeqCst)
     }
 
-    pub(super) fn codex_turn_timed_out(&self) -> bool {
-        self.codex_turn_timed_out.load(Ordering::SeqCst)
+    pub(super) fn progress_timed_out(&self) -> bool {
+        self.progress_timed_out.load(Ordering::SeqCst)
     }
 
     fn set_settling(&self, settling: bool) {
@@ -444,7 +444,7 @@ pub(super) struct TurnDriver {
     pub state: Arc<TurnState>,
     /// Which agent is on the other end, for the conventions only its adapter follows.
     pub harness: Harness,
-    pub watch_codex_progress: bool,
+    pub watch_progress: bool,
     /// The currently open request stream.
     pub turn: ExternalHarnessTurn,
     pub session_id: String,
@@ -517,10 +517,10 @@ impl TurnDriver {
             self.run_turn(mapper, PromptInput::Initial).await
         };
 
-        if !self.state.codex_turn_timed_out() {
+        if !self.state.progress_timed_out() {
             log::info!("ACP turn finished; accepting follow-ups until the driver ends the run");
         }
-        while !self.state.codex_turn_timed_out() {
+        while !self.state.progress_timed_out() {
             if !self.pending_follow_ups().is_empty() {
                 let interrupted = matches!(turn_result, Ok(TurnOutcome::Cancelled));
                 turn_result = self.run_follow_ups(mapper, interrupted).await;
@@ -706,7 +706,7 @@ impl TurnDriver {
         };
         let (outcome, is_error) = match &turn_result {
             Ok(outcome) => (outcome.metric_label(), false),
-            Err(_) if self.state.codex_turn_timed_out() => ("error_progress_timeout", true),
+            Err(_) if self.state.progress_timed_out() => ("error_progress_timeout", true),
             Err(error) => {
                 let failure =
                     classify_turn_failure(self.harness, error, self.notifications.is_closed());
@@ -724,7 +724,7 @@ impl TurnDriver {
         // The settling flag must be accurate before the status change that ends the turn is
         // emitted, since that is what gates the driver's idle exit.
         let has_follow_ups =
-            !self.state.codex_turn_timed_out() && !self.pending_follow_ups().is_empty();
+            !self.state.progress_timed_out() && !self.pending_follow_ups().is_empty();
         self.state.set_settling(has_follow_ups);
         let stream_id = self.turn.stream_id.clone();
         match &turn_result {
@@ -831,8 +831,8 @@ impl TurnDriver {
         pin_mut!(prompt_fut);
         let mut cancel = CancelState::none();
         let mut steer_fut = self.steer_held_overflow().await;
-        let mut progress_deadline = if self.watch_codex_progress {
-            (self.timer_factory)(CODEX_PROGRESS_TIMEOUT)
+        let mut progress_deadline = if self.watch_progress {
+            (self.timer_factory)(ACP_PROGRESS_TIMEOUT)
         } else {
             no_deadline()
         };
@@ -994,24 +994,23 @@ impl TurnDriver {
                     None => unreachable!(),
                 },
                 Wake::ProgressDeadline => {
-                    self.state
-                        .codex_turn_timed_out
-                        .store(true, Ordering::SeqCst);
-                    return Err(AgentDriverError::CodexTurnTimedOut {
-                        timeout: CODEX_PROGRESS_TIMEOUT,
+                    self.state.progress_timed_out.store(true, Ordering::SeqCst);
+                    return Err(AgentDriverError::AcpTurnTimedOut {
+                        harness: self.harness,
+                        timeout: ACP_PROGRESS_TIMEOUT,
                     }
                     .into());
                 }
                 Wake::Retry => self.start_cancel(&mut cancel).await?,
             }
             if made_progress
-                && self.watch_codex_progress
+                && self.watch_progress
                 && cancel.by != Some(TurnCancellation::Interrupt)
             {
                 progress_deadline = if mapper.has_unfinished_tool_calls() {
                     no_deadline()
                 } else {
-                    (self.timer_factory)(CODEX_PROGRESS_TIMEOUT)
+                    (self.timer_factory)(ACP_PROGRESS_TIMEOUT)
                 };
             }
         }

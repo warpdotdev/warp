@@ -1545,10 +1545,11 @@ pub enum AgentDriverError {
         excerpt: String,
     },
     #[error(
-        "Codex did not make progress for {} minutes. Check that the sandbox can reach your Codex provider, then retry.",
+        "{} did not make progress for {} minutes. Check that the sandbox can reach your model provider, then retry.",
+        .harness.display_name(),
         .timeout.as_secs() / 60
     )]
-    CodexTurnTimedOut { timeout: Duration },
+    AcpTurnTimedOut { harness: Harness, timeout: Duration },
     /// The harness did not exit within the graceful-shutdown escalation
     /// ladder (`run_harness`'s exit request, follow-up retry, and force-kill)
     /// and had to be forcibly terminated.
@@ -1604,7 +1605,7 @@ pub(crate) fn sandbox_deadline() -> Option<SystemTime> {
 
 impl ErrorExt for AgentDriverError {
     fn is_actionable(&self) -> bool {
-        !matches!(self, Self::CodexTurnTimedOut { .. })
+        !matches!(self, Self::AcpTurnTimedOut { .. })
             && error_classification::classify_driver_error(self).0 == AgentTaskState::Error
     }
 }

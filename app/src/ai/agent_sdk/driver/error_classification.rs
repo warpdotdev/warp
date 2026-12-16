@@ -480,7 +480,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
             )
         }
 
-        AgentDriverError::CodexTurnTimedOut { .. } => (
+        AgentDriverError::AcpTurnTimedOut { .. } => (
             AgentTaskState::Error,
             TaskStatusUpdate::with_error_code(
                 error.to_string(),

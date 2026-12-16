@@ -703,7 +703,7 @@ fn start(
         telemetry: telemetry.clone(),
         state: state.clone(),
         harness: Harness::Unknown,
-        watch_codex_progress: false,
+        watch_progress: false,
         turn,
         session_id: SESSION.to_owned(),
         suppressed_startup_message: None,
@@ -757,18 +757,18 @@ fn start_manual() -> (TurnDriver, AcpTurnMapper, Fixture, Arc<ManualTimers>) {
 }
 
 #[test]
-fn silent_codex_cloud_turn_fails_without_waiting_for_the_agent_to_respond() {
+fn silent_claude_code_turn_fails_without_waiting_for_the_agent_to_respond() {
     let (mut driver, mut mapper, mut fixture, timers) = start_manual();
-    driver.harness = Harness::Codex;
-    driver.watch_codex_progress = true;
+    driver.harness = Harness::Claude;
+    driver.watch_progress = true;
     let script = async {
         fixture.agent.next_prompt().await;
-        timers.take(CODEX_PROGRESS_TIMEOUT).await.send(()).unwrap();
+        timers.take(ACP_PROGRESS_TIMEOUT).await.send(()).unwrap();
         fixture.host.wait_for_finished(1).await;
         fixture.unbind()
     };
     let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
-    assert!(state.codex_turn_timed_out());
+    assert!(state.progress_timed_out());
     assert!(host.events().contains(&HostEvent::Finished {
         stream: host.streams()[0].clone(),
         reason: "internal_error",
@@ -780,10 +780,10 @@ fn silent_codex_cloud_turn_fails_without_waiting_for_the_agent_to_respond() {
 fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
     let (mut driver, mut mapper, mut fixture, timers) = start_manual();
     driver.harness = Harness::Codex;
-    driver.watch_codex_progress = true;
+    driver.watch_progress = true;
     let script = async {
         let prompt = fixture.agent.next_prompt().await;
-        let first_deadline = timers.take(CODEX_PROGRESS_TIMEOUT).await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
         fixture
             .agent
             .send(json!({
@@ -799,7 +799,7 @@ fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
             }))
             .await;
         fixture.agent.send_chunk("working").await;
-        let _next_deadline = timers.take(CODEX_PROGRESS_TIMEOUT).await;
+        let _next_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
         assert!(first_deadline.send(()).is_err());
         fixture.agent.respond(&prompt, "end_turn").await;
         fixture.host.wait_for_finished(1).await;
@@ -808,9 +808,9 @@ fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
     let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
     assert_eq!(
         timers.requested(),
-        vec![CODEX_PROGRESS_TIMEOUT, CODEX_PROGRESS_TIMEOUT],
+        vec![ACP_PROGRESS_TIMEOUT, ACP_PROGRESS_TIMEOUT],
     );
-    assert!(!state.codex_turn_timed_out());
+    assert!(!state.progress_timed_out());
     assert!(host.events().contains(&HostEvent::Finished {
         stream: host.streams()[0].clone(),
         reason: "done",
@@ -819,13 +819,13 @@ fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
 }
 
 #[test]
-fn codex_progress_deadline_pauses_until_a_tool_finishes() {
+fn progress_deadline_pauses_until_a_tool_finishes() {
     let (mut driver, mut mapper, mut fixture, timers) = start_manual();
-    driver.harness = Harness::Codex;
-    driver.watch_codex_progress = true;
+    driver.harness = Harness::Pi;
+    driver.watch_progress = true;
     let script = async {
         let prompt = fixture.agent.next_prompt().await;
-        let first_deadline = timers.take(CODEX_PROGRESS_TIMEOUT).await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
         fixture
             .agent
             .send(json!({
@@ -856,7 +856,7 @@ fn codex_progress_deadline_pauses_until_a_tool_finishes() {
             })
             .await;
         assert!(first_deadline.send(()).is_err());
-        assert_eq!(timers.requested(), vec![CODEX_PROGRESS_TIMEOUT]);
+        assert_eq!(timers.requested(), vec![ACP_PROGRESS_TIMEOUT]);
         fixture
             .agent
             .send(json!({
@@ -872,13 +872,13 @@ fn codex_progress_deadline_pauses_until_a_tool_finishes() {
                 },
             }))
             .await;
-        let _new_deadline = timers.take(CODEX_PROGRESS_TIMEOUT).await;
+        let _new_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
         fixture.agent.respond(&prompt, "end_turn").await;
         fixture.host.wait_for_finished(2).await;
         fixture.unbind()
     };
     let ((_, state), ()) = block_on(join(script, driver.run(&mut mapper)));
-    assert!(!state.codex_turn_timed_out());
+    assert!(!state.progress_timed_out());
 }
 
 /// A driver talking to an agent that advertised `_session/steering`.
