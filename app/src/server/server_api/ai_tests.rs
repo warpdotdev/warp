@@ -2596,6 +2596,7 @@ fn task_git_credentials_request_error_preserves_sanitized_category_without_leaki
 #[test]
 fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_urls() {
     use std::net::TcpListener;
+    use std::sync::mpsc;
     use std::time::Duration;
 
     use warp_graphql::client::GraphQLError;
@@ -2606,8 +2607,10 @@ fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_
         .unwrap();
 
     rt.block_on(async {
-        let client = reqwest::Client::builder()
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let timeout_client = reqwest::Client::builder()
             .timeout(Duration::from_millis(100))
+            .no_proxy()
             .build()
             .unwrap();
 
@@ -2662,15 +2665,17 @@ fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_
         // Hold an accepted TCP socket open without replying to trigger a request timeout.
         let stall_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stall_port = stall_listener.local_addr().unwrap().port();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
         let accept_thread = std::thread::spawn(move || {
             let _conn = stall_listener.accept().ok();
-            std::thread::sleep(Duration::from_millis(250));
+            let _ = release_rx.recv();
         });
-        let timeout_err = client
+        let timeout_err = timeout_client
             .get(format!("http://127.0.0.1:{stall_port}/secret-timeout"))
             .send()
             .await
             .unwrap_err();
+        drop(release_tx);
         let _ = accept_thread.join();
         let timeout_msg =
             TaskGitCredentialsError::Request(GraphQLError::RequestError(timeout_err).into())
