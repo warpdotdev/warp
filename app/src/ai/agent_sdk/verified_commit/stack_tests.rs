@@ -68,12 +68,14 @@ impl Stack {
                     branch: "factory/lower".into(),
                     before: lower,
                     prepared: prepared_lower,
+                    base_branch: None,
                 },
                 Layer {
                     pr: 42,
                     branch: "factory/upper".into(),
                     before: upper,
                     prepared: prepared_upper,
+                    base_branch: None,
                 },
             ],
         };
@@ -100,23 +102,47 @@ impl Stack {
         )
     }
 
+    fn effective_base(&self, index: usize) -> (&str, &str) {
+        let layer = &self.plan.layers[index];
+        let base_name = match &layer.base_branch {
+            Some(explicit) => explicit.as_str(),
+            None if index == 0 => self.plan.base_branch.as_str(),
+            None => self.plan.layers[index - 1].branch.as_str(),
+        };
+        if base_name == self.plan.base_branch {
+            (base_name, self.plan.base_oid.as_str())
+        } else {
+            let parent = self
+                .plan
+                .layers
+                .iter()
+                .find(|candidate| candidate.branch == base_name)
+                .unwrap();
+            (parent.branch.as_str(), parent.before.as_str())
+        }
+    }
+
     fn target(&self, index: usize) -> Value {
         let layer = &self.plan.layers[index];
-        let (base, oid) = if index == 0 {
-            (&self.plan.base_branch, &self.plan.base_oid)
-        } else {
-            let previous = &self.plan.layers[index - 1];
-            (&previous.branch, &previous.before)
-        };
-        let dependents = self
+        let (base, oid) = self.effective_base(index);
+        let dependents: Vec<_> = self
             .plan
             .layers
-            .get(index + 1)
-            .map(|next| vec![json!({"number":next.pr})])
-            .unwrap_or_default();
+            .iter()
+            .enumerate()
+            .filter(|(other_index, _)| {
+                *other_index != index && self.effective_base(*other_index).0 == layer.branch
+            })
+            .map(|(_, other)| json!({"number": other.pr}))
+            .collect();
         let commits = Self::git(
             self.dir.path(),
-            &["rev-list", "--reverse", &format!("{oid}..{}", layer.before)],
+            &[
+                "rev-list",
+                "--topo-order",
+                "--reverse",
+                &format!("{oid}..{}", layer.before),
+            ],
         );
         let commits: Vec<_> = commits
             .lines()
@@ -438,6 +464,7 @@ async fn publishes_every_commit_in_a_three_layer_stack() {
         branch: "factory/top".into(),
         before,
         prepared,
+        base_branch: None,
     });
 
     let mut server = Server::new_async().await;
@@ -550,10 +577,9 @@ async fn refuses_a_human_original_behind_a_verified_bot_tip_before_signing_any_l
 }
 
 #[test]
-fn rejects_a_prepared_layer_that_drops_an_original_commit() {
+fn rejects_a_prepared_layer_with_no_commits() {
     let mut stack = Stack::new();
-    stack.plan.layers[1].before =
-        stack.append(&stack.plan.layers[1].before, "second original commit");
+    stack.plan.layers[1].prepared = stack.plan.layers[0].prepared.clone();
 
     let error = stack
         .plan
@@ -562,9 +588,603 @@ fn rejects_a_prepared_layer_that_drops_an_original_commit() {
         .unwrap()
         .to_string();
     assert!(
-        error.contains("#42 needs one prepared commit per original commit"),
+        error.contains("#42 must have at least one prepared commit"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn squashes_multiple_verified_commits_per_layer() {
+    let mut stack = Stack::new();
+    // Squash 3 original commits down to 1 prepared commit in each stacked PR.
+    let c2 = stack.append(&stack.plan.layers[0].before, "lower second");
+    let c3 = stack.append(&c2, "lower third");
+    stack.plan.layers[0].before = c3.clone();
+    let u1 = stack.append(&c3, "upper first");
+    let u2 = stack.append(&u1, "upper second");
+    stack.plan.layers[1].before = stack.append(&u2, "upper third");
+
+    let mut server = Server::new_async().await;
+    for index in 0..2 {
+        stack
+            .mock_target(&mut server, index, stack.target(index), 2)
+            .await;
+        stack.mock_rules(&mut server, index, 2).await;
+    }
+    stack.mock_commits(&mut server, true).await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":stack.batch()})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_UPPER}}}).to_string())
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(updates.len(), 2);
+    assert_eq!(updates[0].after_oid, SIGNED_LOWER);
+    assert_eq!(updates[1].after_oid, SIGNED_UPPER);
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn drops_squash_merged_parent_commits_when_rewriting_child_only() {
+    let dir = TempDir::new().unwrap();
+    let workdir = dir.path();
+    let repo = git2::Repository::init(workdir).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    Stack::git(workdir, &["commit", "--allow-empty", "-m", "d0"]);
+    let d0 = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let tree = Stack::git(workdir, &["rev-parse", "HEAD^{tree}"]);
+    let p1 = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &d0, "-m", "parent 1"],
+    );
+    let p2 = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &p1, "-m", "parent 2"],
+    );
+    let c1 = Stack::git(workdir, &["commit-tree", &tree, "-p", &p2, "-m", "child 1"]);
+    let c2 = Stack::git(workdir, &["commit-tree", &tree, "-p", &c1, "-m", "child 2"]);
+    let squash_on_main = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &d0, "-m", "parent (#41)"],
+    );
+    let prepared = Stack::git(
+        workdir,
+        &[
+            "commit-tree",
+            &tree,
+            "-p",
+            &squash_on_main,
+            "-m",
+            "child rebased",
+        ],
+    );
+    let stack = Stack {
+        dir,
+        plan: Plan {
+            base_branch: "main".into(),
+            base_oid: squash_on_main.clone(),
+            layers: vec![Layer {
+                pr: 42,
+                branch: "feature/child".into(),
+                before: c2.clone(),
+                prepared,
+                base_branch: None,
+            }],
+        },
+        tree: tree.clone(),
+    };
+
+    let mut server = Server::new_async().await;
+    let target = stack.target(0);
+    assert_eq!(target["pullRequest"]["commits"]["totalCount"], 4);
+    stack.mock_target(&mut server, 0, target, 2).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    let commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .match_body(Matcher::Json(json!({
+            "tree": tree,
+            "parents": [squash_on_main],
+            "message": "child rebased\n"
+        })))
+        .with_body(
+            json!({
+                "sha":SIGNED_LOWER,"tree":{"sha":tree},"parents":[{"sha":squash_on_main}],
+                "message":"child rebased\n","verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":SIGNED_LOWER,"refUpdates":[
+                {"name":"refs/heads/feature/child","beforeOid":c2,"afterOid":SIGNED_LOWER,"force":true}
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_LOWER}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].after_oid, SIGNED_LOWER);
+    commit.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn rewrites_a_pr_whose_original_history_includes_a_verified_merge_commit() {
+    let dir = TempDir::new().unwrap();
+    let workdir = dir.path();
+    let repo = git2::Repository::init(workdir).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    Stack::git(workdir, &["commit", "--allow-empty", "-m", "d0"]);
+    let d0 = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let tree = Stack::git(workdir, &["rev-parse", "HEAD^{tree}"]);
+    let d1 = Stack::git(workdir, &["commit-tree", &tree, "-p", &d0, "-m", "d1"]);
+    let d2 = Stack::git(workdir, &["commit-tree", &tree, "-p", &d1, "-m", "d2"]);
+    let c1 = Stack::git(workdir, &["commit-tree", &tree, "-p", &d0, "-m", "pr 1"]);
+    // Simulate a previous `--merge-pr` merge of d1 into c1.
+    let merge = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &c1, "-p", &d1, "-m", "sync"],
+    );
+    let c2 = Stack::git(workdir, &["commit-tree", &tree, "-p", &merge, "-m", "pr 2"]);
+    let prepared = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &d2, "-m", "clean rebase"],
+    );
+    let stack = Stack {
+        dir,
+        plan: Plan {
+            base_branch: "main".into(),
+            base_oid: d2.clone(),
+            layers: vec![Layer {
+                pr: 55,
+                branch: "feature/merged-sync".into(),
+                before: c2.clone(),
+                prepared,
+                base_branch: None,
+            }],
+        },
+        tree: tree.clone(),
+    };
+
+    let mut server = Server::new_async().await;
+    let target = stack.target(0);
+    assert_eq!(target["pullRequest"]["commits"]["totalCount"], 3);
+    stack.mock_target(&mut server, 0, target, 2).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    let commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .match_body(Matcher::Json(json!({
+            "tree": tree,
+            "parents": [d2],
+            "message": "clean rebase\n"
+        })))
+        .with_body(
+            json!({
+                "sha":SIGNED_LOWER,"tree":{"sha":tree},"parents":[{"sha":d2}],
+                "message":"clean rebase\n","verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":SIGNED_LOWER,"refUpdates":[
+                {"name":"refs/heads/feature/merged-sync","beforeOid":c2,"afterOid":SIGNED_LOWER,"force":true}
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_LOWER}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].after_oid, SIGNED_LOWER);
+    commit.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn rewrites_merge_original_keeping_merge_only_blob_in_blobless_clone() {
+    let source = TempDir::new().unwrap();
+    let origin = git2::Repository::init_bare(source.path()).unwrap();
+    origin.set_head("refs/heads/main").unwrap();
+    origin
+        .config()
+        .unwrap()
+        .set_bool("uploadpack.allowFilter", true)
+        .unwrap();
+    let author = git2::Signature::now("Fixture", "fixture@example.com").unwrap();
+
+    let empty_tree = origin
+        .find_tree(origin.treebuilder(None).unwrap().write().unwrap())
+        .unwrap();
+    let d0_oid = origin
+        .commit(
+            Some("refs/heads/main"),
+            &author,
+            &author,
+            "d0",
+            &empty_tree,
+            &[],
+        )
+        .unwrap();
+    let d0 = origin.find_commit(d0_oid).unwrap();
+
+    let base_blob = origin.blob(b"base\n").unwrap();
+    let mut d1_builder = origin.treebuilder(None).unwrap();
+    d1_builder.insert("base.txt", base_blob, 0o100644).unwrap();
+    let d1_tree = origin.find_tree(d1_builder.write().unwrap()).unwrap();
+    let d1_oid = origin
+        .commit(
+            Some("refs/heads/main"),
+            &author,
+            &author,
+            "d1",
+            &d1_tree,
+            &[&d0],
+        )
+        .unwrap();
+    let d1 = origin.find_commit(d1_oid).unwrap();
+
+    let d2_blob = origin.blob(b"d2\n").unwrap();
+    let mut d2_builder = origin.treebuilder(Some(&d1_tree)).unwrap();
+    d2_builder.insert("other.txt", d2_blob, 0o100644).unwrap();
+    let d2_tree_id = d2_builder.write().unwrap();
+    let d2_tree = origin.find_tree(d2_tree_id).unwrap();
+    let d2_oid = origin
+        .commit(
+            Some("refs/heads/main"),
+            &author,
+            &author,
+            "d2",
+            &d2_tree,
+            &[&d1],
+        )
+        .unwrap();
+    let d2 = origin.find_commit(d2_oid).unwrap();
+
+    let pr_blob = origin.blob(b"\x00\xffpr").unwrap();
+    let mut c1_builder = origin.treebuilder(None).unwrap();
+    c1_builder.insert("pr.bin", pr_blob, 0o100644).unwrap();
+    let c1_tree = origin.find_tree(c1_builder.write().unwrap()).unwrap();
+    let c1_oid = origin
+        .commit(None, &author, &author, "pr 1", &c1_tree, &[&d0])
+        .unwrap();
+    let c1 = origin.find_commit(c1_oid).unwrap();
+
+    let conflict_blob = origin.blob(b"\x00\xffmerge-only").unwrap();
+    let mut merge_builder = origin.treebuilder(Some(&d1_tree)).unwrap();
+    merge_builder.insert("pr.bin", pr_blob, 0o100644).unwrap();
+    merge_builder
+        .insert("conflict.bin", conflict_blob, 0o100644)
+        .unwrap();
+    let merge_tree = origin.find_tree(merge_builder.write().unwrap()).unwrap();
+    let merge_oid = origin
+        .commit(
+            Some("refs/heads/feature/merged-sync"),
+            &author,
+            &author,
+            "sync",
+            &merge_tree,
+            &[&c1, &d1],
+        )
+        .unwrap();
+
+    let mut prepared_builder = origin.treebuilder(Some(&d2_tree)).unwrap();
+    prepared_builder
+        .insert("pr.bin", pr_blob, 0o100644)
+        .unwrap();
+    prepared_builder
+        .insert("conflict.bin", conflict_blob, 0o100644)
+        .unwrap();
+    let prepared_tree_id = prepared_builder.write().unwrap();
+    let prepared_tree = origin.find_tree(prepared_tree_id).unwrap();
+    let prepared_oid = origin
+        .commit(
+            Some("refs/heads/prepared"),
+            &author,
+            &author,
+            "rebased keeping conflict resolution",
+            &prepared_tree,
+            &[&d2],
+        )
+        .unwrap();
+
+    drop((
+        empty_tree,
+        d0,
+        d1_builder,
+        d1_tree,
+        d1,
+        d2_builder,
+        d2_tree,
+        d2,
+        c1_builder,
+        c1_tree,
+        c1,
+        merge_builder,
+        merge_tree,
+        prepared_builder,
+        prepared_tree,
+    ));
+    drop(origin);
+
+    let checkout = TempDir::new().unwrap();
+    let workdir = checkout.path();
+    let url = url::Url::from_directory_path(source.path()).unwrap();
+    let output = command::blocking::Command::new("git")
+        .args(["clone", "--filter=blob:none", "--no-checkout", url.as_str()])
+        .arg(workdir)
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    // Remove the local origin so any lazy blob fetch fails immediately.
+    drop(source);
+    assert!(git_bytes(workdir, &["cat-file", "-s", &conflict_blob.to_string()]).is_err());
+
+    let stack = Stack {
+        dir: checkout,
+        plan: Plan {
+            base_branch: "main".into(),
+            base_oid: d2_oid.to_string(),
+            layers: vec![Layer {
+                pr: 57,
+                branch: "feature/merged-sync".into(),
+                before: merge_oid.to_string(),
+                prepared: prepared_oid.to_string(),
+                base_branch: None,
+            }],
+        },
+        tree: prepared_tree_id.to_string(),
+    };
+
+    let mut server = Server::new_async().await;
+    let target = stack.target(0);
+    assert_eq!(target["pullRequest"]["commits"]["totalCount"], 2);
+    stack.mock_target(&mut server, 0, target, 2).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    let blobs = server
+        .mock("POST", "/repositories/123/git/blobs")
+        .expect(0)
+        .create_async()
+        .await;
+    let tree = server
+        .mock("POST", "/repositories/123/git/trees")
+        .match_body(Matcher::Json(json!({
+            "base_tree": d2_tree_id.to_string(),
+            "tree": [
+                {"path":"conflict.bin","mode":"100644","type":"blob","sha":conflict_blob.to_string()},
+                {"path":"pr.bin","mode":"100644","type":"blob","sha":pr_blob.to_string()}
+            ]
+        })))
+        .with_body(json!({"sha":prepared_tree_id.to_string()}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .match_body(Matcher::Json(json!({
+            "tree": prepared_tree_id.to_string(),
+            "parents": [d2_oid.to_string()],
+            "message": "rebased keeping conflict resolution"
+        })))
+        .with_body(
+            json!({
+                "sha":SIGNED_LOWER,"tree":{"sha":prepared_tree_id.to_string()},
+                "parents":[{"sha":d2_oid.to_string()}],
+                "message":"rebased keeping conflict resolution",
+                "verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":SIGNED_LOWER,"refUpdates":[
+                {"name":"refs/heads/feature/merged-sync","beforeOid":merge_oid.to_string(),"afterOid":SIGNED_LOWER,"force":true}
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_LOWER}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].after_oid, SIGNED_LOWER);
+    blobs.assert_async().await;
+    tree.assert_async().await;
+    commit.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn refuses_a_human_commit_hidden_behind_a_merge_commit() {
+    let dir = TempDir::new().unwrap();
+    let workdir = dir.path();
+    let repo = git2::Repository::init(workdir).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    Stack::git(workdir, &["commit", "--allow-empty", "-m", "d0"]);
+    let d0 = Stack::git(workdir, &["rev-parse", "HEAD"]);
+    let tree = Stack::git(workdir, &["rev-parse", "HEAD^{tree}"]);
+    let d1 = Stack::git(workdir, &["commit-tree", &tree, "-p", &d0, "-m", "d1"]);
+    let side_human = Stack::git(
+        workdir,
+        &["commit-tree", &tree, "-p", &d0, "-m", "human side branch"],
+    );
+    let c1 = Stack::git(workdir, &["commit-tree", &tree, "-p", &d0, "-m", "bot 1"]);
+    let merge = Stack::git(
+        workdir,
+        &[
+            "commit-tree",
+            &tree,
+            "-p",
+            &c1,
+            "-p",
+            &side_human,
+            "-m",
+            "bot merge",
+        ],
+    );
+    let prepared = Stack::git(workdir, &["commit-tree", &tree, "-p", &d1, "-m", "rebased"]);
+    let stack = Stack {
+        dir,
+        plan: Plan {
+            base_branch: "main".into(),
+            base_oid: d1,
+            layers: vec![Layer {
+                pr: 56,
+                branch: "feature/merged-human".into(),
+                before: merge,
+                prepared,
+                base_branch: None,
+            }],
+        },
+        tree,
+    };
+
+    let mut server = Server::new_async().await;
+    let mut target = stack.target(0);
+    for node in target["pullRequest"]["commits"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+    {
+        if node["commit"]["oid"] == side_human {
+            node["commit"]["author"]["email"] = json!("human@example.com");
+        }
+    }
+    stack.mock_target(&mut server, 0, target, 1).await;
+    let commits = server
+        .mock("POST", "/repositories/123/git/commits")
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = stack.publish(&server).await.err().unwrap().to_string();
+    assert!(
+        error.contains(&format!(
+            "#56 commit {side_human} is not verified as bot-authored"
+        )),
+        "{error}"
+    );
+    commits.assert_async().await;
+}
+
+#[tokio::test]
+async fn rewrites_a_branching_dag_stack_atomically() {
+    const SIGNED_SIBLING: &str = "3333333333333333333333333333333333333333";
+    let mut stack = Stack::new();
+    let sibling_before = stack.append(&stack.plan.layers[0].before, "sibling branch");
+    let sibling_prepared = stack.append(&stack.plan.layers[0].prepared, "sibling branch");
+    stack.plan.layers.push(Layer {
+        pr: 43,
+        branch: "feature/sibling".into(),
+        before: sibling_before.clone(),
+        prepared: sibling_prepared,
+        base_branch: Some(stack.plan.layers[0].branch.clone()),
+    });
+
+    let mut server = Server::new_async().await;
+    for index in 0..3 {
+        stack
+            .mock_target(&mut server, index, stack.target(index), 2)
+            .await;
+        stack.mock_rules(&mut server, index, 2).await;
+    }
+    stack.mock_commits(&mut server, true).await;
+    let sibling_commit = server
+        .mock("POST", "/repositories/123/git/commits")
+        .match_body(Matcher::Json(json!({
+            "tree": stack.tree,
+            "parents": [SIGNED_LOWER],
+            "message": "sibling branch\n"
+        })))
+        .with_body(
+            json!({
+                "sha":SIGNED_SIBLING,"tree":{"sha":stack.tree},"parents":[{"sha":SIGNED_LOWER}],
+                "message":"sibling branch\n","verification":{"verified":true,"reason":"valid"},
+                "author":{"email":BOT},"committer":{"email":"noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables":{"input":{
+            "repositoryId":"repo","clientMutationId":SIGNED_SIBLING,"refUpdates":[
+                {"name":"refs/heads/factory/lower","beforeOid":stack.plan.layers[0].before,"afterOid":SIGNED_LOWER,"force":true},
+                {"name":"refs/heads/factory/upper","beforeOid":stack.plan.layers[1].before,"afterOid":SIGNED_UPPER,"force":true},
+                {"name":"refs/heads/feature/sibling","beforeOid":sibling_before,"afterOid":SIGNED_SIBLING,"force":true}
+            ]
+        }}})))
+        .with_body(json!({"data":{"updateRefs":{"clientMutationId":SIGNED_SIBLING}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let updates = stack.publish(&server).await.unwrap();
+    assert_eq!(
+        updates
+            .iter()
+            .map(|update| update.after_oid.as_str())
+            .collect::<Vec<_>>(),
+        [SIGNED_LOWER, SIGNED_UPPER, SIGNED_SIBLING]
+    );
+    sibling_commit.assert_async().await;
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn rejects_a_branching_stack_that_omits_a_sibling_dependent() {
+    let stack = Stack::new();
+    let mut server = Server::new_async().await;
+    let mut target = stack.target(0);
+    target["dependents"] = json!({"totalCount": 2, "nodes": [{"number": 42}, {"number": 43}]});
+    stack.mock_target(&mut server, 0, target, 1).await;
+    let commits = server
+        .mock("POST", "/repositories/123/git/commits")
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = stack.publish(&server).await.err().unwrap().to_string();
+    assert!(error.contains("open PR dependency"), "{error}");
+    commits.assert_async().await;
+}
+
+#[test]
+fn rejects_dag_layer_referencing_a_later_or_unknown_base_branch() {
+    let mut stack = Stack::new();
+    stack.plan.layers[0].base_branch = Some("factory/upper".into());
+    let error = stack
+        .plan
+        .prepare(stack.dir.path())
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("must appear in an earlier layer"), "{error}");
 }
 
 #[tokio::test]
@@ -763,6 +1383,7 @@ async fn stack_rewrite_diffs_against_new_parent_tree_and_skips_known_pr_blobs() 
                 branch: "feature/pr".into(),
                 before: before_oid.clone(),
                 prepared: prepared_oid,
+                base_branch: None,
             }],
         },
         tree: prepared_tree.clone(),
