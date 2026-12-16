@@ -942,6 +942,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// Gracefully ask the harness to exit.
     async fn exit(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()>;
 
+    /// Delay after [`Self::exit`] before calling [`Self::exit_followup`].
+    fn exit_followup_delay(&self) -> Duration {
+        super::HARNESS_EXIT_FOLLOWUP_DELAY
+    }
+
     /// Sends a follow-up input shortly after [`Self::exit`], without waiting
     /// to see whether it's needed, to retry a dropped write or dismiss a
     /// confirmation the harness may have opened (e.g. Claude Code's

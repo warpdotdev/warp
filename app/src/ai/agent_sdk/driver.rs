@@ -58,9 +58,8 @@ use crate::ai::agent_sdk::driver::harness::exit_escalation::{
 };
 use crate::ai::agent_sdk::driver::harness::launch_warmup::LaunchFileWarmup;
 use crate::ai::agent_sdk::driver::harness::{
-    HarnessCleanupDisposition, HarnessKind, HarnessRunner, ResumePayload, SavePoint,
-    ThirdPartyHarness, ThirdPartyHarnessTelemetryEvent, harness_env_vars, renders_natively,
-    task_env_vars,
+    HarnessKind, HarnessRunner, ResumePayload, SavePoint, ThirdPartyHarness,
+    ThirdPartyHarnessTelemetryEvent, harness_env_vars, renders_natively, task_env_vars,
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
@@ -3993,6 +3992,7 @@ impl AgentDriver {
         // value below after final-save + cleanup run.
         let mut detected_runtime_failure: Option<harness_output_monitor::DetectedHarnessError> =
             None;
+        let mut shutdown_requested = false;
 
         let mut save_requests = runner.save_requests();
 
@@ -4029,6 +4029,7 @@ impl AgentDriver {
                     None => save_requests = None,
                 },
                 _ = harness_exit_rx => {
+                    shutdown_requested = true;
                     let start_event = ExitEscalationEvent::ShutdownRequested {
                         awaiting_input: Self::session_blocked_on_needs_input(foreground).await,
                     };
@@ -4115,14 +4116,12 @@ impl AgentDriver {
             log::warn!("Harness final conversation save failed: {error:?}");
             error
         });
-        let cleanup_disposition = if final_save_result.is_ok()
-            && detected_runtime_failure.is_none()
-            && matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
-        {
-            HarnessCleanupDisposition::PreserveResumptionStateIfSupported
-        } else {
-            HarnessCleanupDisposition::DropResumptionState
-        };
+        let cleanup_disposition = harness_outcome::cleanup_disposition(
+            &command_result,
+            &detected_runtime_failure,
+            &final_save_result,
+            shutdown_requested,
+        );
         if let Err(err) = runner
             .cleanup(cleanup_disposition, foreground)
             .await
@@ -4137,6 +4136,7 @@ impl AgentDriver {
             failure_output,
             detected_runtime_failure,
             final_save_result,
+            shutdown_requested,
         )
     }
 
@@ -4202,7 +4202,7 @@ impl AgentDriver {
 
         let resolved = futures::select! {
             exit_code = command_handle => Some(exit_code),
-            _ = warpui::r#async::Timer::after(HARNESS_EXIT_FOLLOWUP_DELAY).fuse() => None,
+            _ = warpui::r#async::Timer::after(runner.exit_followup_delay()).fuse() => None,
         };
         if let Some(exit_code) = resolved {
             let _ = escalation.on_event(ExitEscalationEvent::CommandExited);
@@ -4396,14 +4396,20 @@ impl AgentDriver {
         // internal signal, not the receiver returned to the caller: see the
         // `internal_rx` wiring at the end of this function for why.
         let (internal_tx, internal_rx) = oneshot::channel();
+        let terminal = self.terminal_driver.as_ref(ctx).terminal_view();
+        let prepared_conversation_id = terminal
+            .as_ref(ctx)
+            .ai_controller()
+            .as_ref(ctx)
+            .native_prompt_conversation_id();
         // Tracks this run's conversation id for `on_commit` below, which can run on a
         // background timer thread with no model access of its own. Seeded from
-        // `self.run_conversation_id` so a resumed conversation — already known at
-        // construction time, per `AgentDriver::new` — is covered from the start; a fresh
-        // run instead learns it later, updated alongside `me.run_conversation_id` once
-        // `ConversationServerTokenAssigned` fires below.
-        let committed_conversation_id: Arc<Mutex<Option<AIConversationId>>> =
-            Arc::new(Mutex::new(self.run_conversation_id));
+        // `self.run_conversation_id` or `prepared_conversation_id` so bound and resumed
+        // conversations are covered from the start; a fresh run without a pre-bound
+        // conversation learns it later when `ConversationServerTokenAssigned` fires below.
+        let committed_conversation_id: Arc<Mutex<Option<AIConversationId>>> = Arc::new(Mutex::new(
+            self.run_conversation_id.or(prepared_conversation_id),
+        ));
         let exit_commit_handle = OrchestrationEventService::as_ref(ctx).exit_commit_handle();
         #[cfg(test)]
         let post_commit_gate = tests::test_post_commit_gate();
@@ -4432,12 +4438,6 @@ impl AgentDriver {
                 run_exit = run_exit.with_wait(wait);
             }
         }
-        let terminal = self.terminal_driver.as_ref(ctx).terminal_view();
-        let prepared_conversation_id = terminal
-            .as_ref(ctx)
-            .ai_controller()
-            .as_ref(ctx)
-            .native_prompt_conversation_id();
         let restored_conversation_id = prepared_conversation_id.or(self.restored_conversation_id);
         let queue_run_exit = run_exit.clone();
         let pending_start = PendingNativeStart::default();
