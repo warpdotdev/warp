@@ -480,6 +480,14 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
             )
         }
 
+        AgentDriverError::CodexTurnTimedOut { .. } => (
+            AgentTaskState::Error,
+            TaskStatusUpdate::with_error_code(
+                error.to_string(),
+                PlatformErrorCode::AgentStreamFailure,
+            ),
+        ),
+
         // The harness didn't respond to any graceful exit attempt and had to
         // be forcibly killed. This is a Warp/CLI interaction gap rather than
         // something the user misconfigured, but the run's own outcome was

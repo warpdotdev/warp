@@ -1544,6 +1544,11 @@ pub enum AgentDriverError {
         /// Matching row(s) from the harness block, trimmed and capped.
         excerpt: String,
     },
+    #[error(
+        "Codex did not make progress for {} minutes. Check that the sandbox can reach your Codex provider, then retry.",
+        .timeout.as_secs() / 60
+    )]
+    CodexTurnTimedOut { timeout: Duration },
     /// The harness did not exit within the graceful-shutdown escalation
     /// ladder (`run_harness`'s exit request, follow-up retry, and force-kill)
     /// and had to be forcibly terminated.
@@ -1599,7 +1604,8 @@ pub(crate) fn sandbox_deadline() -> Option<SystemTime> {
 
 impl ErrorExt for AgentDriverError {
     fn is_actionable(&self) -> bool {
-        error_classification::classify_driver_error(self).0 == AgentTaskState::Error
+        !matches!(self, Self::CodexTurnTimedOut { .. })
+            && error_classification::classify_driver_error(self).0 == AgentTaskState::Error
     }
 }
 register_error!(AgentDriverError);
@@ -4115,7 +4121,9 @@ impl AgentDriver {
             log::warn!("Harness final conversation save failed: {error:?}");
             error
         });
+        let run_failure = runner.run_failure();
         let cleanup_disposition = if final_save_result.is_ok()
+            && run_failure.is_none()
             && detected_runtime_failure.is_none()
             && matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
         {
@@ -4129,6 +4137,10 @@ impl AgentDriver {
             .context("Failed to clean up harness runtime state")
         {
             report_error!(err);
+        }
+
+        if let Some(error) = run_failure {
+            return Err(error);
         }
 
         harness_outcome::finish_harness_run(

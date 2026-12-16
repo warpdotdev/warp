@@ -963,6 +963,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
         false
     }
 
+    /// A terminal error detected by the runner, independent of the harness process exit code.
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        None
+    }
+
     /// Clean up any harness-owned background state after the harness exits.
     async fn cleanup(
         &self,
