@@ -17,9 +17,9 @@ the plan will apply. Report which checks the response says it did not run.
 
 ## Running the validator
 The script lives at `scripts/validate_factory_files.py` inside this skill's
-directory; `SKILL.md` shows its resolved path. It does not parse the format. It
-selects the tree's resource files by path, refuses symlinks, submits the bytes,
-and relays what comes back.
+directory; `SKILL.md` shows its resolved path. It collects resource files and
+explicit local blueprint prompt files, refuses symlinks, and submits the bytes.
+The server validates the format and reports diagnostics.
 
 ```bash
 python3 "<skill-dir>/scripts/validate_factory_files.py" "<factory-root>"

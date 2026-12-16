@@ -1,6 +1,6 @@
 ---
 name: factory-files
-description: Create and edit file-based Warp software factory definitions in a tree rooted at factory.yaml. Use for Factory objects such as blueprints, workers, automations, runners, model routers, scorers, benchmarks, and webhooks, for skill references, and for Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live Factory through Factory MCP.
+description: Create and edit file-based Warp software factory definitions in a tree rooted at a factory.yaml. Use for Factory objects such as blueprints, workers, automations, runners, model routers, scorers, benchmarks, and webhooks, for skill references, and for Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live Factory through Factory MCP.
 ---
 
 # Factory Files
@@ -36,7 +36,6 @@ agent tooling; stop and say so rather than imposing this schema on them.
 
 ```
 factory.yaml                        required, exactly one
-stages/**/*.md                      conventional location for local blueprint prompts
 workers/<name>/worker.md            worker in the workers layout
 workers/<name>/skills/<file>.yaml   skill reference for that worker
 agents/<name>/agent.md              agent in the legacy agents layout
@@ -58,7 +57,9 @@ Choose `workers/` or `agents/`; do not mix them in one Factory tree. The
 `workers/` layout also accepts `workers/<name>/agent.md`. Worker names come
 from the path, so renaming a worker means moving its directory.
 
-Author a blueprint under `blueprint:` in `factory.yaml`.
+Author a blueprint under `blueprint:` in `factory.yaml`. A stage can reference
+a local prompt with `prompt: {file: prompts/review.md}`. Use a relative path
+inside the Factory tree.
 
 `automations/<name>.md` is a legacy flat form the parser still accepts. Create
 the directory form; when editing an existing flat file, leave it where it is

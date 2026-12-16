@@ -19,9 +19,8 @@ agent to "repair" valid configuration by deleting it. Reporting that a tree
 could not be checked is strictly safer than reporting the wrong answer, so when
 the server cannot be reached this script says so and validates nothing.
 
-That also means this script never parses YAML. It decides which files are
-resource files from their paths alone and sends their bytes verbatim, so it
-cannot disagree with the parser about what a document means.
+The script selects resources by path and discovers explicit local blueprint
+prompt-file references. The server alone interprets and validates the tree.
 
 Use --factory-uid with WARP_API_KEY to validate shared component imports
 against a registered Factory. This dry run does not replace apply-time checks
@@ -36,10 +35,12 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -59,7 +60,6 @@ RESOURCE_DIRECTORIES = (
     "routers",
     "runners",
     "scorers",
-    "stages",
     "webhooks",
     "workers",
 )
@@ -68,6 +68,7 @@ SINGLETON_RESOURCES = {
     "blueprint.yaml": ("blueprint", ""),
     "router.yaml": ("router", "factory"),
     "self-improvement/agent.md": ("self_improvement", ""),
+    "self-improvement/instructions.md": ("invalid", ""),
     "selfImprovement/instructions.md": ("self_improvement", ""),
 }
 
@@ -81,6 +82,13 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_REMOTE_FILES = 2048
 MAX_REMOTE_FILE_BYTES = 256 * 1024
 MAX_REMOTE_CONTENT_BYTES = 2 * 1024 * 1024
+MAX_ERROR_BYTES = 16 * 1024
+
+_YAML_QUOTED = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
+_BLOCK_ENTRY = re.compile(rf"^ *(?P<key>{_YAML_QUOTED}|[^ \t:#][^:]*?):(?=\s|$)(?P<value>.*)$")
+_FLOW_PROMPT = re.compile(
+    rf"""^\{{\s*(?:file|"file"|'file')\s*:\s*({_YAML_QUOTED}|[^{{}},]+?)\s*,?\s*\}}$"""
+)
 
 SYMLINK_REFUSED = (
     "resource file is a symlink, or resolves outside the Factory root, and was not "
@@ -144,8 +152,6 @@ def classify(relative: str) -> tuple[str, str]:
             return "blueprint", segments[1]
         if len(segments) >= 4 and segments[2] == "stages" and base.endswith(".md"):
             return "blueprint_prompt", ""
-    if len(segments) >= 2 and directory == "stages" and base.endswith(".md"):
-        return "blueprint_prompt", ""
     if len(segments) == 2 and segments[0] == "skills" and _is_yaml(segments[1]):
         return "skill_reference", ""
     if len(segments) >= 2 and segments[0] == "skills":
@@ -219,7 +225,7 @@ def classify(relative: str) -> tuple[str, str]:
         return "invalid", ""
     if segments[0] == "benchmarks" and base.endswith((".yaml", ".yml")):
         return "invalid", ""
-    if segments[0] == "webhooks" and base.endswith(".yaml"):
+    if segments[0] == "webhooks" and _is_yaml(base):
         return "invalid", ""
     return "unrelated", ""
 
@@ -304,6 +310,76 @@ def _leaves_factory_root(path: Path, root: Path) -> bool:
     return False
 
 
+def _literal_string(text: str) -> str:
+    if text.startswith("'") and text.endswith("'"):
+        return text[1:-1].replace("''", "'")
+    if text.startswith('"'):
+        try:
+            value = json.loads(text)
+        except ValueError:
+            return ""
+        return value if isinstance(value, str) else ""
+    if text.startswith(("'", "!", "&", "*", "{", "[", "|", ">", "#", "%", "@", "`")):
+        return ""
+    return text
+
+
+def _entry_value(text: str) -> str:
+    for token in re.finditer(rf"{_YAML_QUOTED}|(?<!\S)#.*", text):
+        if token[0].startswith("#"):
+            return text[:token.start()].strip()
+    return text.strip()
+
+
+def _local_prompt_paths(content: str) -> set[str]:
+    """Find literal prompt references in block stages with block or inline prompt maps."""
+    paths: set[str] = set()
+    parents: list[tuple[int, str]] = []
+    for line in content.lstrip("\ufeff").split("\n"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        while parents and parents[-1][0] >= indent:
+            parents.pop()
+        match = _BLOCK_ENTRY.match(line)
+        role = "other"
+        if match:
+            key = _literal_string(match["key"].strip())
+            value = _entry_value(match["value"])
+            parent = parents[-1][1] if parents else "root"
+            if parent == "root" and indent == 0 and key == "blueprint" and not value:
+                role = "scope"
+            elif parent in ("scope", "stage") and key == "stages" and not value:
+                role = "stages"
+            elif parent == "stages" and key and not value:
+                role = "stage"
+            elif parent == "stage" and key == "prompt":
+                if not value:
+                    role = "prompt"
+                elif flow := _FLOW_PROMPT.fullmatch(value):
+                    paths.add(_literal_string(flow[1]))
+            elif parent == "prompt" and key == "file":
+                paths.add(_literal_string(value))
+        parents.append((indent, role))
+    return paths
+
+
+def _is_local_prompt_path(value: str) -> bool:
+    if value != value.strip() or any(
+        char in "\\:" or unicodedata.category(char) in ("Cc", "Cs") for char in value
+    ):
+        return False
+    parts = value.split("/")
+    if any(part.casefold() in ("", ".", "..", ".git") for part in parts):
+        return False
+    if os.name == "nt" and any(
+        part.endswith((".", " ")) or Path(part).is_reserved() or any(c in '<>"|?*' for c in part)
+        for part in parts
+    ):
+        return False
+    return classify(value)[0] in ("unrelated", "skill")
+
+
 def collect_tree(root: Path) -> tuple[list[dict[str, str]], list[Problem]]:
     """Collect the resource files to submit, refusing symlinks as the server does."""
     if not (root / "factory.yaml").is_file():
@@ -311,28 +387,38 @@ def collect_tree(root: Path) -> tuple[list[dict[str, str]], list[Problem]]:
     files: list[dict[str, str]] = []
     problems: list[Problem] = []
     total = 0
-    for absolute in _resource_files(root):
-        relative = absolute.relative_to(root).as_posix()
-        kind, _ = classify(relative)
-        if kind in ("unrelated", "skill") or (
-            kind == "invalid" and not relative.startswith("benchmarks/")
-        ):
-            continue
+
+    def collect(absolute: Path, relative: str) -> Optional[str]:
+        nonlocal total
         if _leaves_factory_root(absolute, root):
             problems.append(Problem(relative, SYMLINK_REFUSED))
-            continue
+            return None
         try:
-            content = absolute.read_text(encoding="utf-8")
+            if not absolute.is_file():
+                return None
+            with absolute.open("rb") as source:
+                raw = source.read(MAX_REMOTE_FILE_BYTES + 1)
+            if len(raw) > MAX_REMOTE_FILE_BYTES:
+                raise NotValidated(f"{relative} is larger than the endpoint accepts")
+            content = raw.decode("utf-8")
         except (OSError, UnicodeError) as error:
             problems.append(Problem(relative, f"could not read UTF-8 resource: {error}"))
-            continue
-        encoded = len(content.encode("utf-8"))
-        if encoded > MAX_REMOTE_FILE_BYTES:
-            raise NotValidated(f"{relative} is larger than the endpoint accepts")
-        total += encoded
+            return None
+        total += len(raw)
         if total > MAX_REMOTE_CONTENT_BYTES or len(files) >= MAX_REMOTE_FILES:
             raise NotValidated("the tree is larger than the endpoint accepts")
         files.append({"path": relative, "content": content})
+        return content
+
+    manifest = collect(root / "factory.yaml", "factory.yaml")
+    for absolute in _resource_files(root):
+        relative = absolute.relative_to(root).as_posix()
+        if relative != "factory.yaml" and classify(relative)[0] not in ("unrelated", "skill"):
+            collect(absolute, relative)
+    if manifest is not None:
+        for relative in sorted(_local_prompt_paths(manifest)):
+            if _is_local_prompt_path(relative):
+                collect(root / relative, relative)
     if not files:
         raise NotValidated("the tree has no resource files to submit")
     return files, problems
@@ -418,6 +504,27 @@ def _fetch(
         return response.read(MAX_RESPONSE_BYTES + 1)
 
 
+def _forbidden_detail(error: urllib.error.HTTPError, token: Optional[str]) -> str:
+    try:
+        with error:
+            raw = error.read(MAX_ERROR_BYTES + 1)
+        if len(raw) > MAX_ERROR_BYTES:
+            return ""
+        payload = json.loads(raw)
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("detail", "message", "error", "title"):
+        detail = payload.get(key)
+        if isinstance(detail, str) and detail.strip():
+            if token:
+                detail = detail.replace(token, "[redacted]")
+            printable = "".join(char if char.isprintable() else " " for char in detail)
+            return " ".join(printable.split())[:500]
+    return ""
+
+
 def _request_json(
     url: str, token: Optional[str] = None, payload: Optional[Any] = None, *, scoped: bool = False
 ) -> Any:
@@ -429,12 +536,21 @@ def _request_json(
     try:
         body = _fetch(url, data, token, allow_redirects=not scoped)
     except urllib.error.HTTPError as error:
+        if scoped and error.code == 401:
+            error.close()
+            raise NotValidated(
+                "Factory-scoped validation rejected WARP_API_KEY (HTTP 401); "
+                "check that the key is valid on the selected server"
+            ) from error
+        if scoped and error.code == 403:
+            detail = _forbidden_detail(error, token)
+            hint = f" Server detail: {detail}" if detail else ""
+            raise NotValidated(
+                "Factory-scoped validation was forbidden (HTTP 403). "
+                "Read access alone is insufficient for new or unpinned external imports, "
+                "which require source.plan permission." + hint
+            ) from error
         if token and error.code in (401, 403):
-            if scoped:
-                raise NotValidated(
-                    f"Factory-scoped validation rejected WARP_API_KEY (HTTP {error.code}); "
-                    "check that the key has read access to this Factory on the selected server"
-                ) from error
             print(
                 f"WARP_API_KEY was rejected with HTTP {error.code}; retrying without it, "
                 "since this endpoint needs no credential.",
