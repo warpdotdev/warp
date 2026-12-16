@@ -7,15 +7,16 @@
    path enforces next: runner platforms and instance shapes, and trigger filter
    keys and matchers. Its diagnostics carry `FF_*` codes with a path, line, and
    column.
-2. **Resolution and apply** validate everything that needs server state: model
+2. **Factory-scoped dry run** (`POST /api/v1/factory/{uid}/validate`) also
+   checks customer-hosted shared components using a registered Factory's
+   context. It does not modify the Factory.
+3. **Resolution and apply** validate the remaining checks that need server state: model
    IDs, environment IDs, secret names, runner names, MCP server IDs,
-   integration providers, harness model catalogues, worker-host entitlement,
+   integration providers, harness model availability, worker-host entitlement,
    and the values of Linear and Slack name aliases.
 
-There is no third layer, and deliberately no local one. A clean result from the
-endpoint means the files pass the structural and state-independent semantic
-checks. It does not mean the plan will apply. The response lists the checks it
-did not run; say so rather than overstating what was checked.
+There is deliberately no local validation layer. A clean result does not mean
+the plan will apply. Report which checks the response says it did not run.
 
 ## Running the validator
 The script lives at `scripts/validate_factory_files.py` inside this skill's
@@ -26,6 +27,7 @@ and relays what comes back.
 ```bash
 python3 "<skill-dir>/scripts/validate_factory_files.py" "<factory-root>"
 python3 "<skill-dir>/scripts/validate_factory_files.py" "<factory-root>" --json
+python3 "<skill-dir>/scripts/validate_factory_files.py" "<factory-root>" --factory-uid "<uid>"
 ```
 
 `--server-root <url>`, `WARP_SERVER_ROOT`, or `WARP_SERVER_ROOT_URL` selects a
@@ -33,11 +35,16 @@ local, staging, or self-hosted server, in that order of precedence. An Oz
 sandbox exports its own server root under the last of those names, so a
 sandbox validates against the server it belongs to rather than production.
 
-The endpoint needs no credential; `WARP_API_KEY` is forwarded when the
+Unscoped validation needs no credential; `WARP_API_KEY` is forwarded when the
 environment already has one, which makes the request attributable inside an
 agent sandbox. If the server answers a forwarded key with 401 or 403, the
 request is retried once without it and the drop is noted on stderr, so a stale
 or wrong-environment key cannot turn a validatable tree into exit `2`.
+
+Use `--factory-uid` to check a registered Factory's customer-hosted shared
+component imports. Set `WARP_API_KEY` to a token with read access to that
+Factory on the selected server. Without a working key, scoped validation
+exits `2` without retrying anonymously. Use only a trusted server.
 
 Use Python 3.8 or newer via the host's command (`python3`, `python`, or
 `py -3`). If none is available, do not install an interpreter or claim

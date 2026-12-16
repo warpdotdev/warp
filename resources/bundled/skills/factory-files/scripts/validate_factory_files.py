@@ -3,6 +3,7 @@
 
 Usage:
     python3 validate_factory_files.py [FACTORY_ROOT] [--json] [--server-root URL]
+                                     [--factory-uid UID]
 
 FACTORY_ROOT defaults to the current directory and must contain factory.yaml.
 
@@ -22,9 +23,9 @@ That also means this script never parses YAML. It decides which files are
 resource files from their paths alone and sends their bytes verbatim, so it
 cannot disagree with the parser about what a document means.
 
-The endpoint does not resolve server state. Model IDs, environment IDs, secret
-names, runner references, MCP server IDs, integration availability, and the
-values of provider name aliases are all checked when the plan is applied.
+Use --factory-uid with WARP_API_KEY to validate shared component imports
+against a registered Factory. This dry run does not replace apply-time checks
+such as model, environment, secret, and provider alias resolution.
 
 Exit codes:
     0  the server validated the tree and found no problem
@@ -37,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -45,6 +47,29 @@ from typing import Any, Optional
 
 DEFAULT_SERVER_ROOT = "https://app.warp.dev"
 VALIDATE_PATH = "/api/v1/factory-files/validate"
+SCOPED_VALIDATE_PATH = "/api/v1/factory/{uid}/validate"
+SHARED_COMPONENT_CHECK = "blueprint_availability"
+WORKER_DIRECTORIES = ("agents", "workers")
+RESOURCE_DIRECTORIES = (
+    "agents",
+    "automations",
+    "benchmarks",
+    "blueprints",
+    "imports",
+    "routers",
+    "runners",
+    "scorers",
+    "stages",
+    "webhooks",
+    "workers",
+)
+SINGLETON_RESOURCES = {
+    "factory.yaml": ("factory", ""),
+    "blueprint.yaml": ("blueprint", ""),
+    "router.yaml": ("router", "factory"),
+    "self-improvement/agent.md": ("self_improvement", ""),
+    "selfImprovement/instructions.md": ("self_improvement", ""),
+}
 
 # Bounded so an unreachable or slow server reports quickly rather than stalling
 # an authoring session.
@@ -106,38 +131,63 @@ class Problem:
 def classify(relative: str) -> tuple[str, str]:
     """Mirror the server's path classification. Returns (kind, name).
 
-    This decides only which files are worth submitting. The server classifies
-    them again and owns the verdict, so a disagreement here costs a wasted
-    upload rather than a wrong answer.
+    The server owns the verdict, including whether names and contents are valid.
     """
-    if relative == "factory.yaml":
-        return "factory", ""
+    if relative in SINGLETON_RESOURCES:
+        return SINGLETON_RESOURCES[relative]
     segments = relative.split("/")
+    directory, base = segments[0], segments[-1]
+    if len(segments) == 2 and directory == "imports" and _is_yaml(base):
+        return "import", base.rsplit(".", 1)[0]
+    if directory == "blueprints":
+        if len(segments) == 3 and base == "blueprint.yaml":
+            return "blueprint", segments[1]
+        if len(segments) >= 4 and segments[2] == "stages" and base.endswith(".md"):
+            return "blueprint_prompt", ""
+    if len(segments) >= 2 and directory == "stages" and base.endswith(".md"):
+        return "blueprint_prompt", ""
     if len(segments) == 2 and segments[0] == "skills" and _is_yaml(segments[1]):
         return "skill_reference", ""
     if len(segments) >= 2 and segments[0] == "skills":
         return "skill", ""
     if (
         len(segments) == 4
-        and segments[0] == "agents"
+        and directory in WORKER_DIRECTORIES
         and segments[2] == "skills"
+        and _valid_name(segments[1])
         and _is_yaml(segments[3])
     ):
         return "skill_reference", segments[1]
-    if len(segments) >= 4 and segments[0] == "agents" and segments[2] == "skills":
+    if len(segments) >= 4 and directory in WORKER_DIRECTORIES and segments[2] == "skills":
         return "skill", ""
-    if len(segments) == 3 and segments[0] == "agents" and segments[2] == "agent.md":
-        return ("agent", segments[1]) if _valid_name(segments[1]) else ("invalid", "")
-    if len(segments) == 3 and segments[0] == "automations" and segments[2] == "automation.md":
-        return ("automation", segments[1]) if _valid_name(segments[1]) else ("invalid", "")
+    namespaced = len(segments) >= 3 and segments[1].startswith("@")
+    if len(segments) == 3 or (len(segments) == 4 and namespaced):
+        kind = {
+            ("agents", "agent.md"): "agent",
+            ("workers", "agent.md"): "agent",
+            ("workers", "worker.md"): "agent",
+            ("automations", "automation.md"): "automation",
+            ("scorers", "scorer.md"): "scorer",
+        }.get((directory, base))
+        if kind:
+            name = "/".join(segments[1:-1])
+            if all(_valid_name(segment) for segment in segments[1:-1]):
+                return kind, name
+            return "invalid", ""
     if len(segments) == 2 and segments[0] == "automations" and segments[1].endswith(".md"):
         name = segments[1][: -len(".md")]
         return ("automation", name) if _valid_name(name) else ("invalid", "")
-    if len(segments) == 2 and segments[0] == "runners" and segments[1].endswith(".yaml"):
-        name = segments[1][: -len(".yaml")]
-        return ("runner", name) if _valid_name(name) else ("invalid", "")
-    if len(segments) == 3 and segments[0] == "scorers" and segments[2] == "scorer.md":
-        return ("scorer", segments[1]) if _valid_name(segments[1]) else ("invalid", "")
+    if (
+        directory in ("runners", "routers")
+        and (len(segments) == 2 or (len(segments) == 3 and namespaced))
+        and base.endswith(".yaml")
+    ):
+        slug = base[: -len(".yaml")]
+        if not _valid_name(slug):
+            return "invalid", ""
+        return ("runner" if directory == "runners" else "router"), "/".join(
+            (*segments[1:-1], slug)
+        )
     if len(segments) == 2 and segments[0] == "scorers" and segments[1].endswith(".md"):
         return "invalid", ""
     if len(segments) == 3 and segments[0] == "benchmarks" and segments[2] == "suite.yaml":
@@ -155,12 +205,15 @@ def classify(relative: str) -> tuple[str, str]:
     if len(segments) == 2 and segments[0] == "webhooks" and segments[1].endswith(".yaml"):
         name = segments[1][: -len(".yaml")]
         return ("webhook", name) if _valid_name(name) else ("invalid", "")
-    base = segments[-1]
-    if segments[0] == "agents" and base == "agent.md":
+    if directory in WORKER_DIRECTORIES and (
+        base == "agent.md" or (directory == "workers" and base == "worker.md")
+    ):
         return "invalid", ""
     if segments[0] == "automations" and base == "automation.md":
         return "invalid", ""
     if segments[0] == "runners" and base.endswith(".yaml"):
+        return "invalid", ""
+    if directory == "routers" and _is_yaml(base):
         return "invalid", ""
     if segments[0] == "scorers" and base == "scorer.md":
         return "invalid", ""
@@ -206,25 +259,22 @@ def _valid_benchmark_task_slug(slug: str) -> bool:
 
 
 def _resource_files(root: Path) -> list[Path]:
-    files = [root / "factory.yaml"]
+    files = [
+        root / relative
+        for relative in SINGLETON_RESOURCES
+        if (root / relative).is_symlink() or (root / relative).is_file()
+    ]
     # Of a skills directory, only the reference files directly inside it are Factory format.
     if (root / "skills").is_dir():
         files.extend(_direct_files(root / "skills"))
-    for directory_name in (
-        "agents",
-        "automations",
-        "runners",
-        "scorers",
-        "benchmarks",
-        "webhooks",
-    ):
+    for directory_name in RESOURCE_DIRECTORIES:
         resource_root = root / directory_name
         if not resource_root.is_dir():
             continue
         for directory, child_directories, filenames in os.walk(resource_root):
             relative_directory = Path(directory).relative_to(root)
             parts = relative_directory.parts
-            if directory_name == "agents" and len(parts) == 2:
+            if directory_name in WORKER_DIRECTORIES and len(parts) == 2:
                 child_directories[:] = [name for name in child_directories if name != "skills"]
                 if (Path(directory) / "skills").is_dir():
                     files.extend(_direct_files(Path(directory) / "skills"))
@@ -233,7 +283,7 @@ def _resource_files(root: Path) -> list[Path]:
 
 
 def _leaves_factory_root(path: Path, root: Path) -> bool:
-    """Report whether reading path would follow a link out of the tree.
+    """Report whether reading path would follow a symlink or leave the tree.
 
     The server never resolves links: it parses an in-memory git tree, where a
     symlink is a blob whose content is the target path, so it sees the link
@@ -241,9 +291,13 @@ def _leaves_factory_root(path: Path, root: Path) -> bool:
     Factory does not contain - an untrusted repository could otherwise point a
     resource at any readable path and have its content uploaded.
     """
-    if path.is_symlink():
-        return True
     try:
+        relative = path.relative_to(root)
+        current = root
+        for segment in relative.parts:
+            current /= segment
+            if current.is_symlink():
+                return True
         path.resolve().relative_to(root.resolve())
     except (OSError, ValueError, RuntimeError):
         return True
@@ -297,17 +351,30 @@ class Outcome:
         schema_version: str,
         problems: list[Problem],
         deferred: Optional[list[dict[str, Any]]] = None,
+        shared_components_checked: bool = False,
+        imports_without_factory_uid: bool = False,
     ):
         self.schema_version = schema_version
         self.problems = problems
         self.deferred = deferred or []
+        self.shared_components_checked = shared_components_checked
+        self.imports_without_factory_uid = imports_without_factory_uid
 
     def disclosure(self) -> str:
         """The sentence the agent must repeat. Never claim more than ran."""
-        return (
-            f"Validated with the warp-server parser for {self.schema_version}; "
-            "state-dependent apply checks were not run."
-        )
+        prefix = f"Validated with the warp-server parser for {self.schema_version}; "
+        if self.imports_without_factory_uid:
+            return (
+                prefix
+                + "state-dependent apply checks were not run. Warning: imported blueprints "
+                "and staffing were not resolved. Use --factory-uid with WARP_API_KEY."
+            )
+        if self.shared_components_checked:
+            return (
+                prefix
+                + "shared component checks ran, but other state-dependent apply checks were not run."
+            )
+        return prefix + "state-dependent apply checks were not run."
 
 
 def server_root(argument: Optional[str]) -> str:
@@ -326,7 +393,15 @@ def server_root(argument: Optional[str]) -> str:
     return chosen.rstrip("/")
 
 
-def _fetch(url: str, data: Optional[bytes], token: Optional[str]) -> bytes:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # urllib can forward Authorization when it follows a POST redirect as a GET.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _fetch(
+    url: str, data: Optional[bytes], token: Optional[str], *, allow_redirects: bool = True
+) -> bytes:
     """Send one request and return its raw body, letting errors propagate."""
     headers = {"Accept": "application/json"}
     if data is not None:
@@ -334,23 +409,32 @@ def _fetch(url: str, data: Optional[bytes], token: Optional[str]) -> bytes:
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(url, data=data, headers=headers)
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+    open_url = (
+        urllib.request.urlopen
+        if allow_redirects
+        else urllib.request.build_opener(_NoRedirect()).open
+    )
+    with open_url(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         return response.read(MAX_RESPONSE_BYTES + 1)
 
 
-def _request_json(url: str, token: Optional[str] = None, payload: Optional[Any] = None) -> Any:
+def _request_json(
+    url: str, token: Optional[str] = None, payload: Optional[Any] = None, *, scoped: bool = False
+) -> Any:
     """Post or fetch JSON, turning every failure class into NotValidated.
 
-    A 401 or 403 drawn by a forwarded token is retried once without it: the
-    endpoint needs no credential, so a stale or mismatched WARP_API_KEY must
-    not be able to block validation. The drop is reported, because a key the
-    server rejects is worth knowing about even when validation then succeeds.
+    Only unscoped validation can recover from a stale token by retrying without it.
     """
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     try:
-        body = _fetch(url, data, token)
+        body = _fetch(url, data, token, allow_redirects=not scoped)
     except urllib.error.HTTPError as error:
         if token and error.code in (401, 403):
+            if scoped:
+                raise NotValidated(
+                    f"Factory-scoped validation rejected WARP_API_KEY (HTTP {error.code}); "
+                    "check that the key has read access to this Factory on the selected server"
+                ) from error
             print(
                 f"WARP_API_KEY was rejected with HTTP {error.code}; retrying without it, "
                 "since this endpoint needs no credential.",
@@ -376,23 +460,19 @@ def _request_json(url: str, token: Optional[str] = None, payload: Optional[Any] 
         raise NotValidated(f"the server response was not JSON: {error}") from error
 
 
-def validate(root: Path, base_url: str) -> Outcome:
-    """Submit the tree to the server, or raise NotValidated.
-
-    The endpoint reads the declared schemaVersion itself and reports an
-    unrecognized one as a diagnostic, so there is nothing to pre-flight and no
-    reason for this script to read the tree's YAML.
-
-    The endpoint needs no credential. WARP_API_KEY is forwarded when the
-    environment already carries one, as an Oz sandbox does, so the request is
-    attributable there; nothing requires it, because a local authoring agent
-    runs in a shell that cannot see the Warp client's session. A stale or
-    mismatched key is retried without itself, in _request_json, rather than
-    blocking validation.
-    """
+def validate(root: Path, base_url: str, factory_uid: Optional[str] = None) -> Outcome:
+    """Submit the tree to the server, optionally in a registered Factory's scope."""
+    scoped = factory_uid is not None
     token = os.environ.get("WARP_API_KEY")
+    endpoint = VALIDATE_PATH
+    if factory_uid is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", factory_uid):
+            raise NotValidated("--factory-uid must be a Factory UID, not a URL or path")
+        if not token or not token.strip():
+            raise NotValidated("--factory-uid requires WARP_API_KEY")
+        endpoint = SCOPED_VALIDATE_PATH.format(uid=factory_uid)
     files, problems = collect_tree(root)
-    response = _request_json(base_url + VALIDATE_PATH, token=token, payload={"files": files})
+    response = _request_json(base_url + endpoint, token=token, payload={"files": files}, scoped=scoped)
     if not isinstance(response, dict) or not isinstance(response.get("diagnostics"), list):
         raise NotValidated("the validation response was malformed")
 
@@ -413,10 +493,22 @@ def validate(root: Path, base_url: str) -> Outcome:
         entry for entry in response.get("deferred_resolutions", []) if isinstance(entry, dict)
     ]
     reported = response.get("schema_version")
+    checks_not_run = response.get("state_dependent_checks_not_run")
+    shared_components_checked = (
+        isinstance(checks_not_run, list)
+        and all(isinstance(check, str) for check in checks_not_run)
+        and SHARED_COMPONENT_CHECK not in checks_not_run
+    )
+    imports_without_factory_uid = not scoped and (
+        any(classify(file["path"])[0] == "import" for file in files)
+        or any(classify(problem.path)[0] == "import" for problem in problems)
+    )
     return Outcome(
         reported if isinstance(reported, str) and reported else "unknown",
         problems,
         deferred,
+        shared_components_checked=shared_components_checked,
+        imports_without_factory_uid=imports_without_factory_uid,
     )
 
 
@@ -424,6 +516,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", default=".", help="Factory root containing factory.yaml")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
+    parser.add_argument(
+        "--factory-uid",
+        help="validate shared component imports against this registered Factory (requires WARP_API_KEY)",
+    )
     parser.add_argument(
         "--server-root",
         default=None,
@@ -434,7 +530,7 @@ def main() -> int:
 
     root = Path(args.root).resolve()
     try:
-        outcome = validate(root, server_root(args.server_root))
+        outcome = validate(root, server_root(args.server_root), args.factory_uid)
     except NotValidated as reason:
         report = (
             f"This tree was NOT validated: {reason}. Nothing here says the files are "
