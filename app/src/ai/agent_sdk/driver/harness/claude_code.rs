@@ -1067,6 +1067,16 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
     ] {
         env.insert(name.into(), "".into());
     }
+    if let Some(config) = &gateway.model_configuration {
+        env.insert(
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS".into(),
+            config.context_window.to_string().into(),
+        );
+        env.insert(
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(),
+            config.max_output_tokens.to_string().into(),
+        );
+    }
     env.insert("ANTHROPIC_BASE_URL".into(), gateway.base_url()?.into());
     env.insert("ANTHROPIC_API_KEY".into(), gateway.api_key().into());
     Ok(GatewayLaunchConfig {
