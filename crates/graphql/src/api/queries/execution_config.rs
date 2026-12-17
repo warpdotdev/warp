@@ -29,7 +29,7 @@ pub struct ExecutionBootstrap {
 
 impl ExecutionBootstrap {
     /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it would reject, so it must be set only once the server is known to have it.
+    /// before it reject.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
         supports_factory_skill_references: bool,
