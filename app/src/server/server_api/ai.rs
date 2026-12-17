@@ -27,9 +27,9 @@ use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::client::{
-    GraphQLError, Operation, get_request_context, get_user_facing_error_message,
-};
+#[cfg(not(target_family = "wasm"))]
+use warp_graphql::client::GraphQLError;
+use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
 use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
     ConfirmFileArtifactUpload, ConfirmFileArtifactUploadInput, ConfirmFileArtifactUploadResult,
@@ -2218,9 +2218,10 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let supports_imports = FeatureFlag::FactoryImportedSkillReferences.is_enabled();
-        let build = |supports_hosted| {
-            ExecutionBootstrap::build_with_capabilities(
+        let mut supports_imports = true;
+        let mut supports_hosted = true;
+        let response = loop {
+            let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
                     supports_assignment_commands: true,
@@ -2240,13 +2241,18 @@ impl ServerApi {
                 },
                 supports_imports,
                 supports_hosted,
-            )
-        };
-        let response = match self.send_graphql_request(build(true)?, None).await {
-            Err(error) if is_unknown_hosted_skill_reference_field(&error) => {
-                self.send_graphql_request(build(false)?, None).await?
+            )?;
+            match self.send_graphql_request(operation, None).await {
+                Ok(response) => break response,
+                Err(error) => {
+                    let (unknown_imports, unknown_hosted) = unknown_skill_reference_fields(&error);
+                    if !(supports_imports && unknown_imports || supports_hosted && unknown_hosted) {
+                        return Err(error);
+                    }
+                    supports_imports &= !unknown_imports;
+                    supports_hosted &= !unknown_hosted;
+                }
             }
-            result => result?,
         };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
@@ -2555,8 +2561,11 @@ fn into_git_credential_with_refresh_after(
     }
 }
 
-fn is_unknown_hosted_skill_reference_field(error: &anyhow::Error) -> bool {
-    const UNKNOWN_FIELD: &str =
+#[cfg(not(target_family = "wasm"))]
+fn unknown_skill_reference_fields(error: &anyhow::Error) -> (bool, bool) {
+    const IMPORTS: &str =
+        "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"";
+    const HOSTED: &str =
         "Cannot query field \"factoryHostedSkillReferences\" on type \"ExecutionConfiguration\"";
     match error.downcast_ref::<GraphQLError>() {
         Some(GraphQLError::HttpError {
@@ -2565,13 +2574,19 @@ fn is_unknown_hosted_skill_reference_field(error: &anyhow::Error) -> bool {
         }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
             .ok()
             .and_then(|response| response.errors)
-            .is_some_and(|errors| {
-                errors
-                    .iter()
-                    .any(|error| error.message.starts_with(UNKNOWN_FIELD))
+            .map_or((false, false), |errors| {
+                (
+                    errors
+                        .iter()
+                        .any(|error| error.message.starts_with(IMPORTS)),
+                    errors.iter().any(|error| error.message.starts_with(HOSTED)),
+                )
             }),
-        Some(_) => false,
-        None => error.to_string().contains(UNKNOWN_FIELD),
+        Some(_) => (false, false),
+        None => {
+            let message = error.to_string();
+            (message.contains(IMPORTS), message.contains(HOSTED))
+        }
     }
 }
 

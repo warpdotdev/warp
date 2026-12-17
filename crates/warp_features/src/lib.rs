@@ -887,9 +887,6 @@ pub enum FeatureFlag {
     SessionLifecycleEvents,
     /// Enables on-demand Factory repository checkouts and their credential scope.
     FactoryDeferredRepositories,
-    /// Loads the skills a Factory's shared-source imports select. Enable it only once every server
-    /// the client talks to serves `factorySkillReferences`, since older servers reject the field.
-    FactoryImportedSkillReferences,
     /// Gates the driver behavior that writes GitHub credentials to disk
     /// (`~/.git-credentials`, `~/.config/gh/hosts.yaml`) and runs the
     /// background refresh loop that keeps them fresh during a task run.
