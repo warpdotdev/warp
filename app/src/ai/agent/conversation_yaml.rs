@@ -4,7 +4,7 @@
 #[path = "conversation_yaml_tests.rs"]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use api::message::tool_call::Tool;
 use api::message::tool_call_result::Result as ToolCallResultType;
 use warp_multi_agent_api as api;
 
+use super::conversation::{expand_archives, is_summary_call};
 use super::task::helper::{SubagentExt, ToolExt};
 
 const BASE_DIR_NAME: &str = "warp_conversation_search";
@@ -33,10 +34,6 @@ pub fn materialize_tasks_to_yaml(tasks: &[api::Task]) -> Result<String, String> 
     let base_dir = base_dir();
     fs::create_dir_all(&base_dir).map_err(|e| format!("Failed to create base dir: {e}"))?;
 
-    let dir = tempfile::tempdir_in(&base_dir)
-        .map_err(|e| format!("Failed to create temp dir: {e}"))?
-        .keep();
-
     // Build task lookup by id.
     let task_map: HashMap<&str, &api::Task> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
 
@@ -50,13 +47,21 @@ pub fn materialize_tasks_to_yaml(tasks: &[api::Task]) -> Result<String, String> 
         })
         .ok_or_else(|| "No root task found".to_string())?;
 
+    let mut visited = HashSet::new();
+    let expanded;
+    let root = if root.messages.iter().any(is_summary_call) {
+        expanded = expand_archives(root, |id| task_map.get(id).copied(), &mut visited)
+            .map_err(|error| error.to_string())?;
+        &expanded
+    } else {
+        root
+    };
+    let dir =
+        tempfile::tempdir_in(&base_dir).map_err(|e| format!("Failed to create temp dir: {e}"))?;
     let mut index: u32 = 0;
-    if let Err(e) = write_task_messages(root, &dir, &mut index, &task_map) {
-        let _ = fs::remove_dir_all(&dir);
-        return Err(e);
-    }
+    write_task_messages(root, dir.path(), &mut index, &task_map, &mut visited, 0)?;
 
-    Ok(dir.to_string_lossy().into_owned())
+    Ok(dir.keep().to_string_lossy().into_owned())
 }
 
 /// Writes YAML files for each message in a task, recursing into subtasks.
@@ -65,7 +70,12 @@ fn write_task_messages(
     dir: &Path,
     index: &mut u32,
     task_map: &HashMap<&str, &api::Task>,
+    visited: &mut HashSet<String>,
+    depth: usize,
 ) -> Result<(), String> {
+    if depth > 128 || visited.len() >= 4096 || !visited.insert(task.id.clone()) {
+        return Err("Invalid conversation task graph".to_owned());
+    }
     // Build a tool_call_id → tool name map for resolving ToolCallResult names.
     let tool_call_names: HashMap<&str, &'static str> = task
         .messages
@@ -167,7 +177,14 @@ fn write_task_messages(
                                 format!("Failed to create subdir {subdir_name}: {e}")
                             })?;
                             let mut sub_index: u32 = 0;
-                            write_task_messages(subtask, &subdir, &mut sub_index, task_map)?;
+                            write_task_messages(
+                                subtask,
+                                &subdir,
+                                &mut sub_index,
+                                task_map,
+                                visited,
+                                depth + 1,
+                            )?;
                         }
                     }
                     Some(tool) => {
