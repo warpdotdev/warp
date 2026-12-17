@@ -59,9 +59,8 @@ use crate::ai::agent_sdk::driver::harness::exit_escalation::{
 };
 use crate::ai::agent_sdk::driver::harness::launch_warmup::LaunchFileWarmup;
 use crate::ai::agent_sdk::driver::harness::{
-    HarnessCleanupDisposition, HarnessKind, HarnessRunner, ResumePayload, SavePoint,
-    ThirdPartyHarness, ThirdPartyHarnessTelemetryEvent, harness_env_vars, renders_natively,
-    task_env_vars,
+    HarnessKind, HarnessRunner, ResumePayload, SavePoint, ThirdPartyHarness,
+    ThirdPartyHarnessTelemetryEvent, harness_env_vars, renders_natively, task_env_vars,
 };
 use crate::ai::agent_sdk::environment_snapshot::EnvironmentSnapshotReporter;
 use crate::ai::agent_sdk::execution_config;
@@ -105,6 +104,7 @@ use crate::terminal::cli_agent_sessions::plugin_manager::{
 use crate::terminal::cli_agent_sessions::{
     CLIAgentSessionStatus, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
+use crate::terminal::shared_session::SharedSessionActionSource;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, ResolvedTeamScope, UserWorkspaces};
 use crate::workspaces::workspace::BillingMetadata;
@@ -2313,7 +2313,12 @@ impl AgentDriver {
                     }
                     RunEndCause::Completed | RunEndCause::SandboxDeadline => {
                         interrupt_watch.disarm();
-                        Self::unregister_end_of_run_consumers(&foreground).await;
+                        let retain_shared_session = matches!(
+                            finished.as_ref(),
+                            Some(Err(err)) if retains_shared_session_on_error(err)
+                        );
+                        Self::unregister_end_of_run_consumers(&foreground, !retain_shared_session)
+                            .await;
                         Self::save_run_artifacts(&foreground, snapshot_allowed).await;
                         if let Some(task_id) = task_id {
                             Self::flush_task_status_before_exit(
@@ -2366,16 +2371,7 @@ impl AgentDriver {
             // Success/blocked/cancelled are handled by LocalAgentTaskSyncModel.
             if let (Some(task_id), Err(err)) = (task_id, &result) {
                 report_driver_error(task_id, err, &server_api_for_error).await;
-                if matches!(
-                    err,
-                    AgentDriverError::EnvironmentSetupFailed(_)
-                        | AgentDriverError::SetupCommandFailed { .. }
-                        | AgentDriverError::SetupCommandTimedOut { .. }
-                        | AgentDriverError::SetupCommandExitedShell { .. }
-                        | AgentDriverError::AssignmentCommandFailed { .. }
-                        | AgentDriverError::AssignmentCommandTimedOut { .. }
-                        | AgentDriverError::AssignmentCommandExitedShell { .. }
-                ) {
+                if retains_shared_session_on_error(err) {
                     let _ = foreground_for_error
                         .spawn(|me, ctx| {
                             me.extend_shared_session_retention(
@@ -3035,13 +3031,18 @@ impl AgentDriver {
                     "Ambient agent Oz lifecycle: event=run_exit_received idle_on_complete_elapsed_or_not_configured=true next=terminal_teardown_after_flush"
                 );
 
-                // Pause before returning to make sure that all conversation events are transmitted before the session is closed.
-                // TODO: This is a bit of a bandaid fix, and it would be better if we explicitly waited for the session to end before terminating.
-                // The way we could do that is through having the driver wait for all in-flight streams to be finished before terminating
-                // and then call stop_sharing_session when they're done. To know when streams are finished, we would need to modify start_ordered_terminal_events_listener
-                // to send a message when the streams are finished, flushed, and the websocket is disconnected. For now, we'll just sleep for a second, as this seems
-                // to be enough time for the streams to be finished and the events to be flushed.
-                warpui::r#async::Timer::after(Duration::from_secs(1)).await;
+                // When exiting immediately (no positive `idle_on_complete` window), pause briefly
+                // so final conversation events finish transmitting before the session closes.
+                // When a positive idle window already elapsed, skip the sleep so we do not hold
+                // the shared session open for late server-injected follow-ups.
+                let idle_on_complete = foreground
+                    .spawn(|me, _| me.idle_on_complete)
+                    .await
+                    .ok()
+                    .flatten();
+                if let Some(flush_delay) = oz_post_exit_flush_delay(idle_on_complete) {
+                    warpui::r#async::Timer::after(flush_delay).await;
+                }
 
                 conversation_status.into_result()
             }
@@ -3999,6 +4000,7 @@ impl AgentDriver {
         // value below after final-save + cleanup run.
         let mut detected_runtime_failure: Option<harness_output_monitor::DetectedHarnessError> =
             None;
+        let mut shutdown_requested = false;
 
         let mut save_requests = runner.save_requests();
 
@@ -4035,6 +4037,7 @@ impl AgentDriver {
                     None => save_requests = None,
                 },
                 _ = harness_exit_rx => {
+                    shutdown_requested = true;
                     let start_event = ExitEscalationEvent::ShutdownRequested {
                         awaiting_input: Self::session_blocked_on_needs_input(foreground).await,
                     };
@@ -4122,15 +4125,13 @@ impl AgentDriver {
             error
         });
         let run_failure = runner.run_failure();
-        let cleanup_disposition = if final_save_result.is_ok()
-            && run_failure.is_none()
-            && detected_runtime_failure.is_none()
-            && matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
-        {
-            HarnessCleanupDisposition::PreserveResumptionStateIfSupported
-        } else {
-            HarnessCleanupDisposition::DropResumptionState
-        };
+        let cleanup_disposition = harness_outcome::cleanup_disposition(
+            &command_result,
+            &run_failure,
+            &detected_runtime_failure,
+            &final_save_result,
+            shutdown_requested,
+        );
         if let Err(err) = runner
             .cleanup(cleanup_disposition, foreground)
             .await
@@ -4149,6 +4150,7 @@ impl AgentDriver {
             failure_output,
             detected_runtime_failure,
             final_save_result,
+            shutdown_requested,
         )
     }
 
@@ -4426,14 +4428,20 @@ impl AgentDriver {
         // internal signal, not the receiver returned to the caller: see the
         // `internal_rx` wiring at the end of this function for why.
         let (internal_tx, internal_rx) = oneshot::channel();
+        let terminal = self.terminal_driver.as_ref(ctx).terminal_view();
+        let prepared_conversation_id = terminal
+            .as_ref(ctx)
+            .ai_controller()
+            .as_ref(ctx)
+            .native_prompt_conversation_id();
         // Tracks this run's conversation id for `on_commit` below, which can run on a
         // background timer thread with no model access of its own. Seeded from
-        // `self.run_conversation_id` so a resumed conversation — already known at
-        // construction time, per `AgentDriver::new` — is covered from the start; a fresh
-        // run instead learns it later, updated alongside `me.run_conversation_id` once
-        // `ConversationServerTokenAssigned` fires below.
-        let committed_conversation_id: Arc<Mutex<Option<AIConversationId>>> =
-            Arc::new(Mutex::new(self.run_conversation_id));
+        // `self.run_conversation_id` or `prepared_conversation_id` so bound and resumed
+        // conversations are covered from the start; a fresh run without a pre-bound
+        // conversation learns it later when `ConversationServerTokenAssigned` fires below.
+        let committed_conversation_id: Arc<Mutex<Option<AIConversationId>>> = Arc::new(Mutex::new(
+            self.run_conversation_id.or(prepared_conversation_id),
+        ));
         let exit_commit_handle = OrchestrationEventService::as_ref(ctx).exit_commit_handle();
         #[cfg(test)]
         let post_commit_gate = tests::test_post_commit_gate();
@@ -4462,12 +4470,6 @@ impl AgentDriver {
                 run_exit = run_exit.with_wait(wait);
             }
         }
-        let terminal = self.terminal_driver.as_ref(ctx).terminal_view();
-        let prepared_conversation_id = terminal
-            .as_ref(ctx)
-            .ai_controller()
-            .as_ref(ctx)
-            .native_prompt_conversation_id();
         let restored_conversation_id = prepared_conversation_id.or(self.restored_conversation_id);
         let queue_run_exit = run_exit.clone();
         let pending_start = PendingNativeStart::default();
@@ -5477,9 +5479,24 @@ impl AgentDriver {
         }
     }
 
-    async fn unregister_end_of_run_consumers(foreground: &ModelSpawner<Self>) {
+    fn stop_shared_session_for_teardown(&self, ctx: &mut ModelContext<Self>) {
+        let terminal = self.terminal_driver.as_ref(ctx).terminal_view().clone();
+        match terminal.try_update(ctx, |terminal, ctx| {
+            if terminal.shared_session_id().is_some() {
+                terminal.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
+            }
+        }) {
+            Ok(()) | Err(ViewUpdateError::WindowClosed) => {}
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+        }
+    }
+
+    async fn unregister_end_of_run_consumers(
+        foreground: &ModelSpawner<Self>,
+        stop_shared_session: bool,
+    ) {
         let _ = foreground
-            .spawn(|me, ctx| {
+            .spawn(move |me, ctx| {
                 // Stop accepting CLI session status updates now that the run is done.
                 // Already accepted task updates remain queued until delivery finishes.
                 me.unregister_cli_agent_task_sync(ctx);
@@ -5488,6 +5505,9 @@ impl AgentDriver {
                 // will tear down the SSE if no other consumer remains and the
                 // conversation isn't a child.
                 me.unregister_streamer_consumer(ctx);
+                if stop_shared_session {
+                    me.stop_shared_session_for_teardown(ctx);
+                }
             })
             .await;
     }
@@ -5611,6 +5631,26 @@ impl AgentDriver {
             );
         }
     }
+}
+
+fn oz_post_exit_flush_delay(idle_on_complete: Option<Duration>) -> Option<Duration> {
+    match idle_on_complete {
+        Some(duration) if !duration.is_zero() => None,
+        Some(_) | None => Some(Duration::from_secs(1)),
+    }
+}
+
+fn retains_shared_session_on_error(error: &AgentDriverError) -> bool {
+    matches!(
+        error,
+        AgentDriverError::EnvironmentSetupFailed(_)
+            | AgentDriverError::SetupCommandFailed { .. }
+            | AgentDriverError::SetupCommandTimedOut { .. }
+            | AgentDriverError::SetupCommandExitedShell { .. }
+            | AgentDriverError::AssignmentCommandFailed { .. }
+            | AgentDriverError::AssignmentCommandTimedOut { .. }
+            | AgentDriverError::AssignmentCommandExitedShell { .. }
+    )
 }
 
 /// Build the env-var map for the agent terminal session from managed secrets.

@@ -109,7 +109,7 @@ use super::transcript_persistence::{
 use super::{
     AcpAdapter, HarnessCleanupDisposition, HarnessRunner, JSONMCPServer, ResolvedMCPServers,
     ResumePayload, SavePoint, ThirdPartyHarness, TransportFallbackReason, install_docs_url,
-    validate_cli_installed,
+    prepare_harness_failure_output, validate_cli_installed,
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
@@ -656,6 +656,23 @@ pub(crate) struct AcpHarnessRunner {
     turn_state: Arc<TurnState>,
 }
 
+/// Sanitizes terminal output captured during an ACP handshake failure so diagnostics are bounded
+/// and free of credentials.
+fn sanitize_acp_terminal_output(terminal_output: Option<&str>) -> Option<String> {
+    terminal_output
+        .map(prepare_harness_failure_output)
+        .filter(|output| !output.is_empty())
+}
+
+/// Formats an ACP `-32000` authentication failure detail with an already-sanitized terminal
+/// stderr excerpt so underlying provider/CLI auth errors remain diagnosable.
+fn format_acp_auth_check_detail(rpc_detail: String, sanitized_output: Option<&str>) -> String {
+    match sanitized_output {
+        Some(excerpt) => format!("{rpc_detail}\n{excerpt}"),
+        None => rpc_detail,
+    }
+}
+
 impl AcpHarnessRunner {
     fn setup_failed(&self, stage: HarnessSetupStage, reason: String) -> AgentDriverError {
         AgentDriverError::HarnessSetupFailed {
@@ -670,7 +687,9 @@ impl AcpHarnessRunner {
         &self,
         error: HandshakeError,
         stage: HarnessSetupStage,
+        terminal_output: Option<&str>,
     ) -> AgentDriverError {
+        let sanitized_output = sanitize_acp_terminal_output(terminal_output);
         match error {
             HandshakeError::Protocol(error) => {
                 // Code -32000 is the agent refusing the session for lack of credentials, which
@@ -679,10 +698,35 @@ impl AcpHarnessRunner {
                     .downcast_ref::<RpcError>()
                     .filter(|error| error.code == -32000)
                 {
+                    let rpc_detail = rpc_error.detail();
+                    match sanitized_output.as_deref() {
+                        Some(excerpt) => log::warn!(
+                            "ACP handshake auth check failed for {} at stage {}: \
+                             detail={rpc_detail}; stderr={excerpt}",
+                            self.harness,
+                            stage.as_str(),
+                        ),
+                        None => log::warn!(
+                            "ACP handshake auth check failed for {} at stage {}: \
+                             detail={rpc_detail}",
+                            self.harness,
+                            stage.as_str(),
+                        ),
+                    }
                     return AgentDriverError::HarnessAuthCheckFailed {
                         harness: self.harness.to_string(),
-                        detail: rpc_error.detail(),
+                        detail: format_acp_auth_check_detail(
+                            rpc_detail,
+                            sanitized_output.as_deref(),
+                        ),
                     };
+                }
+                if let Some(excerpt) = sanitized_output.as_deref() {
+                    log::warn!(
+                        "ACP handshake failed for {} at stage {}: stderr={excerpt}",
+                        self.harness,
+                        stage.as_str(),
+                    );
                 }
                 let reason = format!("{error:#}");
                 report_error!(
@@ -704,10 +748,19 @@ impl AcpHarnessRunner {
                 );
                 error
             }
-            HandshakeError::TimedOut(phase) => self.setup_failed(
-                stage,
-                format!("the agent did not finish {phase} within {HANDSHAKE_TIMEOUT:?}"),
-            ),
+            HandshakeError::TimedOut(phase) => {
+                if let Some(excerpt) = sanitized_output.as_deref() {
+                    log::warn!(
+                        "ACP handshake timed out for {} at stage {} ({phase}): stderr={excerpt}",
+                        self.harness,
+                        stage.as_str(),
+                    );
+                }
+                self.setup_failed(
+                    stage,
+                    format!("the agent did not finish {phase} within {HANDSHAKE_TIMEOUT:?}"),
+                )
+            }
         }
     }
 
@@ -1146,7 +1199,22 @@ impl HarnessRunner for AcpHarnessRunner {
             Err(error) => {
                 connection.close().await;
                 self.interrupt_terminal(foreground).await;
-                return Err(self.handshake_failed(error, clock.stage()));
+                let block_id = command_handle.block_id().clone();
+                let terminal_driver = self.terminal_driver.clone();
+                let terminal_output = foreground
+                    .spawn(move |_, ctx| {
+                        terminal_driver
+                            .as_ref(ctx)
+                            .block_output_plaintext(&block_id, ctx)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                return Err(self.handshake_failed(
+                    error,
+                    clock.stage(),
+                    terminal_output.as_deref(),
+                ));
             }
         };
         self.persistence.set_session_origin(match &origin {
