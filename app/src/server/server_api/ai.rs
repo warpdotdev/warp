@@ -2558,6 +2558,7 @@ fn into_git_credential_with_refresh_after(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn unknown_factory_skill_references_schema(error: &anyhow::Error) -> bool {
     error.to_string().contains(
         "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
