@@ -176,7 +176,7 @@ fn execution_factory_definition_sha_accepts_only_full_commit_ids() {
 }
 
 #[test]
-fn imported_skill_references_load_only_when_this_client_opts_in() {
+fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
     let selector = |kind, value: &str, label: &str| FactorySkillSelector {
         kind,
         value: value.to_owned(),
@@ -201,15 +201,9 @@ fn imported_skill_references_load_only_when_this_client_opts_in() {
         )],
     };
     let commit = "0123456789abcdef0123456789abcdef01234567";
-    let references = || Some(vec![reference(CodeForge::GitHub, commit)]);
-
-    {
-        let _disabled = FeatureFlag::FactoryImportedSkillReferences.override_enabled(false);
-        assert!(imported_skill_references(references()).is_empty());
-    }
-
-    let _enabled = FeatureFlag::FactoryImportedSkillReferences.override_enabled(true);
-    let [loaded] = imported_skill_references(references()).try_into().unwrap();
+    let [loaded] = imported_skill_references(Some(vec![reference(CodeForge::GitHub, commit)]))
+        .try_into()
+        .unwrap();
     let file = loaded.reference.unwrap();
     assert_eq!(file.source.reference, SkillSourceRef::sha(commit));
     assert_eq!(

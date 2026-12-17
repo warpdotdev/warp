@@ -13,7 +13,6 @@ use serde_json::{Map, Value};
 use warp_cli::agent::{Harness, RepositoryForge, RepositoryHeadRef};
 use warp_cli::mcp::MCPSpec;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
-use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
@@ -196,15 +195,11 @@ pub(super) fn factory_skill_dirs(dirs: Vec<String>) -> anyhow::Result<Vec<PathBu
         .collect()
 }
 
-/// The skills the Factory's imports select. Empty unless this client loads them, so a server's
-/// references never reach a client that hasn't opted in, whichever path delivered them. A
-/// reference this client can't use is kept as an error so the run reports it.
+/// The skills the Factory's imports select; none when the server sent none. A reference this client
+/// can't use is kept as an error so the run reports it.
 pub(super) fn imported_skill_references(
     references: Option<Vec<FactoryImportedSkillReference>>,
 ) -> Vec<ImportedSkillReference> {
-    if !FeatureFlag::FactoryImportedSkillReferences.is_enabled() {
-        return Vec::new();
-    }
     references
         .into_iter()
         .flatten()
