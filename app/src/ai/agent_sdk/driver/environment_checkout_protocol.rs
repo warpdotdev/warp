@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 
 pub(super) const MAX_CHECKOUT_REQUESTS: usize = 128;
+pub(super) const HOSTED_SKILLS_OWNER: &str = "warpdotdev";
+pub(super) const HOSTED_SKILLS_REPO: &str = "factory-components";
+#[cfg(feature = "local_fs")]
+pub(super) const HOSTED_SKILLS_URL: &str = "https://github.com/warpdotdev/factory-components.git";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +56,22 @@ pub struct CheckoutRequest {
     /// Optional object source for a legacy checkout after the forge confirms the revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reuse_objects_from: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "CheckoutAuth::is_configured")]
+    pub auth: CheckoutAuth,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckoutAuth {
+    #[default]
+    Configured,
+    AnonymousPublic,
+}
+
+impl CheckoutAuth {
+    fn is_configured(&self) -> bool {
+        *self == Self::Configured
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +220,18 @@ impl CheckoutRequest {
     pub fn validate(&self) -> Result<(), &'static str> {
         let owner = &self.source.repo_owner;
         let repo = &self.source.repo_name;
+        if self.auth == CheckoutAuth::AnonymousPublic
+            && (self.source.code_forge != RepositoryForge::GitHub
+                || owner != HOSTED_SKILLS_OWNER
+                || repo != HOSTED_SKILLS_REPO
+                || !matches!((&self.head, &self.expected_sha),
+                    (Some(RepositoryHeadRef::CommitSha(sha)), Some(expected)) if sha == expected)
+                || self.fetch_branch_only
+                || self.remove_origin
+                || self.reuse_objects_from.is_some())
+        {
+            return Err("invalid anonymous public checkout request");
+        }
         let azure = self.source.code_forge == RepositoryForge::AzureDevOps;
         let valid_segment = |value: &str| {
             !value.is_empty()

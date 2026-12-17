@@ -35,6 +35,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     },
                 },
                 supports_factory_skill_references,
+                supports_deferred_repositories,
             )
             .unwrap();
             let query = operation.query;
@@ -69,6 +70,17 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             ] {
                 assert!(query.contains(field), "missing {field}");
             }
+            for field in [
+                "factoryHostedSkillReferences",
+                "packagePath",
+                "catalogVersion",
+            ] {
+                assert_eq!(
+                    query.contains(field),
+                    supports_deferred_repositories,
+                    "{field}"
+                );
+            }
             assert_eq!(
                 query.contains("expectedSha"),
                 supports_deferred_repositories
@@ -92,7 +104,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                 supports_session_lifecycle_events
             );
             // Servers released before this field reject a query that selects it.
-            for field in ["factorySkillReferences", "commitSha", "requestedRef"] {
+            for field in ["factorySkillReferences", "importFile", "include"] {
                 assert_eq!(
                     query.contains(field),
                     supports_factory_skill_references,
@@ -131,6 +143,40 @@ fn assignment_commands_are_optional_for_older_servers() {
     let config: super::ExecutionConfiguration =
         serde_json::from_value(configuration_json()).unwrap();
     assert_eq!(config.assignment_commands, None);
+}
+
+#[test]
+fn hosted_skill_references_decode_from_execution_and_standby_configuration() {
+    let mut json = configuration_json();
+    let older: super::ExecutionConfiguration = serde_json::from_value(json.clone()).unwrap();
+    assert!(older.factory_hosted_skill_references.is_none());
+
+    json["factoryHostedSkillReferences"] = serde_json::json!([{
+        "referenceFile": "workers/reviewer/skills/notes.yaml",
+        "scope": "WORKER",
+        "worker": "reviewer",
+        "requestedRef": "warp/notes@^1.0",
+        "forge": "GITHUB",
+        "owner": "warpdotdev",
+        "repo": "factory-components",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567",
+        "packagePath": "skills/notes",
+        "catalogRef": "warp/notes@1.2.0",
+        "catalogVersion": "1.2.0",
+    }]);
+    let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
+    let [reference] = config
+        .factory_hosted_skill_references
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(reference.scope, super::FactoryHostedSkillScope::Worker);
+    assert_eq!(
+        reference.reference_file,
+        "workers/reviewer/skills/notes.yaml"
+    );
+    assert_eq!(reference.worker.as_deref(), Some("reviewer"));
+    assert_eq!(reference.package_path, "skills/notes");
 }
 
 #[test]

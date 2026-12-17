@@ -69,6 +69,42 @@ fn batch_rejects_malformed_and_untrusted_payloads() {
 }
 
 #[test]
+fn anonymous_checkout_requires_a_pin_on_the_warp_catalog_without_object_reuse() {
+    let mut value = batch();
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    value["repositories"][0] = json!({
+        "source": {"code_forge": "GITHUB", "owner": HOSTED_SKILLS_OWNER, "repo": HOSTED_SKILLS_REPO},
+        "checkout_name": "hosted",
+        "head": {"type": "COMMIT_SHA", "value": sha},
+        "fetch_branch_only": false,
+        "expected_sha": sha,
+        "auth": "anonymous_public",
+    });
+    let parse =
+        |value: &serde_json::Value| CheckoutBatch::parse(&serde_json::to_vec(value).unwrap());
+    assert!(parse(&value).is_ok());
+    for (key, replacement) in [
+        ("/head", json!({"type": "BRANCH", "value": "main"})),
+        ("/expected_sha", json!(null)),
+        ("/source/repo", json!("other")),
+        (
+            "/reuse_objects_from",
+            json!(std::env::current_dir().unwrap()),
+        ),
+        ("/remove_origin", json!(true)),
+    ] {
+        let mut invalid = value.clone();
+        let request = &mut invalid["repositories"][0];
+        if let Some(field) = request.pointer_mut(key) {
+            *field = replacement;
+        } else {
+            request[key.strip_prefix('/').unwrap()] = replacement;
+        }
+        assert!(parse(&invalid).is_err(), "{key}");
+    }
+}
+
+#[test]
 fn duplicate_targets_are_rejected_before_any_checkout() {
     let mut batch = batch();
     let mut second = batch["repositories"][0].clone();

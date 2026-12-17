@@ -24,9 +24,10 @@ use warp_features::FeatureFlag;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::cache_setup;
 use super::environment_checkout_protocol::{
-    CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
-    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
-    parse_resolved_head_sha, sanitize_git_author_name, sanitize_git_credential_username,
+    CheckoutAuth, CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport,
+    CheckoutRequest, CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics,
+    HOSTED_SKILLS_URL, is_valid_git_object_id, parse_resolved_head_sha, sanitize_git_author_name,
+    sanitize_git_credential_username,
 };
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
@@ -44,6 +45,8 @@ const MIRROR_PACK_LIMIT: usize = 20;
 const IDENTITY_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 const HEAD_CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
 const WORKSPACE_REUSE_TIMEOUT: Duration = Duration::from_secs(4);
+const HOSTED_CHECKOUT_TIMEOUT: Duration = Duration::from_secs(35);
+const HOSTED_FETCH_OPERATION: &str = "hosted skill fetch";
 
 /// Runs the environment checkout command to completion.
 pub(crate) fn run(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
@@ -135,6 +138,16 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     if batch
         .repositories
         .iter()
+        .any(|request| request.auth == CheckoutAuth::AnonymousPublic)
+        && (!args.skill_sources || !args.legacy_preparation || args.remove_origins_only)
+    {
+        return Err(anyhow!(
+            "anonymous public checkout requires skill-source preparation"
+        ));
+    }
+    if batch
+        .repositories
+        .iter()
         .any(|request| request.reuse_objects_from.is_some())
         && (!args.legacy_preparation || args.remove_origins_only)
     {
@@ -153,7 +166,11 @@ async fn run_async(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     )
     .await?;
     let failed = outcomes.iter().any(|outcome| outcome.failure.is_some());
-    let identity_diagnostics = if failed && !args.remove_origins_only {
+    let identity_diagnostics = if !args.remove_origins_only
+        && outcomes.iter().any(|outcome| {
+            outcome.failure.is_some()
+                && batch.repositories[outcome.request_index].auth == CheckoutAuth::Configured
+        }) {
         Some(
             collect_failure_identity(&batch, &outcomes, args.managed_azure_devops_credentials)
                 .await,
@@ -326,7 +343,8 @@ async fn collect_failure_identity(
     let failed_requests = outcomes
         .iter()
         .filter(|outcome| outcome.failure.is_some())
-        .filter_map(|outcome| batch.repositories.get(outcome.request_index));
+        .filter_map(|outcome| batch.repositories.get(outcome.request_index))
+        .filter(|request| request.auth == CheckoutAuth::Configured);
     let credentials = stream::iter(failed_requests.map(|request| async move {
         let repo = source_repo(request);
         let input = format!("url={}\n\n", repo.https_clone_url());
@@ -480,10 +498,11 @@ async fn checkout_batch_with_preparation(
     batch.validate().map_err(|error| anyhow!(error))?;
     let mut groups = HashMap::<_, Vec<_>>::new();
     for (index, request) in batch.repositories.iter().enumerate() {
-        groups
-            .entry(mirror_key(request))
-            .or_default()
-            .push((index, request));
+        let key = match request.auth {
+            CheckoutAuth::Configured => (mirror_key(request), None),
+            CheckoutAuth::AnonymousPublic => (mirror_key(request), request.expected_sha.as_deref()),
+        };
+        groups.entry(key).or_default().push((index, request));
     }
     let mut outcomes = vec![None; batch.repositories.len()];
     let mut completed = stream::iter(groups.into_values().map(|requests| async move {
@@ -503,7 +522,11 @@ async fn checkout_batch_with_preparation(
                 err = tracing::field::Empty,
             );
             let result = async {
-                if remove_origins_only {
+                if request.auth == CheckoutAuth::AnonymousPublic {
+                    let target = batch.working_dir.join(&request.checkout_name);
+                    resolved_head = Some(checkout_hosted_skill(request, &target, &mut git).await?);
+                    Ok(())
+                } else if remove_origins_only {
                     remove_origin(&batch.working_dir.join(&request.checkout_name), &mut git)
                         .await
                         .map_err(|_| CheckoutFailureKind::RemoveOrigin)
@@ -708,6 +731,8 @@ struct Git {
     diagnostics: String,
     filter_ignored: bool,
     managed_azure_devops_credentials: bool,
+    auth: CheckoutAuth,
+    hosted_fetch_failure: HostedFetchFailure,
 }
 
 impl Git {
@@ -715,12 +740,16 @@ impl Git {
         Self {
             managed_azure_devops_credentials: managed_azure_devops_credentials
                 && request.source.code_forge == RepositoryForge::AzureDevOps,
+            auth: request.auth,
             ..Self::default()
         }
     }
 
     fn command(&self, cwd: &Path) -> Command {
         let mut command = Command::new("git");
+        if self.auth == CheckoutAuth::AnonymousPublic {
+            configure_anonymous_git(&mut command, cwd);
+        }
         command
             .current_dir(cwd)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -789,7 +818,15 @@ impl Git {
             let status = status.map_err(|error| {
                 self.record_error(&format!("could not wait for Git {operation}"), error)
             });
-            if let Ok((stderr, stderr_truncated)) = &stderr {
+            if self.auth == CheckoutAuth::AnonymousPublic {
+                if operation == HOSTED_FETCH_OPERATION {
+                    self.hosted_fetch_failure = stderr
+                        .as_ref()
+                        .map_or(HostedFetchFailure::Other, |(stderr, _)| {
+                            hosted_fetch_failure(stderr)
+                        });
+                }
+            } else if let Ok((stderr, stderr_truncated)) = &stderr {
                 if operation == "clone" {
                     self.filter_ignored = stderr.lines().any(|line| {
                         line == "warning: filtering not recognized by server, ignoring"
@@ -806,7 +843,9 @@ impl Git {
             if status.success() && !truncated {
                 Ok(stdout)
             } else {
-                self.record(&stdout);
+                if self.auth == CheckoutAuth::Configured {
+                    self.record(&stdout);
+                }
                 if !status.success() {
                     self.record_error(&format!("Git {operation} failed"), status);
                 }
@@ -833,6 +872,207 @@ impl Git {
     fn record_error(&mut self, context: &str, error: impl fmt::Display) {
         self.record(&format!("{context}: {error:#}"));
     }
+}
+
+fn configure_anonymous_git(command: &mut Command, cwd: &Path) {
+    command.env_clear();
+    command.envs(
+        [
+            "PATH",
+            "SYSTEMROOT",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "NO_PROXY",
+            "no_proxy",
+            "GIT_SSL_CAINFO",
+            "GIT_SSL_CAPATH",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        ]
+        .into_iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| (name, value))),
+    );
+    for name in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Some(proxy) = std::env::var(name)
+            .ok()
+            .and_then(|value| anonymous_proxy(&value))
+        {
+            command.env(name, proxy.as_str());
+        }
+    }
+    // Git must not discover repository config above the fresh checkout or read the user's netrc.
+    command
+        .env("HOME", cwd.join(".git"))
+        .env("GIT_CONFIG_GLOBAL", cwd.join(".git/oz-anonymous-config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_ALLOW_PROTOCOL", "https")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("LC_ALL", "C")
+        .args([
+            "--git-dir=.git",
+            "--work-tree=.",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "http.extraHeader=",
+            "-c",
+            "http.followRedirects=false",
+            "-c",
+            "http.sslVerify=true",
+        ]);
+}
+
+fn anonymous_proxy(value: &str) -> Option<url::Url> {
+    let proxy = if value.contains("://") {
+        url::Url::parse(value)
+    } else {
+        url::Url::parse(&format!("http://{value}"))
+    }
+    .ok()?;
+    (matches!(proxy.scheme(), "http" | "https" | "socks5" | "socks5h")
+        && proxy.host().is_some()
+        && proxy.username().is_empty()
+        && proxy.password().is_none()
+        && matches!(proxy.path(), "" | "/")
+        && proxy.query().is_none()
+        && proxy.fragment().is_none())
+    .then_some(proxy)
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum HostedFetchFailure {
+    MissingRef,
+    Transient,
+    #[default]
+    Other,
+}
+
+fn hosted_fetch_failure(stderr: &str) -> HostedFetchFailure {
+    let lines = stderr
+        .lines()
+        .filter(|line| line.starts_with("fatal: ") || line.starts_with("error: "));
+    let mut failure = HostedFetchFailure::Other;
+    for line in lines {
+        if [
+            "not our ref ",
+            "couldn't find remote ref ",
+            "Server does not allow request for unadvertised object",
+        ]
+        .iter()
+        .any(|pattern| line.contains(pattern))
+        {
+            return HostedFetchFailure::MissingRef;
+        }
+        if [
+            "returned error: 429",
+            "returned error: 500",
+            "returned error: 502",
+            "returned error: 503",
+            "returned error: 504",
+            "Connection reset by peer",
+            "Operation timed out",
+            "Failed to connect to github.com",
+        ]
+        .iter()
+        .any(|pattern| line.contains(pattern))
+        {
+            failure = HostedFetchFailure::Transient;
+        }
+    }
+    failure
+}
+
+async fn checkout_hosted_skill(
+    request: &CheckoutRequest,
+    target: &Path,
+    git: &mut Git,
+) -> Result<String, CheckoutFailureKind> {
+    let clone_failed = CheckoutFailureKind::Clone;
+    let verify_failed = CheckoutFailureKind::VerifyHead;
+    let expected = request.expected_sha.as_deref().ok_or(verify_failed)?;
+    fs::create_dir(target).await.map_err(|_| {
+        git.record("could not create fresh hosted skill checkout");
+        clone_failed
+    })?;
+    let result = tokio::time::timeout(HOSTED_CHECKOUT_TIMEOUT, async {
+        git.run(
+            "hosted skill init",
+            target,
+            &["init", "--quiet", "--template="],
+        )
+        .await
+        .map_err(|_| clone_failed)?;
+        let args = [
+            "-c",
+            "fetch.fsckObjects=true",
+            "fetch",
+            "--depth=1",
+            "--no-tags",
+            "--no-auto-maintenance",
+            "--no-recurse-submodules",
+            "--",
+            HOSTED_SKILLS_URL,
+            expected,
+        ];
+        let mut fetched = git.run(HOSTED_FETCH_OPERATION, target, &args).await;
+        if fetched.is_err() && git.hosted_fetch_failure == HostedFetchFailure::Transient {
+            git.record("retrying transient hosted skill fetch once");
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            fetched = git.run(HOSTED_FETCH_OPERATION, target, &args).await;
+        }
+        fetched.map_err(|_| match git.hosted_fetch_failure {
+            HostedFetchFailure::MissingRef => CheckoutFailureKind::Checkout,
+            HostedFetchFailure::Transient | HostedFetchFailure::Other => clone_failed,
+        })?;
+        let head = git
+            .run(
+                "hosted skill fetch verification",
+                target,
+                &["rev-parse", "--verify", "FETCH_HEAD"],
+            )
+            .await
+            .map_err(|_| verify_failed)?;
+        if head.trim() != expected {
+            return Err(verify_failed);
+        }
+        git.run(
+            "hosted skill detach",
+            target,
+            &["checkout", "--quiet", "--detach", expected],
+        )
+        .await
+        .map_err(|_| verify_failed)?;
+        let head = git
+            .run(
+                "hosted skill HEAD verification",
+                target,
+                &["rev-parse", "--verify", "HEAD"],
+            )
+            .await
+            .map_err(|_| verify_failed)?;
+        let branch = git
+            .run(
+                "hosted skill detached HEAD verification",
+                target,
+                &["rev-parse", "--symbolic-full-name", "HEAD"],
+            )
+            .await
+            .map_err(|_| verify_failed)?;
+        if head.trim() != expected || branch.trim() != "HEAD" {
+            return Err(verify_failed);
+        }
+        Ok(expected.to_owned())
+    })
+    .await
+    .unwrap_or_else(|_| {
+        git.record("hosted skill checkout timed out");
+        Err(clone_failed)
+    });
+    if result.is_err() && fs::remove_dir_all(target).await.is_err() {
+        git.record("could not remove failed hosted skill checkout");
+    }
+    result
 }
 
 /// Reads `reader` to the end, retaining only the tail of long output. The flag reports whether

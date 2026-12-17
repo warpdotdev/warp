@@ -314,6 +314,52 @@ fn execution_bootstrap_uses_the_server_selected_message_owner() {
 }
 
 #[test]
+fn execution_bootstrap_retries_without_hosted_skills_on_an_older_server() {
+    let _imports =
+        warp_features::FeatureFlag::FactoryImportedSkillReferences.override_enabled(true);
+    let mock = |supports_hosted, status, response: Value| {
+        warp_core::channel::ChannelState::mock_server()
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(move |request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                query.contains("factoryHostedSkillReferences") == supports_hosted
+                    && query.contains("factorySkillReferences")
+            })
+            .with_status(status)
+            .with_body(response.to_string())
+            .expect(1)
+            .create()
+    };
+    let first = mock(
+        true,
+        422,
+        json!({
+            "errors": [{
+                "message": "Cannot query field \"factoryHostedSkillReferences\" on type \"ExecutionConfiguration\".",
+                "extensions": {"code": "GRAPHQL_VALIDATION_FAILED"}
+            }]
+        }),
+    );
+    let fallback = mock(false, 200, execution_bootstrap_response());
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-hosted-fallback".into(),
+        false,
+    ))
+    .unwrap();
+    assert!(data.config.factory_hosted_skill_references.is_none());
+    first.assert();
+    fallback.assert();
+}
+
+#[test]
 fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
     let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
     for selected in [false, true] {

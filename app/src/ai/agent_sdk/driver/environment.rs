@@ -418,6 +418,8 @@ pub(crate) struct WorkspaceConfiguration {
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
     pub imported_skill_references: Vec<super::ImportedSkillReference>,
+    pub hosted_skill_references:
+        Vec<warp_graphql::queries::execution_config::FactoryHostedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -559,6 +561,7 @@ impl WorkspaceConfiguration {
             definition_skill_dirs: None,
             factory_definition_sha: None,
             imported_skill_references: Vec::new(),
+            hosted_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -585,6 +588,7 @@ impl WorkspaceConfiguration {
             definition_skill_dirs: None,
             factory_definition_sha: None,
             imported_skill_references: Vec::new(),
+            hosted_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -676,6 +680,7 @@ pub(crate) fn prepare_environment(
             definition_skill_dirs: _,
             factory_definition_sha: _,
             imported_skill_references: _,
+            hosted_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -1280,7 +1285,7 @@ fn build_checkout_helper_command(
         ""
     };
     let preparation = if legacy_preparation {
-        " --legacy-preparation"
+        " --legacy-preparation --skill-sources"
     } else {
         ""
     };
@@ -1411,6 +1416,7 @@ fn checkout_requests_batch(
                     expected_sha: request.expected_sha.clone(),
                     remove_origin: false,
                     reuse_objects_from: None,
+                    auth: Default::default(),
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,
@@ -1643,8 +1649,7 @@ pub(super) fn checkout_skill_sources(
     ctx: &mut ModelContext<TerminalDriver>,
 ) -> impl Future<Output = Option<CheckoutReport>> + use<> {
     let spawner = ctx.spawner();
-    // The execution preparation policy covers only the run's own repositories, so skill sources
-    // check out under legacy preparation instead. Credentials are unchanged.
+    // The execution preparation policy covers only workspace repositories.
     let legacy_preparation = true;
     async move {
         let checkout = Box::pin(execute_checkout_helper(

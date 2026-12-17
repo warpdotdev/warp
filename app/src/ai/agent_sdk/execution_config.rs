@@ -2,7 +2,7 @@ use std::path::{Component, PathBuf};
 
 use ai::hooks::{HookFormat, HookOnAsk, HookSourceKind, HookSourcePolicy};
 use ai::skills::{
-    SkillReferenceEntry, SkillReferenceFile, SkillReferenceParseError, SkillSource, SkillSourceRef,
+    GitSkillReference, SkillReferenceEntry, SkillReferenceParseError, SkillSource, SkillSourceRef,
 };
 use anyhow::{Context as _, bail};
 use cloud_object_models::{
@@ -225,7 +225,7 @@ pub(super) fn imported_skill_references(
 fn imported_skill_reference_file(
     reference: FactoryImportedSkillReference,
     labels: &mut Vec<String>,
-) -> Result<SkillReferenceFile, SkillReferenceParseError> {
+) -> Result<GitSkillReference, SkillReferenceParseError> {
     let code_forge = match reference.forge {
         CodeForge::GitHub => RepositoryForge::GitHub,
         CodeForge::GitLab => RepositoryForge::GitLab,
@@ -240,7 +240,7 @@ fn imported_skill_reference_file(
         labels.push(selector.label);
         include.push(entry);
     }
-    Ok(SkillReferenceFile {
+    Ok(GitSkillReference {
         source: SkillSource {
             code_forge: Some(code_forge),
             owner: reference.owner,

@@ -27,7 +27,9 @@ use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
+use warp_graphql::client::{
+    GraphQLError, Operation, get_request_context, get_user_facing_error_message,
+};
 use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
     ConfirmFileArtifactUpload, ConfirmFileArtifactUploadInput, ConfirmFileArtifactUploadResult,
@@ -2216,26 +2218,36 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let operation = ExecutionBootstrap::build_with_capabilities(
-            ExecutionBootstrapVariables {
-                execution_id: execution_id.to_string().into(),
-                supports_assignment_commands: true,
-                supports_deferred_repositories,
-                supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
-                supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
-                secrets_input: TaskSecretsInput {
-                    include_gateway: Some(true),
-                    task_id: task_id.to_string().into(),
-                    workload_token,
+        let supports_imports = FeatureFlag::FactoryImportedSkillReferences.is_enabled();
+        let build = |supports_hosted| {
+            ExecutionBootstrap::build_with_capabilities(
+                ExecutionBootstrapVariables {
+                    execution_id: execution_id.to_string().into(),
+                    supports_assignment_commands: true,
+                    supports_deferred_repositories,
+                    supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+                    supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
+                        .is_enabled(),
+                    secrets_input: TaskSecretsInput {
+                        include_gateway: Some(true),
+                        task_id: task_id.to_string().into(),
+                        workload_token: workload_token.clone(),
+                    },
+                    task_input: TaskInput {
+                        task_id: task_id.to_string().into(),
+                    },
+                    request_context: get_request_context(),
                 },
-                task_input: TaskInput {
-                    task_id: task_id.to_string().into(),
-                },
-                request_context: get_request_context(),
-            },
-            FeatureFlag::FactoryImportedSkillReferences.is_enabled(),
-        )?;
-        let response = self.send_graphql_request(operation, None).await?;
+                supports_imports,
+                supports_hosted,
+            )
+        };
+        let response = match self.send_graphql_request(build(true)?, None).await {
+            Err(error) if is_unknown_hosted_skill_reference_field(&error) => {
+                self.send_graphql_request(build(false)?, None).await?
+            }
+            result => result?,
+        };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
                 output.task.execution_config,
@@ -2540,6 +2552,26 @@ fn into_git_credential_with_refresh_after(
         email: credential.email,
         host: credential.host,
         refresh_after: credential.refresh_after.map(|time| time.utc()),
+    }
+}
+
+fn is_unknown_hosted_skill_reference_field(error: &anyhow::Error) -> bool {
+    const UNKNOWN_FIELD: &str =
+        "Cannot query field \"factoryHostedSkillReferences\" on type \"ExecutionConfiguration\"";
+    match error.downcast_ref::<GraphQLError>() {
+        Some(GraphQLError::HttpError {
+            status: http::StatusCode::UNPROCESSABLE_ENTITY,
+            body,
+        }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
+            .ok()
+            .and_then(|response| response.errors)
+            .is_some_and(|errors| {
+                errors
+                    .iter()
+                    .any(|error| error.message.starts_with(UNKNOWN_FIELD))
+            }),
+        Some(_) => false,
+        None => error.to_string().contains(UNKNOWN_FIELD),
     }
 }
 

@@ -5502,6 +5502,25 @@ type FactorySkillSelector {
   label: String!
 }
 
+enum FactoryHostedSkillScope {
+  FACTORY
+  WORKER
+}
+
+type FactoryHostedSkillReference {
+  referenceFile: String!
+  scope: FactoryHostedSkillScope!
+  worker: String
+  requestedRef: String!
+  forge: CodeForge!
+  owner: String!
+  repo: String!
+  commitSha: String!
+  packagePath: String!
+  catalogRef: String!
+  catalogVersion: String!
+}
+
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
   sessionLifecycleEvents: Boolean!
@@ -5523,6 +5542,7 @@ type ExecutionConfiguration {
   Factory level after the Factory's own skills and skill reference files.
   """
   factorySkillReferences: [FactoryImportedSkillReference!]!
+  factoryHostedSkillReferences: [FactoryHostedSkillReference!]
   factoryBranch: FactoryBranchExecutionConfig
   computerUseEnabled: Boolean!
   computerUseModelId: String

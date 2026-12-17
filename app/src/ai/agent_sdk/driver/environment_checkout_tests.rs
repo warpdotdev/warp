@@ -22,11 +22,120 @@ use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
 use warp_features::FeatureFlag;
 
 use super::super::environment_checkout_protocol::{
-    CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
+    CheckoutAuth, CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport,
+    CheckoutRequest,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::{CachedCheckout, attempt_cached_checkout};
 use super::{Git, capture, mirror_key, optional_mirror_root, run};
+
+#[test]
+fn hosted_skill_git_does_not_inherit_customer_config() {
+    fixture_test(
+        "hosted_skill_git_does_not_inherit_customer_config",
+        |fixture| {
+            let mut hosted = Git {
+                auth: CheckoutAuth::AnonymousPublic,
+                ..Default::default()
+            };
+            let mut configured = Git::default();
+            unsafe {
+                std::env::set_var("GIT_CONFIG_COUNT", "2");
+                std::env::set_var("GIT_CONFIG_KEY_0", "http.https://github.com/.extraHeader");
+                std::env::set_var("GIT_CONFIG_VALUE_0", "X-Fixture: configured");
+                std::env::set_var("GIT_CONFIG_KEY_1", "credential.helper");
+                std::env::set_var("GIT_CONFIG_VALUE_1", "fixture-helper");
+            }
+            let target = fixture.work();
+            let listing = |git: &mut Git| {
+                block_on(Compat::new(git.run(
+                    "fixture config",
+                    &target,
+                    &["config", "--list"],
+                )))
+                .unwrap()
+            };
+            let inherited = listing(&mut configured);
+            assert!(inherited.contains("insteadof="));
+            assert!(inherited.contains("X-Fixture: configured"));
+            assert!(inherited.contains("credential.helper=fixture-helper"));
+            let anonymous = listing(&mut hosted);
+            assert!(!anonymous.contains("insteadof="));
+            assert!(!anonymous.contains("X-Fixture: configured"));
+            assert!(!anonymous.contains("fixture-helper"));
+            assert!(anonymous.contains("http.followredirects=false"));
+            assert!(anonymous.contains("http.sslverify=true"));
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hosted_skill_fetch_retries_only_transient_failures_and_always_uses_the_pin() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fixture_test(
+        "hosted_skill_fetch_retries_only_transient_failures_and_always_uses_the_pin",
+        |fixture| {
+            let sha = fixture.base();
+            let mut request =
+                fixture.request("hosted", Some(RepositoryHeadRef::CommitSha(sha.clone())));
+            request.expected_sha = Some(sha.clone());
+            request.source.repo_owner =
+                super::super::environment_checkout_protocol::HOSTED_SKILLS_OWNER.into();
+            request.source.repo_name =
+                super::super::environment_checkout_protocol::HOSTED_SKILLS_REPO.into();
+            request.auth = CheckoutAuth::AnonymousPublic;
+            let bin = fixture.root.join("bin");
+            fs::create_dir(&bin).unwrap();
+            let script = bin.join("git");
+            let path = std::env::var_os("PATH").unwrap();
+            let augmented =
+                std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))
+                    .unwrap();
+            unsafe {
+                std::env::set_var("PATH", augmented);
+            }
+            let target = fixture.work().join(&request.checkout_name);
+            for (message, count, expected) in [
+                (
+                    "fatal: unable to access URL: The requested URL returned error: 503",
+                    2,
+                    CheckoutFailureKind::Clone,
+                ),
+                (
+                    "fatal: remote error: upload-pack: not our ref deadbeef",
+                    1,
+                    CheckoutFailureKind::Checkout,
+                ),
+                (
+                    "fatal: could not read Username for URL: terminal prompts disabled",
+                    1,
+                    CheckoutFailureKind::Clone,
+                ),
+            ] {
+                let log = fixture.work().join("fetches");
+                fs::write(&log, "").unwrap();
+                fs::write(&script, format!(
+                "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = fetch ]; then\n    printf '%s\\n' \"$*\" >> ../fetches\n    printf '%s\\n' '{}' >&2\n    exit 128\n  fi\ndone\n",
+                message
+            )).unwrap();
+                fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+                let mut git = Git::for_checkout(&request, false);
+                assert_eq!(
+                    block_on(Compat::new(super::checkout_hosted_skill(
+                        &request, &target, &mut git
+                    ))),
+                    Err(expected),
+                );
+                let calls = fs::read_to_string(log).unwrap();
+                assert_eq!(calls.lines().count(), count);
+                assert!(calls.lines().all(|line| line.ends_with(&format!(" {} {sha}", super::HOSTED_SKILLS_URL))));
+                assert!(!target.exists());
+            }
+        },
+    );
+}
 
 #[test]
 fn managed_azure_checkout_fills_a_repo_credential_from_the_host_store() {
@@ -272,6 +381,7 @@ fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
                 remove_origins_only: false,
                 fail_if_target_exists: true,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
@@ -383,6 +493,7 @@ fn cleanup_only_preserves_refs_and_reports_failures_without_cloning() {
                 remove_origins_only: true,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
@@ -514,6 +625,7 @@ fn helper_report_times_every_checkout_and_omits_unresolved_heads() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
@@ -1598,6 +1710,7 @@ fn helper_writes_typed_failures_and_rejects_invalid_requests_before_work() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
@@ -1865,6 +1978,7 @@ fn checkout_traces_report_operation_outcomes_without_request_details() {
                     remove_origins_only: false,
                     fail_if_target_exists: false,
                     legacy_preparation: false,
+                    skill_sources: false,
                     managed_azure_devops_credentials: false,
                 };
                 let batch = fixture.batch(vec![
@@ -1981,6 +2095,7 @@ fn helper_without_handoff_keeps_checkout_working() {
             remove_origins_only: false,
             fail_if_target_exists: false,
             legacy_preparation: false,
+            skill_sources: false,
             managed_azure_devops_credentials: false,
         };
         fs::write(
@@ -2009,6 +2124,7 @@ fn helper_with_expired_handoff_keeps_checkout_working() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             fs::write(
@@ -2060,6 +2176,7 @@ fn execution_policy_helper_subprocess() {
         remove_origins_only: cleanup,
         fail_if_target_exists: strict,
         legacy_preparation: std::env::var_os("WARP_TEST_POLICY_LEGACY").is_some(),
+        skill_sources: false,
         managed_azure_devops_credentials: false,
     };
     let result = run(&args);
@@ -2293,6 +2410,7 @@ fn lazy_pins_verify_sha_origin_policy_and_never_fall_back() {
                 remove_origins_only: false,
                 fail_if_target_exists: true,
                 legacy_preparation: false,
+                skill_sources: false,
                 managed_azure_devops_credentials: false,
             };
             fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
@@ -2357,6 +2475,7 @@ fn failed_direct_clone_leaves_a_retryable_target() {
             remove_origins_only: false,
             fail_if_target_exists: false,
             legacy_preparation: false,
+            skill_sources: false,
             managed_azure_devops_credentials: false,
         };
         fs::write(fixture.root.join("cache/git-mirrors"), "").unwrap();
@@ -2465,7 +2584,7 @@ impl Fixture {
             expected_sha: None,
             remove_origin: false,
             reuse_objects_from: None,
-
+            auth: Default::default(),
             source: RepositoryIdentity {
                 code_forge: RepositoryForge::GitHub,
                 repo_owner: "fixtures".to_owned(),

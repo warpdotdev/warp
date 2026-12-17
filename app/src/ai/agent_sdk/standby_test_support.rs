@@ -248,6 +248,7 @@ pub(super) fn execution_config() -> ExecutionConfiguration {
         skills: Vec::new(),
         factory_skill_dirs: Vec::new(),
         factory_skill_references: None,
+        factory_hosted_skill_references: None,
         factory_branch: None,
         computer_use_enabled: false,
         computer_use_model_id: None,
