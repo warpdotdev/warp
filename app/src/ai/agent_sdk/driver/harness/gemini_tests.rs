@@ -38,7 +38,11 @@ fn gemini_pty_publishes_only_factory_files_without_the_repository_contract() {
     )
     .unwrap();
     let installed = skill_root.join("factory-files");
-    assert_eq!(fs::read_link(&installed).unwrap(), shipped);
+    assert!(fs::symlink_metadata(&installed).unwrap().is_symlink());
+    assert_eq!(
+        installed.canonicalize().unwrap(),
+        shipped.canonicalize().unwrap()
+    );
     assert!(installed.join("references/benchmarks.md").is_file());
     assert!(!skill_root.join("custom").exists());
 }
