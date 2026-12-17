@@ -46,7 +46,6 @@ pub mod remove_user_from_workspace;
 pub mod rename_team;
 pub mod report_harness_transport;
 pub mod request_bonus;
-pub mod send_referral_invite_emails;
 pub mod send_team_invite_email;
 pub mod set_object_link_permissions;
 pub mod set_team_discoverability;
