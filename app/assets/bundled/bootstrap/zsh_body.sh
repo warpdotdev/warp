@@ -16,33 +16,33 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
 
   # Byte sequence used to signal the start of a DCS. ([0x1b, 0x50, 0x24] which
   # maps to <ESC>, P, $ in ASCII.)
-  DCS_START="$(printf '\eP$')"
+  DCS_START=$'\eP$'
 
   # Appended to $DCS_START to signal that the following message is JSON-encoded.
   DCS_JSON_MARKER="d"
 
   # Byte sequence used to signal the end of a DCS (7-bit ST: ESC \).
-  DCS_END="$(printf '\x1b\x5c')"
+  DCS_END=$'\x1b\x5c'
 
   # OSC used to mark the start of in-band command output.
   #
   # Printable characters received this OSC and OSC_END_GENERATOR_OUTPUT are parsed and handled as
   # output for an in-band command.
-  OSC_START_GENERATOR_OUTPUT="$(printf '\e]9277;A\a')"
+  OSC_START_GENERATOR_OUTPUT=$'\e]9277;A\a'
 
   # OSC used to mark the end of in-band command output.
   #
   # Printable characters received between OSC_START_GENERATOR_OUTPUT and this are parsed and
   # handled as output for an in-band command.
-  OSC_END_GENERATOR_OUTPUT="$(printf '\e]9277;B\a')"
+  OSC_END_GENERATOR_OUTPUT=$'\e]9277;B\a'
 
-  OSC_START="$(printf '\e]9278;')"
+  OSC_START=$'\e]9278;'
 
-  OSC_END="$(printf '\a')"
+  OSC_END=$'\a'
 
   OSC_PARAM_SEPARATOR=";"
 
-  OSC_RESET_GRID="$(printf '\e]9279\a')"
+  OSC_RESET_GRID=$'\e]9279\a'
 
   # Attempt to cd to the desired initial working directory, swallowing any
   # errors.  If this fails, the user will end up in their home directory.
@@ -82,7 +82,11 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
       # Note that because the JSON string may contain characters that we don't control (including
       # unicode), we encode it as hexadecimal string to avoid prematurely calling unhook if
       # one of the bytes in JSON is 9c (ST) or other (CAN, SUB, ESC).
-      local msg=$(warp_hex_encode_string "$1")
+      local msg
+      if [[ "${OSTYPE:-}" != darwin* || ! -x /usr/bin/xxd ]] ||
+         ! msg=$(builtin printf '%s' "$1" | /usr/bin/xxd -p -c0 2>/dev/null); then
+        msg=$(warp_hex_encode_string "$1")
+      fi
       # We send the InitShell hook via OSCs when on WSL and via DCSs otherwise.
       if [ "$WARP_USING_WINDOWS_CON_PTY" = true ]; then
         printf $OSC_START$DCS_JSON_MARKER$OSC_PARAM_SEPARATOR$msg$OSC_END
@@ -393,9 +397,9 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
       local escaped_pwd
       if [ -n "${WSL_DISTRO_NAME:-}" ]; then
         # In WSL, avoid symlinks b/c on Windows `std::fs` is unable to resolve symlink inside WSL containers.
-        escaped_pwd=$(warp_escape_json "$(pwd -P)")
+        warp_escape_json_into escaped_pwd "$(pwd -P)"
       else
-        escaped_pwd=$(warp_escape_json "$PWD")
+        warp_escape_json_into escaped_pwd "$PWD"
       fi
 
       local escaped_virtual_env=""
@@ -411,11 +415,11 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
       # user's rcfiles and have a fully-populated PATH.
       if [[ -n $WARP_BOOTSTRAPPED ]]; then
         if [[ -n ${VIRTUAL_ENV:-} ]]; then
-          escaped_virtual_env=$(warp_escape_json $VIRTUAL_ENV)
+          warp_escape_json_into escaped_virtual_env "$VIRTUAL_ENV"
         fi
 
         if [[ -n ${CONDA_DEFAULT_ENV:-} ]]; then
-          escaped_conda_env=$(warp_escape_json $CONDA_DEFAULT_ENV)
+          warp_escape_json_into escaped_conda_env "$CONDA_DEFAULT_ENV"
         fi
 
           # Get the Node.js version, but only when the Node.js Version chip is enabled.
@@ -464,7 +468,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
                       else
                           local node_version=$(node --version 2>/dev/null)
                           if [[ -n "$node_version" ]]; then
-                              escaped_node_version=$(warp_escape_json "$node_version")
+                              warp_escape_json_into escaped_node_version "$node_version"
                           fi
                           _WARP_NODE_VERSION_CACHE_KEY="$node_cache_key"
                           _WARP_NODE_VERSION_CACHE_VALUE="$escaped_node_version"
@@ -474,7 +478,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
           fi
 
         if [[ -n ${KUBECONFIG:-} ]]; then
-          escaped_kube_config=$(warp_escape_json $KUBECONFIG)
+          warp_escape_json_into escaped_kube_config "$KUBECONFIG"
         fi
 
         # Note: We explicitly do _not_ use command -p here, as `git` is a command that can be
@@ -489,8 +493,8 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
           # The git branch the user is on, or the git commit hash if they're not on a branch.
           git_head="${git_branch:-$(warp_git rev-parse --short HEAD 2> /dev/null)}"
         fi
-        escaped_git_head=$(warp_escape_json "$git_head")
-        escaped_git_branch=$(warp_escape_json "$git_branch")
+        warp_escape_json_into escaped_git_head "$git_head"
+        warp_escape_json_into escaped_git_branch "$git_branch"
       fi
 
 
@@ -526,27 +530,24 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
   }
 
 
-  # Format a string value according to JSON syntax.
+  # Write a JSON string value to a caller's variable without forking on the prompt path.
+  warp_escape_json_into () {
+      local _warp_json_value="$2"
+      _warp_json_value=${_warp_json_value//\\/\\\\}
+      _warp_json_value=${_warp_json_value//\"/\\\"}
+      _warp_json_value=${_warp_json_value//$'\b'/\\b}
+      _warp_json_value=${_warp_json_value//$'\t'/\\t}
+      _warp_json_value=${_warp_json_value//$'\n'/\\n}
+      _warp_json_value=${_warp_json_value//$'\f'/\\f}
+      _warp_json_value=${_warp_json_value//$'\r'/\\r}
+      # GLOB_SUBST would otherwise expand wildcard characters in the caller's data.
+      : "${(P)1::=$_warp_json_value}"
+  }
+
   warp_escape_json () {
-      # Explanation of the sed replacements (each command is separated by a `;`):
-      # s/(["\\])/\\\1/g - Replace all double-quote (") and backslash (\) characters with the escaped versions (\" and \\)
-      # s/\b/\\b/g - Replace all backspace characters with \b
-      # s/\t/\\t/g - Replace all tab characters with \t
-      # s/\f/\\f/g - Replace all form feed characters with \f
-      # s/\r/\\r/g - Replace all carriage return characters with \r
-      # $!s/$/\\n/ - On every line except the last, insert the \n escape at the end of the line
-      #              Note: sed acts line-by-line, so it doesn't see the literal newline characters to replace
-      #
-      # tr -d '\n' - Remove the literal newlines from the final output
-      #
-      # Additional note: In a shell script between single quotes ('), no escape sequences are interpreted.
-      # To work around that and insert the literal values into the regular expressions, we stop the single-quote,
-      # then add the literal using ANSI-C syntax ($'\t'), then start a new single-quote. That is the meaning
-      # behind the various `'$'\b''` blocks in the command. All of these separate strings are then concatenated
-      # together to form the full argument to send to sed.
-      #
-      # We also use 'command sed' to ensure that we aren't accidentally executing an alias or function named 'sed'
-      command -p sed -E 's/(["\\])/\\\1/g; s/'$'\b''/\\b/g; s/'$'\t''/\\t/g; s/'$'\f''/\\f/g; s/'$'\r''/\\r/g; $!s/$/\\n/' <<<"$*" | command -p tr -d '\n'
+      local escaped
+      warp_escape_json_into escaped "$*"
+      builtin print -rn -- "$escaped"
   }
 
   warp_escape_ps1 () {
@@ -1778,27 +1779,28 @@ esac
   }
 
   function warp_bootstrapped () {
+    local escaped_histfile escaped_aliases escaped_abbrs="" env_var_names function_names
+    local escaped_builtins escaped_keywords escaped_path escaped_shell_plugins shell_options
+    local escaped_editor escaped_shell_path escaped_cdpath
+
     # Note that for now we don't support dynamically changing HISTFILE within a session.
-    local escaped_histfile="$(warp_escape_json "${HISTFILE:-}")"
+    warp_escape_json_into escaped_histfile "${HISTFILE:-}"
 
     # The output of `alias` can include control characters that need to be escaped.
-    local escaped_aliases="$(warp_escape_json "`alias`")"
-    local escaped_abbrs=""
-    local env_var_names="$(warp_escape_json "`echo ${(k)parameters[(R)*export*]}`")"
-    local function_names="$(warp_escape_json "`builtin print -l -- ${(ok)functions}`")"
-    local escaped_builtins="$(warp_escape_json "`builtin print -l -- ${(ok)builtins}`")"
-    local escaped_keywords="$(warp_escape_json "`builtin print -l -- ${(ok)reswords}`")"
-
-    local escaped_path="$(warp_escape_json "$PATH")"
-
-    local escaped_shell_plugins="$(warp_escape_json "`builtin print -l -- ${shell_plugins}`")"
+    warp_escape_json_into escaped_aliases "$(alias)"
+    warp_escape_json_into env_var_names "$(echo ${(k)parameters[(R)*export*]})"
+    warp_escape_json_into function_names "${(F)${(@ok)functions}}"
+    warp_escape_json_into escaped_builtins "${(F)${(@ok)builtins}}"
+    warp_escape_json_into escaped_keywords "${(F)${(@ok)reswords}}"
+    warp_escape_json_into escaped_path "$PATH"
+    warp_escape_json_into escaped_shell_plugins "${(F)shell_plugins}"
 
     # The list of options enabled for the current shell.
-    local shell_options="$(warp_escape_json "`setopt`")"
+    warp_escape_json_into shell_options "$(setopt)"
 
-    local escaped_editor="$(warp_escape_json "${EDITOR:-}")"
-    local escaped_shell_path="$(warp_escape_json "${commands[zsh]:-}")"
-    local escaped_cdpath="$(warp_escape_json "${CDPATH:-}")"
+    warp_escape_json_into escaped_editor "${EDITOR:-}"
+    warp_escape_json_into escaped_shell_path "${commands[zsh]:-}"
+    warp_escape_json_into escaped_cdpath "${CDPATH:-}"
     local escaped_json="{\"hook\": \"Bootstrapped\", \"value\": {\"histfile\": \"$escaped_histfile\", \"session_id\": $WARP_SESSION_ID, \"shell\": \"zsh\", \"home_dir\": \"$HOME\", \"path\": \"$escaped_path\", \"cdpath\": \"$escaped_cdpath\", \"editor\": \"$escaped_editor\", \"env_var_names\":  \"$env_var_names\", \"abbreviations\": \"$escaped_abbrs\", \"aliases\": \"$escaped_aliases\", \"function_names\": \"$function_names\",  \"builtins\": \"$escaped_builtins\",  \"keywords\": \"$escaped_keywords\", \"shell_version\": \"$ZSH_VERSION\", \"shell_options\": \"$shell_options\", \"rcfiles_start_time\": \"$rcfiles_start_time\", \"rcfiles_end_time\": \"$rcfiles_end_time\", \"shell_plugins\": \"$escaped_shell_plugins\", \"os_category\": \"$os_category\", \"linux_distribution\": \"$linux_distribution\", \"wsl_name\": \"${WSL_DISTRO_NAME:-}\", \"shell_path\": \"$escaped_shell_path\"}}"
     warp_send_json_message "$escaped_json"
   }

@@ -1212,11 +1212,24 @@ impl<S> TerminalManager<S> {
             // For more on why this is necessary on Git Bash, see https://linear.app/warpdotdev/issue/CORE-3202.
             || shell_starter.is_msys2()
         {
-            let init_shell_script = warp_terminal::bootstrap::init_shell_script_for_shell(
-                shell_type,
-                &crate::ASSETS,
-                session_id,
-            );
+            let init_shell_script = || {
+                warp_terminal::bootstrap::init_shell_script_for_shell(
+                    shell_type,
+                    &crate::ASSETS,
+                    session_id,
+                )
+            };
+            #[cfg(target_os = "macos")]
+            let init_shell_script = if matches!(shell_starter, ShellStarter::Direct(_))
+                && shell_type == warp_terminal::shell::ShellType::Zsh
+            {
+                warp_terminal::bootstrap::init_shell_script_for_local_macos_zsh(session_id)
+                    .unwrap_or_else(init_shell_script)
+            } else {
+                init_shell_script()
+            };
+            #[cfg(not(target_os = "macos"))]
+            let init_shell_script = init_shell_script();
             self.event_loop_tx
                 .send(Message::Input(init_shell_script.into_bytes().into()))?;
             self.event_loop_tx

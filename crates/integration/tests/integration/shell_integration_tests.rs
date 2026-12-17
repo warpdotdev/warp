@@ -86,6 +86,9 @@ integration_tests! {
     test_bash_bootstraps_with_prompt_command_array_that_sets_ps1,
     // Test runs only on zsh.
     test_color_overrides_in_prompt_dont_crash,
+    // Tests JSON-escaped metadata reported by zsh.
+    test_zsh_bootstrap_preserves_shell_metadata,
+    test_zsh_bootstraps_with_glob_subst,
     // Tests zsh-specific behavior with nounset option.
     test_zsh_bootstraps_with_nounset_option,
     test_zsh_bootstraps_with_strict_options_in_zshrc,
