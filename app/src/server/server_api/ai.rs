@@ -2216,23 +2216,41 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let operation = ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
-            execution_id: execution_id.to_string().into(),
-            supports_assignment_commands: true,
-            supports_deferred_repositories,
-            supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
-            supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents.is_enabled(),
-            secrets_input: TaskSecretsInput {
-                include_gateway: Some(true),
-                task_id: task_id.to_string().into(),
-                workload_token,
-            },
-            task_input: TaskInput {
-                task_id: task_id.to_string().into(),
-            },
-            request_context: get_request_context(),
-        })?;
-        let response = self.send_graphql_request(operation, None).await?;
+        let mut response = None;
+        for factory_skill_references in [true, false] {
+            let operation = ExecutionBootstrap::build_with_capabilities(
+                ExecutionBootstrapVariables {
+                    execution_id: execution_id.to_string().into(),
+                    supports_assignment_commands: true,
+                    supports_deferred_repositories,
+                    supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
+                    supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
+                        .is_enabled(),
+                    secrets_input: TaskSecretsInput {
+                        include_gateway: Some(true),
+                        task_id: task_id.to_string().into(),
+                        workload_token: workload_token.clone(),
+                    },
+                    task_input: TaskInput {
+                        task_id: task_id.to_string().into(),
+                    },
+                    request_context: get_request_context(),
+                },
+                factory_skill_references,
+            )?;
+            match self.send_graphql_request(operation, None).await {
+                // A server released before imported skill references rejects the field, and the
+                // run then loads none.
+                Err(error)
+                    if factory_skill_references
+                        && unknown_factory_skill_references_schema(&error) => {}
+                result => {
+                    response = Some(result?);
+                    break;
+                }
+            }
+        }
+        let response = response.context("Execution bootstrap returned no response")?;
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
                 output.task.execution_config,
@@ -2538,6 +2556,13 @@ fn into_git_credential_with_refresh_after(
         host: credential.host,
         refresh_after: credential.refresh_after.map(|time| time.utc()),
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn unknown_factory_skill_references_schema(error: &anyhow::Error) -> bool {
+    error.to_string().contains(
+        "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
+    )
 }
 
 fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {

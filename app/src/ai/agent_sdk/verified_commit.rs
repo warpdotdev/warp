@@ -84,7 +84,7 @@ fn git_output(workdir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git_bytes(workdir, args)?)?)
 }
 
-fn git_bytes(workdir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+fn git_command(workdir: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(workdir)
@@ -114,7 +114,11 @@ fn git_bytes(workdir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     if args[0] != "fetch" {
         command.env("GIT_ALLOW_PROTOCOL", "");
     }
-    let output = command.output()?;
+    command
+}
+
+fn git_bytes(workdir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = git_command(workdir, args).output()?;
     ensure!(output.status.success(), "Git {} failed", args[0]);
     Ok(output.stdout)
 }

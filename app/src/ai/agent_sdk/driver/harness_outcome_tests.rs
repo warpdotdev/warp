@@ -19,11 +19,28 @@ fn successful_command_and_save_complete_successfully() {
 #[test]
 fn driver_initiated_shutdown_with_nonzero_exit_preserves_success_and_resumption() {
     let command_result: Result<ExitCode, AgentDriverError> = Ok((-1).into());
+    let run_failure = None;
     let runtime_failure = None;
     let final_save_result = Ok(());
     assert_eq!(
-        cleanup_disposition(&command_result, &runtime_failure, &final_save_result, true,),
+        cleanup_disposition(
+            &command_result,
+            &run_failure,
+            &runtime_failure,
+            &final_save_result,
+            true,
+        ),
         HarnessCleanupDisposition::PreserveResumptionStateIfSupported,
+    );
+    assert_eq!(
+        cleanup_disposition(
+            &command_result,
+            &Some(AgentDriverError::InvalidRuntimeState),
+            &runtime_failure,
+            &final_save_result,
+            true,
+        ),
+        HarnessCleanupDisposition::DropResumptionState,
     );
     assert!(
         finish_harness_run(
@@ -41,10 +58,17 @@ fn driver_initiated_shutdown_with_nonzero_exit_preserves_success_and_resumption(
 #[test]
 fn pre_settlement_nonzero_exit_fails_and_drops_resumption() {
     let command_result: Result<ExitCode, AgentDriverError> = Ok((-1).into());
+    let run_failure = None;
     let runtime_failure = None;
     let final_save_result = Ok(());
     assert_eq!(
-        cleanup_disposition(&command_result, &runtime_failure, &final_save_result, false,),
+        cleanup_disposition(
+            &command_result,
+            &run_failure,
+            &runtime_failure,
+            &final_save_result,
+            false,
+        ),
         HarnessCleanupDisposition::DropResumptionState,
     );
     let error = finish_harness_run(

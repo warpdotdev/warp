@@ -13,6 +13,7 @@ pub(super) fn final_save_error(harness: &str, error: anyhow::Error) -> AgentDriv
 
 pub(super) fn cleanup_disposition(
     command_result: &Result<ExitCode, AgentDriverError>,
+    run_failure: &Option<AgentDriverError>,
     runtime_failure: &Option<DetectedHarnessError>,
     final_save_result: &Result<(), AgentDriverError>,
     shutdown_requested: bool,
@@ -21,7 +22,8 @@ pub(super) fn cleanup_disposition(
         Ok(exit_code) => exit_code.was_successful() || shutdown_requested,
         Err(_) => false,
     };
-    if final_save_result.is_ok() && runtime_failure.is_none() && command_ok {
+    if final_save_result.is_ok() && run_failure.is_none() && runtime_failure.is_none() && command_ok
+    {
         HarnessCleanupDisposition::PreserveResumptionStateIfSupported
     } else {
         HarnessCleanupDisposition::DropResumptionState

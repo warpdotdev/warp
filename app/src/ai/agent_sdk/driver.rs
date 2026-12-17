@@ -137,6 +137,7 @@ mod prewarmed;
 mod restored_children;
 mod setup_vars;
 mod skill_references;
+pub(crate) use skill_references::ImportedSkillReference;
 mod snapshot;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod standby_renewal;
@@ -861,6 +862,7 @@ struct RunConfiguration {
     workspace: environment::WorkspaceConfiguration,
     skill_dirs: Vec<PathBuf>,
     skill_reference_dirs: Vec<PathBuf>,
+    imported_skill_references: Vec<ImportedSkillReference>,
     hooks: hooks::RunHooks,
     computer_use_config: Option<(bool, Option<LLMId>)>,
     third_party_harness_model_config: Option<HarnessModelConfig>,
@@ -1064,6 +1066,7 @@ fn split_run_options(
         .definition_skill_dirs
         .clone()
         .unwrap_or_else(|| skill_dirs.clone());
+    let imported_skill_references = workspace.imported_skill_references.clone();
     Ok((
         TerminalLaunchInputs {
             should_share,
@@ -1093,6 +1096,7 @@ fn split_run_options(
             workspace,
             skill_dirs,
             skill_reference_dirs,
+            imported_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1208,6 +1212,7 @@ pub struct AgentDriver {
     skill_dirs: Vec<PathBuf>,
     /// The Factory definition's entries in `skill_dirs`, the only ones that hold reference files.
     skill_reference_dirs: Vec<PathBuf>,
+    imported_skill_references: Vec<ImportedSkillReference>,
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
@@ -1535,6 +1540,12 @@ pub enum AgentDriverError {
         /// Matching row(s) from the harness block, trimmed and capped.
         excerpt: String,
     },
+    #[error(
+        "{} did not make progress for {} minutes. Check that the sandbox can reach your model provider, then retry.",
+        .harness.display_name(),
+        .timeout.as_secs() / 60
+    )]
+    AcpTurnTimedOut { harness: Harness, timeout: Duration },
     /// The harness did not exit within the graceful-shutdown escalation
     /// ladder (`run_harness`'s exit request, follow-up retry, and force-kill)
     /// and had to be forcibly terminated.
@@ -1590,7 +1601,8 @@ pub(crate) fn sandbox_deadline() -> Option<SystemTime> {
 
 impl ErrorExt for AgentDriverError {
     fn is_actionable(&self) -> bool {
-        error_classification::classify_driver_error(self).0 == AgentTaskState::Error
+        !matches!(self, Self::AcpTurnTimedOut { .. })
+            && error_classification::classify_driver_error(self).0 == AgentTaskState::Error
     }
 }
 register_error!(AgentDriverError);
@@ -1795,6 +1807,7 @@ impl AgentDriver {
             )),
             skill_dirs: parse_skills_dirs_env(),
             skill_reference_dirs: Vec::new(),
+            imported_skill_references: Vec::new(),
             skill_dirs_first_name_wins: false,
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
@@ -1847,6 +1860,7 @@ impl AgentDriver {
             workspace,
             skill_dirs,
             skill_reference_dirs,
+            imported_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1913,6 +1927,7 @@ impl AgentDriver {
         };
         self.skill_dirs = skill_dirs;
         self.skill_reference_dirs = skill_reference_dirs;
+        self.imported_skill_references = imported_skill_references;
         self.skill_dirs_first_name_wins = false;
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;
@@ -4109,8 +4124,10 @@ impl AgentDriver {
             log::warn!("Harness final conversation save failed: {error:?}");
             error
         });
+        let run_failure = runner.run_failure();
         let cleanup_disposition = harness_outcome::cleanup_disposition(
             &command_result,
+            &run_failure,
             &detected_runtime_failure,
             &final_save_result,
             shutdown_requested,
@@ -4121,6 +4138,10 @@ impl AgentDriver {
             .context("Failed to clean up harness runtime state")
         {
             report_error!(err);
+        }
+
+        if let Some(error) = run_failure {
+            return Err(error);
         }
 
         harness_outcome::finish_harness_run(

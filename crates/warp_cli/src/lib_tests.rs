@@ -33,6 +33,7 @@ fn publish_verified_commit_exposes_a_separate_rewrite_mode() {
     assert!(help.contains("Supports multiple commits per PR"));
     assert!(help.contains("commit-count changes"));
     assert!(help.contains("branching stacks"));
+    assert!(help.contains("merged base ancestors"));
     parse(&["--rewrite-stack", "plan.json"]).unwrap();
     parse(&["--message-file", "message.txt", "--merge-pr", "41"]).unwrap();
 
