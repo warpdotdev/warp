@@ -774,6 +774,8 @@ pub struct AgentDriverOptions {
     pub environment_variables: HashMap<String, String>,
     /// ID of the task being executed.
     pub task_id: Option<AmbientAgentTaskId>,
+    /// Whether the run was dispatched to a hosted worker rather than negotiated by the local CLI.
+    pub(super) hosted_launch: bool,
     /// Execution identity supplied by the cloud launch.
     pub execution_id: Option<String>,
     pub use_factory_repositories: bool,
@@ -848,6 +850,7 @@ struct RunConfiguration {
     harness_config_dir: Option<TempDir>,
     secrets: HashMap<String, ManagedSecretValue>,
     task_id: Option<AmbientAgentTaskId>,
+    hosted_launch: bool,
     execution_id: Option<String>,
     use_factory_repositories: bool,
     github_credential_mode: GitHubCredentialMode,
@@ -892,6 +895,7 @@ fn split_run_options(
         gateway,
         environment_variables,
         task_id,
+        hosted_launch,
         execution_id,
         use_factory_repositories,
         github_credential_mode,
@@ -1082,6 +1086,7 @@ fn split_run_options(
             harness_config_dir,
             secrets,
             task_id,
+            hosted_launch,
             execution_id,
             use_factory_repositories,
             github_credential_mode,
@@ -1124,6 +1129,7 @@ pub(crate) struct StandbyWorkspace {
     pub configuration: environment::WorkspaceConfiguration,
     /// Repositories to scan for skills, carried over from the preparation.
     pub repositories: Vec<cloud_object_models::SourceRepo>,
+    pub checkouts: Vec<environment::PreparedCheckout>,
     /// Skill files read from those repositories and the global selection, registered once the
     /// assigned run knows its listing mode.
     pub skills: agent_setup::PreparedSkills,
@@ -1133,7 +1139,10 @@ pub(crate) struct StandbyWorkspace {
 pub(crate) enum WorkspaceState {
     /// Set up when the run starts.
     Pending(environment::WorkspaceConfiguration),
-    PendingRunner(environment::WorkspaceConfiguration),
+    PendingRunner(
+        environment::WorkspaceConfiguration,
+        Vec<environment::PreparedCheckout>,
+    ),
     /// Set up ahead of time by a standby sandbox, so the run skips preparation entirely.
     Prepared(StandbyWorkspace),
     RunnerPrepared(StandbyWorkspace),
@@ -1167,6 +1176,7 @@ pub struct AgentDriver {
 
     // The associated task ID for this agent run, if any.
     task_id: Option<AmbientAgentTaskId>,
+    hosted_launch: bool,
     execution_id: Option<String>,
     preview_proxy: Option<preview_proxy::Manager>,
     use_factory_repositories: bool,
@@ -1477,6 +1487,8 @@ pub enum AgentDriverError {
     TaskMetadataFetchFailed(#[source] anyhow::Error),
     #[error("Failed to load conversation: {0}")]
     ConversationLoadFailed(String),
+    #[error(transparent)]
+    ClaudeResumeFailed(#[from] harness::acp::ClaudeResumeFailure),
     #[error("Failed to initialize AWS Bedrock credentials: {0}")]
     AwsBedrockCredentialsFailed(String),
     #[error(
@@ -1787,6 +1799,7 @@ impl AgentDriver {
             harness_config_dir: None,
             output_format: OutputFormat::default(),
             task_id: None,
+            hosted_launch: false,
             execution_id: None,
             preview_proxy: None,
             use_factory_repositories: false,
@@ -1846,6 +1859,7 @@ impl AgentDriver {
             harness_config_dir,
             secrets,
             task_id,
+            hosted_launch,
             execution_id,
             use_factory_repositories,
             github_credential_mode,
@@ -1887,6 +1901,7 @@ impl AgentDriver {
         self.harness_config_dir = harness_config_dir;
         self.secrets = Arc::new(secrets);
         self.task_id = task_id;
+        self.hosted_launch = hosted_launch;
         self.execution_id = execution_id;
         self.preview_proxy = None;
         if FeatureFlag::PreviewUrlsMcp.is_enabled()
@@ -1920,8 +1935,8 @@ impl AgentDriver {
                 prepared.configuration.assignment_commands = workspace.assignment_commands;
                 Some(WorkspaceState::Prepared(prepared))
             }
-            Some(WorkspaceState::RunnerPrepared(_)) => {
-                Some(WorkspaceState::PendingRunner(workspace))
+            Some(WorkspaceState::RunnerPrepared(prepared)) => {
+                Some(WorkspaceState::PendingRunner(workspace, prepared.checkouts))
             }
             _ => Some(WorkspaceState::Pending(workspace)),
         };
@@ -2571,6 +2586,7 @@ impl AgentDriver {
             ai_client_for_refresh,
             use_factory_repositories,
             bedrock_config_for_refresh,
+            prepared_checkouts,
         ) = async {
             let (mut setup_events, environment_snapshot_reporter) = foreground
                 .spawn(|me, ctx| {
@@ -2688,23 +2704,30 @@ impl AgentDriver {
                 WorkspaceState::Prepared(prepared) => {
                     prepared.configuration.assignment_commands.clone()
                 }
-                WorkspaceState::Pending(workspace) | WorkspaceState::PendingRunner(workspace) => {
+                WorkspaceState::Pending(workspace)
+                | WorkspaceState::PendingRunner(workspace, _) => {
                     workspace.assignment_commands.clone()
                 }
                 WorkspaceState::RunnerPrepared(_) => {
                     return Err(AgentDriverError::InvalidRuntimeState);
                 }
             };
-            let runner_preparation = matches!(&workspace, WorkspaceState::PendingRunner(_));
-            let (run_skills, cloned_repositories) = match workspace {
+            let (run_skills, cloned_repositories, prepared_checkouts) = match workspace {
                 // A standby sandbox already cloned the repositories, ran the setup commands, and
                 // read the skill files, so the run resumes from those results.
                 WorkspaceState::Prepared(prepared) => (
                     agent_setup::RunSkills::Prepared(prepared.skills),
                     prepared.repositories,
+                    prepared.checkouts,
                 ),
-                WorkspaceState::Pending(mut workspace)
-                | WorkspaceState::PendingRunner(mut workspace) => {
+                pending @ (WorkspaceState::Pending(_) | WorkspaceState::PendingRunner(..)) => {
+                    let (mut workspace, retained_checkouts, runner_preparation) = match pending {
+                        WorkspaceState::Pending(workspace) => (workspace, Vec::new(), false),
+                        WorkspaceState::PendingRunner(workspace, checkouts) => {
+                            (workspace, checkouts, true)
+                        }
+                        _ => unreachable!(),
+                    };
                     let launch_file_warmup = match &task.harness {
                         HarnessKind::ThirdParty(harness) => {
                             LaunchFileWarmup::start(harness.launch_file_roots(), &setup_events)
@@ -2786,6 +2809,7 @@ impl AgentDriver {
                         &foreground,
                         task.harness.harness(),
                         workspace,
+                        retained_checkouts,
                         &setup_events,
                         environment_snapshot_reporter,
                     )
@@ -2836,6 +2860,7 @@ impl AgentDriver {
                             global_skills: global_skill_resolution,
                         },
                         prepared.repositories,
+                        prepared.checkouts,
                     )
                 }
                 WorkspaceState::RunnerPrepared(_) => {
@@ -2958,6 +2983,7 @@ impl AgentDriver {
                 ai_client_for_refresh,
                 use_factory_repositories,
                 bedrock_config_for_refresh,
+                prepared_checkouts,
             ))
         }
         .instrument(setup_span)
@@ -3067,6 +3093,7 @@ impl AgentDriver {
                             &task.prompt,
                             &task.mcp_specs,
                             harness.as_ref(),
+                            &prepared_checkouts,
                             &foreground,
                             &harness_setup_events,
                         )
@@ -3765,6 +3792,7 @@ impl AgentDriver {
         prompt: &AgentRunPrompt,
         mcp_specs: &[MCPSpec],
         harness: &dyn ThirdPartyHarness,
+        prepared_checkouts: &[environment::PreparedCheckout],
         foreground: &ModelSpawner<Self>,
         setup_events: &SetupClientEventReporter,
     ) -> Result<Arc<dyn harness::HarnessRunner>, AgentDriverError> {
@@ -3772,6 +3800,7 @@ impl AgentDriver {
             workspace_root,
             harness_working_dir,
             task_id,
+            hosted_launch,
             server_api,
             managed_mcp_client,
             terminal_driver,
@@ -3790,6 +3819,7 @@ impl AgentDriver {
                     me.working_dir.clone(),
                     me.harness_working_dir.clone(),
                     me.task_id,
+                    me.hosted_launch,
                     ServerApiProvider::as_ref(ctx).get(),
                     ServerApiProvider::as_ref(ctx).get_managed_mcp_client(),
                     me.terminal_driver.clone(),
@@ -3905,6 +3935,23 @@ impl AgentDriver {
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
 
+        let cloud_claude = if hosted_launch
+            && harness.harness() == Harness::Claude
+            && !harness.drives_cli_agent_session()
+        {
+            Some(
+                harness::acp::prepare_cloud_claude_launch(
+                    foreground,
+                    &workspace_root,
+                    &harness_working_dir,
+                    prepared_checkouts,
+                    server_api.clone(),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
         let runner: Arc<dyn HarnessRunner> = harness
             .build_runner(
                 prompt_text.as_ref(),
@@ -3926,6 +3973,7 @@ impl AgentDriver {
                 &resolved_mcp_servers,
                 third_party_harness_model_config.as_ref(),
                 gateway.as_ref(),
+                cloud_claude,
             )?
             .into();
         runner

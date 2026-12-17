@@ -45,6 +45,7 @@ const NEITHER: (bool, bool) = (false, false);
 
 fn reopen(method: ReopenMethod) -> SessionPlan {
     SessionPlan::Reopen {
+        require_reopen: false,
         method,
         session_id: "prior-session".to_owned(),
     }
@@ -77,6 +78,7 @@ fn conversation_id() -> ServerConversationToken {
 
 fn claude_envelope(cwd: &Path, uuid: Uuid) -> bytes::Bytes {
     let envelope = ClaudeTranscriptEnvelope {
+        launch_provenance: None,
         cwd: cwd.to_path_buf(),
         uuid,
         claude_version: None,
@@ -312,6 +314,7 @@ fn a_rehydrated_session_is_reopened_through_the_method_the_agent_announces() {
         assert_eq!(
             plan,
             SessionPlan::Reopen {
+                require_reopen: false,
                 method,
                 session_id: "session".to_owned(),
             },
@@ -567,6 +570,44 @@ fn the_new_session_opened_after_a_refused_reopening_is_sent_the_system_prompt() 
             assert_eq!(session.session_id, "fresh");
         });
     }
+}
+
+#[test]
+fn a_refused_override_does_not_open_a_fresh_session() {
+    let (connection, _notifications, mut agent) = connect(rejecting_handler());
+    let clock = PhaseClock::start(HarnessSetupStage::SessionOpen, "opening");
+    block_on(async {
+        let mut plan = reopen(ReopenMethod::Resume);
+        plan.require_reopen().unwrap();
+        let open = open_session(
+            &connection,
+            plan,
+            "/workspace/app".into(),
+            Vec::new(),
+            None,
+            &clock,
+        )
+        .fuse();
+        let refuse = async {
+            let request = answer_next(&mut agent, None).await;
+            assert_eq!(request["method"], "session/resume");
+            assert_eq!(request["params"]["cwd"], "/workspace/app");
+            let request = agent.next_message().await;
+            panic!("a refusal must not send another request: {request}");
+        }
+        .fuse();
+        pin_mut!(open, refuse);
+        let Err(error) = (select! {
+            result = open => result,
+            () = refuse => unreachable!(),
+        }) else {
+            panic!("a refusal must fail the override");
+        };
+        assert!(matches!(
+            error.downcast_ref::<ClaudeResumeFailure>(),
+            Some(ClaudeResumeFailure::OverrideReopenFailed)
+        ));
+    });
 }
 
 #[test]

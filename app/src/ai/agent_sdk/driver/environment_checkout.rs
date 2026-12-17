@@ -24,9 +24,10 @@ use warp_features::FeatureFlag;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::cache_setup;
 use super::environment_checkout_protocol::{
-    CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
-    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
-    parse_resolved_head_sha, sanitize_git_author_name, sanitize_git_credential_username,
+    CheckoutBatch, CheckoutDirectoryIdentity, CheckoutFailureKind, CheckoutOutcome, CheckoutReport,
+    CheckoutRequest, CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics,
+    is_valid_git_object_id, parse_resolved_head_sha, sanitize_git_author_name,
+    sanitize_git_credential_username,
 };
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
@@ -494,6 +495,7 @@ async fn checkout_batch_with_preparation(
             let started = Instant::now();
             let mut git = Git::for_checkout(request, managed_azure_devops_credentials);
             let mut resolved_head = None;
+            let mut directory_identity = None;
             let span = tracing::info_span!(
                 "repository_checkout",
                 tags.cloud_agent = true,
@@ -508,7 +510,7 @@ async fn checkout_batch_with_preparation(
                         .await
                         .map_err(|_| CheckoutFailureKind::RemoveOrigin)
                 } else {
-                    checkout(
+                    directory_identity = checkout(
                         request,
                         &batch.working_dir,
                         mirror_root,
@@ -605,12 +607,14 @@ async fn checkout_batch_with_preparation(
                 "Repository {label}: {} after {duration:.1?}",
                 if result.is_ok() { "finished" } else { "failed" }
             );
+            let directory_identity = directory_identity.filter(|_| result.is_ok());
             outcomes.push(CheckoutOutcome {
                 request_index: index,
                 failure: result.err(),
                 diagnostics: git.diagnostics,
                 duration_ms: u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
                 resolved_head,
+                directory_identity,
             });
         }
         outcomes
@@ -886,7 +890,7 @@ async fn checkout(
     mirror_root: Option<&Path>,
     fail_if_target_exists: bool,
     git: &mut Git,
-) -> Result<(), CheckoutFailureKind> {
+) -> Result<Option<CheckoutDirectoryIdentity>, CheckoutFailureKind> {
     let mut existing_field = false;
     let mut cache_hit = false;
     let mut cache_path = "direct";
@@ -989,7 +993,11 @@ async fn checkout(
     tracing::Span::current().record("existing", existing_field);
     tracing::Span::current().record("cache_hit", cache_hit);
     tracing::Span::current().record("cache_path", cache_path);
-    result
+    result.map(|()| {
+        (!existing_field)
+            .then(|| CheckoutDirectoryIdentity::read(&working_dir.join(&request.checkout_name)))
+            .flatten()
+    })
 }
 
 async fn workspace_objects(workspace: &Path) -> Option<PathBuf> {

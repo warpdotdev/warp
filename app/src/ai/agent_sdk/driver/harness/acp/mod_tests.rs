@@ -22,8 +22,57 @@ use crate::server::server_api::ServerApiProvider;
 use crate::terminal::History;
 use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::SessionInfo;
-use crate::terminal::view::Event;
+use crate::terminal::view::{Event, TerminalView};
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
+
+pub(super) async fn test_terminal(
+    app: &mut App,
+) -> (
+    warpui::ViewHandle<TerminalView>,
+    async_channel::Receiver<String>,
+) {
+    let terminal = add_window_with_terminal(app, None);
+    let session_id = terminal.read(app, |terminal, _| {
+        terminal
+            .model
+            .lock()
+            .block_list()
+            .active_block()
+            .session_id()
+            .unwrap()
+    });
+    terminal.update(app, |terminal, ctx| {
+        terminal
+            .model_event_dispatcher()
+            .update(ctx, |dispatcher, _| {
+                dispatcher.set_active_session_id(session_id);
+            });
+        terminal.sessions_model().update(ctx, |sessions, ctx| {
+            sessions.initialize_bootstrapped_session(
+                SessionInfo::new_for_test()
+                    .with_id(session_id)
+                    .with_shell_type(ShellType::Zsh),
+                "test command".to_owned(),
+                Vec::new(),
+                None,
+                ctx,
+            );
+        });
+        terminal.input().update(ctx, |input, ctx| {
+            input.set_active_block_metadata(BlockMetadata::new(Some(session_id), None), false, ctx);
+        });
+    });
+    History::initialized_sessions(&mut History::handle(app), app, vec![session_id]).await;
+    let (commands, command_rx) = async_channel::unbounded();
+    app.update(|ctx| {
+        ctx.subscribe_to_view(&terminal, move |_, event, _| {
+            if let Event::ExecuteCommand(event) = event {
+                commands.try_send(event.command.clone()).unwrap();
+            }
+        });
+    });
+    (terminal, command_rx)
+}
 
 /// Plays the agent's side of the handshake, answering `initialize` with `initialize_result`,
 /// and returns the content of the first `session/prompt`.
@@ -104,51 +153,7 @@ fn initial_files_reach_the_acp_runner_without_changing_the_pty_prompt() {
             (HarnessTransport::Pty, Value::Null, Value::Null),
         ];
         for (transport, initialize_result, expected_file_block) in cases {
-            let terminal = add_window_with_terminal(&mut app, None);
-            let session_id = terminal.read(&app, |terminal, _| {
-                terminal
-                    .model
-                    .lock()
-                    .block_list()
-                    .active_block()
-                    .session_id()
-                    .unwrap()
-            });
-            terminal.update(&mut app, |terminal, ctx| {
-                terminal
-                    .model_event_dispatcher()
-                    .update(ctx, |dispatcher, _| {
-                        dispatcher.set_active_session_id(session_id);
-                    });
-                terminal.sessions_model().update(ctx, |sessions, ctx| {
-                    sessions.initialize_bootstrapped_session(
-                        SessionInfo::new_for_test()
-                            .with_id(session_id)
-                            .with_shell_type(ShellType::Zsh),
-                        "test command".to_owned(),
-                        Vec::new(),
-                        None,
-                        ctx,
-                    );
-                });
-                terminal.input().update(ctx, |input, ctx| {
-                    input.set_active_block_metadata(
-                        BlockMetadata::new(Some(session_id), None),
-                        false,
-                        ctx,
-                    );
-                });
-            });
-            History::initialized_sessions(&mut History::handle(&app), &mut app, vec![session_id])
-                .await;
-            let (commands, command_rx) = async_channel::unbounded();
-            app.update(|ctx| {
-                ctx.subscribe_to_view(&terminal, move |_, event, _| {
-                    if let Event::ExecuteCommand(event) = event {
-                        commands.try_send(event.command.clone()).unwrap();
-                    }
-                });
-            });
+            let (terminal, command_rx) = test_terminal(&mut app).await;
             let driver = app.add_model(|ctx| {
                 let terminal_driver = TerminalDriver::create_from_existing_view(terminal, ctx);
                 AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx)
@@ -184,6 +189,7 @@ fn initial_files_reach_the_acp_runner_without_changing_the_pty_prompt() {
                 false,
                 &HashMap::new(),
                 &ResolvedMCPServers::default(),
+                None,
                 None,
                 None,
             );

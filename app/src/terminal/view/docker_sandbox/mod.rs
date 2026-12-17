@@ -314,6 +314,7 @@ impl TerminalView {
                             true, /* is_sandbox */
                             Harness::Oz,
                             workspace,
+                            Vec::new(),
                             setup_events,
                             environment_snapshot_reporter,
                             ctx,

@@ -105,6 +105,7 @@ impl Fixture {
                     Source::Fails(kind) => Some(*kind),
                 };
                 Some(CheckoutOutcome {
+                    directory_identity: None,
                     request_index: index,
                     failure,
                     diagnostics: String::new(),

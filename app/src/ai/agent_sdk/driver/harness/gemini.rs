@@ -78,6 +78,7 @@ impl ThirdPartyHarness for GeminiHarness {
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
         _gateway: Option<&ResolvedGateway>,
+        _: Option<super::acp::CloudClaudeLaunch>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
         // Prepare the environment config files.
         prepare_gemini_environment_config(

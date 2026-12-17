@@ -211,6 +211,7 @@ fn paired_execution_launch_keeps_inventory_separate_from_eager_membership() {
                 )
                 .unwrap()
             });
+            assert!(options.hosted_launch);
             assert_eq!(options.workspace.source_repos.len(), expected_eager_count);
             assert!(!options.use_factory_repositories);
             if expected_eager_count != 0 {
@@ -785,7 +786,7 @@ fn ordered_execution_skills_attach_only_first_and_expose_all_for_discovery() {
     );
 }
 
-fn parse_run_agent_args(args: &[&str]) -> RunAgentArgs {
+pub(super) fn parse_run_agent_args(args: &[&str]) -> RunAgentArgs {
     let parsed = Args::try_parse_from(std::iter::once("warp").chain(args.iter().copied()))
         .expect("agent run args should parse");
     let Some(Command::CommandLine(command)) = parsed.command() else {
@@ -889,6 +890,7 @@ pub(crate) fn agent_driver_options() -> AgentDriverOptions {
         working_dir: std::env::current_dir().unwrap(),
         gateway: None,
         task_id: None,
+        hosted_launch: false,
         execution_id: None,
         use_factory_repositories: false,
         github_credential_mode: Default::default(),

@@ -350,6 +350,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
+        cloud_claude: Option<acp::CloudClaudeLaunch>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError>;
 }
 

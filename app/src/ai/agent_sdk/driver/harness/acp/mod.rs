@@ -18,6 +18,8 @@
 use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 mod attachments;
 mod bridge;
+mod claude_resume;
+pub(crate) use self::claude_resume::{ClaudeResumeFailure, CloudClaudeLaunch};
 mod cli_transcript;
 mod connection;
 mod inbox;
@@ -83,8 +85,8 @@ use self::protocol::{
     SessionCapabilities, SessionRequestMeta, WriteTextFileParams,
 };
 use self::resume::{
-    PendingRehydration, PhaseClock, ReopenMethod, SessionOrigin, open_session, plan_session,
-    restorable_transcript,
+    PendingRehydration, PhaseClock, ReopenMethod, ResumeMiss, SessionOrigin, open_session,
+    plan_session, rehydrate_cli_session, rehydrate_prepared_claude_session, restorable_transcript,
 };
 use self::turn_driver::{
     ACP_PROGRESS_TIMEOUT, EXIT_CANCEL_DEADLINE, STEER_CANCEL_DEADLINE, STEER_SETTLE_DEADLINE,
@@ -95,6 +97,7 @@ use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage, sandbox_dea
 use super::claude_code::{
     default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
+use super::claude_transcript::ClaudeLaunchProvenance;
 use super::codex::{prepare_codex_environment_config, publish_skills_for_codex};
 use super::exit_escalation::GracefulExitStrategy;
 use super::gemini::{prepare_gemini_environment_config, publish_skills_for_gemini};
@@ -140,6 +143,17 @@ pub(crate) fn sidecar_launch_file_roots(harness: Harness) -> Vec<PathBuf> {
     manifest::resolve(harness)
         .map(|manifest| manifest.launch_file_roots())
         .unwrap_or_default()
+}
+
+pub(in crate::ai::agent_sdk::driver) async fn prepare_cloud_claude_launch(
+    foreground: &ModelSpawner<AgentDriver>,
+    workspace_root: &Path,
+    default_cwd: &Path,
+    checkouts: &[super::super::environment::PreparedCheckout],
+    client: Arc<dyn HarnessSupportClient>,
+) -> Result<CloudClaudeLaunch, AgentDriverError> {
+    let restored = foreground.spawn(RestoredConversation::resolve).await?;
+    CloudClaudeLaunch::prepare(workspace_root, default_cwd, checkouts, restored, client).await
 }
 
 /// A third-party harness driven over ACP with manifest-defined launch and setup metadata.
@@ -436,7 +450,11 @@ impl ThirdPartyHarness for AcpHarness {
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
+        cloud_claude: Option<CloudClaudeLaunch>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError> {
+        let harness_working_dir = cloud_claude
+            .as_ref()
+            .map_or(harness_working_dir, |launch| launch.cwd.as_path());
         self.prepare_harness_environment(
             system_prompt,
             workspace_root,
@@ -498,6 +516,7 @@ impl ThirdPartyHarness for AcpHarness {
                 session_id: OnceLock::new(),
                 root,
                 transcript_path: OnceLock::new(),
+                launch_provenance: OnceLock::new(),
             }),
             Err(error) => {
                 log::warn!("Cannot locate {kind:?} transcripts: {error:#}");
@@ -515,6 +534,7 @@ impl ThirdPartyHarness for AcpHarness {
             session_system_prompt: self.session_system_prompt(system_prompt),
             initial_attachments: self.initial_attachments.clone(),
             harness_working_dir: harness_working_dir.to_path_buf(),
+            cloud_claude,
             model_config: third_party_harness_model_config.cloned(),
             task_id,
             inbox_server,
@@ -566,6 +586,18 @@ struct RestoredConversation {
     root_task_id: String,
 }
 
+impl RestoredConversation {
+    fn resolve(me: &mut AgentDriver, ctx: &mut ModelContext<AgentDriver>) -> Option<Self> {
+        let local_id = me.restored_conversation_id?;
+        let conversation = BlocklistAIHistoryModel::as_ref(ctx).conversation(&local_id)?;
+        Some(Self {
+            local_id,
+            server_id: conversation.server_conversation_token()?.clone(),
+            root_task_id: conversation.get_root_task_id().to_string(),
+        })
+    }
+}
+
 /// Why the handshake produced no session.
 enum HandshakeError {
     /// The agent, or the connection to it, failed a handshake request.
@@ -588,7 +620,10 @@ impl std::fmt::Display for HandshakeError {
 
 impl From<anyhow::Error> for HandshakeError {
     fn from(error: anyhow::Error) -> Self {
-        Self::Protocol(error)
+        match error.downcast::<ClaudeResumeFailure>() {
+            Ok(failure) => Self::Rehydration(failure.into()),
+            Err(error) => Self::Protocol(error),
+        }
     }
 }
 
@@ -607,6 +642,7 @@ struct CliSession {
     root: PathBuf,
     /// Cached once the CLI has written the transcript.
     transcript_path: OnceLock<PathBuf>,
+    launch_provenance: OnceLock<ClaudeLaunchProvenance>,
 }
 
 pub(crate) struct AcpHarnessRunner {
@@ -630,6 +666,7 @@ pub(crate) struct AcpHarnessRunner {
     /// once the handshake has revealed what it accepts inline.
     initial_attachments: Vec<DownloadedAttachment>,
     harness_working_dir: PathBuf,
+    cloud_claude: Option<CloudClaudeLaunch>,
     model_config: Option<HarnessModelConfig>,
     task_id: Option<AmbientAgentTaskId>,
     inbox_server: Option<Arc<ServerApi>>,
@@ -729,7 +766,7 @@ impl AcpHarnessRunner {
             .await;
     }
 
-    fn record_cli_session(&self, acp_session_id: &str) {
+    fn record_cli_session(&self, acp_session_id: &str, origin: &SessionOrigin) {
         let Some(cli) = &self.cli_session else {
             return;
         };
@@ -741,6 +778,12 @@ impl AcpHarnessRunner {
             );
             return;
         };
+        if let Some(launch) = &self.cloud_claude
+            && let Some(provenance) = &launch.provenance
+            && (!matches!(origin, SessionOrigin::Resumed(_)) || launch.saved_with_provenance)
+        {
+            let _ = cli.launch_provenance.set(provenance.clone());
+        }
         let _ = cli.session_id.set(session_id);
     }
 
@@ -783,8 +826,17 @@ impl AcpHarnessRunner {
                 let identity = self.persistence.begin_capture();
                 let (kind, root, cwd) =
                     (cli.kind, cli.root.clone(), self.harness_working_dir.clone());
+                let launch_provenance = cli.launch_provenance.get().cloned();
                 tokio::task::spawn_blocking(move || {
-                    kind.capture(session_id, &path, &root, &cwd, is_final, identity)
+                    kind.capture(
+                        session_id,
+                        &path,
+                        &root,
+                        &cwd,
+                        is_final,
+                        identity,
+                        launch_provenance,
+                    )
                 })
                 .await
                 .context("CLI transcript capture task failed")?
@@ -902,54 +954,68 @@ impl HarnessRunner for AcpHarnessRunner {
         setup_events: &SetupClientEventReporter,
     ) -> Result<CommandHandle, AgentDriverError> {
         let setup_events = &setup_events.with_transport(HarnessTransport::Acp);
+        let resolve_restored = self.cloud_claude.is_none();
+        let prepared_envelope = self
+            .cloud_claude
+            .as_ref()
+            .and_then(|launch| launch.envelope.lock().take());
         let (background, shell_family, restored): (
             Arc<Background>,
             ShellFamily,
             Option<RestoredConversation>,
         ) = foreground
-            .spawn(|me, ctx| {
+            .spawn(move |me, ctx| {
                 let shell_family = me
                     .terminal_driver
                     .as_ref(ctx)
                     .active_session_shell_type(ctx)
                     .map(ShellFamily::from)
                     .unwrap_or(ShellFamily::Posix);
-                let restored = me.restored_conversation_id.and_then(|local_id| {
-                    let conversation =
-                        BlocklistAIHistoryModel::as_ref(ctx).conversation(&local_id)?;
-                    Some(RestoredConversation {
-                        local_id,
-                        server_id: conversation.server_conversation_token()?.clone(),
-                        root_task_id: conversation.get_root_task_id().to_string(),
-                    })
-                });
+                let restored = resolve_restored
+                    .then(|| RestoredConversation::resolve(me, ctx))
+                    .flatten();
                 (ctx.background_executor(), shell_family, restored)
             })
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
 
-        // A run that continues a restored conversation puts the CLI's session back on disk so
-        // the handshake can reopen it. The download runs while the agent launches; the handshake
-        // waits for it only once the agent has said it can reopen a session. Returning early
-        // drops it, which aborts it.
+        let restored = match &self.cloud_claude {
+            Some(launch) => launch.restored.clone(),
+            None => restored,
+        };
+        let directory_overridden = self
+            .cloud_claude
+            .as_ref()
+            .is_some_and(|launch| launch.directory_overridden);
+
+        // Write-back overlaps the adapter launch. The handshake only waits for it if the
+        // adapter supports reopening. Cloud Claude already fetched and validated the save.
         let rehydration = restored.as_ref().map(|restored| {
+            if !resolve_restored {
+                let envelope = prepared_envelope.ok_or(ResumeMiss::NoTranscript)?;
+                restorable_transcript(Some(CliTranscriptKind::Claude), self.cli_session.is_some())?;
+                return Ok(PendingRehydration::spawn(
+                    &background,
+                    rehydrate_prepared_claude_session(envelope, self.harness_working_dir.clone()),
+                ));
+            }
             restorable_transcript(
                 CliTranscriptKind::for_harness(self.harness),
                 self.cli_session.is_some(),
             )
             .map(|kind| {
-                PendingRehydration::spawn(
-                    &background,
-                    kind,
-                    restored.server_id.clone(),
-                    self.client.clone(),
-                    self.harness_working_dir.clone(),
-                    self.cli_session
-                        .as_ref()
-                        .expect("transcript root resolved")
-                        .root
-                        .clone(),
-                )
+                let conversation = restored.server_id.clone();
+                let client = self.client.clone();
+                let cwd = self.harness_working_dir.clone();
+                let root = self
+                    .cli_session
+                    .as_ref()
+                    .expect("transcript root resolved")
+                    .root
+                    .clone();
+                PendingRehydration::spawn(&background, async move {
+                    rehydrate_cli_session(kind, &conversation, client, &cwd, &root).await
+                })
             })
         });
 
@@ -1080,7 +1146,10 @@ impl HarnessRunner for AcpHarnessRunner {
                 .record_result_with_outcome(
                     SetupStep::AcpSessionOpen,
                     async {
-                        let plan = plan_session(rehydration, capabilities).await?;
+                        let mut plan = plan_session(rehydration, capabilities).await?;
+                        if directory_overridden {
+                            plan.require_reopen().map_err(AgentDriverError::from)?;
+                        }
                         open_session(
                             &connection,
                             plan,
@@ -1133,7 +1202,13 @@ impl HarnessRunner for AcpHarnessRunner {
         pin_mut!(deadline);
         let session_id = select! {
             result = handshake => result,
-            _ = deadline => Err(HandshakeError::TimedOut(clock.phase())),
+            _ = deadline => {
+                if directory_overridden && matches!(clock.stage(), HarnessSetupStage::SessionOpen) {
+                    Err(HandshakeError::Rehydration(ClaudeResumeFailure::OverrideReopenFailed.into()))
+                } else {
+                    Err(HandshakeError::TimedOut(clock.phase()))
+                }
+            },
         };
         let (
             session_id,
@@ -1169,7 +1244,7 @@ impl HarnessRunner for AcpHarnessRunner {
         if let Some(agent) = self.agent.lock().as_mut() {
             agent.session_id = Some(session_id.clone());
         }
-        self.record_cli_session(&session_id);
+        self.record_cli_session(&session_id, &origin);
 
         let conversation = match self
             .bind_server_conversation(restored, foreground, setup_events)
@@ -1968,3 +2043,7 @@ fn mcp_server_for_acp(name: &str, server: &JSONMCPServer) -> McpServer {
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "claude_adapter_tests.rs"]
+mod claude_adapter_tests;
