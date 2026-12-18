@@ -8,6 +8,10 @@ use warpui::fonts::{Cache as FontCache, FamilyId, FontId, GlyphId, Properties};
 use warpui::platform::LineStyle;
 use warpui::text_layout::{DEFAULT_TOP_BOTTOM_RATIO, StyleAndFont};
 
+/// U+FE0E VARIATION SELECTOR-15, which asks for the preceding character to be drawn in text
+/// (monochrome) presentation rather than as a color emoji.
+const TEXT_PRESENTATION_SELECTOR: char = '\u{FE0E}';
+
 /// Stores cached glyph values for characters/strings. Note that we normally only need to look up
 /// characters - we only look up strings in the case of zerowidth characters (which act as modifiers
 /// to the first character e.g. emoji variant selectors). We have 2 separate caches internally for
@@ -46,6 +50,14 @@ impl CellGlyphCache {
             .string_cache
             .entry((string.to_owned(), font_id))
             .or_insert_with(|| {
+                // Text layout doesn't reliably honor the selector: on Windows it picks a color
+                // emoji font for e.g. U+23F8 U+FE0E. Look for a monochrome glyph first.
+                if let Some(glyph) = text_presentation_base(string)
+                    .and_then(|base| font_cache.glyph_for_char_in_text_presentation(font_id, base))
+                {
+                    return Some(glyph);
+                }
+
                 // Calculate the length of total characters in the string.
                 let run_length_chars = string.chars().count();
                 let line = ctx.text_layout_cache.layout_line(
@@ -91,3 +103,15 @@ impl CellGlyphCache {
         })
     }
 }
+
+/// Returns the base character of cell content that is a single character followed by
+/// [`TEXT_PRESENTATION_SELECTOR`], e.g. "\u{23F8}\u{FE0E}".
+fn text_presentation_base(content: &str) -> Option<char> {
+    let mut chars = content.chars();
+    let base = chars.next()?;
+    (chars.next() == Some(TEXT_PRESENTATION_SELECTOR) && chars.next().is_none()).then_some(base)
+}
+
+#[cfg(test)]
+#[path = "cell_glyph_cache_tests.rs"]
+mod tests;

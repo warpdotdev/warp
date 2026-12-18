@@ -212,6 +212,9 @@ pub struct Cache {
     platform: Box<dyn platform::FontDB>,
     font_metrics: DashMap<FontId, Metrics>,
     glyphs_by_char: DashMap<(FontId, char), Option<(GlyphId, FontId)>>, // Also caching font id here for possible fallback fonts.
+    /// Glyphs for characters drawn in text presentation. See
+    /// [`Cache::glyph_for_char_in_text_presentation`].
+    text_presentation_glyphs_by_char: DashMap<(FontId, char), Option<(GlyphId, FontId)>>,
     glyph_advances: DashMap<(FontId, GlyphId), Result<Vector2I, Error>>,
     glyph_typographic_bounds: DashMap<(FontId, GlyphId), Result<RectI, Error>>,
     raster_bounds: DashMap<RasterBoundsKey, Result<RectI, Error>>,
@@ -247,6 +250,7 @@ impl Cache {
             font_properties: Default::default(),
             font_metrics: Default::default(),
             glyphs_by_char: Default::default(),
+            text_presentation_glyphs_by_char: Default::default(),
             glyph_advances: Default::default(),
             glyph_typographic_bounds: Default::default(),
             raster_bounds: Default::default(),
@@ -490,6 +494,39 @@ impl Cache {
 
         self.glyphs_by_char.insert((font, char), None);
         None
+    }
+
+    /// Returns the `GlyphId` for `char` in text (monochrome) presentation, along with the font it
+    /// comes from. Text presentation is what U+FE0E VARIATION SELECTOR-15 asks for after a
+    /// character that can also be drawn as a color emoji, e.g. U+23F8 (⏸).
+    ///
+    /// The platform decides which fonts qualify, starting with the given font (see
+    /// [`platform::FontDB::text_presentation_fonts`]). Returns `None` if none of them has a glyph.
+    pub fn glyph_for_char_in_text_presentation(
+        &self,
+        font: FontId,
+        char: char,
+    ) -> Option<(GlyphId, FontId)> {
+        if let Some(glyph_and_font) = self.text_presentation_glyphs_by_char.get(&(font, char)) {
+            return *glyph_and_font;
+        }
+
+        // Ask the platform directly rather than going through `glyph_for_char`: a miss there is
+        // cached as "no glyph", which would stop later lookups of the same character from reaching
+        // the fallback fonts.
+        let glyph_and_font = self
+            .platform
+            .text_presentation_fonts(char, font)
+            .into_iter()
+            .find_map(|candidate| {
+                self.platform
+                    .glyph_for_char(candidate, char)
+                    .map(|glyph_id| (glyph_id, candidate))
+            });
+
+        self.text_presentation_glyphs_by_char
+            .insert((font, char), glyph_and_font);
+        glyph_and_font
     }
 
     fn metrics(&self, font: FontId) -> Ref<'_, FontId, Metrics> {

@@ -1198,6 +1198,11 @@ impl platform::FontDB for FontDB {
         self.text_layout_system.fallback_fonts(character, font_id)
     }
 
+    fn text_presentation_fonts(&self, character: char, font_id: FontId) -> Vec<FontId> {
+        self.text_layout_system
+            .text_presentation_fonts(character, font_id)
+    }
+
     fn font_metrics(&self, font_id: FontId) -> Metrics {
         self.text_layout_system.font_metrics(font_id)
     }
@@ -1539,6 +1544,33 @@ impl TextLayoutSystem {
             .unwrap_or_default()
     }
 
+    /// Returns the fonts that have a monochrome glyph for `character`, starting with `font_id`
+    /// itself. See [`platform::FontDB::text_presentation_fonts`].
+    fn text_presentation_fonts(&self, character: char, font_id: FontId) -> Vec<FontId> {
+        let candidates = std::iter::once(font_id).chain(self.fallback_fonts(character, font_id));
+        #[cfg(target_os = "windows")]
+        let candidates = candidates.chain(
+            self.get_text_presentation_fonts(font_id)
+                .map_err(|err| {
+                    log::warn!("Unable to load text presentation fonts for {font_id:?}: {err:?}");
+                    err
+                })
+                .unwrap_or_default(),
+        );
+
+        candidates
+            .unique()
+            .filter(|&font| {
+                self.try_read_font_face(font, |font_face| {
+                    font_face
+                        .glyph_index(character)
+                        .is_some_and(|glyph_id| !is_color_glyph(&font_face, glyph_id))
+                })
+                .unwrap_or(false)
+            })
+            .collect_vec()
+    }
+
     fn font_metrics(&self, font_id: FontId) -> crate::fonts::Metrics {
         self.read_font_face(font_id, |font_face| crate::fonts::Metrics {
             units_per_em: font_face.units_per_em().into(),
@@ -1600,6 +1632,22 @@ impl TextLayoutSystem {
             .iter()
             .find_map(|(family_id, family)| (family.name == name).then_some(*family_id))
     }
+}
+
+/// Whether the glyph is drawn in color (from the COLR, CBDT, sbix or SVG table), as in emoji fonts.
+/// This is checked per glyph because a font can have both color and monochrome glyphs.
+fn is_color_glyph(font_face: &owned_ttf_parser::Face, glyph_id: owned_ttf_parser::GlyphId) -> bool {
+    let tables = font_face.tables();
+    font_face.is_color_glyph(glyph_id)
+        || font_face.glyph_svg_image(glyph_id).is_some()
+        || tables
+            .cbdt
+            .is_some_and(|cbdt| cbdt.get(glyph_id, u16::MAX).is_some())
+        || tables.sbix.is_some_and(|sbix| {
+            sbix.strikes
+                .into_iter()
+                .any(|strike| strike.get(glyph_id).is_some())
+        })
 }
 
 /// Helper extension trait to convert to a [`RectI`].

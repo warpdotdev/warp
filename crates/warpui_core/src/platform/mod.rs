@@ -403,6 +403,16 @@ pub trait FontDB: 'static {
     /// font is lacking a glyph for a character.
     fn fallback_fonts(&self, character: char, font_id: FontId) -> Vec<FontId>;
 
+    /// Returns, in order of preference, the fonts that can draw `character` in text presentation,
+    /// as asked for by a following U+FE0E VARIATION SELECTOR-15. The given font comes first when
+    /// it qualifies. None of the returned fonts may draw `character` as a color glyph.
+    ///
+    /// The default is an empty list, which leaves font selection for these sequences to text
+    /// layout.
+    fn text_presentation_fonts(&self, _character: char, _font_id: FontId) -> Vec<FontId> {
+        Vec::new()
+    }
+
     /// Returns a set of metrics about the font that aren't glyph-dependent.
     fn font_metrics(&self, font_id: FontId) -> Metrics;
 
