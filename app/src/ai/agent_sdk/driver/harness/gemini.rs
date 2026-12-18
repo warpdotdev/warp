@@ -23,10 +23,10 @@ use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError};
 use super::harness_persistence::{HarnessPersistence, PersistenceOutcome};
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{HarnessSupportSkills, publish_bundled_factory_files};
 use super::{
-    HarnessCleanupDisposition, HarnessRunner, ResolvedMCPServers, ResumePayload, SavePoint,
-    ThirdPartyHarness, install_docs_url, write_temp_file,
+    FactorySkillOptions, HarnessCleanupDisposition, HarnessRunner, ResolvedMCPServers,
+    ResumePayload, SavePoint, ThirdPartyHarness, install_docs_url, write_temp_file,
 };
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
@@ -73,7 +73,7 @@ impl ThirdPartyHarness for GeminiHarness {
         _resume: Option<ResumePayload>,
         _resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
-        factory_repository_contract: bool,
+        factory_skills: FactorySkillOptions,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -93,7 +93,7 @@ impl ThirdPartyHarness for GeminiHarness {
             workspace_root,
             harness_working_dir,
             skill_dirs,
-            factory_repository_contract,
+            factory_skills,
             HarnessSupportSkills::Plugin,
         )
         .map_err(|error| AgentDriverError::HarnessConfigSetupFailed {
@@ -124,21 +124,24 @@ pub(super) fn publish_skills_for_gemini(
     workspace_root: &Path,
     harness_working_dir: &Path,
     skill_dirs: &[PathBuf],
-    factory_repository_contract: bool,
+    factory_skills: FactorySkillOptions,
     harness_support_skills: HarnessSupportSkills,
 ) -> Result<()> {
-    if !factory_repository_contract && harness_support_skills == HarnessSupportSkills::Plugin {
-        return Ok(());
-    }
+    let publish_configured = factory_skills.repository_contract
+        || harness_support_skills == HarnessSupportSkills::Bundled;
     let skill_root = harness_working_dir.join(".gemini").join("skills");
-    let published = super::skill_dirs_publish::publish_skills_for_harness(
-        &skill_root,
-        workspace_root,
-        warp_isolation_platform::detect().is_some(),
-        skill_dirs,
-        factory_repository_contract,
-        harness_support_skills,
-    )?;
+    let published = if publish_configured {
+        super::skill_dirs_publish::publish_skills_for_harness(
+            &skill_root,
+            workspace_root,
+            warp_isolation_platform::detect().is_some(),
+            skill_dirs,
+            factory_skills,
+            harness_support_skills,
+        )?
+    } else {
+        publish_bundled_factory_files(&skill_root, factory_skills.factory_files.as_deref())
+    };
     super::skill_dirs_publish::exclude_published_skill_paths_from_git(
         harness_working_dir,
         &published,

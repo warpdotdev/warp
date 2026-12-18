@@ -35,6 +35,21 @@ pub enum BundledSkillActivation {
 }
 
 pub(crate) const FACTORY_DEFERRED_REPOSITORIES_SKILL: &str = "factory-deferred-repositories";
+pub(crate) const FACTORY_FILES_SKILL: &str = "factory-files";
+const BENCHMARK_AUTHORING_REFERENCE: &str = "references/benchmarks.md";
+
+pub(crate) fn bundled_factory_files_dir(resources_dir: &Path) -> Option<PathBuf> {
+    let path = resources_dir
+        .join("bundled")
+        .join("skills")
+        .join(FACTORY_FILES_SKILL);
+    (path.is_absolute() && path.join("SKILL.md").is_file()).then_some(path)
+}
+
+pub(crate) fn bundled_benchmark_authoring_reference(resources_dir: &Path) -> Option<PathBuf> {
+    let path = bundled_factory_files_dir(resources_dir)?.join(BENCHMARK_AUTHORING_REFERENCE);
+    path.is_file().then_some(path)
+}
 
 pub(crate) fn factory_deferred_repositories_skill_path() -> Option<PathBuf> {
     warp_core::paths::bundled_resources_dir().map(|root| {

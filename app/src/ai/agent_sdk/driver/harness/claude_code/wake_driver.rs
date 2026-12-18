@@ -209,7 +209,7 @@ impl ClaudeHarness {
             &working_dir,
             &HashMap::new(),
             &ai::skills::parse_skills_dirs_env(),
-            false,
+            Default::default(),
             HarnessSupportSkills::Plugin,
             None,
         )
