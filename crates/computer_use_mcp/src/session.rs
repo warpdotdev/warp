@@ -364,6 +364,7 @@ impl Session {
             destination,
             reason,
             self.config.recording_end_card,
+            self.config.narration_enabled,
         )
         .await
     }

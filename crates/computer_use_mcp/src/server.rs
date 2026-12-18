@@ -503,7 +503,7 @@ struct NarrateArgs {
 #[tool_router(router = narration_tool_router)]
 impl ComputerUseMcpServer {
     #[tool(
-        description = "During a requested narrated demo, timestamp one short script line (1–500 characters). Describe visible changes, not clicks. Never include sensitive input or unverified outcomes. This does not produce audio."
+        description = "During a requested narrated demo, timestamp one short script line (1–500 characters). Describe visible changes, not clicks. Never include sensitive input or unverified outcomes. Speech is best-effort; do not claim audio without confirmation."
     )]
     async fn narrate(
         &self,
