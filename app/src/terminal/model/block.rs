@@ -349,6 +349,7 @@ pub struct Block {
     /// Blocks for in-band commands are hidden by default, but still created and stored in the
     /// model because they may be shown for debugging purposes.
     pub(super) is_for_in_band_command: bool,
+    pub(super) requested_by_viewer: bool,
 
     /// `true` if this command block corresponds to a startup command in an oz environment executed
     /// in cloud mode.
@@ -596,6 +597,7 @@ impl From<&Block> for BlockType {
                             Block::compute_output_truncated_with_obfuscated_secrets
                         ),
                         block.agent_interaction_metadata().is_some(),
+                        block.requested_by_viewer,
                         block.command_start_time(),
                         block.output_grid().len() as u64,
                         block.output_grid().grid_handler().num_lines_truncated(),
@@ -1001,6 +1003,7 @@ impl Block {
             block_index,
             shell_host: None,
             is_for_in_band_command: false,
+            requested_by_viewer: false,
             env_var_metadata: None,
             interaction_mode: InteractionMode::default(),
             block_banner: None,
