@@ -154,17 +154,36 @@ fn profile() -> GatewayModelConfiguration {
 }
 
 #[test]
+#[serial_test::serial]
 fn codex_gateway_applies_equivalent_context_without_changing_route() {
+    let home = tempfile::tempdir().unwrap();
+    let previous = std::env::var_os("CODEX_HOME");
+    unsafe { std::env::set_var("CODEX_HOME", home.path()) };
     let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
     gateway.model_configuration = Some(profile());
-    let settings = config(Harness::Codex, &gateway).unwrap();
+    gateway.model_configuration.as_mut().unwrap().context_window = 1_000_000;
+    let result = config(Harness::Codex, &gateway);
+    match previous {
+        Some(value) => unsafe { std::env::set_var("CODEX_HOME", value) },
+        None => unsafe { std::env::remove_var("CODEX_HOME") },
+    }
+    let settings = result.unwrap();
     let value: serde_json::Value = serde_json::from_str(
         settings.env[&OsString::from("CODEX_CONFIG")]
             .to_str()
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(value["model_context_window"], 272_000);
+    assert_eq!(value["model_context_window"], 1_000_000);
+    let catalog: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(value["model_catalog_json"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let model = &catalog["models"][0];
+    assert_eq!(model["slug"], "deployment");
+    assert_eq!(model["context_window"], 1_000_000);
+    assert_eq!(model["max_context_window"], 1_000_000);
+    assert_eq!(model["effective_context_window_percent"], 95);
     assert_eq!(value["model"], "deployment");
     assert_eq!(
         value["model_providers"]["warp-gateway"]["base_url"],
