@@ -113,6 +113,8 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::WorkflowAliases,
         #[cfg(feature = "ssh_drag_and_drop")]
         FeatureFlag::SshDragAndDrop,
+        #[cfg(feature = "remote_image_paste")]
+        FeatureFlag::RemoteImagePaste,
         #[cfg(feature = "drag_tabs_to_windows")]
         FeatureFlag::DragTabsToWindows,
         #[cfg(feature = "cycle_next_command_suggestion")]
