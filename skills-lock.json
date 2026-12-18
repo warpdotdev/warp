@@ -127,6 +127,12 @@
       "skillPath": ".agents/skills/skill-doctor/SKILL.md",
       "computedHash": "eae54bb2041744ff27c288e92a4805e9e1beef8ab8e9bd14c4950b8414246f80"
     },
+    "saga": {
+      "source": "warpdotdev/common-skills",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/saga/SKILL.md",
+      "computedHash": "52d94bc2b29ba1e8738267c031a1ab4ea8a83d197baae32608014653758b5a7e"
+    },
     "spec-driven-implementation": {
       "source": "warpdotdev/common-skills",
       "sourceType": "github",
