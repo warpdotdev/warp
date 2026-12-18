@@ -23,7 +23,7 @@ use std::time::Duration;
 pub use coords::ImageConstraints;
 pub use keys::KeyDialect;
 pub use publish::ScreenshotDestination;
-pub use recording::RecordingDestination;
+pub use recording::{NarrationResponse, RecordingDestination};
 pub use server::ComputerUseMcpServer;
 pub use stdio::run_stdio;
 

@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::RecordingError;
+use crate::recording_narration::Narration;
 
 /// Cuts `input` to only the retained action segments and returns the path to
 /// the trimmed file (a sibling of `input` with extension `cut.mp4`). The
@@ -21,9 +22,18 @@ async fn cut_to_segments(
     input: &Path,
     segments: &[crate::overlay::KeepSegment],
     frame_rate: u32,
+    hold: Duration,
 ) -> Result<PathBuf, RecordingError> {
     let output_path = input.with_extension("cut.mp4");
-    let filter = build_cut_only_filtergraph(segments);
+    let mut filter = build_cut_only_filtergraph(segments);
+    let mut label = "[vout]";
+    if !hold.is_zero() {
+        let frames = (hold.as_secs_f64() * f64::from(frame_rate)).ceil() as u64;
+        filter.push_str(&format!(
+            ";[vout]fps={frame_rate},tpad=stop_mode=clone:stop={frames}[held]"
+        ));
+        label = "[held]";
+    }
     let status = Command::new("ffmpeg")
         .arg("-y")
         .arg("-i")
@@ -31,7 +41,7 @@ async fn cut_to_segments(
         .arg("-filter_complex")
         .arg(&filter)
         .arg("-map")
-        .arg("[vout]")
+        .arg(label)
         // Force a constant output frame rate so every retained frame — including
         // the cut's final frame, which would otherwise have no defined duration
         // and be dropped by the muxer — is written. The source master is
@@ -155,23 +165,70 @@ pub(crate) async fn post_process_recording(
     frame_rate: u32,
     end_card_enabled: bool,
 ) -> Result<PathBuf, RecordingError> {
-    let segments = crate::overlay::build_keep_segments(entries, source_duration, frame_rate);
+    render(
+        input,
+        entries,
+        dimensions,
+        source_duration,
+        frame_rate,
+        end_card_enabled,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn render(
+    input: &Path,
+    entries: &[crate::ActionLogEntry],
+    dimensions: (u32, u32),
+    source_duration: Duration,
+    frame_rate: u32,
+    end_card_enabled: bool,
+    audio: Option<(&[crate::NarrationCue], &[Vec<u8>])>,
+) -> Result<PathBuf, RecordingError> {
+    let mut segments = crate::overlay::build_keep_segments(entries, source_duration, frame_rate);
     if segments.is_empty() {
         return Err(RecordingError::Finalize {
             reason: "recording has no qualifying action segments to keep".to_string(),
         });
     }
 
-    // Step 1: cut the source to retained segments only.
-    let cut_path = cut_to_segments(input, &segments, frame_rate).await?;
+    let narration = audio
+        .map(|(cues, waves)| {
+            Narration::schedule(&mut segments, source_duration, frame_rate, cues, waves).ok_or_else(
+                || RecordingError::Finalize {
+                    reason: "invalid or excessive narration".into(),
+                },
+            )
+        })
+        .transpose()?;
+    let hold = narration
+        .as_ref()
+        .map_or(Duration::ZERO, |track| track.hold);
+    let cut_path = cut_to_segments(input, &segments, frame_rate, hold).await?;
+    let cut_duration = if narration.is_some() || (cfg!(any(linux, windows)) && end_card_enabled) {
+        match crate::finalized_video_duration(&cut_path).await {
+            Ok(duration) if narration.as_ref().is_none_or(|track| duration >= track.end) => {
+                duration
+            }
+            _ => {
+                let _ = std::fs::remove_file(cut_path);
+                return Err(RecordingError::Finalize {
+                    reason: "invalid or insufficient action footage".into(),
+                });
+            }
+        }
+    } else {
+        Duration::ZERO
+    };
 
     #[cfg(macos)]
-    {
-        let _ = (dimensions, end_card_enabled);
-        Ok(cut_path)
-    }
+    let video = {
+        let _ = (dimensions, cut_duration);
+        cut_path
+    };
     #[cfg(any(linux, windows))]
-    {
+    let video = {
         // Step 2: write the remapped ASS and burn overlays into the cut video.
         let ass_path = std::env::temp_dir().join(format!(
             "warp-recording-overlay-{}.ass",
@@ -179,16 +236,20 @@ pub(crate) async fn post_process_recording(
         ));
         let end_card_path = ass_path.with_extension("end-card.ass");
         let overlay_result = async {
-            let ass =
-                crate::overlay::build_overlay_ass(entries, dimensions, source_duration, frame_rate);
+            let ass = crate::overlay::build_overlay_ass_for_segments(
+                entries,
+                dimensions,
+                source_duration,
+                frame_rate,
+                &segments,
+            );
             std::fs::write(&ass_path, ass).map_err(|error| RecordingError::Finalize {
                 reason: format!("failed to write overlay subtitle file: {error}"),
             })?;
             if end_card_enabled {
-                let duration = crate::finalized_video_duration(&cut_path).await?;
                 let mut ass =
-                    crate::overlay::build_overlay_ass(&[], dimensions, duration, frame_rate);
-                crate::overlay::end_card::append(&mut ass, dimensions, duration);
+                    crate::overlay::build_overlay_ass(&[], dimensions, cut_duration, frame_rate);
+                crate::overlay::end_card::append(&mut ass, dimensions, cut_duration);
                 std::fs::write(&end_card_path, ass).map_err(|error| RecordingError::Finalize {
                     reason: format!("failed to write end-card subtitle file: {error}"),
                 })?;
@@ -210,7 +271,14 @@ pub(crate) async fn post_process_recording(
         // original source on any error.
         let _ = std::fs::remove_file(&cut_path);
 
-        overlay_result
+        overlay_result?
+    };
+    if let Some(track) = narration {
+        let result = track.mux(&video).await;
+        let _ = std::fs::remove_file(video);
+        result
+    } else {
+        Ok(video)
     }
 }
 
