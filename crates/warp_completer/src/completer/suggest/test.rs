@@ -7,7 +7,7 @@ use super::{
     CompleterOptions, CompletionsFallbackStrategy, SuggestionResults, SuggestionType, suggestions,
 };
 use crate::completer::context::CompletionContext;
-use crate::completer::engine::EngineDirEntry;
+use crate::completer::engine::{EngineDirEntry, EngineFileType};
 use crate::completer::matchers::MatchStrategy;
 use crate::completer::testing::{
     FakeCompletionContext, MockGeneratorContext, MockPathCompletionContext,
@@ -263,6 +263,45 @@ pub fn test_files_includes_directories() {
         complete_at_end_of_line("cat ", &ctx),
         vec!["foo/", "foobar"],
     );
+}
+
+#[test]
+fn test_completes_ansible_playbook_relative_paths() {
+    let pwd = TypedPathBuf::from(TEST_WORK_DIR);
+    let path_ctx = MockPathCompletionContext::new(pwd.clone()).with_entries(
+        pwd.join("playbooks/"),
+        [
+            EngineDirEntry::test_file("cloudvps_update.yaml"),
+            EngineDirEntry::test_file("cloudvps_update.txt"),
+        ],
+    );
+    let ctx = FakeCompletionContext::new(CommandRegistry::default())
+        .with_path_completion_context(path_ctx)
+        .with_top_level_commands(["ansible-playbook", "c89"]);
+    let line = "ansible-playbook playbooks/cl";
+    let results = suggestions_for_test(
+        line,
+        line.len(),
+        CompleterOptions {
+            fallback_strategy: CompletionsFallbackStrategy::None,
+            ..CompleterOptions::default()
+        },
+        &ctx,
+    )
+    .expect("the playbook argument should produce suggestions");
+
+    let query = results.replacement_span.slice(line);
+    assert_eq!(query, "playbooks/cl");
+    let prepared = results.prepare_for_query(query, &['/']);
+    let [playbook] = prepared.as_slice() else {
+        panic!("Expected one playbook suggestion, got {prepared:?}");
+    };
+    assert_eq!(playbook.suggestion.display, "cloudvps_update.yaml");
+    assert_eq!(
+        playbook.suggestion.replacement,
+        "playbooks/cloudvps_update.yaml"
+    );
+    assert_eq!(playbook.suggestion.file_type, Some(EngineFileType::File));
 }
 
 #[test]
