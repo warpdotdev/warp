@@ -313,6 +313,12 @@ impl super::SecureStorage for SecureStorage {
         }
     }
 
+    fn write_value_without_file_fallback(&self, key: &str, value: &str) -> Result<(), Error> {
+        self.write_secret_value(key, value)?;
+        let _ = self.delete_fallback_value(key);
+        Ok(())
+    }
+
     fn read_value(&self, key: &str) -> Result<String, Error> {
         let secret_result = self.with_item(key, |item| {
             let bytes = item.get_secret()?;

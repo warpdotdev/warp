@@ -176,6 +176,13 @@ pub(crate) fn initialize_app_with_team_client(app: &mut App, team_client: Arc<dy
     app.add_singleton_model(|_| ActiveAgentViewsModel::new());
     app.add_singleton_model(AgentNotificationsModel::new);
     app.add_singleton_model(AgentConversationsModel::new);
+    app.add_singleton_model(|_| {
+        crate::ssh_hosts::SshHostsModel::new(
+            std::env::temp_dir().join("warp_test_ssh_hosts.toml"),
+            None,
+        )
+    });
+    app.add_singleton_model(|_| crate::ssh_hosts::PasswordGrants::new());
     app.add_singleton_model(SessionPermissionsManager::new);
     app.add_singleton_model(LLMPreferences::new);
     app.add_singleton_model(HarnessAvailabilityModel::new);
@@ -523,6 +530,7 @@ fn transferred_tab_workspace(
             NewWorkspaceSource::TransferredTab {
                 source_window_id: ctx.window_id(),
                 tab_color: None,
+                host_avatar: None,
                 custom_title: None,
                 left_panel_open: false,
                 vertical_tabs_panel_open,

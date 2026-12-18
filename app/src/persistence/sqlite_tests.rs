@@ -36,6 +36,8 @@ use crate::code::editor_management::CodeSource;
 use crate::persistence::{
     BlockCompleted, ModelEvent, PersistedDataScope, PersistenceScope, StartedCommandMetadata,
 };
+use crate::server::ids::{ClientId, ServerId};
+use crate::ssh_hosts::HostAvatar;
 use crate::tab::SelectedTabColor;
 use crate::terminal::model::block::SerializedBlock;
 use crate::workspace::tab_group::TabGroupId;
@@ -405,6 +407,7 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
             right_panel: None,
             group_id: None,
             pinned: false,
+            host_avatar: None,
         }],
         active_tab_index: 0,
         team_uid: None,
@@ -456,6 +459,33 @@ fn test_sqlite_round_trips_vertical_tabs_panel_open() {
             .collect::<Vec<_>>(),
         vec![false, true]
     );
+}
+
+#[test]
+fn test_sqlite_round_trips_tab_host_avatar() {
+    let tempdir = tempfile::tempdir().expect("tempdir should be created");
+    let database_path = tempdir.path().join("warp.sqlite");
+    let mut conn = setup_database(&database_path).expect("database should initialize");
+
+    let avatar = HostAvatar::Image("C:/pics/web.png".to_string());
+    let mut ssh_window = test_terminal_window_snapshot(false);
+    ssh_window.tabs[0].host_avatar = Some(avatar.clone());
+    let app_state = AppState {
+        windows: vec![ssh_window, test_terminal_window_snapshot(true)],
+        active_window_index: Some(0),
+        block_lists: Default::default(),
+        running_mcp_servers: Default::default(),
+    };
+
+    save_app_state(&mut conn, &app_state).expect("app state should save");
+
+    let restored = read_sqlite_data(&mut conn, None, PersistedDataScope::Full)
+        .expect("app state should load")
+        .app_state
+        .expect("app state should be present for the full scope");
+
+    assert_eq!(restored.windows[0].tabs[0].host_avatar, Some(avatar));
+    assert_eq!(restored.windows[1].tabs[0].host_avatar, None);
 }
 
 #[test]
@@ -520,6 +550,7 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
                 right_panel: None,
                 group_id: None,
                 pinned: false,
+                host_avatar: None,
             }],
             active_tab_index: 0,
             team_uid: None,
@@ -599,6 +630,7 @@ fn test_sqlite_round_trips_code_pane_with_multiple_tabs() {
                 right_panel: None,
                 group_id: None,
                 pinned: false,
+                host_avatar: None,
             }],
             active_tab_index: 0,
             team_uid: None,
@@ -686,6 +718,7 @@ fn test_sqlite_round_trips_tab_groups() {
         right_panel: None,
         group_id: Some(group_id),
         pinned: false,
+        host_avatar: None,
     };
     let tab_outside_group = TabSnapshot {
         custom_title: None,
@@ -714,6 +747,7 @@ fn test_sqlite_round_trips_tab_groups() {
         right_panel: None,
         group_id: None,
         pinned: false,
+        host_avatar: None,
     };
 
     let app_state = AppState {
@@ -810,6 +844,7 @@ fn test_sqlite_round_trips_pinned_state() {
         right_panel: None,
         group_id: None,
         pinned: true,
+        host_avatar: None,
     };
     let unpinned_tab = TabSnapshot {
         custom_title: None,
@@ -838,6 +873,7 @@ fn test_sqlite_round_trips_pinned_state() {
         right_panel: None,
         group_id: Some(unpinned_group_id),
         pinned: false,
+        host_avatar: None,
     };
     let tab_in_pinned_group = TabSnapshot {
         custom_title: None,
@@ -866,6 +902,7 @@ fn test_sqlite_round_trips_pinned_state() {
         right_panel: None,
         group_id: Some(pinned_group_id),
         pinned: false,
+        host_avatar: None,
     };
 
     let app_state = AppState {
