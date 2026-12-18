@@ -30,12 +30,12 @@ use warpui::{App, ModelHandle, RetryOption};
 use websocket::{Error as WebsocketError, Message, Sink, Stream, WebsocketMessage as _};
 
 use super::{
-    AMBIENT_CREATE_SESSION_MAX_ATTEMPTS, ConfirmedReconnection, MAX_PRE_RECONNECT_BYTES,
-    MAX_PRE_RECONNECT_MESSAGES, Network, NetworkEvent, PTY_READS_BATCH_THRESHOLD,
-    PtyBytesBatchStatus, RECONNECT_ATTEMPT_TIMEOUT, RECONNECT_CYCLE_TIMEOUT,
-    RECONNECT_LIMIT_REACHED_MESSAGE, SERVER_MAX_WEBSOCKET_MESSAGE_BYTES, Stage, StartupFailure,
-    StartupRetryState, confirm_reconnection, share_with_team_uid_for_init_payload,
-    startup_max_attempts,
+    AMBIENT_CREATE_SESSION_MAX_ATTEMPTS, AMBIENT_SESSION_STARTUP_TIMEOUT, ConfirmedReconnection,
+    MAX_PRE_RECONNECT_BYTES, MAX_PRE_RECONNECT_MESSAGES, Network, NetworkEvent,
+    PTY_READS_BATCH_THRESHOLD, PtyBytesBatchStatus, RECONNECT_ATTEMPT_TIMEOUT,
+    RECONNECT_CYCLE_TIMEOUT, RECONNECT_LIMIT_REACHED_MESSAGE, SERVER_MAX_WEBSOCKET_MESSAGE_BYTES,
+    SessionSharingStartupTimeout, Stage, StartupFailure, StartupRetryState, confirm_reconnection,
+    share_with_team_uid_for_init_payload, startup_max_attempts,
 };
 use crate::auth::auth_manager::AuthManager;
 use crate::server::server_api::ServerApiProvider;
@@ -1021,6 +1021,8 @@ fn test_oversized_initialize_fails_startup_without_retry() {
                 startup_retry: StartupRetryState {
                     current_attempt: 1,
                     max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: false,
                     timeout_abort_handle: None,
                     transport_abort_handle: None,
                 },
@@ -1113,6 +1115,8 @@ fn test_should_retry_startup_failure_respects_attempt_budget() {
                 startup_retry: StartupRetryState {
                     current_attempt: 1,
                     max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: false,
                     timeout_abort_handle: None,
                     transport_abort_handle: None,
                 },
@@ -1123,6 +1127,8 @@ fn test_should_retry_startup_failure_respects_attempt_budget() {
                 startup_retry: StartupRetryState {
                     current_attempt: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
                     max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: false,
                     timeout_abort_handle: None,
                     transport_abort_handle: None,
                 },
@@ -1144,6 +1150,108 @@ fn test_should_retry_startup_failure_respects_attempt_budget() {
 }
 
 #[test]
+fn test_should_retry_startup_failure_respects_time_budget() {
+    App::test((), |mut app| async move {
+        let network = create_network(&mut app, false).0;
+
+        network.update(&mut app, |network, _| {
+            network.stage = Stage::BeforeStarted {
+                startup_retry: StartupRetryState {
+                    current_attempt: 1,
+                    max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now() - AMBIENT_SESSION_STARTUP_TIMEOUT,
+                    initialization_sent: false,
+                    timeout_abort_handle: None,
+                    transport_abort_handle: None,
+                },
+            };
+            assert!(!network.should_retry_startup_failure(&StartupFailure::Timeout));
+            assert!(!network.should_retry_startup_failure(&StartupFailure::Transport));
+        });
+    });
+}
+
+#[test]
+fn test_should_retry_startup_failure_blocks_ambiguous_retries_after_initialize() {
+    App::test((), |mut app| async move {
+        let network = create_network(&mut app, false).0;
+
+        network.update(&mut app, |network, _| {
+            network.stage = Stage::BeforeStarted {
+                startup_retry: StartupRetryState {
+                    current_attempt: 1,
+                    max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: true,
+                    timeout_abort_handle: None,
+                    transport_abort_handle: None,
+                },
+            };
+            assert!(!network.should_retry_startup_failure(&StartupFailure::Timeout));
+            assert!(
+                !network
+                    .should_retry_startup_failure(&StartupFailure::WebsocketClosedBeforeStarted)
+            );
+            assert!(!network.should_retry_startup_failure(&StartupFailure::WebsocketError));
+            assert!(!network.should_retry_startup_failure(&StartupFailure::InitializeSend));
+            assert!(
+                network.should_retry_startup_failure(&StartupFailure::ServerRejected(
+                    FailedToInitializeSessionReason::InternalServerError {
+                        details: "transient".to_string(),
+                    }
+                ))
+            );
+        });
+    });
+}
+
+#[test]
+fn test_exhausted_startup_timeout_emits_typed_timeout_cause() {
+    App::test((), |mut app| async move {
+        let network = create_network(&mut app, false).0;
+        let emitted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let emitted_clone = emitted.clone();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&network, move |_, event, _| {
+                if let NetworkEvent::FailedToCreateSharedSession { reason, cause } = event {
+                    *emitted_clone.borrow_mut() = Some((reason.clone(), cause.clone()));
+                }
+            });
+        });
+
+        network.update(&mut app, |network, ctx| {
+            network.stage = Stage::BeforeStarted {
+                startup_retry: StartupRetryState {
+                    current_attempt: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: false,
+                    timeout_abort_handle: None,
+                    transport_abort_handle: None,
+                },
+            };
+            network.handle_startup_failure(StartupFailure::Timeout, ctx);
+        });
+
+        let (reason, cause) = emitted
+            .borrow_mut()
+            .take()
+            .expect("Expected FailedToCreateSharedSession event");
+        assert!(matches!(
+            reason,
+            FailedToInitializeSessionReason::InternalServerError { details }
+                if details == "Timed out creating shared session"
+        ));
+        assert!(
+            cause
+                .as_ref()
+                .is_some_and(|cause| cause.is::<SessionSharingStartupTimeout>()),
+            "expected SessionSharingStartupTimeout cause, got {cause:?}"
+        );
+    });
+}
+
+#[test]
 fn test_startup_attempt_stale_filtering() {
     App::test((), |mut app| async move {
         let network = create_network(&mut app, false).0;
@@ -1153,6 +1261,8 @@ fn test_startup_attempt_stale_filtering() {
                 startup_retry: StartupRetryState {
                     current_attempt: 1,
                     max_attempts: AMBIENT_CREATE_SESSION_MAX_ATTEMPTS,
+                    started_at: Instant::now(),
+                    initialization_sent: false,
                     timeout_abort_handle: None,
                     transport_abort_handle: None,
                 },
