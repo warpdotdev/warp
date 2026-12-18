@@ -827,9 +827,10 @@ pub fn run() -> Result<()> {
                 base,
                 merge_pr,
                 rewrite_stack,
+                allow_reauthor,
             } => {
                 if let Some(plan) = rewrite_stack {
-                    return ai::agent_sdk::verified_commit::rewrite_stack(plan);
+                    return ai::agent_sdk::verified_commit::rewrite_stack(plan, *allow_reauthor);
                 }
                 return ai::agent_sdk::verified_commit::run(
                     message_file
