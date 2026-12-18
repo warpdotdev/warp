@@ -7,6 +7,8 @@ pub mod display;
 pub mod display_chip;
 pub mod display_menu;
 pub(crate) mod git_branch_on_click;
+#[cfg(feature = "local_fs")]
+pub mod kube_context;
 pub(crate) mod logging;
 pub mod node_version_popup;
 pub mod prompt;
@@ -333,6 +335,7 @@ impl ContextChipKind {
                 |_| None,
                 RefreshConfig::OnDemandOnly,
             )),
+            // Local sessions get this value from `kube_context::KubeContextModel` instead.
             Self::KubernetesContext => Some(ContextChip::shell_builtin(
                 "Kubernetes Context",
                 builtins::kubernetes_current_context(),

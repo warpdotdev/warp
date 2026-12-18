@@ -519,6 +519,9 @@ $null = New-Module -Name Warp-Module -ScriptBlock {
             $virtualEnv = ''
             $condaEnv = ''
             $kubeConfig = ''
+            $homeEnv = ''
+            $homeDriveEnv = ''
+            $homePathEnv = ''
             $gitHead = ''
             $gitBranch = ''
             $nodeVersion = ''
@@ -536,6 +539,16 @@ $null = New-Module -Name Warp-Module -ScriptBlock {
                 }
                 if (Test-Path env:KUBECONFIG) {
                     $kubeConfig = $env:KUBECONFIG
+                }
+                # On Windows these decide which .kube\config kubectl reads when KUBECONFIG is unset.
+                if (Test-Path env:HOME) {
+                    $homeEnv = $env:HOME
+                }
+                if (Test-Path env:HOMEDRIVE) {
+                    $homeDriveEnv = $env:HOMEDRIVE
+                }
+                if (Test-Path env:HOMEPATH) {
+                    $homePathEnv = $env:HOMEPATH
                 }
 
                 # Compute the Node.js version only when the Node.js Version chip is enabled
@@ -633,6 +646,9 @@ $null = New-Module -Name Warp-Module -ScriptBlock {
                     node_version = $nodeVersion
                     session_id = $global:_warpSessionId
                     kube_config = $kubeConfig
+                    home_env = $homeEnv
+                    homedrive_env = $homeDriveEnv
+                    homepath_env = $homePathEnv
                 }
             }
             Warp-Send-JsonMessage $precmdMsg
