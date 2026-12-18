@@ -18,7 +18,8 @@ use warp_graphql::queries::task_restricted_git_credentials::{
 use super::super::{
     DEFAULT_GIT_EMAIL, DEFAULT_GIT_NAME, GH_HOSTS_FILENAME, git_credentials_line, home_dir,
     read_cli_configuration, record_host_identities, remove_credentials_for_hosts,
-    replace_secret_file, unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
+    replace_secret_file, unique_credentials_by_host, update_assignment_git_identity,
+    write_gh_hosts_yml, write_git_credentials,
 };
 use super::{
     CredentialStoreCleanupError, ManagedStore, ManagedStoreOwner, REFRESH_FALLBACK_INTERVAL,
@@ -192,10 +193,14 @@ pub(super) fn require_checkout_hosts<'a>(
                 bail!("Unsupported checkout forge")
             }
         };
+        let requires_managed =
+            expected == Provider::Github && repo.code_forge_instance_uid.is_some();
         ensure!(
-            policies
-                .get(repo.host())
-                .is_some_and(|policy| !policy.revoked && policy.provider == expected),
+            policies.get(repo.host()).is_some_and(|policy| {
+                !policy.revoked
+                    && policy.provider == expected
+                    && (!requires_managed || policy.managed.is_some())
+            }),
             "Missing or mismatched Git credentials for checkout host {}",
             repo.host()
         );
@@ -207,6 +212,7 @@ pub(super) fn bootstrap(
     store: &mut ManagedStore,
     response: RestrictedTaskGitCredentialsOutput,
     repositories: &[SourceRepo],
+    prepared_checkouts: Option<&[(PathBuf, &str)]>,
 ) -> Result<()> {
     let mut batch = validate(
         response,
@@ -231,13 +237,16 @@ pub(super) fn bootstrap(
         install_host_helper(host, policy.git_file.as_deref().unwrap_or(&other_file))?;
         install_rewrites(host)?;
     }
-    // Only repository-local configuration can select an author specific to a clone authority.
-    git_config(&["--replace-all", "user.name", DEFAULT_GIT_NAME])?;
-    git_config(&["--replace-all", "user.email", DEFAULT_GIT_EMAIL])?;
     store.per_host = Some(batch.policies);
     store.provider_refresh_at = batch.refresh_at;
     update_refresh_at(store, Instant::now());
     write(store, &batch.credentials)?;
+    if let Some(checkouts) = prepared_checkouts {
+        update_assignment_git_identity(&batch.credentials, checkouts);
+    } else {
+        git_config(&["--replace-all", "user.name", DEFAULT_GIT_NAME])?;
+        git_config(&["--replace-all", "user.email", DEFAULT_GIT_EMAIL])?;
+    }
     record_host_identities(&batch.credentials);
     Ok(())
 }

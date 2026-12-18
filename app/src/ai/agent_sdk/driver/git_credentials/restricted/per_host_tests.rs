@@ -146,7 +146,8 @@ fn missing_or_mismatched_checkout_host_fails_before_installation() -> Result<()>
                     with_store(&owner, |store| bootstrap(
                         store,
                         mixed(),
-                        &[checkout(HOSTED), required]
+                        &[checkout(HOSTED), required],
+                        None
                     ))
                     .is_err()
                 );
@@ -155,6 +156,73 @@ fn missing_or_mismatched_checkout_host_fails_before_installation() -> Result<()>
             }
             close_restricted_credentials(&owner)?;
             Ok(())
+        },
+    )
+}
+
+#[test]
+fn agent_standby_requires_managed_credentials_on_every_enterprise_host() -> Result<()> {
+    with_home(
+        "per_host::tests::agent_standby_requires_managed_credentials_on_every_enterprise_host",
+        &[],
+        |home| {
+            let owner = ManagedStoreOwner::Standby {
+                sandbox_id: "sandbox".into(),
+                generation: "generation".into(),
+            };
+            let mut output = mixed();
+            output.credentials[1].host = "second.example.test".into();
+            let checkouts = [checkout(ENTERPRISE), checkout("second.example.test")];
+            let result = super::super::prepare_per_host_standby_credentials(
+                &owner,
+                output.credentials,
+                &checkouts,
+            );
+            assert!(result.is_err());
+            assert!(!home.join(".gitconfig").exists());
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn agent_assignment_preserves_setup_identity_without_eager_checkouts() -> Result<()> {
+    with_home(
+        "per_host::tests::agent_assignment_preserves_setup_identity_without_eager_checkouts",
+        WORKLOAD,
+        |_| {
+            let standby = ManagedStoreOwner::Standby {
+                sandbox_id: "sandbox".into(),
+                generation: "generation".into(),
+            };
+            let checkouts = [checkout(ENTERPRISE)];
+            super::super::prepare_per_host_standby_credentials(
+                &standby,
+                mixed().credentials,
+                &checkouts,
+            )?;
+            git_config(&["--replace-all", "user.name", "setup-author"])?;
+            git_config(&["--replace-all", "user.email", "setup@example.test"])?;
+            close_restricted_credentials(&standby)?;
+
+            let mut client = MockAIClient::new();
+            client
+                .expect_get_restricted_task_git_credentials()
+                .times(1)
+                .returning(|_, _, _, _, _, _| Ok(mixed()));
+            let client: Arc<dyn AIClient> = Arc::new(client);
+            block_on(install_assignment_credentials(
+                "task",
+                &client,
+                true,
+                Some(&checkouts),
+                Some(&[]),
+            ))?;
+            assert_eq!(
+                global_git_identity(),
+                Some(("setup-author".into(), "setup@example.test".into()))
+            );
+            close_restricted_credentials("task")
         },
     )
 }
@@ -178,7 +246,7 @@ fn checkout_authors_are_local_to_each_native_and_managed_host() -> Result<()> {
                 checkout(HOSTED),
                 checkout("another.example.test"),
             ];
-            with_store(&owner, |store| bootstrap(store, output, &checkouts))?;
+            with_store(&owner, |store| bootstrap(store, output, &checkouts, None))?;
             super::super::require_checkout_hosts(&owner, &checkouts)?;
             assert!(
                 super::super::require_checkout_hosts(
@@ -281,7 +349,7 @@ fn assignment_rotates_separate_git_files_and_revokes_one_host() -> Result<()> {
                 &client,
                 true,
                 Some(&[checkout(HOSTED), checkout(ENTERPRISE)]),
-                &[],
+                None,
             ))?;
             assert_eq!(
                 global_git_identity(),
@@ -360,7 +428,7 @@ fn provider_refresh_and_expiry_leave_other_hosts_intact() -> Result<()> {
             gitlab.github_credential_mode = None;
             gitlab.code_forge = Some(CodeForge::GitLab);
             output.credentials.push(gitlab);
-            with_store(&owner, |store| bootstrap(store, output, &[]))?;
+            with_store(&owner, |store| bootstrap(store, output, &[], None))?;
             let other = home.join(".git-credentials");
             let gitlab_before = fs::read(&other)?;
             let expiry = with_store(&owner, |store| Ok(store.expires_at.unwrap()))?;

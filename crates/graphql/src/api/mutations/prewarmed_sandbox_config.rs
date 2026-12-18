@@ -23,6 +23,8 @@ pub struct PrewarmedSandboxConfigInput {
     pub standby_credential_renewal_contract_version: Option<i32>,
     #[cynic(skip_serializing_if = "Option::is_none")]
     pub supports_code_forge_instances: Option<bool>,
+    #[cynic(skip_serializing_if = "Option::is_none")]
+    pub supports_per_host_agent_preparation: Option<bool>,
     pub sandbox_id: cynic::Id,
     pub github_credential_contract_version: Option<i32>,
     pub runner_preparation_contract_version: Option<i32>,

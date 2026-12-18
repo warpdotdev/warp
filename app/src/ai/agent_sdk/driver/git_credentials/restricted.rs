@@ -637,6 +637,52 @@ pub(crate) fn prepare_standby_credentials(
     result
 }
 
+pub(crate) fn prepare_per_host_standby_credentials(
+    owner: &ManagedStoreOwner,
+    credentials: Vec<RestrictedTaskGitCredential>,
+    repositories: &[SourceRepo],
+) -> Result<()> {
+    ensure!(
+        matches!(owner, ManagedStoreOwner::Standby { .. }),
+        "Standby credentials need a standby owner"
+    );
+    prepare(owner)?;
+    let result = with_store(owner, |store| {
+        per_host::bootstrap(
+            store,
+            per_host_standby_response(credentials),
+            repositories,
+            None,
+        )
+    });
+    if result.is_err() {
+        log_cleanup(owner);
+    }
+    result
+}
+
+pub(crate) fn refresh_per_host_standby_credentials(
+    owner: &ManagedStoreOwner,
+    credentials: Vec<RestrictedTaskGitCredential>,
+) -> Result<(), TaskGitCredentialsError> {
+    per_host::refresh(
+        owner,
+        per_host_standby_response(credentials),
+        &SUPPORTED_PROVIDERS,
+    )
+}
+
+fn per_host_standby_response(
+    credentials: Vec<RestrictedTaskGitCredential>,
+) -> RestrictedTaskGitCredentialsOutput {
+    RestrictedTaskGitCredentialsOutput {
+        removed_hosts: Some(Vec::new()),
+        github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+        credentials,
+        failed_hosts: Vec::new(),
+    }
+}
+
 pub(crate) fn require_checkout_hosts<'a>(
     owner: &ManagedStoreOwner,
     repositories: impl IntoIterator<Item = &'a SourceRepo>,
@@ -671,14 +717,14 @@ pub(crate) async fn install_assignment_credentials(
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
     per_host_repositories: Option<&[SourceRepo]>,
-    repositories: &[(PathBuf, &str)],
+    prepared_checkouts: Option<&[(PathBuf, &str)]>,
 ) -> Result<(), TaskGitCredentialsError> {
     bootstrap_task(
         task_id,
         ai_client,
         use_factory_repositories,
         per_host_repositories,
-        Some(repositories),
+        prepared_checkouts,
     )
     .await
 }
@@ -716,7 +762,7 @@ async fn bootstrap_task(
         .await?;
         if let Some(expected) = per_host_repositories {
             return with_store(&owner, |store| {
-                per_host::bootstrap(store, response, expected)
+                per_host::bootstrap(store, response, expected, repositories)
             })
             .map_err(TaskGitCredentialsError::Request);
         }

@@ -526,12 +526,17 @@ impl PrewarmedSandboxClient for ServerApi {
     ) -> Result<PrewarmedSandboxConfiguration> {
         let mut renewal = true;
         let mut instances = true;
+        let mut per_host_agent = true;
         loop {
             let operation = PrewarmedSandboxConfig::build_with_renewal(
                 PrewarmedSandboxConfigVariables {
                     input: PrewarmedSandboxConfigInput {
                         standby_credential_renewal_contract_version: renewal.then_some(1),
                         supports_code_forge_instances: instances.then_some(true),
+                        supports_per_host_agent_preparation: (instances
+                            && renewal
+                            && per_host_agent)
+                            .then_some(true),
                         sandbox_id: sandbox_id.into(),
                         github_credential_contract_version: Some(if instances { 2 } else { 1 }),
                         runner_preparation_contract_version: Some(1),
@@ -545,6 +550,15 @@ impl PrewarmedSandboxClient for ServerApi {
                 renewal,
             )?;
             let response = match self.send_graphql_request(operation, None).await {
+                Err(error)
+                    if per_host_agent
+                        && error.to_string().contains(
+                            "Field \"supportsPerHostAgentPreparation\" is not defined by type \"PrewarmedSandboxConfigInput\"",
+                        ) =>
+                {
+                    per_host_agent = false;
+                    continue;
+                }
                 Err(error) if instances && is_unknown_code_forge_schema_error(&error) => {
                     instances = false;
                     continue;

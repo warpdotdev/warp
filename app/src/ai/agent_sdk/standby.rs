@@ -118,12 +118,29 @@ async fn prepare_and_wait(
     );
     let generation = config.generation.clone();
     let mode = config.github_credential_mode;
+    let repositories = standby_credential_repositories(&config)?;
+    let per_host = repositories.iter().any(|repo| {
+        repo.code_forge == Some(CodeForge::GitHub) && repo.code_forge_instance_uid.is_some()
+    });
+    anyhow::ensure!(
+        !per_host
+            || (!config.runner_preparation
+                && config.standby_renewal
+                && mode == GitHubCredentialMode::RestrictedInstallation),
+        "Qualified GitHub standby requires restricted per-host credentials and renewal"
+    );
     let owner = ManagedStoreOwner::Standby {
         sandbox_id: sandbox_id.clone(),
         generation: generation.clone(),
     };
     let _credentials = CredentialStoreGuard::new(owner.clone());
-    if mode == GitHubCredentialMode::RestrictedInstallation {
+    if per_host {
+        restricted::prepare_per_host_standby_credentials(
+            &owner,
+            config.git_credentials.clone(),
+            &repositories,
+        )?;
+    } else if mode == GitHubCredentialMode::RestrictedInstallation {
         restricted::prepare_standby_credentials(&owner, config.git_credentials.clone())?;
     }
     let expires_at = config.expires_at;
@@ -154,6 +171,7 @@ async fn prepare_and_wait(
                 prepare(
                     &foreground,
                     config,
+                    per_host,
                     supports_deferred_repositories,
                     &setup_events,
                     preparation_registration,
@@ -196,6 +214,7 @@ async fn prepare_and_wait(
                         renewal_config,
                         &owner,
                         registration,
+                        per_host,
                         supports_deferred_repositories,
                     )
                     .await
@@ -249,6 +268,20 @@ async fn prepare_and_wait(
         }
     }
     result
+}
+
+fn standby_credential_repositories(
+    config: &PrewarmedSandboxConfiguration,
+) -> anyhow::Result<Vec<SourceRepo>> {
+    let mut repositories: Vec<_> =
+        execution_config::repositories(config.preparation.repositories.clone())?
+            .into_iter()
+            .flat_map(|repo| std::iter::once(repo.source).chain(repo.clone_from))
+            .collect();
+    repositories.extend(execution_config::deferred_repositories(
+        config.preparation.deferred_repositories.clone(),
+    )?);
+    Ok(repositories)
 }
 
 fn configuration_credential_expiry(
@@ -310,6 +343,7 @@ async fn renew_configuration_credentials(
     config: PrewarmedSandboxConfiguration,
     owner: &ManagedStoreOwner,
     registration: standby_renewal::Registration,
+    per_host: bool,
     supports_deferred_repositories: bool,
 ) -> anyhow::Result<()> {
     let Some(initial_expiry) = configuration_credential_expiry(&config)? else {
@@ -332,7 +366,14 @@ async fn renew_configuration_credentials(
         },
         |replacement| validate_configuration_refresh(&config, replacement),
         |replacement| {
-            if replacement.github_credential_mode == GitHubCredentialMode::RestrictedInstallation {
+            if per_host {
+                restricted::refresh_per_host_standby_credentials(
+                    owner,
+                    replacement.git_credentials,
+                )?;
+            } else if replacement.github_credential_mode
+                == GitHubCredentialMode::RestrictedInstallation
+            {
                 restricted::apply_standby_refresh(owner, replacement.git_credentials)?;
             } else {
                 let credentials = replacement
@@ -811,6 +852,7 @@ fn wait_window(expires_at: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 async fn prepare(
     foreground: &ModelSpawner<AgentDriverRunner>,
     config: PrewarmedSandboxConfiguration,
+    per_host: bool,
     supports_deferred_repositories: bool,
     setup_events: &SetupClientEventReporter,
     registration: Option<standby_renewal::Registration>,
@@ -964,9 +1006,12 @@ async fn prepare(
         Vec::new()
     };
     let options = AgentDriverOptions {
-        github_credential_mode: match config.github_credential_mode {
-            GitHubCredentialMode::Legacy => RunGitHubCredentialMode::Legacy,
-            GitHubCredentialMode::RestrictedInstallation => {
+        github_credential_mode: match (config.github_credential_mode, per_host) {
+            (GitHubCredentialMode::Legacy, _) => RunGitHubCredentialMode::Legacy,
+            (GitHubCredentialMode::RestrictedInstallation, true) => {
+                RunGitHubCredentialMode::RestrictedPerHost
+            }
+            (GitHubCredentialMode::RestrictedInstallation, false) => {
                 RunGitHubCredentialMode::RestrictedInstallation
             }
         },
