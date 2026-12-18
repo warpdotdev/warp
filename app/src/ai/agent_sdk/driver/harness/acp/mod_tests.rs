@@ -410,6 +410,7 @@ fn claude_sessions_carry_the_system_prompt_for_agents_that_take_one() {
         json!({"systemPrompt": {}}),
     ] {
         let sent = session_meta_for_system_prompt(
+            Harness::Claude,
             system_prompt.as_deref(),
             &announced(session_capabilities),
         );
@@ -427,6 +428,7 @@ fn agents_that_announce_no_system_prompt_are_not_sent_one_with_the_session() {
 
     for session_capabilities in [json!({}), json!({"resume": {}})] {
         let sent = session_meta_for_system_prompt(
+            Harness::Claude,
             system_prompt.as_deref(),
             &announced(session_capabilities),
         );
@@ -449,6 +451,31 @@ fn harnesses_that_stage_the_system_prompt_in_their_config_send_none_with_the_ses
         let harness = AcpHarness::new(harness).unwrap();
         assert_eq!(harness.session_system_prompt(Some("system")), None);
     }
+}
+
+#[test]
+fn antigravity_sessions_carry_system_prompt_in_antigravity_meta() {
+    let harness = AcpHarness::new(Harness::Antigravity).unwrap();
+    let system_prompt = harness.session_system_prompt(Some("system"));
+    assert_eq!(system_prompt.as_deref(), Some("system"));
+
+    let sent = session_meta_for_system_prompt(
+        Harness::Antigravity,
+        system_prompt.as_deref(),
+        &announced(json!({})),
+    );
+    assert_eq!(
+        serde_json::to_value(sent).unwrap(),
+        json!({"antigravity": {"systemPrompt": {"append": "system"}}})
+    );
+    assert_eq!(
+        harness.initial_prompt_text("hello", Some("system"), None, None, true),
+        "hello"
+    );
+
+    let methods = AcpHarness::model_config_methods(Harness::Antigravity);
+    assert_eq!(methods.model, ConfigMethod::Acp);
+    assert_eq!(methods.reasoning, ConfigMethod::Acp);
 }
 
 // The session request carries credentials in these (forwarded API keys, MCP auth headers).

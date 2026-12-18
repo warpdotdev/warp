@@ -292,7 +292,11 @@ pub fn prepare_remote_child_launch(
                 codex_auth_secret_name: None,
                 pi_auth_secret_name: Some(name),
             }),
-            Harness::Oz | Harness::OpenCode | Harness::Gemini | Harness::Unknown => None,
+            Harness::Oz
+            | Harness::OpenCode
+            | Harness::Gemini
+            | Harness::Antigravity
+            | Harness::Unknown => None,
         });
     let spawn_request = SpawnAgentRequest {
         delegated_github_coauthor_user_uid: request.delegated_github_coauthor_user_uid.clone(),

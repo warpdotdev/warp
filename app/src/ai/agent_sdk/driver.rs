@@ -5793,6 +5793,7 @@ fn typed_secret_entries(secret: &ManagedSecretValue) -> Vec<(&'static str, &str)
         } => match provider_id.as_str() {
             "anthropic" => vec![("ANTHROPIC_API_KEY", api_key.as_str())],
             "openai" => vec![("OPENAI_API_KEY", api_key.as_str())],
+            "google" => vec![("GEMINI_API_KEY", api_key.as_str())],
             // Pi reads every other provider's key from its auth.json.
             _ => vec![],
         },

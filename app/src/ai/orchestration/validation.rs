@@ -28,7 +28,9 @@ pub(crate) fn local_harness_setup_is_ready(harness: Harness, is_local: bool) -> 
 // GUI filters through the harness snapshot builder, which mirrors it.
 #[cfg_attr(not(feature = "tui"), allow(dead_code))]
 pub fn harness_is_selectable(harness: Harness, is_local: bool) -> bool {
-    if harness == Harness::Gemini || (is_local && harness == Harness::Pi) {
+    if harness == Harness::Gemini
+        || (is_local && matches!(harness, Harness::Pi | Harness::Antigravity))
+    {
         return false;
     }
     if is_local && !local_harness_is_product_enabled(harness) {

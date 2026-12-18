@@ -458,7 +458,7 @@ fn task_harness(task: &AmbientAgentTask) -> AIAgentHarness {
         Harness::Gemini => AIAgentHarness::Gemini,
         Harness::Pi => AIAgentHarness::Pi,
         Harness::Codex => AIAgentHarness::Codex,
-        Harness::OpenCode | Harness::Unknown => AIAgentHarness::Unknown,
+        Harness::OpenCode | Harness::Antigravity | Harness::Unknown => AIAgentHarness::Unknown,
     }
 }
 
