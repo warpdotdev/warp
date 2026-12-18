@@ -1793,7 +1793,7 @@ fn harness_hosts_computer_use_mcp(harness: Harness) -> bool {
         // Gemini only reads MCP servers from settings files that outlive the run, which would
         // leave it in control of the computer after the run ends.
         Harness::Gemini => false,
-        Harness::Oz | Harness::OpenCode | Harness::Unknown => false,
+        Harness::Oz | Harness::OpenCode | Harness::Antigravity | Harness::Unknown => false,
     }
 }
 
@@ -1807,7 +1807,11 @@ fn computer_use_model_family(
         Harness::Claude => Some("anthropic"),
         Harness::Codex => Some("openai"),
         Harness::Pi => Some(pi_computer_use_model_family(model)),
-        Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+        Harness::Gemini
+        | Harness::Antigravity
+        | Harness::Oz
+        | Harness::OpenCode
+        | Harness::Unknown => None,
     }
 }
 

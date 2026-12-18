@@ -160,9 +160,18 @@ pub(super) struct LoadSessionParams {
 
 /// Adapter-specific extension data on a request that opens a session.
 #[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct SessionRequestMeta {
-    system_prompt: LaunchSystemPrompt,
+pub(super) struct SessionRequestMeta(SessionRequestMetaKind);
+
+#[derive(Serialize, Clone)]
+#[serde(untagged)]
+enum SessionRequestMetaKind {
+    #[serde(rename_all = "camelCase")]
+    Claude {
+        system_prompt: LaunchSystemPrompt,
+    },
+    Antigravity {
+        antigravity: AntigravitySessionMeta,
+    },
 }
 
 /// claude-agent-acp's system prompt options for one launch of a session.
@@ -175,18 +184,38 @@ struct LaunchSystemPrompt {
     snapshot: bool,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AntigravitySessionMeta {
+    system_prompt: AntigravitySystemPrompt,
+}
+
+#[derive(Serialize, Clone)]
+struct AntigravitySystemPrompt {
+    append: String,
+}
+
 impl SessionRequestMeta {
     /// Has claude-agent-acp add `text` after Claude Code's own system prompt for this launch
     /// only, so a reopened session takes the prompt it is reopened with. The adapter's
     /// spec-level `systemPrompt` field cannot ask for that, and wins over this one when both
     /// are sent.
     pub(super) fn claude_system_prompt(text: String) -> Self {
-        Self {
+        Self(SessionRequestMetaKind::Claude {
             system_prompt: LaunchSystemPrompt {
                 append: text,
                 snapshot: false,
             },
-        }
+        })
+    }
+
+    /// Passes `text` to `antigravity acp` via `_meta.antigravity.systemPrompt.append`.
+    pub(super) fn antigravity_system_prompt(text: String) -> Self {
+        Self(SessionRequestMetaKind::Antigravity {
+            antigravity: AntigravitySessionMeta {
+                system_prompt: AntigravitySystemPrompt { append: text },
+            },
+        })
     }
 }
 

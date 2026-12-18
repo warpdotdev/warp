@@ -134,6 +134,7 @@ fn harness_snapshot_marks_missing_local_cli_disabled_and_sorts_last() {
         | Harness::Gemini
         | Harness::Pi
         | Harness::Codex
+        | Harness::Antigravity
         | Harness::Unknown => LocalHarnessSetupState::Ready,
     };
 

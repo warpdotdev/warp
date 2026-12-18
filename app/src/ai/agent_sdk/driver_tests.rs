@@ -4666,6 +4666,23 @@ fn openai_api_key_exports_only_api_key_not_base_url() {
 }
 
 #[test]
+#[serial_test::serial]
+fn google_llm_provider_api_key_exports_only_gemini_api_key() {
+    unsafe { std::env::remove_var("GEMINI_API_KEY") };
+    unsafe { std::env::remove_var("GOOGLE_API_KEY") };
+    let secrets = HashMap::from([(
+        "google-key".to_string(),
+        ManagedSecretValue::llm_provider_api_key("google", "test-gemini-key", None),
+    )]);
+    let env_vars = build_secret_env_vars(&secrets, &HashMap::new()).unwrap();
+    assert_eq!(
+        env_vars.get(&OsString::from("GEMINI_API_KEY")),
+        Some(&OsString::from("test-gemini-key")),
+    );
+    assert!(!env_vars.contains_key(&OsString::from("GOOGLE_API_KEY")));
+}
+
+#[test]
 fn plugin_failure_reason_appends_cli_log_when_present() {
     let error = PluginInstallError {
         message: "'claude plugin marketplace add x' failed".to_owned(),

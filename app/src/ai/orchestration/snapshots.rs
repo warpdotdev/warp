@@ -193,6 +193,7 @@ fn build_harness_snapshot(
             Harness::Gemini,
             Harness::Pi,
             Harness::Codex,
+            Harness::Antigravity,
         ]
         .into_iter()
         .find(|candidate| harness_display::display_name(*candidate) == display_name)
@@ -210,6 +211,7 @@ fn build_harness_snapshot(
             let harness = resolve_entry_harness(entry.harness, &entry.display_name);
             harness != Harness::Gemini
                 && (harness != Harness::Pi || (!is_local && entry.enabled))
+                && (harness != Harness::Antigravity || (!is_local && entry.enabled))
                 && (!is_local || local_harness_is_product_enabled(harness))
         })
         .collect();

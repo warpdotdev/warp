@@ -1078,6 +1078,7 @@ impl TuiOrchestrationModel {
                 | Harness::Gemini
                 | Harness::Pi
                 | Harness::Codex
+                | Harness::Antigravity
                 | Harness::Unknown),
             ) => {
                 log::debug!(
