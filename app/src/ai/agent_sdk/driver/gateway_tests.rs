@@ -7,6 +7,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 fn gateway(protocol: GatewayProtocol) -> ResolvedGateway {
     ResolvedGateway {
         version: 1,
+        model_configuration: None,
         model_id: uuid::Uuid::new_v4(),
         protocol,
         base_url: "https://gateway.example/v1/responses".into(),
@@ -142,4 +143,72 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
         "worker-key"
     );
     assert!(config.gateway.is_none());
+}
+
+fn profile() -> GatewayModelConfiguration {
+    GatewayModelConfiguration {
+        context_window: 272_000,
+        max_output_tokens: 128_000,
+        vision: true,
+    }
+}
+
+#[test]
+#[serial_test::serial]
+fn codex_gateway_applies_equivalent_context_without_changing_route() {
+    let home = tempfile::tempdir().unwrap();
+    let previous = std::env::var_os("CODEX_HOME");
+    unsafe { std::env::set_var("CODEX_HOME", home.path()) };
+    let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
+    gateway.model_configuration = Some(profile());
+    gateway.model_configuration.as_mut().unwrap().context_window = 1_000_000;
+    let result = config(Harness::Codex, &gateway);
+    match previous {
+        Some(value) => unsafe { std::env::set_var("CODEX_HOME", value) },
+        None => unsafe { std::env::remove_var("CODEX_HOME") },
+    }
+    let settings = result.unwrap();
+    let value: serde_json::Value = serde_json::from_str(
+        settings.env[&OsString::from("CODEX_CONFIG")]
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(value["model_context_window"], 1_000_000);
+    let catalog: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(value["model_catalog_json"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let model = &catalog["models"][0];
+    assert_eq!(model["slug"], "deployment");
+    assert_eq!(model["context_window"], 1_000_000);
+    assert_eq!(model["max_context_window"], 1_000_000);
+    assert_eq!(model["effective_context_window_percent"], 95);
+    assert_eq!(value["model"], "deployment");
+    assert_eq!(
+        value["model_providers"]["warp-gateway"]["base_url"],
+        "https://gateway.example/v1"
+    );
+}
+
+#[test]
+fn claude_gateway_applies_equivalent_limits() {
+    let mut gateway = gateway(GatewayProtocol::AnthropicMessages);
+    gateway.model_configuration = Some(profile());
+    let settings = config(Harness::Claude, &gateway).unwrap();
+    for (key, expected) in [
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "272000"),
+        ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "128000"),
+        ("ANTHROPIC_MODEL", "deployment"),
+    ] {
+        assert_eq!(settings.env[&OsString::from(key)], expected);
+    }
+}
+
+#[test]
+fn invalid_equivalent_limits_are_rejected_at_startup() {
+    let mut gateway = gateway(GatewayProtocol::OpenAiResponses);
+    gateway.model_configuration = Some(profile());
+    gateway.model_configuration.as_mut().unwrap().context_window = 0;
+    assert!(gateway.validate().is_err());
 }

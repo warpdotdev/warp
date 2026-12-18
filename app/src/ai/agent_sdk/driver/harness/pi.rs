@@ -367,6 +367,15 @@ fn gateway_models(gateway: &ResolvedGateway, reasoning_level: Option<&str>) -> R
         GatewayProtocol::OpenAiChatCompletions => "openai-completions",
     };
     let mut model = json!({"id": gateway.model});
+    if let Some(config) = &gateway.model_configuration {
+        model["contextWindow"] = json!(config.context_window);
+        model["maxTokens"] = json!(config.max_output_tokens);
+        model["input"] = if config.vision {
+            json!(["text", "image"])
+        } else {
+            json!(["text"])
+        };
+    }
     if let Some(level) = reasoning_level.filter(|level| !level.is_empty()) {
         model["reasoning"] = json!(true);
         let effort = if level == "off" { "none" } else { level };

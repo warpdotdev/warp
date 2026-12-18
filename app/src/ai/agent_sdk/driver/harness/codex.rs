@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -11,6 +12,7 @@ use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use shell_words::quote as shell_quote;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -195,9 +197,11 @@ impl ThirdPartyHarness for CodexHarness {
         parts.push(prompt);
         let owned_prompt = parts.join("\n\n");
         let client: Arc<dyn HarnessSupportClient> = server_api;
+        let overrides = codex_config_overrides(resolved_mcp_servers, gateway)
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
         Ok(Box::new(CodexHarnessRunner::new(
             self.cli_agent().command_prefix(),
-            &codex_config_overrides(resolved_mcp_servers),
+            &overrides,
             &owned_prompt,
             system_prompt,
             harness_working_dir,
@@ -581,6 +585,9 @@ const CODEX_HOME_ENV: &str = "CODEX_HOME";
 const CODEX_AGENTS_OVERRIDE_FILE_NAME: &str = "AGENTS.override.md";
 const CODEX_AUTH_FILE_NAME: &str = "auth.json";
 const CODEX_CONFIG_TOML_FILE_NAME: &str = "config.toml";
+const CODEX_MODEL_CATALOG_KEY: &str = "model_catalog_json";
+// A matching catalog entry suppresses Codex's fallback instructions. Preserve its 0.172.0 template.
+const CODEX_FALLBACK_PROMPT: &str = include_str!("codex_fallback_prompt.txt");
 const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
 const CODEX_AUTH_MODE_API_KEY: &str = "apikey";
 /// Lowercase string Codex's `TrustLevel` enum serializes to (codex
@@ -1063,9 +1070,11 @@ fn write_codex_mcp_servers(doc: &mut toml_edit::DocumentMut, resolved: &Resolved
     }
 }
 
-/// Returns `-c` config overrides that give a single Codex invocation the run-scoped MCP servers,
-/// so they aren't left in config.toml after the run.
-fn codex_config_overrides(resolved: &ResolvedMCPServers) -> Vec<String> {
+/// Returns invocation overrides so run-scoped settings do not persist in config.toml.
+fn codex_config_overrides(
+    resolved: &ResolvedMCPServers,
+    gateway: Option<&ResolvedGateway>,
+) -> Result<Vec<String>> {
     let mut overrides: Vec<_> = resolved
         .configs
         .iter()
@@ -1076,8 +1085,18 @@ fn codex_config_overrides(resolved: &ResolvedMCPServers) -> Vec<String> {
             format!("{CODEX_MCP_SERVERS_KEY}.{name}={entry}")
         })
         .collect();
+    if let Some(gateway) = gateway
+        && let Some(profile) = &gateway.model_configuration
+    {
+        overrides.push(format!("model_context_window={}", profile.context_window));
+        let catalog = prepare_codex_gateway_model_catalog(&codex_config_dir()?, gateway)?;
+        overrides.push(format!(
+            "{CODEX_MODEL_CATALOG_KEY}={}",
+            toml_edit::Value::from(catalog.to_string_lossy().into_owned())
+        ));
+    }
     overrides.sort();
-    overrides
+    Ok(overrides)
 }
 
 /// Sets the keys of a Codex `[mcp_servers.<name>]` entry that configure `server`.
@@ -1156,7 +1175,14 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
         "Codex gateway requires the Responses protocol"
     );
     let key_env = "WARP_CODEX_GATEWAY_API_KEY";
-    let config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    let mut config = serde_json::json!({"model_provider":"warp-gateway", "model_providers":{"warp-gateway":{"name":"Team gateway", "base_url":gateway.base_url()?, "wire_api":"responses", "env_key":key_env}}, "model":gateway.model});
+    if let Some(profile) = &gateway.model_configuration {
+        config["model_context_window"] = serde_json::json!(profile.context_window);
+        config[CODEX_MODEL_CATALOG_KEY] = serde_json::json!(prepare_codex_gateway_model_catalog(
+            &codex_config_dir()?,
+            gateway
+        )?);
+    }
     Ok(GatewayLaunchConfig {
         model: gateway.model.clone(),
         env: HashMap::from([
@@ -1171,6 +1197,88 @@ pub(super) fn gateway_config(gateway: &ResolvedGateway) -> anyhow::Result<Gatewa
             ),
         ]),
     })
+}
+
+fn prepare_codex_gateway_model_catalog(
+    codex_dir: &Path,
+    gateway: &ResolvedGateway,
+) -> Result<PathBuf> {
+    gateway.validate()?;
+    let profile = gateway
+        .model_configuration
+        .as_ref()
+        .context("Missing equivalent model configuration")?;
+    let config_path = codex_dir.join(CODEX_CONFIG_TOML_FILE_NAME);
+    let config = match fs::read_to_string(&config_path) {
+        Ok(config) => config
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|_| anyhow!("Invalid Codex config for gateway metadata"))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml_edit::DocumentMut::new(),
+        Err(error) => {
+            return Err(error).context("Failed to read Codex config for gateway metadata");
+        }
+    };
+    let catalog_path = config
+        .get(CODEX_MODEL_CATALOG_KEY)
+        .map(|value| {
+            value
+                .as_str()
+                .context("Codex model catalog path must be a string")
+        })
+        .transpose()?;
+    let mut catalog: Value = match catalog_path {
+        Some(path) => {
+            let path = codex_dir.join(path);
+            serde_json::from_slice(&fs::read(path).context("Failed to read Codex model catalog")?)
+                .map_err(|_| anyhow!("Invalid Codex model catalog JSON"))?
+        }
+        None => serde_json::json!({"models": []}),
+    };
+    let models = catalog
+        .get_mut("models")
+        .and_then(Value::as_array_mut)
+        .context("Codex model catalog must contain a models array")?;
+    let index = match models
+        .iter()
+        .position(|model| model["slug"].as_str() == Some(gateway.model.as_str()))
+    {
+        Some(index) => index,
+        None => {
+            models.push(serde_json::json!({
+                "slug": gateway.model,
+                "display_name": gateway.model,
+                "description": null,
+                "default_reasoning_level": null,
+                "supported_reasoning_levels": [],
+                "shell_type": "unified_exec",
+                "visibility": "none",
+                "supported_in_api": true,
+                "priority": 99,
+                "supports_reasoning_summary_parameter": true,
+                "default_reasoning_summary": "auto",
+                "support_verbosity": false,
+                "default_verbosity": null,
+                "apply_patch_tool_type": null,
+                "truncation_policy": {"mode": "bytes", "limit": 10000},
+                "experimental_supported_tools": [],
+                "effective_context_window_percent": 95,
+                "model_messages": {"instructions_template": CODEX_FALLBACK_PROMPT}
+            }));
+            models.len() - 1
+        }
+    };
+    models[index]["context_window"] = serde_json::json!(profile.context_window);
+    models[index]["max_context_window"] = serde_json::json!(profile.context_window);
+    let bytes = serde_json::to_vec(&catalog)?;
+    // Concurrent runs sharing CODEX_HOME must not replace each other's model metadata.
+    let digest = Sha256::digest(&bytes);
+    let path = codex_dir.join(format!("warp-gateway-models-{digest:x}.json"));
+    fs::create_dir_all(codex_dir)?;
+    let mut file = NamedTempFile::new_in(codex_dir)?;
+    file.write_all(&bytes)?;
+    file.persist(&path)
+        .context("Failed to write Codex gateway model catalog")?;
+    Ok(path)
 }
 
 #[cfg(test)]
