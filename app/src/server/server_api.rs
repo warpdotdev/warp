@@ -827,6 +827,7 @@ impl ServerApi {
             Ok(response)
         } else {
             self.observe_iap_challenge(&response);
+            self.observe_sso_required(&response);
             Err(Self::error_from_response(response).await)
         }
     }
@@ -861,6 +862,7 @@ impl ServerApi {
             .with_context(|| format!("Failed to send API request to {url}"))?;
         if !response.status().is_success() {
             self.observe_iap_challenge(&response);
+            self.observe_sso_required(&response);
             return Err(Self::error_from_response(response).await);
         }
 
@@ -1376,6 +1378,7 @@ impl ServerApi {
 
         if !res.status().is_success() {
             self.observe_iap_challenge(&res);
+            self.observe_sso_required(&res);
         }
 
         match res.status() {
@@ -1450,6 +1453,7 @@ impl ServerApi {
         let response = request_builder.send().await?;
         if !response.status().is_success() {
             self.observe_iap_challenge(&response);
+            self.observe_sso_required(&response);
         }
         let versions: ChannelVersions = response.json().await?;
         log::info!("Received channel versions from Warp server: {versions}");
@@ -1501,6 +1505,11 @@ impl ServerApiProvider {
                         // and handle calling the AuthManager here instead.
                         AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
                             auth_manager.set_needs_reauth(true, ctx);
+                        });
+                    }
+                    AuthEvent::SsoRequired { organization_id } => {
+                        AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
+                            auth_manager.set_sso_required(organization_id, ctx);
                         });
                     }
                     AuthEvent::IapChallengeReceived => {

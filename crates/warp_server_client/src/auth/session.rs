@@ -163,6 +163,9 @@ pub enum AuthEvent {
     },
     /// An Identity-Aware Proxy challenge was received.
     IapChallengeReceived,
+    /// The server returned a 401 with `X-Warp-SSO-Required`, indicating that the current non-SSO
+    /// session must re-authenticate with SSO.
+    SsoRequired { organization_id: Option<String> },
 }
 
 impl fmt::Debug for AuthEvent {
@@ -176,6 +179,10 @@ impl fmt::Debug for AuthEvent {
                 .field("token", &"<redacted>")
                 .finish(),
             Self::IapChallengeReceived => f.write_str("IapChallengeReceived"),
+            Self::SsoRequired { organization_id } => f
+                .debug_struct("SsoRequired")
+                .field("organization_id", organization_id)
+                .finish(),
         }
     }
 }

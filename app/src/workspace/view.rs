@@ -763,6 +763,8 @@ pub enum WorkspaceBanner {
     UnableToLaunchNewVersion,
     /// to display when the user needs to reauthenticate
     Reauth,
+    /// to display when the user's organization requires SSO sign-in
+    SsoRequired,
     // to display an anonymous user has X days left to sign in
     AnonymousUserAuth,
     /// to display when recovering from a crash that may have been due to use
@@ -784,6 +786,7 @@ impl WorkspaceBanner {
             Self::VersionDeprecated => false,
             Self::AnonymousUserAuth => false,
             Self::Reauth => true,
+            Self::SsoRequired => true,
             #[cfg(target_os = "linux")]
             Self::WaylandCrashRecovery => true,
             Self::InvalidSettings => true,
@@ -1120,6 +1123,7 @@ pub struct Workspace {
     autoupdate_unable_to_update_banner_dismissed: bool,
     autoupdate_unable_to_launch_new_version: bool,
     reauth_banner_dismissed: bool,
+    sso_required_banner_dismissed: bool,
     settings_file_error: Option<crate::settings::SettingsFileError>,
     settings_error_banner_dismissed: bool,
     ai_assistant_panel: ViewHandle<AIAssistantPanelView>,
@@ -3504,6 +3508,7 @@ impl Workspace {
             autoupdate_unable_to_update_banner_dismissed: false,
             autoupdate_unable_to_launch_new_version: false,
             reauth_banner_dismissed: false,
+            sso_required_banner_dismissed: false,
             settings_file_error,
             settings_error_banner_dismissed: false,
             ai_assistant_panel,
@@ -11787,7 +11792,12 @@ impl Workspace {
             AuthManagerEvent::LoginOverrideDetected(interrupted_auth_payload) => {
                 self.open_auth_override_warning_modal(interrupted_auth_payload.clone(), ctx);
             }
+            AuthManagerEvent::SsoRequired => {
+                self.sso_required_banner_dismissed = false;
+                ctx.notify();
+            }
             AuthManagerEvent::AuthComplete => {
+                self.sso_required_banner_dismissed = false;
                 // This workspace can survive an anonymous user signing up from
                 // inside the app. Refresh the cached auth state and recompute
                 // effective toolbelt availability so onboarding preferences
@@ -22437,7 +22447,8 @@ impl Workspace {
         // than that they continue to see any of the autoupdate or crash recovery
         // banners.
         let banner_fields = self
-            .render_reauth_banner_element()
+            .render_sso_required_banner_element()
+            .or_else(|| self.render_reauth_banner_element())
             .or_else(|| self.render_settings_error_banner(app))
             .or_else(|| self.render_autoupdate_banner_element(app));
 
@@ -22488,6 +22499,27 @@ impl Workspace {
     ) -> Option<Box<dyn Element>> {
         self.banner_fields(app)
             .map(|fields| self.render_workspace_banner(fields, appearance))
+    }
+
+    fn render_sso_required_banner_element(&self) -> Option<WorkspaceBannerFields> {
+        if self.sso_required_banner_dismissed || self.auth_state.sso_required().is_none() {
+            return None;
+        }
+
+        Some(WorkspaceBannerFields {
+            banner_type: WorkspaceBanner::SsoRequired,
+            severity: BannerSeverity::Error,
+            heading: Some("Your organization requires SSO.".into()),
+            description: "Sign in with SSO to continue.".into(),
+            secondary_button: None,
+            button: Some(WorkspaceBannerButtonDetails {
+                text: "Sign in with SSO".into(),
+                action: WorkspaceAction::SsoReauth,
+                variant: BannerButtonVariant::Outlined,
+                icon: None,
+                more_info_button_action: None,
+            }),
+        })
     }
 
     fn render_reauth_banner_element(&self) -> Option<WorkspaceBannerFields> {
@@ -22850,6 +22882,9 @@ impl Workspace {
             WorkspaceBanner::AnonymousUserAuth => {}
             WorkspaceBanner::Reauth => {
                 self.reauth_banner_dismissed = true;
+            }
+            WorkspaceBanner::SsoRequired => {
+                self.sso_required_banner_dismissed = true;
             }
             #[cfg(all(enable_crash_recovery, target_os = "linux"))]
             WorkspaceBanner::WaylandCrashRecovery => {
@@ -25480,6 +25515,13 @@ impl TypedActionView for Workspace {
                 AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
                     let sign_in_url = auth_manager.sign_in_url();
                     ctx.open_url(&sign_in_url);
+                });
+                send_telemetry_from_ctx!(TelemetryEvent::InitiateReauth, ctx);
+            }
+            SsoReauth => {
+                AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
+                    let sso_sign_in_url = auth_manager.sso_sign_in_url();
+                    ctx.open_url(&sso_sign_in_url);
                 });
                 send_telemetry_from_ctx!(TelemetryEvent::InitiateReauth, ctx);
             }
