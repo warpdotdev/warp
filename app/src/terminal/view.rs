@@ -6242,24 +6242,55 @@ impl TerminalView {
                 if AISettings::as_ref(ctx)
                     .thinking_display_mode
                     .should_collapse_turn_work()
-                    && let Some(turn_root_id) = BlocklistAIHistoryModel::as_ref(ctx)
+                    && let Some(turn_ids) = BlocklistAIHistoryModel::as_ref(ctx)
                         .conversation(conversation_id)
-                        .and_then(|c| c.turn_exchange_ids(*exchange_id).into_iter().next())
-                    && let Some(handle) = self.ai_block_for_exchange(&turn_root_id)
-                    && targets.iter().all(|target| target.id() != handle.id())
+                        .map(|c| c.turn_exchange_ids(*exchange_id))
                 {
-                    targets.push(handle.clone());
+                    for turn_exchange_id in turn_ids {
+                        if let Some(handle) = self.ai_block_for_exchange(&turn_exchange_id)
+                            && targets.iter().all(|target| target.id() != handle.id())
+                        {
+                            targets.push(handle.clone());
+                        }
+                    }
                 }
                 targets
             }
-            BlocklistAIHistoryEvent::UpdatedStreamingExchange { exchange_id, .. } => {
+            BlocklistAIHistoryEvent::UpdatedStreamingExchange {
+                conversation_id,
+                exchange_id,
+                ..
+            } => {
                 // Only the matching block that began live can consume output updates; completed
                 // restored blocks receive replay-only events.
-                self.ai_block_for_exchange(exchange_id)
+                let mut targets: Vec<_> = self
+                    .ai_block_for_exchange(exchange_id)
                     .filter(|handle| handle.as_ref(ctx).receives_live_output_updates())
                     .cloned()
                     .into_iter()
-                    .collect()
+                    .collect();
+                if AISettings::as_ref(ctx)
+                    .thinking_display_mode
+                    .should_collapse_turn_work()
+                    && let Some(turn_ids) = BlocklistAIHistoryModel::as_ref(ctx)
+                        .conversation(conversation_id)
+                        .map(|c| c.turn_exchange_ids(*exchange_id))
+                {
+                    for turn_exchange_id in turn_ids {
+                        if turn_exchange_id == *exchange_id {
+                            continue;
+                        }
+                        if let Some(handle) = self.ai_block_for_exchange(&turn_exchange_id)
+                            && handle
+                                .as_ref(ctx)
+                                .needs_turn_work_refresh_for_streaming_update(ctx)
+                            && targets.iter().all(|target| target.id() != handle.id())
+                        {
+                            targets.push(handle.clone());
+                        }
+                    }
+                }
+                targets
             }
             BlocklistAIHistoryEvent::UpdatedTodoList {
                 conversation_id, ..
@@ -6330,13 +6361,13 @@ impl TerminalView {
             }
             BlocklistAIHistoryEvent::ToggledTurnWorkExpanded {
                 conversation_id,
-                turn_root_exchange_id,
+                group_key,
                 ..
             } => {
                 let turn_ids: HashSet<_> = BlocklistAIHistoryModel::as_ref(ctx)
                     .conversation(conversation_id)
-                    .map(|c| c.turn_exchange_ids(*turn_root_exchange_id))
-                    .unwrap_or_else(|| vec![*turn_root_exchange_id])
+                    .map(|c| c.turn_exchange_ids(group_key.exchange_id))
+                    .unwrap_or_else(|| vec![group_key.exchange_id])
                     .into_iter()
                     .collect();
                 self.rich_content_views
@@ -6380,8 +6411,12 @@ impl TerminalView {
     ) {
         for ai_block in self.ai_block_targets_for_history_event(event, ctx) {
             ai_block.update(ctx, |block, ctx| match event {
-                BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. } => {
-                    block.handle_history_output_update(ctx);
+                BlocklistAIHistoryEvent::UpdatedStreamingExchange { exchange_id, .. } => {
+                    if block.exchange_id() == *exchange_id {
+                        block.handle_history_output_update(ctx);
+                    } else {
+                        block.on_turn_work_status_changed(ctx);
+                    }
                 }
                 BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { is_expanded, .. } => {
                     block.on_turn_work_toggled(*is_expanded, ctx);

@@ -61,8 +61,7 @@ use super::common::{
 use super::imported_comments::render_imported_comments;
 use super::todos::{render_completed_todo_items, render_todos};
 use super::turn_work::{
-    advance_skipped_text_sections, compute_turn_work_summary, format_turn_work_header,
-    is_collapsible_work_message, is_intermediate_text_message, is_message_action_blocked,
+    advance_skipped_text_sections, compute_turn_work_plan, format_turn_work_header,
 };
 use super::{
     CONTENT_HORIZONTAL_PADDING, CONTENT_ITEM_VERTICAL_MARGIN, WithContentItemSpacing,
@@ -174,7 +173,8 @@ pub(crate) struct Props<'a> {
         &'a HashMap<AIAgentActionId, ViewHandle<SuggestedUnitTestsView>>,
     pub(super) todo_list_states: &'a HashMap<MessageId, TodoListElementState>,
     pub(super) collapsible_block_states: &'a HashMap<MessageId, CollapsibleElementState>,
-    pub(super) turn_work_toggle_mouse_state: &'a MouseStateHandle,
+    pub(super) turn_work_toggle_mouse_states: &'a HashMap<MessageId, MouseStateHandle>,
+    pub(super) fallback_turn_work_toggle_mouse_state: &'a MouseStateHandle,
     pub(crate) is_selecting_text: bool,
     pub(super) is_ai_input_enabled: bool,
     pub(crate) find_context: Option<FindContext<'a>>,
@@ -280,41 +280,18 @@ pub(super) fn render(props: Props, app: &AppContext) -> RenderedOutput {
 
     let collapse_turn_work =
         request_type.is_active() && props.thinking_display_mode.should_collapse_turn_work();
-    let turn_work_summary = collapse_turn_work
+    let current_exchange_id = props.model.exchange_id(app);
+    let turn_work_plan = collapse_turn_work
         .then(|| {
             let conversation = props.model.conversation(app)?;
-            let exchange_id = props.model.exchange_id(app)?;
-            Some(compute_turn_work_summary(
+            let exchange_id = current_exchange_id?;
+            Some(compute_turn_work_plan(
                 conversation,
                 exchange_id,
                 props.action_model.as_ref(app),
             ))
         })
         .flatten();
-    let is_turn_work_expanded = turn_work_summary.is_some_and(|summary| {
-        BlocklistAIHistoryModel::as_ref(app).is_turn_work_expanded(summary.turn_root_exchange_id)
-    });
-
-    if let Some(summary) = turn_work_summary
-        && summary.is_turn_root
-        && (summary.has_work || summary.is_working)
-    {
-        let header_text = format_turn_work_header(summary.is_working, summary.duration);
-        let theme = appearance.theme();
-        let text_color = internal_colors::text_disabled(theme, theme.surface_2());
-        output_items.add_child(
-            Container::new(render_collapsible_toggle_header(
-                header_text,
-                is_turn_work_expanded,
-                props.turn_work_toggle_mouse_state.clone(),
-                AIBlockAction::ToggleTurnWorkExpanded(summary.turn_root_exchange_id),
-                text_color,
-                app,
-            ))
-            .with_margin_bottom(16.)
-            .finish(),
-        );
-    }
 
     let conversation_status = props.model.conversation(app).map(|c| c.status());
     let is_conversation_in_progress = conversation_status.is_some_and(|s| s.is_in_progress());
@@ -404,47 +381,61 @@ pub(super) fn render(props: Props, app: &AppContext) -> RenderedOutput {
                     AIBlockAction::CopyAIBlockCodeSnippet(snippet)
                 }
 
-                let action_model_ref = props.action_model.as_ref(app);
+                let history_model = BlocklistAIHistoryModel::as_ref(app);
 
                 for (message_index, output_message) in output.messages.iter().enumerate() {
-                    if collapse_turn_work && !is_turn_work_expanded {
-                        let is_turn_finished =
-                            turn_work_summary.is_some_and(|summary| !summary.is_working);
-                        let is_last_exchange_in_turn = turn_work_summary
-                            .is_none_or(|summary| summary.is_last_exchange_in_turn);
-                        if is_turn_finished
-                            && let AIAgentOutputMessageType::Text(AIAgentText { sections }) =
-                                &output_message.message
-                            && is_intermediate_text_message(
-                                is_last_exchange_in_turn,
-                                &output.messages[message_index + 1..],
-                            )
-                        {
-                            advance_skipped_text_sections(
-                                sections,
-                                &mut text_section_index,
-                                &mut code_section_index,
-                                &mut table_section_index,
-                                &mut image_section_index,
+                    let mut is_in_work_group = false;
+                    if let (Some(plan), Some(exchange_id)) = (&turn_work_plan, current_exchange_id)
+                    {
+                        if let Some(group) = plan.header_at(exchange_id, message_index) {
+                            let is_expanded = history_model.is_turn_work_expanded(&group.key);
+                            let header_text =
+                                format_turn_work_header(group.is_working, group.duration);
+                            let theme = appearance.theme();
+                            let text_color =
+                                internal_colors::text_disabled(theme, theme.surface_2());
+                            let toggle_mouse_state = props
+                                .turn_work_toggle_mouse_states
+                                .get(&group.key.message_id)
+                                .unwrap_or(props.fallback_turn_work_toggle_mouse_state)
+                                .clone();
+                            output_items.add_child(
+                                Container::new(render_collapsible_toggle_header(
+                                    header_text,
+                                    is_expanded,
+                                    toggle_mouse_state,
+                                    AIBlockAction::ToggleTurnWorkExpanded(group.key.clone()),
+                                    text_color,
+                                    app,
+                                ))
+                                .with_margin_bottom(16.)
+                                .finish(),
                             );
-                            continue;
                         }
 
-                        let is_action_blocked =
-                            is_message_action_blocked(output_message, action_model_ref);
-                        if is_collapsible_work_message(output_message, is_action_blocked) {
-                            if let AIAgentOutputMessageType::Reasoning {
-                                text: AIAgentText { sections },
-                                ..
-                            } = &output_message.message
-                                && !are_all_text_sections_empty(sections)
-                            {
-                                text_section_index += sections.len();
+                        if let Some(group) = plan.member_group(exchange_id, message_index) {
+                            is_in_work_group = true;
+                            if !history_model.is_turn_work_expanded(&group.key) {
+                                if let AIAgentOutputMessageType::Reasoning {
+                                    text: AIAgentText { sections },
+                                    ..
+                                } = &output_message.message
+                                    && !are_all_text_sections_empty(sections)
+                                {
+                                    advance_skipped_text_sections(
+                                        sections,
+                                        &mut text_section_index,
+                                        &mut code_section_index,
+                                        &mut table_section_index,
+                                        &mut image_section_index,
+                                    );
+                                }
+                                if let AIAgentOutputMessageType::Action(..) = output_message.message
+                                {
+                                    action_index += 1;
+                                }
+                                continue;
                             }
-                            if let AIAgentOutputMessageType::Action(..) = output_message.message {
-                                action_index += 1;
-                            }
-                            continue;
                         }
                     }
 
@@ -517,7 +508,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> RenderedOutput {
                         } if !are_all_text_sections_empty(sections)
                             && props.thinking_display_mode.should_render() =>
                         {
-                            if collapse_turn_work {
+                            if is_in_work_group {
                                 output_items.add_child(render_muted_text_sections(
                                     sections,
                                     &mut text_section_index,
@@ -1430,9 +1421,15 @@ pub(super) fn render(props: Props, app: &AppContext) -> RenderedOutput {
         output_items.add_child(render_stopped_output(props, app))
     }
 
-    let is_collapsed_turn_work_continuation = collapse_turn_work
-        && !is_turn_work_expanded
-        && turn_work_summary.is_some_and(|summary| !summary.is_turn_root);
+    let history_model = BlocklistAIHistoryModel::as_ref(app);
+    let is_collapsed_turn_work_continuation = turn_work_plan
+        .as_ref()
+        .zip(current_exchange_id)
+        .is_some_and(|(plan, exchange_id)| {
+            plan.is_preceded_by_collapsed_group(exchange_id, |key| {
+                history_model.is_turn_work_expanded(key)
+            })
+        });
     output_items.finish(is_collapsed_turn_work_continuation)
 }
 

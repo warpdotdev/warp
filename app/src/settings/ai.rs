@@ -560,7 +560,7 @@ pub enum ThinkingDisplayMode {
     AlwaysShow,
     /// Never show reasoning blocks.
     NeverShow,
-    /// Collapse intermediate tool calls and thinking between turns into a single "Worked for" block.
+    /// Collapse consecutive tool calls and thinking between visible messages into expandable "Worked for" groups.
     CollapseTurnWork,
 }
 

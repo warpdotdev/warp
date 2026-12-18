@@ -1099,7 +1099,8 @@ impl View for AIBlock {
                 unit_test_suggestions: &self.unit_tests_suggestions,
                 todo_list_states: &self.todo_list_states,
                 collapsible_block_states: &self.collapsible_block_states,
-                turn_work_toggle_mouse_state: &self.turn_work_toggle_mouse_state,
+                turn_work_toggle_mouse_states: &self.turn_work_toggle_mouse_states,
+                fallback_turn_work_toggle_mouse_state: &self.fallback_turn_work_toggle_mouse_state,
                 is_selecting_text: self.state_handles.selection_handle.is_selecting(),
                 is_ai_input_enabled: self
                     .context_model
