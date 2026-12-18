@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cmp::{Ordering, PartialEq};
+use std::cmp::PartialEq;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1068,61 +1068,52 @@ impl RequestedCommandView {
         }
     }
 
-    /// Apply a streamed update from the server.
+    /// Applies a streamed command update from the server.
     ///
-    /// Note: It is assumed that this is an incremental update of the command text.
-    /// Only the range of bytes that have not been appended are appended. It is assumed that earlier bytes are not modified.
-    /// This is to reduce flicker.
-    ///
-    /// If the command length is shorter than the previous update, then the command is truncated to the given byte length.
+    /// Prefers incremental appends and prefix truncations when earlier bytes are unchanged to
+    /// reduce editor flicker, falling back to replacing the text on non-prefix updates.
     pub fn apply_streamed_update(&mut self, command: &str, ctx: &mut ViewContext<Self>) {
-        match command.len().cmp(&self.command_text.len()) {
-            Ordering::Greater => {
-                // Check if the existing length falls on a valid UTF-8 character boundary.
-                let existing_length = self.command_text.len();
-                if command.is_char_boundary(existing_length) {
-                    self.command_text.push_str(&command[existing_length..]);
-                } else {
-                    self.command_text = command.to_string();
-                }
-            }
-            Ordering::Less => {
+        if command != self.command_text {
+            if let Some(suffix) = command.strip_prefix(self.command_text.as_str()) {
+                self.command_text.push_str(suffix);
+            } else if self.command_text.starts_with(command) {
                 self.command_text.truncate(command.len());
+            } else {
+                self.command_text.clear();
+                self.command_text.push_str(command);
             }
-            Ordering::Equal => {}
         }
 
-        // If the editor exists, sync it with the updated command text.
         if let Some(editor) = &self.editor {
             editor.update(ctx, |editor, ctx| {
-                let editor_length = editor.text(ctx).as_str().len();
-                match self.command_text.len().cmp(&editor_length) {
-                    Ordering::Greater => {
-                        let slice_to_append = if self.command_text.is_char_boundary(editor_length) {
-                            &self.command_text[editor_length..]
-                        } else {
-                            editor.truncate(0, ctx);
-                            &self.command_text
-                        };
-                        // TODO(Simon): The first insertion into an empty Buffer creates a trailing newline.
-                        // If the requested command is streamed in in a single chunk, then there will
-                        // be an extra newline rendered at the end of the `CodeEditorView`. This is likely
-                        // caused by an initial insertion bug somewhere in the `Buffer` logic.
-                        //
-                        // To reproduce this bug, simply clear the buffer and type in two letters. You'll
-                        // notice that a newline is created on the first letter, but removed on the second.
-                        // The temporary workaround is to append an empty string to the end of each chunk,
-                        // which acts as the second insertion that clears the trailing newline.
-                        editor.system_append_autoscroll_vertical_only(slice_to_append, ctx);
-                        editor.system_append_autoscroll_vertical_only("", ctx);
-                        ctx.notify();
-                    }
-                    Ordering::Less => {
-                        editor.truncate(self.command_text.len(), ctx);
-                        ctx.notify();
-                    }
-                    Ordering::Equal => {}
+                let editor_text = editor.text(ctx);
+                let editor_str = editor_text.as_str();
+                if editor_str == self.command_text {
+                    return;
                 }
+
+                if let Some(suffix) = self.command_text.strip_prefix(editor_str) {
+                    // TODO(Simon): The first insertion into an empty Buffer creates a trailing newline.
+                    // If the requested command is streamed in in a single chunk, then there will
+                    // be an extra newline rendered at the end of the `CodeEditorView`. This is likely
+                    // caused by an initial insertion bug somewhere in the `Buffer` logic.
+                    //
+                    // To reproduce this bug, simply clear the buffer and type in two letters. You'll
+                    // notice that a newline is created on the first letter, but removed on the second.
+                    // The temporary workaround is to append an empty string to the end of each chunk,
+                    // which acts as the second insertion that clears the trailing newline.
+                    editor.system_append_autoscroll_vertical_only(suffix, ctx);
+                    editor.system_append_autoscroll_vertical_only("", ctx);
+                } else if editor_str.starts_with(&self.command_text) {
+                    editor.truncate(self.command_text.len(), ctx);
+                } else {
+                    editor.truncate(0, ctx);
+                    if !self.command_text.is_empty() {
+                        editor.system_append_autoscroll_vertical_only(&self.command_text, ctx);
+                        editor.system_append_autoscroll_vertical_only("", ctx);
+                    }
+                }
+                ctx.notify();
             });
         }
     }
