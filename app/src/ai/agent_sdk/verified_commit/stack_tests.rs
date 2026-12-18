@@ -234,6 +234,14 @@ impl Stack {
     }
 
     async fn publish(&self, server: &ServerGuard) -> Result<Vec<RefUpdate>> {
+        self.publish_with_reauthor(server, false).await
+    }
+
+    async fn publish_with_reauthor(
+        &self,
+        server: &ServerGuard,
+        allow_reauthor: bool,
+    ) -> Result<Vec<RefUpdate>> {
         let github = Github::new(server.url().parse().unwrap(), "mock-token").unwrap();
         let path = self.dir.path();
         publish(
@@ -243,6 +251,7 @@ impl Stack {
             "example",
             &self.plan,
             &self.plan.prepare(path)?,
+            allow_reauthor,
         )
         .await
     }
@@ -1956,4 +1965,87 @@ async fn refuses_human_tip_even_when_proven_former_base_exists() {
         "{error}"
     );
     commits.assert_async().await;
+}
+
+#[tokio::test]
+async fn allows_reauthoring_human_and_unsigned_commits_across_stack_when_opted_in() {
+    let stack = Stack::new();
+    let mut server = Server::new_async().await;
+    let mut lower = stack.target(0);
+    lower["pullRequest"]["commits"]["nodes"][0]["commit"]["author"]["email"] =
+        json!("human@example.com");
+    lower["pullRequest"]["commits"]["nodes"][0]["commit"]["committer"]["email"] =
+        json!("human@example.com");
+    lower["pullRequest"]["commits"]["nodes"][0]["commit"]["signature"] = Value::Null;
+    let mut upper = stack.target(1);
+    upper["pullRequest"]["commits"]["nodes"][0]["commit"]["author"]["email"] =
+        json!("coworker@example.com");
+    upper["pullRequest"]["commits"]["nodes"][0]["commit"]["signature"] = Value::Null;
+    stack.mock_target(&mut server, 0, lower, 2).await;
+    stack.mock_rules(&mut server, 0, 2).await;
+    stack.mock_target(&mut server, 1, upper, 2).await;
+    stack.mock_rules(&mut server, 1, 2).await;
+    stack.mock_commits(&mut server, true).await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::PartialJson(json!({"variables": stack.batch()})))
+        .with_body(json!({"data": {"updateRefs": {"clientMutationId": SIGNED_UPPER}}}).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let result = stack.publish_with_reauthor(&server, true).await.unwrap();
+    assert_eq!(
+        result
+            .iter()
+            .map(|item| item.after_oid.as_str())
+            .collect::<Vec<_>>(),
+        [SIGNED_LOWER, SIGNED_UPPER]
+    );
+    mutation.assert_async().await;
+}
+
+#[tokio::test]
+async fn allow_reauthor_still_requires_bot_signed_replacements_and_matching_commit_set() {
+    let mut stack = Stack::new();
+    stack.plan.layers.truncate(1);
+    let mut server = Server::new_async().await;
+    let mut target = stack.target(0);
+    target["pullRequest"]["commits"]["nodes"][0]["commit"]["author"]["email"] =
+        json!("human@example.com");
+    target["pullRequest"]["commits"]["nodes"][0]["commit"]["signature"] = Value::Null;
+    stack.mock_target(&mut server, 0, target, 1).await;
+    stack.mock_rules(&mut server, 0, 1).await;
+    server
+        .mock("POST", "/repositories/123/git/commits")
+        .with_body(
+            json!({
+                "sha": SIGNED_LOWER,
+                "tree": {"sha": stack.tree},
+                "parents": [{"sha": stack.plan.base_oid}],
+                "message": "lower amended\n",
+                "verification": {"verified": true, "reason": "valid"},
+                "author": {"email": "human@example.com"},
+                "committer": {"email": "noreply@github.com"}
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    let mutation = server
+        .mock("POST", "/graphql")
+        .match_body(Matcher::Regex("updateRefs".into()))
+        .expect(0)
+        .create_async()
+        .await;
+
+    let error = stack
+        .publish_with_reauthor(&server, true)
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("not signed by its Factory bot"), "{error}");
+    mutation.assert_async().await;
 }

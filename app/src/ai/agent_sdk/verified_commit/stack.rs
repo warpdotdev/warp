@@ -18,9 +18,10 @@ use super::{
 const MAX_LAYERS: usize = 10;
 const MAX_COMMITS: usize = 100;
 const MAX_PLAN_BYTES: u64 = 16 * 1024;
+const BOT_AUTHOR_EMAIL_SUFFIX: &str = "[bot]@users.noreply.github.com";
 const GITHUB_COMMITTER_EMAIL: &str = "noreply@github.com";
 
-pub(crate) fn rewrite_stack(path: &Path) -> Result<()> {
+pub(crate) fn rewrite_stack(path: &Path, allow_reauthor: bool) -> Result<()> {
     let token = existing_publish_token()?;
     let mut bytes = Vec::new();
     File::open(path)?
@@ -35,7 +36,15 @@ pub(crate) fn rewrite_stack(path: &Path) -> Result<()> {
     let updated = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(publish(&github, &workdir, &owner, &name, &plan, &prepared))?;
+        .block_on(publish(
+            &github,
+            &workdir,
+            &owner,
+            &name,
+            &plan,
+            &prepared,
+            allow_reauthor,
+        ))?;
     println!("{}", serde_json::to_string(&updated)?);
     Ok(())
 }
@@ -539,7 +548,7 @@ impl OriginalCommit {
     fn verified_bot_author(&self) -> Option<&str> {
         let author = self.author.as_ref()?;
         let signature = self.signature.as_ref()?;
-        (author.email.ends_with("[bot]@users.noreply.github.com")
+        (author.email.ends_with(BOT_AUTHOR_EMAIL_SUFFIX)
             && signature.is_valid
             && signature.was_signed_by_git_hub
             && self
@@ -763,7 +772,8 @@ async fn verified_layer_author(
     plan: &Plan,
     layer: &Layer,
     prepared_layer: &PreparedLayer,
-) -> Result<String> {
+    allow_reauthor: bool,
+) -> Result<Option<String>> {
     let pr = layer.pr;
     let originals = &prepared_layer.originals;
     ensure!(
@@ -781,6 +791,9 @@ async fn verified_layer_author(
             expected.remove(&oid),
             "Stack PR #{pr} original commit IDs do not match the local plan"
         );
+        if allow_reauthor {
+            continue;
+        }
         // A PR attribution comment proves who posted it, not who authored a commit.
         if let Some(author) = commit.verified_bot_author() {
             ensure!(
@@ -791,6 +804,10 @@ async fn verified_layer_author(
         } else {
             unverified.push(oid);
         }
+    }
+
+    if allow_reauthor {
+        return Ok(None);
     }
 
     if !unverified.is_empty() {
@@ -842,7 +859,7 @@ async fn verified_layer_author(
         }
     }
 
-    bot.map(str::to_owned)
+    bot.map(|email| Some(email.to_owned()))
         .context("Stack PR has no verified original commits")
 }
 
@@ -867,7 +884,7 @@ impl PullList {
 #[derive(PartialEq, Eq)]
 struct TargetSnapshot {
     target: Target,
-    author: String,
+    author: Option<String>,
     rules: Vec<BranchRule>,
 }
 
@@ -878,6 +895,7 @@ async fn targets(
     name: &str,
     plan: &Plan,
     prepared: &PreparedPlan,
+    allow_reauthor: bool,
 ) -> Result<Vec<TargetSnapshot>> {
     #[derive(Deserialize)]
     struct Response {
@@ -992,12 +1010,15 @@ async fn targets(
             plan,
             layer,
             prepared_layer,
+            allow_reauthor,
         )
         .await?;
-        ensure!(
-            targets.first().is_none_or(|first| first.author == author),
-            "All stack commits must be authored by the same Factory bot"
-        );
+        if !allow_reauthor {
+            ensure!(
+                targets.first().is_none_or(|first| first.author == author),
+                "All stack commits must be authored by the same Factory bot"
+            );
+        }
         if prepared_layer.base_before.is_none() {
             // Allow the base branch to advance between pre- and post-signing reads while still
             // requiring base_oid to remain an ancestor above.
@@ -1042,14 +1063,16 @@ async fn publish(
     name: &str,
     plan: &Plan,
     prepared: &PreparedPlan,
+    allow_reauthor: bool,
 ) -> Result<Vec<RefUpdate>> {
-    let snapshot = targets(github, workdir, owner, name, plan, prepared).await?;
+    let snapshot = targets(github, workdir, owner, name, plan, prepared, allow_reauthor).await?;
     let repo = &snapshot[0].target;
     let prefix = format!("/repositories/{}/git", repo.database_id);
     let mut signed_heads: BTreeMap<String, String> =
         BTreeMap::from([(plan.base_branch.clone(), plan.base_oid.clone())]);
     let mut updates = Vec::with_capacity(plan.layers.len());
     let mut known_remote_blobs = prepared.known_remote_blobs.clone();
+    let mut signing_bot: Option<String> = None;
     for ((layer, prepared_layer), target_snapshot) in
         plan.layers.iter().zip(&prepared.layers).zip(&snapshot)
     {
@@ -1075,11 +1098,19 @@ async fn publish(
                 .create_verified_commit(&prefix, replacement.tree, &[parent], &replacement.message)
                 .await?;
             parse_oid(&commit.sha).context("Invalid created commit ID")?;
+            let created_author = commit
+                .author
+                .as_ref()
+                .map(|identity| identity.email.as_str());
+            let author_matches = match target_snapshot.author.as_deref() {
+                Some(expected) => created_author == Some(expected),
+                None => created_author.is_some_and(|email| {
+                    email.ends_with(BOT_AUTHOR_EMAIL_SUFFIX)
+                        && signing_bot.as_deref().is_none_or(|bot| bot == email)
+                }),
+            };
             ensure!(
-                commit
-                    .author
-                    .as_ref()
-                    .is_some_and(|identity| identity.email == target_snapshot.author)
+                author_matches
                     && commit
                         .committer
                         .as_ref()
@@ -1087,6 +1118,11 @@ async fn publish(
                 "Stack PR #{} was not signed by its Factory bot",
                 layer.pr
             );
+            if signing_bot.is_none()
+                && let Some(email) = created_author
+            {
+                signing_bot = Some(email.to_owned());
+            }
             parent = commit.sha;
         }
         ensure!(
@@ -1103,7 +1139,7 @@ async fn publish(
         });
     }
     ensure!(
-        targets(github, workdir, owner, name, plan, prepared).await? == snapshot,
+        targets(github, workdir, owner, name, plan, prepared, allow_reauthor).await? == snapshot,
         "The stack target changed during publication"
     );
     let mutation_id = updates

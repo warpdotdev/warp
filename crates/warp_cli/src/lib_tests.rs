@@ -29,13 +29,27 @@ fn publish_verified_commit_exposes_a_separate_rewrite_mode() {
     assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
     let help = help.to_string();
     assert!(help.contains("--rewrite-stack"));
+    assert!(help.contains("--allow-reauthor"));
     assert!(help.contains("Requires verified bot-authored originals"));
     assert!(help.contains("Supports multiple commits per PR"));
     assert!(help.contains("commit-count changes"));
     assert!(help.contains("branching stacks"));
     assert!(help.contains("merged base ancestors"));
     parse(&["--rewrite-stack", "plan.json"]).unwrap();
+    parse(&["--rewrite-stack", "plan.json", "--allow-reauthor"]).unwrap();
     parse(&["--message-file", "message.txt", "--merge-pr", "41"]).unwrap();
+
+    let missing_rewrite = parse(&["--allow-reauthor"]).unwrap_err();
+    assert_eq!(
+        missing_rewrite.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    let conflict_allow_reauthor =
+        parse(&["--message-file", "message.txt", "--allow-reauthor"]).unwrap_err();
+    assert_eq!(
+        conflict_allow_reauthor.kind(),
+        clap::error::ErrorKind::ArgumentConflict
+    );
 
     let missing = parse(&[]).unwrap_err();
     assert_eq!(
