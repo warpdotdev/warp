@@ -195,8 +195,8 @@ pub(super) fn factory_skill_dirs(dirs: Vec<String>) -> anyhow::Result<Vec<PathBu
         .collect()
 }
 
-/// The skills the Factory's imports select; none when the server sent none. A reference this client
-/// can't use is kept as an error so the run reports it.
+/// Converts the server's pinned skill references. Keeps invalid selectors so the run can report
+/// an unresolved reference.
 pub(super) fn imported_skill_references(
     references: Option<Vec<FactoryImportedSkillReference>>,
 ) -> Vec<ImportedSkillReference> {
@@ -209,6 +209,11 @@ pub(super) fn imported_skill_references(
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
                 import_file,
+                worker: reference.worker.clone(),
+                reference_file: reference.reference_file.clone(),
+                anonymous_public: reference.anonymous_public.unwrap_or_default(),
+                catalog_ref: reference.catalog_ref.clone(),
+                catalog_version: reference.catalog_version.clone(),
                 reference: imported_skill_reference_file(reference, &mut labels),
                 requested_ref,
                 labels,

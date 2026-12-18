@@ -28,12 +28,11 @@ pub struct ExecutionBootstrap {
 }
 
 impl ExecutionBootstrap {
-    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it reject.
+    /// Older servers may reject the catalog fields or the entire reference list.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
         supports_factory_skill_references: bool,
-        supports_factory_hosted_skill_references: bool,
+        supports_catalog_fields: bool,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -56,8 +55,8 @@ impl ExecutionBootstrap {
         if supports_factory_skill_references {
             builder = builder.with_feature_enabled("factory_skill_references");
         }
-        if supports_factory_hosted_skill_references {
-            builder = builder.with_feature_enabled("factory_hosted_skill_references");
+        if supports_catalog_fields {
+            builder = builder.with_feature_enabled("catalog_skill_fields");
         }
         builder.build()
     }
@@ -110,8 +109,6 @@ pub struct ExecutionConfiguration {
     pub factory_skill_dirs: Vec<String>,
     #[cynic(feature = "factory_skill_references")]
     pub factory_skill_references: Option<Vec<FactoryImportedSkillReference>>,
-    #[cynic(feature = "factory_hosted_skill_references")]
-    pub factory_hosted_skill_references: Option<Vec<FactoryHostedSkillReference>>,
     pub factory_branch: Option<FactoryBranchExecutionConfig>,
     pub computer_use_enabled: bool,
     pub computer_use_model_id: Option<String>,
@@ -197,29 +194,16 @@ pub struct FactoryImportedSkillReference {
     pub requested_ref: Option<String>,
     pub include: Vec<FactorySkillSelector>,
     pub exclude: Vec<FactorySkillSelector>,
-}
-
-#[derive(cynic::QueryFragment, Clone, Debug)]
-pub struct FactoryHostedSkillReference {
-    pub reference_file: String,
-    pub scope: FactoryHostedSkillScope,
+    #[cynic(feature = "catalog_skill_fields")]
     pub worker: Option<String>,
-    pub requested_ref: String,
-    pub forge: CodeForge,
-    pub owner: String,
-    pub repo: String,
-    pub commit_sha: String,
-    pub package_path: String,
-    pub catalog_ref: String,
-    pub catalog_version: String,
-}
-
-#[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FactoryHostedSkillScope {
-    Factory,
-    Worker,
-    #[cynic(fallback)]
-    Unknown,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub reference_file: Option<String>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub anonymous_public: Option<bool>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub catalog_ref: Option<String>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub catalog_version: Option<String>,
 }
 
 #[derive(cynic::QueryFragment, Clone, Debug)]

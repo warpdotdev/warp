@@ -2219,7 +2219,7 @@ impl ServerApi {
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut supports_imports = true;
-        let mut supports_hosted = true;
+        let mut supports_catalog_fields = true;
         let response = loop {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
@@ -2240,17 +2240,21 @@ impl ServerApi {
                     request_context: get_request_context(),
                 },
                 supports_imports,
-                supports_hosted,
+                supports_catalog_fields,
             )?;
             match self.send_graphql_request(operation, None).await {
                 Ok(response) => break response,
                 Err(error) => {
-                    let (unknown_imports, unknown_hosted) = unknown_skill_reference_fields(&error);
-                    if !(supports_imports && unknown_imports || supports_hosted && unknown_hosted) {
+                    let (unknown_imports, unknown_catalog_fields) =
+                        unknown_skill_reference_fields(&error);
+                    if supports_imports && unknown_imports {
+                        supports_imports = false;
+                        supports_catalog_fields = false;
+                    } else if supports_catalog_fields && unknown_catalog_fields {
+                        supports_catalog_fields = false;
+                    } else {
                         return Err(error);
                     }
-                    supports_imports &= !unknown_imports;
-                    supports_hosted &= !unknown_hosted;
                 }
             }
         };
@@ -2563,10 +2567,21 @@ fn into_git_credential_with_refresh_after(
 
 #[cfg(not(target_family = "wasm"))]
 fn unknown_skill_reference_fields(error: &anyhow::Error) -> (bool, bool) {
-    const IMPORTS: &str =
-        "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"";
-    const HOSTED: &str =
-        "Cannot query field \"factoryHostedSkillReferences\" on type \"ExecutionConfiguration\"";
+    let classify =
+        |message: &str| {
+            (
+            message.contains(
+                "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
+            ),
+            ["worker", "referenceFile", "anonymousPublic", "catalogRef", "catalogVersion"]
+                .iter()
+                .any(|field| {
+                    message.contains(&format!(
+                        "Cannot query field \"{field}\" on type \"FactoryImportedSkillReference\""
+                    ))
+                }),
+        )
+        };
     match error.downcast_ref::<GraphQLError>() {
         Some(GraphQLError::HttpError {
             status: http::StatusCode::UNPROCESSABLE_ENTITY,
@@ -2574,19 +2589,14 @@ fn unknown_skill_reference_fields(error: &anyhow::Error) -> (bool, bool) {
         }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
             .ok()
             .and_then(|response| response.errors)
-            .map_or((false, false), |errors| {
-                (
-                    errors
-                        .iter()
-                        .any(|error| error.message.starts_with(IMPORTS)),
-                    errors.iter().any(|error| error.message.starts_with(HOSTED)),
-                )
+            .into_iter()
+            .flatten()
+            .fold((false, false), |(imports, catalog), error| {
+                let (unknown_imports, unknown_catalog) = classify(&error.message);
+                (imports || unknown_imports, catalog || unknown_catalog)
             }),
         Some(_) => (false, false),
-        None => {
-            let message = error.to_string();
-            (message.contains(IMPORTS), message.contains(HOSTED))
-        }
+        None => classify(&error.to_string()),
     }
 }
 

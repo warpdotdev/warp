@@ -71,13 +71,15 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                 assert!(query.contains(field), "missing {field}");
             }
             for field in [
-                "factoryHostedSkillReferences",
-                "packagePath",
+                "worker",
+                "referenceFile",
+                "anonymousPublic",
+                "catalogRef",
                 "catalogVersion",
             ] {
                 assert_eq!(
                     query.contains(field),
-                    supports_deferred_repositories,
+                    supports_factory_skill_references && supports_deferred_repositories,
                     "{field}"
                 );
             }
@@ -104,7 +106,12 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                 supports_session_lifecycle_events
             );
             // Servers released before this field reject a query that selects it.
-            for field in ["factorySkillReferences", "importFile", "include"] {
+            for field in [
+                "factorySkillReferences",
+                "importFile",
+                "include",
+                "requestedRef",
+            ] {
                 assert_eq!(
                     query.contains(field),
                     supports_factory_skill_references,
@@ -146,41 +153,7 @@ fn assignment_commands_are_optional_for_older_servers() {
 }
 
 #[test]
-fn hosted_skill_references_decode_from_execution_and_standby_configuration() {
-    let mut json = configuration_json();
-    let older: super::ExecutionConfiguration = serde_json::from_value(json.clone()).unwrap();
-    assert!(older.factory_hosted_skill_references.is_none());
-
-    json["factoryHostedSkillReferences"] = serde_json::json!([{
-        "referenceFile": "workers/reviewer/skills/notes.yaml",
-        "scope": "WORKER",
-        "worker": "reviewer",
-        "requestedRef": "warp/notes@^1.0",
-        "forge": "GITHUB",
-        "owner": "warpdotdev",
-        "repo": "factory-components",
-        "commitSha": "0123456789abcdef0123456789abcdef01234567",
-        "packagePath": "skills/notes",
-        "catalogRef": "warp/notes@1.2.0",
-        "catalogVersion": "1.2.0",
-    }]);
-    let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
-    let [reference] = config
-        .factory_hosted_skill_references
-        .unwrap()
-        .try_into()
-        .unwrap();
-    assert_eq!(reference.scope, super::FactoryHostedSkillScope::Worker);
-    assert_eq!(
-        reference.reference_file,
-        "workers/reviewer/skills/notes.yaml"
-    );
-    assert_eq!(reference.worker.as_deref(), Some("reviewer"));
-    assert_eq!(reference.package_path, "skills/notes");
-}
-
-#[test]
-fn factory_skill_references_decode_and_are_optional_for_older_servers() {
+fn execution_and_standby_decode_catalog_and_legacy_skills_from_one_list() {
     let config: super::ExecutionConfiguration =
         serde_json::from_value(configuration_json()).unwrap();
     assert!(config.factory_skill_references.is_none());
@@ -195,15 +168,40 @@ fn factory_skill_references_decode_and_are_optional_for_older_servers() {
         "requestedRef": null,
         "include": [{"kind": "PATH_GLOB", "value": "components/skills/*", "label": "*"}],
         "exclude": [],
+    }, {
+        "importFile": "workers/reviewer/skills/notes.yaml",
+        "referenceFile": "workers/reviewer/skills/notes.yaml",
+        "worker": "reviewer",
+        "requestedRef": "warp/notes@^1.0",
+        "forge": "GITHUB",
+        "owner": "warpdotdev",
+        "repo": "factory-components",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567",
+        "include": [{"kind": "PATH", "value": "skills/notes", "label": "notes"}],
+        "exclude": [],
+        "anonymousPublic": true,
+        "catalogRef": "warp/notes@1.2.0",
+        "catalogVersion": "1.2.0",
     }]);
     let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
-    let [reference] = config.factory_skill_references.unwrap().try_into().unwrap();
-    assert_eq!(reference.import_file, "imports/slim.yaml");
-    assert_eq!(reference.forge, super::CodeForge::GitHub);
+    let [legacy, catalog] = config.factory_skill_references.unwrap().try_into().unwrap();
+    assert_eq!(legacy.import_file, "imports/slim.yaml");
+    assert_eq!(legacy.forge, super::CodeForge::GitHub);
+    assert_eq!(legacy.anonymous_public, None);
     assert_eq!(
-        reference.include[0].kind,
+        legacy.include[0].kind,
         super::FactorySkillSelectorKind::PathGlob
     );
+    assert_eq!(
+        catalog.reference_file.as_deref(),
+        Some("workers/reviewer/skills/notes.yaml")
+    );
+    assert_eq!(catalog.requested_ref.as_deref(), Some("warp/notes@^1.0"));
+    assert_eq!(catalog.worker.as_deref(), Some("reviewer"));
+    assert_eq!(catalog.anonymous_public, Some(true));
+    assert_eq!(catalog.catalog_ref.as_deref(), Some("warp/notes@1.2.0"));
+    assert_eq!(catalog.catalog_version.as_deref(), Some("1.2.0"));
+    assert_eq!(catalog.include[0].value, "skills/notes");
 }
 
 #[test]

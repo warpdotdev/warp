@@ -34,7 +34,6 @@ use warp_core::{safe_debug, safe_error, safe_info, safe_warn, send_telemetry_fro
 use warp_errors::{ErrorExt, ReportErrorLogMode, register_error, report_error, report_if_error};
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::queries::execution_config::FactoryHostedSkillReference;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_server_auth::auth_state::AuthStateProvider;
@@ -864,7 +863,6 @@ struct RunConfiguration {
     skill_dirs: Vec<PathBuf>,
     skill_reference_dirs: Vec<PathBuf>,
     imported_skill_references: Vec<ImportedSkillReference>,
-    hosted_skill_references: Vec<FactoryHostedSkillReference>,
     hooks: hooks::RunHooks,
     computer_use_config: Option<(bool, Option<LLMId>)>,
     third_party_harness_model_config: Option<HarnessModelConfig>,
@@ -1069,7 +1067,6 @@ fn split_run_options(
         .clone()
         .unwrap_or_else(|| skill_dirs.clone());
     let imported_skill_references = workspace.imported_skill_references.clone();
-    let hosted_skill_references = workspace.hosted_skill_references.clone();
     Ok((
         TerminalLaunchInputs {
             should_share,
@@ -1100,7 +1097,6 @@ fn split_run_options(
             skill_dirs,
             skill_reference_dirs,
             imported_skill_references,
-            hosted_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1217,7 +1213,6 @@ pub struct AgentDriver {
     /// The Factory definition's entries in `skill_dirs`, the only ones that hold reference files.
     skill_reference_dirs: Vec<PathBuf>,
     imported_skill_references: Vec<ImportedSkillReference>,
-    hosted_skill_references: Vec<FactoryHostedSkillReference>,
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
@@ -1813,7 +1808,6 @@ impl AgentDriver {
             skill_dirs: parse_skills_dirs_env(),
             skill_reference_dirs: Vec::new(),
             imported_skill_references: Vec::new(),
-            hosted_skill_references: Vec::new(),
             skill_dirs_first_name_wins: false,
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
@@ -1867,7 +1861,6 @@ impl AgentDriver {
             skill_dirs,
             skill_reference_dirs,
             imported_skill_references,
-            hosted_skill_references,
             hooks,
             computer_use_config,
             third_party_harness_model_config,
@@ -1935,7 +1928,6 @@ impl AgentDriver {
         self.skill_dirs = skill_dirs;
         self.skill_reference_dirs = skill_reference_dirs;
         self.imported_skill_references = imported_skill_references;
-        self.hosted_skill_references = hosted_skill_references;
         self.skill_dirs_first_name_wins = false;
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;

@@ -189,6 +189,11 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         repo: "shared".to_owned(),
         commit_sha: commit_sha.to_owned(),
         requested_ref: None,
+        worker: None,
+        reference_file: None,
+        anonymous_public: None,
+        catalog_ref: None,
+        catalog_version: None,
         include: vec![selector(
             FactorySkillSelectorKind::PathGlob,
             "shared[[]1]/skills/qa-*",

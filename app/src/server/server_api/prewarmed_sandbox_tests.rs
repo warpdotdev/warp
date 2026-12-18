@@ -128,9 +128,13 @@ fn control_origin_override_leaves_status_on_the_server_root() {
 
 #[test]
 #[cfg(not(target_family = "wasm"))]
-fn native_control_headers_are_sensitive() {
+fn native_control_advertises_catalog_support_without_exposing_credentials() {
     let request =
         control_request("ws://localhost/control", "access-marker", "workload-marker").unwrap();
+    assert_eq!(
+        request.headers()["x-warp-supports-hosted-skill-references"],
+        "true"
+    );
     for name in ["authorization", PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER] {
         assert!(request.headers()[name].is_sensitive());
     }

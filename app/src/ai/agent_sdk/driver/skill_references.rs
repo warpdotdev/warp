@@ -20,9 +20,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use walkdir::WalkDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
-use warp_graphql::queries::execution_config::{
-    CodeForge, FactoryHostedSkillReference, FactoryHostedSkillScope,
-};
 use warpui::ModelSpawner;
 
 use super::environment_checkout_protocol::{
@@ -55,8 +52,6 @@ pub(crate) enum ReferenceLevel {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct HostedProvenance {
-    #[serde(skip)]
-    requested_ref: String,
     catalog_ref: String,
     catalog_version: String,
     expected_sha: String,
@@ -192,11 +187,10 @@ pub(crate) struct UnresolvedEntry {
     pub reason: UnresolvedReason,
 }
 
-/// The skills one Factory import selects from its shared source, as the server resolved them at
-/// the commit the Factory applied.
+/// A pinned skill selection from a Factory import or an authored catalog reference.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ImportedSkillReference {
-    /// The import file's path in the Factory definition.
+    /// The import or skill reference file's path in the Factory definition.
     pub import_file: String,
     /// Pinned to the applied commit. An error when the server's description is unusable.
     pub reference: Result<GitSkillReference, SkillReferenceParseError>,
@@ -204,6 +198,11 @@ pub(crate) struct ImportedSkillReference {
     pub requested_ref: Option<String>,
     /// The selector the import or its bundle wrote for each include entry, in the same order.
     pub labels: Vec<String>,
+    pub worker: Option<String>,
+    pub reference_file: Option<String>,
+    pub anonymous_public: bool,
+    pub catalog_ref: Option<String>,
+    pub catalog_version: Option<String>,
 }
 
 /// Reference files found in a run's skill folders.
@@ -257,14 +256,24 @@ struct LevelFile {
     /// Relative to the definition root.
     reference_file: String,
     parsed: Result<GitSkillReference, UnresolvedEntry>,
-    hosted: Option<HostedProvenance>,
-    /// Set for an import's references, which rank below the level's reference files.
-    import: Option<ImportProvenance>,
+    pinned: Option<PinnedProvenance>,
 }
 
-struct ImportProvenance {
+struct PinnedProvenance {
     requested_ref: Option<String>,
     labels: Vec<String>,
+    hosted: Option<HostedProvenance>,
+}
+
+impl LevelFile {
+    fn hosted(&self) -> Option<&HostedProvenance> {
+        self.pinned.as_ref()?.hosted.as_ref()
+    }
+
+    fn checkout_auth(&self) -> CheckoutAuth {
+        self.hosted()
+            .map_or(CheckoutAuth::Configured, |_| CheckoutAuth::AnonymousPublic)
+    }
 }
 
 /// Case-insensitive repository identity plus the requested ref.
@@ -288,7 +297,7 @@ impl AgentDriver {
     pub(super) async fn discover_skill_references(
         foreground: &ModelSpawner<Self>,
     ) -> Option<SkillReferenceDiscovery> {
-        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, imports, hosted) =
+        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, references) =
             foreground
                 .spawn(|me, _| {
                     let factory_forge = me
@@ -308,7 +317,6 @@ impl AgentDriver {
                         me.skill_reference_dirs.clone(),
                         factory_forge,
                         me.imported_skill_references.clone(),
-                        me.hosted_skill_references.clone(),
                     )
                 })
                 .await
@@ -316,13 +324,7 @@ impl AgentDriver {
         let task_id = task_id?;
         let resolved_dirs = resolve_skills_dirs(&working_dir, configured_dirs.clone());
         let reference_dirs = resolve_skills_dirs(&working_dir, reference_dirs);
-        let levels = discover(
-            &resolved_dirs,
-            &reference_dirs,
-            factory_forge,
-            imports,
-            &hosted,
-        );
+        let levels = discover(&resolved_dirs, &reference_dirs, factory_forge, references);
         (!levels.is_empty()).then(|| SkillReferenceDiscovery {
             root: std::env::temp_dir()
                 .join("oz-skill-sources")
@@ -376,23 +378,31 @@ impl AgentDriver {
     }
 }
 
-/// Reads the reference files directly in each of `skill_dirs` that is one of `reference_dirs` and
-/// a definition level, and adds `imports` to the Factory level. `factory_forge` fills in the forge
-/// of reference files that don't name one.
+/// Discovers authored skill references at each definition level. Catalog pins must match an
+/// authored reference, while legacy imports belong to the Factory level.
 fn discover(
     skill_dirs: &[PathBuf],
     reference_dirs: &[PathBuf],
     factory_forge: Option<RepositoryForge>,
-    imports: Vec<ImportedSkillReference>,
-    hosted: &[FactoryHostedSkillReference],
+    references: Vec<ImportedSkillReference>,
 ) -> Vec<Level> {
-    let mut imports = Some(imports);
+    let mut imports = Vec::new();
     let mut descriptors = HashMap::new();
-    for descriptor in hosted {
-        descriptors
-            .entry(descriptor.reference_file.as_str())
-            .and_modify(|entry| *entry = None)
-            .or_insert(Some(descriptor));
+    for reference in references {
+        if let Some(path) = &reference.reference_file {
+            descriptors
+                .entry(path.clone())
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(reference));
+        } else if reference.import_file.starts_with("imports/")
+            && reference.worker.is_none()
+            && !reference.anonymous_public
+            && reference.catalog_ref.is_none()
+            && reference.catalog_version.is_none()
+        {
+            // A catalog row missing its metadata must not fall back to a configured checkout.
+            imports.push(reference);
+        }
     }
     let mut seen = HashSet::new();
     let mut levels = Vec::new();
@@ -432,20 +442,19 @@ fn discover(
                 let authored = fs::read_to_string(skills_dir.join(&name))
                     .map_err(|_| SkillReferenceParseError::InvalidYaml)
                     .and_then(|contents| parse_skill_reference_file(&contents));
-                let mut hosted = None;
+                let mut pinned = None;
                 let parsed = match authored {
                     Ok(SkillReferenceFile::Git(mut file)) => {
                         file.source.code_forge = file.source.code_forge.or(factory_forge);
                         Ok(file)
                     }
                     Ok(SkillReferenceFile::Warp(requested_ref)) => {
-                        let descriptor =
-                            descriptors.get(reference_file.as_str()).copied().flatten();
+                        let descriptor = descriptors.get(&reference_file).and_then(Option::as_ref);
                         match descriptor.and_then(|descriptor| {
                             authorize_hosted(descriptor, &requested_ref, agent.as_deref())
                         }) {
                             Some((file, provenance)) => {
-                                hosted = Some(provenance);
+                                pinned = Some(provenance);
                                 Ok(file)
                             }
                             None => Err(UnresolvedEntry {
@@ -459,24 +468,21 @@ fn discover(
                 LevelFile {
                     reference_file,
                     parsed,
-                    hosted,
-                    import: None,
+                    pinned,
                 }
             })
             .collect::<Vec<_>>();
         if agent.is_none() {
             files.extend(
-                imports
-                    .take()
+                std::mem::take(&mut imports)
                     .into_iter()
-                    .flatten()
                     .map(|import| LevelFile {
                         reference_file: import.import_file,
                         parsed: import.reference.map_err(|_| invalid_reference()),
-                        hosted: None,
-                        import: Some(ImportProvenance {
+                        pinned: Some(PinnedProvenance {
                             requested_ref: import.requested_ref,
                             labels: import.labels,
+                            hosted: None,
                         }),
                     }),
             );
@@ -501,44 +507,47 @@ fn invalid_reference() -> UnresolvedEntry {
 }
 
 fn authorize_hosted(
-    descriptor: &FactoryHostedSkillReference,
+    descriptor: &ImportedSkillReference,
     requested_ref: &str,
     worker: Option<&str>,
-) -> Option<(GitSkillReference, HostedProvenance)> {
-    let scope = match worker {
-        Some(_) => FactoryHostedSkillScope::Worker,
-        None => FactoryHostedSkillScope::Factory,
+) -> Option<(GitSkillReference, PinnedProvenance)> {
+    let file = descriptor.reference.as_ref().ok()?;
+    let [SkillReferenceEntry::Path(path)] = file.include.as_slice() else {
+        return None;
     };
-    if descriptor.scope != scope
+    let SkillSourceRef::Sha(sha) = file.source.reference.as_ref()? else {
+        return None;
+    };
+    let catalog_ref = descriptor
+        .catalog_ref
+        .as_ref()
+        .filter(|value| !value.is_empty())?;
+    let catalog_version = descriptor
+        .catalog_version
+        .as_ref()
+        .filter(|value| !value.is_empty())?;
+    if !descriptor.anonymous_public
         || descriptor.worker.as_deref() != worker
-        || descriptor.requested_ref != requested_ref
-        || descriptor.forge != CodeForge::GitHub
-        || descriptor.owner != HOSTED_SKILLS_OWNER
-        || descriptor.repo != HOSTED_SKILLS_REPO
-        || descriptor.catalog_ref.is_empty()
-        || descriptor.catalog_version.is_empty()
-        || !valid_catalog_path(&descriptor.package_path)
+        || descriptor.requested_ref.as_deref() != Some(requested_ref)
+        || file.source.code_forge != Some(RepositoryForge::GitHub)
+        || file.source.owner != HOSTED_SKILLS_OWNER
+        || file.source.repo != HOSTED_SKILLS_REPO
+        || !file.exclude.is_empty()
+        || !valid_catalog_path(path)
     {
         return None;
     }
-    let reference = SkillSourceRef::sha(&descriptor.commit_sha)?;
     Some((
-        GitSkillReference {
-            source: SkillSource {
-                code_forge: Some(RepositoryForge::GitHub),
-                owner: descriptor.owner.clone(),
-                repo: descriptor.repo.clone(),
-                reference: Some(reference),
-            },
-            include: vec![SkillReferenceEntry::Path(descriptor.package_path.clone())],
-            exclude: Vec::new(),
-        },
-        HostedProvenance {
-            requested_ref: requested_ref.to_owned(),
-            catalog_ref: descriptor.catalog_ref.clone(),
-            catalog_version: descriptor.catalog_version.clone(),
-            expected_sha: descriptor.commit_sha.clone(),
-            catalog_path: descriptor.package_path.clone(),
+        file.clone(),
+        PinnedProvenance {
+            requested_ref: Some(requested_ref.to_owned()),
+            labels: vec![requested_ref.to_owned()],
+            hosted: Some(HostedProvenance {
+                catalog_ref: catalog_ref.clone(),
+                catalog_version: catalog_version.clone(),
+                expected_sha: sha.clone(),
+                catalog_path: path.clone(),
+            }),
         },
     ))
 }
@@ -609,9 +618,9 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
     let sources = levels
         .iter()
         .flat_map(|level| &level.files)
-        .filter_map(|file| Some((&file.parsed.as_ref().ok()?.source, file.hosted.as_ref())));
-    for (source, hosted) in sources {
-        let auth = hosted.map_or(CheckoutAuth::Configured, |_| CheckoutAuth::AnonymousPublic);
+        .filter_map(|file| Some((&file.parsed.as_ref().ok()?.source, file)));
+    for (source, file) in sources {
+        let auth = file.checkout_auth();
         let hash_map::Entry::Vacant(slot) = planned.entry(identity(source, auth)) else {
             continue;
         };
@@ -635,7 +644,7 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
                 SkillSourceRef::Named(name) => RepositoryHeadRef::Branch(name.clone()),
             }),
             fetch_branch_only: false,
-            expected_sha: hosted.map(|hosted| hosted.expected_sha.clone()),
+            expected_sha: file.hosted().map(|hosted| hosted.expected_sha.clone()),
             remove_origin: false,
             reuse_objects_from: None,
             auth,
@@ -769,15 +778,9 @@ fn materialize(
         let generated = discovery.root.join("skills").join(index.to_string());
         let mut referenced_names = HashSet::new();
         let mut imported_names = HashSet::new();
-        for LevelFile {
-            reference_file,
-            parsed,
-            import,
-            hosted,
-        } in &level.files
-        {
+        for level_file in &level.files {
             let mut report = ReferenceFileReport {
-                reference_file: reference_file.clone(),
+                reference_file: level_file.reference_file.clone(),
                 level: match level.agent {
                     Some(_) => ReferenceLevel::Agent,
                     None => ReferenceLevel::Factory,
@@ -787,16 +790,15 @@ fn materialize(
                 loaded: Vec::new(),
                 unresolved: Vec::new(),
             };
-            let labels = match (import, hosted) {
-                (Some(import), _) => import.labels.as_slice(),
-                (None, Some(hosted)) => std::slice::from_ref(&hosted.requested_ref),
-                (None, None) => &[],
-            };
+            let pinned = level_file.pinned.as_ref();
+            let hosted = level_file.hosted();
+            let is_import = pinned.is_some() && hosted.is_none();
+            let labels = pinned.map_or(&[][..], |pinned| pinned.labels.as_slice());
             let unresolve = |entry: &str, reason| UnresolvedEntry {
                 entry: entry.to_owned(),
                 reason,
             };
-            let file = match parsed {
+            let file = match &level_file.parsed {
                 Ok(file) => file,
                 Err(entry) => {
                     report.unresolved.push(entry.clone());
@@ -804,33 +806,28 @@ fn materialize(
                     continue;
                 }
             };
-            let auth = hosted
-                .as_ref()
-                .map_or(CheckoutAuth::Configured, |_| CheckoutAuth::AnonymousPublic);
             let checkout = checkouts
-                .get(&identity(&file.source, auth))
+                .get(&identity(&file.source, level_file.checkout_auth()))
                 .cloned()
                 .unwrap_or(Err(UnresolvedReason::CloneFailed));
-            let requested_ref = match (import, hosted) {
-                (Some(import), _) => import.requested_ref.clone(),
-                (None, Some(hosted)) => Some(hosted.requested_ref.clone()),
-                (None, None) => file
-                    .source
+            let ref_value = || {
+                file.source
                     .reference
                     .as_ref()
-                    .map(|reference| reference.value().to_owned()),
+                    .map(|reference| reference.value().to_owned())
+            };
+            let requested_ref = match pinned {
+                Some(pinned) => pinned.requested_ref.clone(),
+                None => ref_value(),
             };
             report.source = Some(ReferencedSource {
                 code_forge: file.source.code_forge,
                 owner: file.source.owner.clone(),
                 repo: file.source.repo.clone(),
                 requested_ref,
-                pinned_sha: import
-                    .as_ref()
-                    .and(file.source.reference.as_ref())
-                    .map(|reference| reference.value().to_owned()),
+                pinned_sha: if is_import { ref_value() } else { None },
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
-                hosted: hosted.clone(),
+                hosted: hosted.cloned(),
             });
             let checkout_dir = match checkout {
                 Ok((dir, _)) => dir,
@@ -848,9 +845,10 @@ fn materialize(
             let (candidates, unresolved) =
                 select_skills(file, labels, &checkout_dir, hosted.is_some());
             report.unresolved = unresolved;
-            let (tier_names, outranked) = match import {
-                Some(_) => (&mut imported_names, Some(&referenced_names)),
-                None => (&mut referenced_names, None),
+            let (tier_names, outranked) = if is_import {
+                (&mut imported_names, Some(&referenced_names))
+            } else {
+                (&mut referenced_names, None)
             };
             for candidate in candidates {
                 let skill_dir = checkout_dir.join(&candidate.rel_dir);
