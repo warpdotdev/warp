@@ -764,24 +764,14 @@ fn should_right_click_paste_true_only_without_shift_when_setting_enabled() {
     })
 }
 
-/// Right-clicking a long-running block that owns the mouse (SGR mouse reporting on) must forward
-/// the raw click to the PTY as a mouse report, under both `right_click_behavior` values -- it must
-/// never fall through to Paste or the block list's own context menu.
+/// A long-running block owns the mouse while SGR mouse reporting is enabled, regardless of
+/// Warp's right-click behavior setting.
 #[test]
 fn block_list_right_click_forwards_to_pty_when_long_running_block_owns_mouse() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
         let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
-
-        let pty_writes: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
-        let writes = pty_writes.clone();
-        app.update(|ctx| {
-            ctx.subscribe_to_view(&terminal, move |_, event, _| {
-                if let Event::WriteBytesToPty { bytes } = event {
-                    writes.borrow_mut().push(bytes.to_vec());
-                }
-            });
-        });
+        let pty_writes = capture_pty_writes(&mut app, &terminal);
 
         let mut updated = EntityIdSet::default();
         updated.insert(app.root_view_id(window_id).unwrap());
@@ -847,19 +837,25 @@ fn block_list_right_click_forwards_to_pty_when_long_running_block_owns_mouse() {
                     window_id,
                     presenter.clone(),
                 );
+                ctx.simulate_window_event(
+                    warpui::Event::RightMouseUp {
+                        position,
+                        modifiers: Default::default(),
+                    },
+                    window_id,
+                    presenter.clone(),
+                );
             }));
 
             let writes = pty_writes.borrow();
-            assert_eq!(
-                writes.len(),
-                1,
-                "exactly one raw mouse report should reach the PTY under {right_click_behavior:?}, got {writes:?}"
-            );
+            let [press, release] = writes.as_slice() else {
+                panic!("expected two mouse reports under {right_click_behavior:?}, got {writes:?}");
+            };
             assert!(
-                writes[0].starts_with(b"\x1b[<2;"),
-                "expected an SGR right-button-press mouse report under {right_click_behavior:?}, got {:?}",
-                writes[0]
+                press.starts_with(b"\x1b[<2;") && press.ends_with(b"M"),
+                "expected an SGR right-button press, got {press:?}",
             );
+            assert_eq!(press.strip_suffix(b"M"), release.strip_suffix(b"m"));
         }
 
         // The input box must never have received a paste from either right-click.
@@ -943,6 +939,15 @@ fn block_list_shift_right_click_opens_context_menu_when_right_click_pastes() {
 
         rerender!();
         app.update(enclose!((presenter) move |ctx| {
+            let release_handled = ctx.simulate_window_event(
+                warpui::Event::RightMouseUp {
+                    position,
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter.clone(),
+            );
+            assert!(!release_handled, "mouse reporting is disabled");
             ctx.simulate_window_event(
                 warpui::Event::RightMouseDown {
                     position,
@@ -971,6 +976,71 @@ fn block_list_shift_right_click_opens_context_menu_when_right_click_pastes() {
                 "Shift+right-click must never paste into the input box"
             );
         });
+    })
+}
+
+#[test]
+fn alt_screen_right_click_reports_press_and_release_to_pty() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
+        let pty_writes = capture_pty_writes(&mut app, &terminal);
+
+        let size_info = terminal.update(&mut app, |view, _| {
+            let mut model = view.model.lock();
+            model.set_mode(ansi::Mode::SwapScreen {
+                save_cursor_and_clear_screen: true,
+            });
+            model.set_mode(ansi::Mode::SgrMouse);
+            model.set_mode(ansi::Mode::ReportMouseClicks);
+            *view.size_info
+        });
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        let presenter = Rc::new(RefCell::new(Presenter::new(window_id)));
+        let position = vec2f(
+            2. * size_info.cell_width_px.as_f32(),
+            2. * size_info.cell_height_px.as_f32() - 1.,
+        );
+
+        app.update(|ctx| {
+            presenter.borrow_mut().invalidate(
+                WindowInvalidation {
+                    updated,
+                    ..Default::default()
+                },
+                ctx,
+            );
+            presenter.borrow_mut().build_scene(
+                vec2f(size_info.pane_width_px, size_info.pane_height_px),
+                1.,
+                None,
+                ctx,
+            );
+            ctx.simulate_window_event(
+                warpui::Event::RightMouseDown {
+                    position,
+                    cmd: false,
+                    shift: false,
+                    click_count: 1,
+                },
+                window_id,
+                presenter.clone(),
+            );
+            ctx.simulate_window_event(
+                warpui::Event::RightMouseUp {
+                    position,
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter.clone(),
+            );
+        });
+
+        assert_eq!(
+            *pty_writes.borrow(),
+            [b"\x1b[<2;3;2M".to_vec(), b"\x1b[<2;3;2m".to_vec()]
+        );
     })
 }
 
@@ -1044,6 +1114,15 @@ fn alt_screen_shift_right_click_opens_context_menu_when_right_click_pastes() {
 
         rerender!();
         app.update(enclose!((presenter) move |ctx| {
+            let release_handled = ctx.simulate_window_event(
+                warpui::Event::RightMouseUp {
+                    position,
+                    modifiers: Default::default(),
+                },
+                window_id,
+                presenter.clone(),
+            );
+            assert!(!release_handled, "mouse reporting is disabled");
             ctx.simulate_window_event(
                 warpui::Event::RightMouseDown {
                     position,

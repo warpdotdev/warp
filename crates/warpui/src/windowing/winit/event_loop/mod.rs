@@ -1233,7 +1233,16 @@ impl EventLoop {
                                 modifiers: from_winit_modifiers_state(window_state.modifiers),
                             }))
                         }
-                        _ => None,
+                        MouseButton::Right => {
+                            Some(ConvertedEvent::Event(crate::event::Event::RightMouseUp {
+                                position: window_state.last_cursor_position.to_vec2f(),
+                                modifiers: from_winit_modifiers_state(window_state.modifiers),
+                            }))
+                        }
+                        MouseButton::Middle
+                        | MouseButton::Back
+                        | MouseButton::Forward
+                        | MouseButton::Other(_) => None,
                     }
                 }
             },
