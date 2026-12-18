@@ -1,4 +1,5 @@
 pub mod iap;
+pub mod sso;
 
 use std::future::Future;
 use std::pin::Pin;

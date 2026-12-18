@@ -25,7 +25,7 @@ pub fn is_auth_rejection(error: &anyhow::Error) -> bool {
         cause.to_string() == AUTH_REJECTED_MESSAGE
             || matches!(
                 cause.downcast_ref::<GraphQLError>(),
-                Some(GraphQLError::AnonymousSessionRejected)
+                Some(GraphQLError::AnonymousSessionRejected | GraphQLError::SsoRequired { .. })
             )
             || matches!(
                 cause.downcast_ref::<GraphQLError>(),
@@ -132,10 +132,19 @@ where
             let _ = base_client.send_auth_event(AuthEvent::NeedsReauth);
             anyhow::bail!(GraphQLError::AnonymousSessionRejected);
         }
+        Err(GraphQLError::SsoRequired { organization_id }) => {
+            if !base_client.is_auth_refresh_allowed() {
+                anyhow::bail!(AUTH_REJECTED_MESSAGE);
+            }
+            let _ = base_client.send_auth_event(AuthEvent::SsoRequired {
+                organization_id: organization_id.clone(),
+            });
+            anyhow::bail!(GraphQLError::SsoRequired { organization_id });
+        }
         Err(err) => {
             let auth_rejected = match &err {
                 GraphQLError::HttpError { status, .. } => is_auth_rejection_status(*status),
-                GraphQLError::AnonymousSessionRejected => true,
+                GraphQLError::AnonymousSessionRejected | GraphQLError::SsoRequired { .. } => true,
                 GraphQLError::RequestError(_)
                 | GraphQLError::StagingAccessBlocked
                 | GraphQLError::IapChallengeBlocked

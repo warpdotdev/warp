@@ -38,7 +38,8 @@ impl ConnectedSelfHostedWorkersModel {
             }
             AuthManagerEvent::AuthFailed(_)
             | AuthManagerEvent::SkippedLogin
-            | AuthManagerEvent::NeedsReauth => {
+            | AuthManagerEvent::NeedsReauth
+            | AuthManagerEvent::SsoRequired => {
                 me.clear_workers(ctx);
             }
             AuthManagerEvent::CreateAnonymousUserFailed

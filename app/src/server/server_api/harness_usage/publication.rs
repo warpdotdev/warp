@@ -203,6 +203,7 @@ impl ServerApi {
             .map_err(|_| HarnessUsageError::new(HarnessUsageErrorKind::Retryable))?;
         if !response.status().is_success() {
             self.observe_iap_challenge(&response);
+            self.observe_sso_required(&response);
             return Err(HarnessUsageError::from_response(response).await);
         }
         let acknowledgment = response
