@@ -38,7 +38,7 @@ use super::task::helper::*;
 use super::task::transaction::{SavedTask, Transaction};
 use super::task::{
     ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError, UpgradeOptimisticTaskError,
-    derive_todo_lists_from_root_task,
+    derive_todo_lists,
 };
 use super::task_store::TaskStore;
 use super::{
@@ -298,11 +298,73 @@ struct AddedExchange {
 pub enum RestoreConversationError {
     #[error("Restored conversation has no root task")]
     NoRootTask,
+    #[error("The conversation is missing part of its summarized history")]
+    IncompleteHistory,
 }
 
 #[derive(thiserror::Error, Debug)]
 #[error("Subagent task not found")]
 pub struct SubagentTaskNotFound;
+
+pub(super) fn is_summary_call(message: &api::Message) -> bool {
+    message
+        .tool_call()
+        .and_then(ToolCallExt::subagent)
+        .is_some_and(|link| link.is_summarization())
+}
+
+fn summary_target(pair: &[api::Message]) -> Option<&str> {
+    let call = pair.first()?.tool_call()?;
+    let link = call.subagent()?;
+    let result = pair.get(1)?.tool_call_result()?;
+    (link.is_summarization()
+        && !link.task_id.is_empty()
+        && !call.tool_call_id.is_empty()
+        && call.tool_call_id == result.tool_call_id
+        && matches!(
+            result.result,
+            Some(api::message::tool_call_result::Result::Subagent(_))
+        ))
+    .then_some(&link.task_id)
+}
+
+// Keep the stored graph compact even when a later summary moved an earlier pair into another task.
+pub(super) fn expand_archives<'a>(
+    root: &'a api::Task,
+    lookup: impl Fn(&str) -> Option<&'a api::Task>,
+    visited: &mut HashSet<String>,
+) -> Result<api::Task, RestoreConversationError> {
+    let mut expanded = api::Task {
+        id: root.id.clone(),
+        ..Default::default()
+    };
+    let mut stack = vec![root.messages.as_slice()];
+    while let Some(messages) = stack.pop() {
+        let Some((message, remaining)) = messages.split_first() else {
+            continue;
+        };
+        if is_summary_call(message) {
+            let id = summary_target(messages).ok_or(RestoreConversationError::IncompleteHistory)?;
+            let archive = lookup(id).ok_or(RestoreConversationError::IncompleteHistory)?;
+            if archive.parent_id() != Some(root.id.as_str())
+                || archive.messages.is_empty()
+                || stack.len() >= 128
+                || visited.len() >= 4096
+                || !visited.insert(id.to_owned())
+            {
+                return Err(RestoreConversationError::IncompleteHistory);
+            }
+            stack.push(&messages[2..]);
+            stack.push(&archive.messages);
+        } else {
+            let mut original = message.clone();
+            original.task_id.clone_from(&root.id);
+            expanded.messages.push(original);
+            stack.push(remaining);
+        }
+    }
+    Ok(expanded)
+}
 
 /// An Agent Mode conversation.
 #[derive(Debug, Clone)]
@@ -553,6 +615,7 @@ impl AIConversation {
         tasks: Vec<api::Task>,
         conversation_data: Option<AgentConversationData>,
     ) -> Result<Self, RestoreConversationError> {
+        let mut reviews = HashMap::new();
         let (task_store, todo_lists, status) = if tasks.is_empty() {
             // Bypass `derive_status_from_root_task`: it would return `Success`
             // for a root with no exchanges, silently misclassifying a restored
@@ -561,8 +624,12 @@ impl AIConversation {
             let task_store = TaskStore::with_root_task(root_task);
             (task_store, Vec::new(), ConversationStatus::InProgress)
         } else {
+            let task_count = tasks.len();
             let api_tasks_by_id: HashMap<String, api::Task> =
                 tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
+            if api_tasks_by_id.len() != task_count {
+                return Err(RestoreConversationError::IncompleteHistory);
+            }
 
             // To process a task, we need to reference some of the data in its parent task.  To
             // avoid cloning, we process the task tree from deepest tasks to shallowest tasks.  This
@@ -577,10 +644,52 @@ impl AIConversation {
                     .cmp(depths.get(a.as_str()).unwrap_or(&0))
             });
 
+            let mut archives = HashSet::new();
+            let mut projections = HashMap::new();
+            let mut archived_todos = HashMap::new();
+            for task in api_tasks_by_id
+                .values()
+                .filter(|task| task.parent_id().is_none())
+            {
+                if task.messages.iter().any(is_summary_call) {
+                    let expanded =
+                        expand_archives(task, |id| api_tasks_by_id.get(id), &mut archives)?;
+                    archived_todos.insert(task.id.clone(), derive_todo_lists(&expanded.messages));
+                    reviews.insert(task.id.clone(), CodeReview::replay(&expanded.messages));
+                    projections.insert(task.id.clone(), expanded.into_exchanges());
+                } else {
+                    reviews.insert(task.id.clone(), CodeReview::replay(&task.messages));
+                }
+            }
+            // A moved call keeps its original parent ID even when another archive owns the call.
+            let mut archived_calls = HashMap::<String, api::Task>::new();
+            for id in &archives {
+                let archive = &api_tasks_by_id[id];
+                for message in &archive.messages {
+                    if let Some(link) = message.tool_call().and_then(ToolCallExt::subagent)
+                        && let Some(child) = api_tasks_by_id.get(&link.task_id)
+                        && child.parent_id() == archive.parent_id()
+                    {
+                        archived_calls.insert(
+                            link.task_id.clone(),
+                            api::Task {
+                                messages: vec![message.clone()],
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
             let mut api_tasks_and_exchanges_by_id: HashMap<_, _> = api_tasks_by_id
                 .into_iter()
                 .map(|(id, task)| {
-                    let exchanges = task.into_exchanges();
+                    let exchanges = if archives.contains(&id) {
+                        Vec::new()
+                    } else {
+                        projections
+                            .remove(&id)
+                            .unwrap_or_else(|| task.into_exchanges())
+                    };
                     (id, (task, exchanges))
                 })
                 .collect();
@@ -600,6 +709,7 @@ impl AIConversation {
 
                 if let Some(parent_id) = task.parent_id() {
                     if let Some((parent_task, _)) = api_tasks_and_exchanges_by_id.get(parent_id) {
+                        let parent_task = archived_calls.get(&task.id).unwrap_or(parent_task);
                         tasks_by_id.insert(
                             TaskId::new(task.id.clone()),
                             Task::new_restored_subtask(task, parent_task, exchanges),
@@ -628,10 +738,10 @@ impl AIConversation {
             let Some((root_api_task, root_exchanges)) = root_task_pick else {
                 return Err(RestoreConversationError::NoRootTask);
             };
+            let todo_lists = archived_todos
+                .remove(&root_api_task.id)
+                .unwrap_or_else(|| derive_todo_lists(&root_api_task.messages));
             let root_task = Task::new_restored_root(root_api_task, root_exchanges.into_iter());
-
-            // Derive todo lists from tasks by replaying UpdateTodos operations
-            let todo_lists = derive_todo_lists_from_root_task(&root_task);
             let root_task_id = root_task.id().clone();
             tasks_by_id.insert(root_task.id().clone(), root_task);
 
@@ -742,6 +852,9 @@ impl AIConversation {
         } else {
             ConversationDriver::Native
         };
+        let code_review = reviews
+            .remove(&task_store.root_task_id().to_string())
+            .flatten();
 
         Ok(Self {
             id,
@@ -750,8 +863,7 @@ impl AIConversation {
             status,
             status_error: None,
             todo_lists,
-            // TODO(alokedesai): Support session restoration for code review comments.
-            code_review: None,
+            code_review,
             has_opened_code_review: false,
             conversation_usage_metadata,
             server_conversation_token,
@@ -1556,7 +1668,14 @@ impl AIConversation {
     /// conversation is comprised of a single task (the legacy endpoint `GenerateAIAgentOutput` does
     /// not support multiple tasks within a conversation).
     pub fn all_tasks(&self) -> impl Iterator<Item = &Task> {
-        self.task_store.tasks()
+        self.task_store
+            .tasks()
+            .filter_map(|task| match &self.transaction {
+                Some(transaction) if transaction.contains_archive_move => {
+                    transaction.committed_task(task)
+                }
+                _ => Some(task),
+            })
     }
 
     /// Returns the set of tasks that are still active (relevant to the agent).
@@ -2644,7 +2763,7 @@ impl AIConversation {
             return Err(UpdateConversationError::NoPendingRequest);
         };
         if self.transaction.is_some() {
-            self.commit_transaction()
+            self.finish_interrupted_transaction()
         }
 
         for AddedExchange {
@@ -2729,7 +2848,7 @@ impl AIConversation {
         ctx: &mut ModelContext<BlocklistAIHistoryModel>,
     ) -> Result<(), UpdateConversationError> {
         if self.transaction.is_some() {
-            self.commit_transaction();
+            self.finish_interrupted_transaction();
         }
         self.update_status(ConversationStatus::Success, terminal_surface_id, ctx);
         Ok(())
@@ -2753,7 +2872,7 @@ impl AIConversation {
             return Err(UpdateConversationError::NoPendingRequest);
         };
         if self.transaction.is_some() {
-            self.commit_transaction()
+            self.finish_interrupted_transaction()
         }
 
         let AddedExchange {
@@ -2922,6 +3041,27 @@ impl AIConversation {
     }
 
     pub fn apply_client_action(
+        &mut self,
+        response_stream_id: &ResponseStreamId,
+        terminal_surface_id: EntityId,
+        action: warp_multi_agent_api::client_action::Action,
+        skill_path_origin: &SkillPathOrigin,
+        ctx: &mut ModelContext<BlocklistAIHistoryModel>,
+    ) -> Result<(), UpdateConversationError> {
+        let result = self.apply_action_inner(
+            response_stream_id,
+            terminal_surface_id,
+            action,
+            skill_path_origin,
+            ctx,
+        );
+        if result.is_err() && self.archive_move_in_progress() {
+            self.rollback_transaction(response_stream_id);
+        }
+        result
+    }
+
+    fn apply_action_inner(
         &mut self,
         response_stream_id: &ResponseStreamId,
         terminal_surface_id: EntityId,
@@ -3392,6 +3532,7 @@ impl AIConversation {
                 server_data,
             }) => {
                 let task_id = TaskId::new(task_id);
+                self.checkpoint_task(&task_id);
                 self.task_store
                     .modify_task(&task_id, |task| task.update_task_server_data(server_data))
                     .ok_or(UpdateConversationError::TaskNotFound)?;
@@ -3555,6 +3696,32 @@ impl AIConversation {
                 expected_message_count,
                 replacement_messages,
             }) => {
+                let archive_id = TaskId::new(new_task.id.clone());
+                let transaction = self
+                    .transaction
+                    .as_mut()
+                    .ok_or(UpdateConversationError::InvalidArchiveMove)?;
+                transaction.contains_archive_move = true;
+                if new_task.id.is_empty()
+                    || !new_task.messages.is_empty()
+                    || self.get_root_task_id().to_string() != source_task_id
+                    || new_task.parent_id() != Some(source_task_id.as_str())
+                    || self.task_store.get(&archive_id).is_some()
+                    || replacement_messages.len() != 2
+                    || summary_target(&replacement_messages) != Some(new_task.id.as_str())
+                    || replacement_messages[0].id == replacement_messages[1].id
+                    || replacement_messages.iter().any(|m| {
+                        m.id.is_empty()
+                            || m.task_id != source_task_id
+                            || self
+                                .task_store
+                                .tasks()
+                                .any(|task| task.messages().any(|existing| existing.id == m.id))
+                    })
+                {
+                    return Err(UpdateConversationError::InvalidArchiveMove);
+                }
+                self.checkpoint_task(&archive_id);
                 let source_task_id = TaskId::new(source_task_id);
                 self.checkpoint_task(&source_task_id);
 
@@ -3597,6 +3764,9 @@ impl AIConversation {
                 // intentionally keep the UI unchanged during a live session. The
                 // exchange's client representation (added_message_ids) remains
                 // unmodified, pointing to message IDs that now exist in a subtask.
+            }
+            Action::MoveMessagesToNewTask(_) => {
+                return Err(UpdateConversationError::InvalidArchiveMove);
             }
             Action::StartNewConversation(_) => {
                 // New conversations are handled at the BlocklistAIHistoryModel layer
@@ -3912,15 +4082,25 @@ impl AIConversation {
             return Err(SubagentTaskNotFound);
         };
 
+        if subagent_params.call.is_summarization() {
+            return Ok(true);
+        }
         let parent_task = self
             .task_store
             .get(&parent_id)
             .ok_or(SubagentTaskNotFound)?;
 
         Ok(parent_task
-            .source()
-            .into_iter()
-            .flat_map(|source| source.messages.iter())
+            .messages()
+            .chain(
+                self.all_tasks()
+                    .filter(|task| {
+                        task.subagent_params()
+                            .is_some_and(|params| params.call.is_summarization())
+                            && task.parent_id().as_ref() == Some(&parent_id)
+                    })
+                    .flat_map(Task::messages),
+            )
             .any(|message| {
                 message
                     .tool_call_result()
@@ -4033,7 +4213,7 @@ impl AIConversation {
     ) {
         // Remote child placeholder conversations are rediscovered on restore via the
         // ancestor-list seed, so a persisted row would only risk going stale.
-        if !self.driver.is_persisted_locally() {
+        if self.archive_move_in_progress() || !self.driver.is_persisted_locally() {
             return;
         }
 
@@ -4124,7 +4304,21 @@ impl AIConversation {
         );
     }
 
-    pub fn rollback_transaction(&mut self, response_stream_id: &ResponseStreamId) {
+    fn archive_move_in_progress(&self) -> bool {
+        self.transaction
+            .as_ref()
+            .is_some_and(|tx| tx.contains_archive_move)
+    }
+
+    fn finish_interrupted_transaction(&mut self) {
+        if self.archive_move_in_progress() {
+            self.restore_checkpoints();
+        } else {
+            self.commit_transaction();
+        }
+    }
+
+    fn restore_checkpoints(&mut self) {
         let Some(transaction) = self.transaction.take() else {
             report_error!("No transaction in progress.");
             return;
@@ -4154,7 +4348,10 @@ impl AIConversation {
             log::debug!("Rolling back new task: {task_id:?}");
             self.task_store.remove(&task_id);
         });
+    }
 
+    pub fn rollback_transaction(&mut self, response_stream_id: &ResponseStreamId) {
+        self.restore_checkpoints();
         if let Some(added_exchanges) = self
             .added_exchanges_by_response
             .get(response_stream_id)
@@ -4295,6 +4492,7 @@ impl AIConversation {
             &message_id_to_exchange,
             &mut command_blocks,
             &mut seen_command_ids,
+            &mut HashSet::new(),
         );
 
         command_blocks
@@ -4310,6 +4508,7 @@ impl AIConversation {
         message_id_to_exchange: &HashMap<&str, &AIAgentExchange>,
         command_blocks: &mut Vec<CommandBlockInfo>,
         seen_command_ids: &mut HashSet<String>,
+        visited: &mut HashSet<TaskId>,
     ) {
         // Build a map from tool_call_id to (RunShellCommandResult, result_message_id, result_proto_timestamp)
         // for efficient lookup within this message set.
@@ -4347,7 +4546,8 @@ impl AIConversation {
                     && subagent.is_summarization()
                 {
                     let subtask_id = TaskId::new(subagent.task_id.clone());
-                    if let Some(subtask) = self.task_store.get(&subtask_id)
+                    if visited.insert(subtask_id.clone())
+                        && let Some(subtask) = self.task_store.get(&subtask_id)
                         && let Some(subtask_source) = subtask.source()
                     {
                         // Recursively extract from subtask (in case of nested summarization).
@@ -4356,6 +4556,7 @@ impl AIConversation {
                             message_id_to_exchange,
                             command_blocks,
                             seen_command_ids,
+                            visited,
                         );
                     }
                     // Don't process this message further - it's just a subagent call.
@@ -4673,6 +4874,48 @@ impl AIConversation {
             .flat_map(|ex| ex.added_message_ids.iter().cloned())
             .collect();
 
+        // An immutable summary cannot represent a partial rewind. Recover the original
+        // inputs and the server's reset baseline before pruning the discarded branch.
+        let mut retained_archive_review = None;
+        let mut retained_archive_todos = None;
+        if let Some(root) = self.get_root_task().and_then(Task::source)
+            && let Some(first_archive) = root.messages.windows(2).find_map(summary_target)
+        {
+            let sources: HashMap<_, _> = self
+                .all_tasks()
+                .filter_map(Task::source)
+                .map(|task| (task.id.as_str(), task))
+                .collect();
+            let mut archives = HashSet::new();
+            let mut expanded = expand_archives(root, |id| sources.get(id).copied(), &mut archives)
+                .map_err(|_| UpdateConversationError::InvalidArchiveMove)?;
+            let removed = |message: &api::Message| {
+                message_ids_to_remove.contains(&MessageId::new(message.id.clone()))
+            };
+            if archives
+                .iter()
+                .any(|id| sources[id.as_str()].messages.iter().any(removed))
+                || root.messages.iter().any(|m| {
+                    removed(m)
+                        && matches!(
+                            m.message,
+                            Some(api::message::Message::UpdateReviewComments(_))
+                        )
+                })
+            {
+                let baseline = sources[first_archive].server_data.clone();
+                self.task_store
+                    .modify_root_task(|task| {
+                        task.restore_archive_inputs(expanded.messages, baseline)
+                    })
+                    .ok_or(UpdateConversationError::TaskNotFound)??;
+            } else {
+                expanded.messages.retain(|m| !removed(m));
+                retained_archive_todos = Some(derive_todo_lists(&expanded.messages));
+                retained_archive_review = Some(CodeReview::replay(&expanded.messages));
+            }
+        }
+
         // Reconcile sub-agent call/result pairs so the rewind never leaves a
         // dangling `tool_call`/`tool_call_result` half in the root (see the
         // helper's doc comment for why). The now-unreferenced subtask is pruned
@@ -4687,8 +4930,7 @@ impl AIConversation {
             root_task.truncate_exchanges_from(from_exchange_id);
             root_task.remove_messages(&message_ids_to_remove);
 
-            // Return updated todo state
-            derive_todo_lists_from_root_task(root_task)
+            retained_archive_todos.unwrap_or_else(|| derive_todo_lists(root_task.messages()))
         }) {
             self.todo_lists = new_todo_lists;
         }
@@ -4709,8 +4951,11 @@ impl AIConversation {
         // persist/restore round-trip stay clean.
         self.task_store.prune_unreachable_subtasks();
 
-        // Make sure we don't have stale code review comment state
-        self.code_review = None;
+        self.code_review = retained_archive_review.unwrap_or_else(|| {
+            self.task_store
+                .modify_root_task(Task::replay_review_status)
+                .flatten()
+        });
 
         self.added_exchanges_by_response
             .retain(|_, added_exchanges| {
@@ -4943,6 +5188,8 @@ pub enum UpdateConversationError {
     TaskNotFound,
     #[error("Task never initialized with CreateTask client action.")]
     TaskNotInitialized,
+    #[error("Invalid summary archive transaction")]
+    InvalidArchiveMove,
     #[error("Message not found.")]
     MessageNotFound,
     #[error("Attempted to update already-finished output.")]

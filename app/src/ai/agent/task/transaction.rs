@@ -11,6 +11,7 @@ use super::Task;
 #[derive(Debug, Clone)]
 pub struct Transaction {
     saved_tasks: HashMap<TaskId, SavedTask>,
+    pub contains_archive_move: bool,
 }
 
 /// Saves state for either a newly added task or a pre-existing task
@@ -25,12 +26,21 @@ impl Transaction {
     pub fn new() -> Self {
         Self {
             saved_tasks: HashMap::new(),
+            contains_archive_move: false,
         }
     }
 
     /// A map of the tasks modified in this transaction.
     pub fn saved_tasks(self) -> HashMap<TaskId, SavedTask> {
         self.saved_tasks
+    }
+
+    pub fn committed_task<'a>(&'a self, task: &'a Task) -> Option<&'a Task> {
+        match self.saved_tasks.get(task.id()) {
+            Some(SavedTask::Existing(saved)) => Some(saved),
+            Some(SavedTask::New(_)) => None,
+            None => Some(task),
+        }
     }
 
     /// Saves a SavedTask::New to the transaction, representing a newly added task.

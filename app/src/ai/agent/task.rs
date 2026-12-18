@@ -822,6 +822,39 @@ impl Task {
         }
     }
 
+    pub(super) fn restore_archive_inputs(
+        &mut self,
+        messages: Vec<api::Message>,
+        baseline: String,
+    ) -> Result<(), UpdateTaskError> {
+        let source = self.try_get_source_mut()?;
+        source.messages = messages;
+        source.server_data = baseline;
+        Ok(())
+    }
+
+    pub(super) fn replay_review_status(&mut self) -> Option<super::comment::CodeReview> {
+        let source = self.try_get_source_mut().ok()?;
+        let review = super::comment::CodeReview::replay(&source.messages)?;
+        let completed: HashSet<_> = review
+            .addressed_comments
+            .iter()
+            .map(|comment| comment.id.to_string())
+            .collect();
+        for message in &mut source.messages {
+            if let Some(api::message::Message::CodeReview(input)) = &mut message.message
+                && let Some(comments) = &mut input.comments
+            {
+                (comments.completed_comments, comments.pending_comments) =
+                    std::mem::take(&mut comments.pending_comments)
+                        .into_iter()
+                        .chain(std::mem::take(&mut comments.completed_comments))
+                        .partition(|comment| completed.contains(&comment.id));
+            }
+        }
+        Some(review)
+    }
+
     /// Removes messages with the given IDs from the task source.
     pub(super) fn remove_messages(&mut self, message_ids: &HashSet<MessageId>) {
         match self.try_get_source_mut() {
@@ -961,13 +994,13 @@ impl Task {
     }
 }
 
-/// Derives todo lists from tasks by replaying UpdateTodos operations in message order.
-pub fn derive_todo_lists_from_root_task(root_task: &Task) -> Vec<AIAgentTodoList> {
+/// Replays UpdateTodos operations in logical conversation order.
+pub fn derive_todo_lists<'a>(
+    messages: impl IntoIterator<Item = &'a api::Message>,
+) -> Vec<AIAgentTodoList> {
     let mut todo_lists = Vec::new();
 
-    // Sort messages by their index in the task (messages are already in order within each task)
-    // For simplicity, we'll iterate through messages and apply UpdateTodos operations
-    for message in root_task.messages() {
+    for message in messages {
         if let Some(api::message::Message::UpdateTodos(update)) = &message.message
             && let Some(operation) = &update.operation
         {

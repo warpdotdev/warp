@@ -26,6 +26,81 @@ fn timestamp(seconds: i64) -> prost_types::Timestamp {
     prost_types::Timestamp { seconds, nanos: 0 }
 }
 
+#[test]
+fn rewind_archived_review() {
+    use api::message::update_review_comments::{AddressReviewComments, Operation};
+
+    use crate::test_util::ai_agent_tasks::create_api_subtask;
+    App::test((), |mut app| async move {
+        initialize_history_persistence_for_tests(&mut app);
+        let history =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let id = crate::code_review::comments::CommentId::new();
+        let mut originals = turn_messages("first", 1000);
+        originals.insert(
+            1,
+            api::Message {
+                id: "review".into(),
+                request_id: "first".into(),
+                task_id: "a".into(),
+                message: Some(api::message::Message::CodeReview(
+                    api::message::CodeReview {
+                        comments: Some(api::ReviewComments {
+                            completed_comments: vec![api::ReviewComment {
+                                id: id.to_string(),
+                                comment: "Please fix".into(),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        }),
+                    },
+                )),
+                ..Default::default()
+            },
+        );
+        let mut archive = create_api_subtask("a", "root", originals);
+        archive.server_data = "baseline".into();
+        let mut messages = summary_pair("a");
+        messages.extend(turn_messages("second", 2000));
+        messages.push(api::Message {
+            id: "resolved".into(),
+            request_id: "second".into(),
+            task_id: "root".into(),
+            message: Some(api::message::Message::UpdateReviewComments(
+                api::message::UpdateReviewComments {
+                    operation: Some(Operation::AddressReviewComments(AddressReviewComments {
+                        comment_ids: vec![id.to_string()],
+                    })),
+                },
+            )),
+            ..Default::default()
+        });
+        let mut root = create_api_task("root", messages);
+        root.server_data = "after completion".into();
+        let mut conversation =
+            AIConversation::new_restored(AIConversationId::new(), vec![root, archive], None)
+                .unwrap();
+        assert!(conversation.addressed_comment_ids().contains(&id));
+        let rewind = conversation.root_task_exchanges().nth(1).unwrap().id;
+        history.update(&mut app, |_, ctx| {
+            conversation.truncate_from_exchange(rewind, ctx).unwrap()
+        });
+        let tasks = conversation.to_conversation_data().tasks;
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].server_data, "baseline");
+        let Some(api::message::Message::CodeReview(review)) = &tasks[0].messages[1].message else {
+            panic!("missing review")
+        };
+        assert_eq!(
+            review.comments.as_ref().unwrap().pending_comments[0].id,
+            id.to_string()
+        );
+        let restored = AIConversation::new_restored(AIConversationId::new(), tasks, None).unwrap();
+        assert!(restored.addressed_comment_ids().is_empty());
+        assert_eq!(restored.root_task_exchanges().count(), 1);
+    });
+}
+
 fn duration(seconds: i64, nanos: i32) -> prost_types::Duration {
     prost_types::Duration { seconds, nanos }
 }
@@ -830,7 +905,7 @@ fn exchange_without_any_request_messages_is_not_eligible() {
 /// while the exchange's client representation keeps naming them: the record lookup must
 /// resolve message membership across the task store, or the icons disappear after a move.
 #[test]
-fn records_resolve_after_a_summarization_move() {
+fn rollback_archive_move() {
     App::test((), |mut app| async move {
         let history_model =
             app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
@@ -843,7 +918,7 @@ fn records_resolve_after_a_summarization_move() {
             ..Default::default()
         };
         let mut conversation =
-            AIConversation::new_restored(AIConversationId::new(), vec![task], None)
+            AIConversation::new_restored(AIConversationId::new(), vec![task.clone()], None)
                 .expect("restored conversation");
         let exchange_ids: Vec<_> = conversation
             .root_task_exchanges()
@@ -867,18 +942,39 @@ fn records_resolve_after_a_summarization_move() {
             first_message_id: "query-req-1".to_string(),
             last_message_id: "msg-req-1".to_string(),
             expected_message_count: 3,
-            replacement_messages: Vec::new(),
+            replacement_messages: summary_pair("summary-sub"),
         });
+        conversation.begin_transaction();
         history_model.update(&mut app, |_, ctx| {
             conversation
                 .apply_client_action(
                     &ResponseStreamId::new_for_test(),
                     EntityId::new(),
-                    action,
+                    action.clone(),
                     &SkillPathOrigin::Unavailable,
                     ctx,
                 )
                 .expect("move should apply");
+            let Action::MoveMessagesToNewTask(mut second_move) = action.clone() else {
+                unreachable!()
+            };
+            second_move.new_task.as_mut().unwrap().id = "second-sub".into();
+            second_move.first_message_id = "query-req-2".into();
+            second_move.last_message_id = "msg-req-2".into();
+            second_move.replacement_messages = summary_pair("second-sub");
+            conversation
+                .apply_client_action(
+                    &ResponseStreamId::new_for_test(),
+                    EntityId::new(),
+                    Action::MoveMessagesToNewTask(second_move),
+                    &SkillPathOrigin::Unavailable,
+                    ctx,
+                )
+                .unwrap();
+            assert_eq!(
+                conversation.to_conversation_data().tasks,
+                std::slice::from_ref(&task)
+            );
         });
 
         // Both exchanges still resolve their own records across the task store.
@@ -892,73 +988,116 @@ fn records_resolve_after_a_summarization_move() {
         }
         // The unaffected turn is still panel-eligible after the move.
         assert!(conversation.turn_panel_records(second).is_some());
+        conversation.rollback_transaction(&ResponseStreamId::new_for_test());
+        assert_eq!(
+            conversation.to_conversation_data().tasks,
+            std::slice::from_ref(&task)
+        );
+        conversation.begin_transaction();
+        history_model.update(&mut app, |_, ctx| {
+            let stream = ResponseStreamId::new_for_test();
+            let surface = EntityId::new();
+            conversation
+                .apply_client_action(
+                    &stream,
+                    surface,
+                    action.clone(),
+                    &SkillPathOrigin::Unavailable,
+                    ctx,
+                )
+                .unwrap();
+            assert!(
+                conversation
+                    .apply_client_action(
+                        &stream,
+                        surface,
+                        action,
+                        &SkillPathOrigin::Unavailable,
+                        ctx
+                    )
+                    .is_err()
+            );
+        });
+        assert_eq!(conversation.to_conversation_data().tasks, vec![task]);
     });
 }
 
-/// After a restore (or fork), the moved messages live in the summary subtask and the exchange
-/// is rebuilt there rather than in the root: the non-root singleton turn fallback plus the
-/// cross-task lookup must still resolve the record.
-#[test]
-fn records_resolve_in_restored_summarized_history() {
-    use ai_types::TaskId;
-
+fn summary_pair(id: &str) -> Vec<api::Message> {
     use crate::test_util::ai_agent_tasks::create_subagent_tool_call_message;
+    vec![
+        create_subagent_tool_call_message(
+            id,
+            "root",
+            id,
+            Some(api::message::tool_call::subagent::Metadata::Summarization(
+                (),
+            )),
+        ),
+        api::Message {
+            id: format!("result-{id}"),
+            task_id: "root".into(),
+            message: Some(api::message::Message::ToolCallResult(
+                api::message::ToolCallResult {
+                    tool_call_id: format!("{id}_tool_call"),
+                    result: Some(api::message::tool_call_result::Result::Subagent(
+                        Default::default(),
+                    )),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        },
+    ]
+}
 
-    // The persisted shape after a summarization move: the root keeps the summarization
-    // sub-agent call (the replacement message the move inserted), and the moved turn —
-    // including its record — lives in the summary subtask.
-    let mut summarization_call = create_subagent_tool_call_message(
-        "call-sum",
-        "root",
-        "summary-sub",
-        Some(warp_multi_agent_api::message::tool_call::subagent::Metadata::Summarization(())),
-    );
-    summarization_call.request_id = "req-sum".to_string();
-    summarization_call.timestamp = Some(timestamp(900));
-
-    let root_task = api::Task {
-        id: "root".to_string(),
-        messages: vec![summarization_call],
-        ..Default::default()
-    };
-    let subtask = api::Task {
-        id: "summary-sub".to_string(),
-        messages: turn_messages("req-1", 1_000),
-        dependencies: Some(api::task::Dependencies {
-            parent_task_id: "root".to_string(),
-        }),
-        ..Default::default()
-    };
-    let conversation =
-        AIConversation::new_restored(AIConversationId::new(), vec![root_task, subtask], None)
-            .expect("restored conversation");
-
-    // The moved turn's exchange was rebuilt in the subtask, not the root.
-    let subtask = conversation
-        .all_tasks()
-        .find(|task| task.id() == &TaskId::new("summary-sub".to_string()))
-        .expect("summary subtask in the task store");
-    let exchanges: Vec<_> = subtask.exchanges().collect();
-    assert_eq!(
-        exchanges.len(),
-        1,
-        "the subtask rebuilds exactly one exchange"
-    );
-    let exchange = exchanges[0];
-
-    // A non-root exchange is its own turn (the singleton fallback)...
-    assert_eq!(
-        conversation.turn_exchange_ids(exchange.id),
-        vec![exchange.id]
-    );
-    // ...and its record still resolves across the task store.
-    let resolved: Vec<String> = conversation
-        .request_metadata_records_for_exchange(exchange.id)
-        .into_iter()
+#[test]
+fn restore_nested_summary() {
+    use crate::test_util::ai_agent_tasks::create_api_subtask;
+    let mut messages = summary_pair("b");
+    messages.extend(turn_messages("req-2", 2000));
+    let root = create_api_task("root", messages);
+    let b = create_api_subtask("b", "root", summary_pair("a"));
+    let a = create_api_subtask("a", "root", turn_messages("req-1", 1000));
+    let restore = |tasks| AIConversation::new_restored(AIConversationId::new(), tasks, None);
+    let conversation = restore(vec![root.clone(), b.clone(), a]).unwrap();
+    let records: Vec<_> = conversation
+        .root_task_exchanges()
+        .flat_map(|exchange| conversation.request_metadata_records_for_exchange(exchange.id))
         .map(|record| record.request_id)
         .collect();
-    assert_eq!(resolved, ["req-1".to_string()]);
-    assert!(conversation.turn_panel_records(exchange.id).is_some());
+    assert_eq!(records, ["req-1", "req-2"]);
+    assert_eq!(conversation.root_task_exchanges().count(), 2);
+    assert!(
+        conversation
+            .is_subagent_task_finished(&ai_types::TaskId::new("a".into()))
+            .unwrap()
+    );
+    assert_eq!(
+        conversation.compute_active_tasks(),
+        std::slice::from_ref(&root)
+    );
+    assert!(conversation.to_conversation_data().tasks.contains(&root));
+    let path = crate::ai::agent::conversation_yaml::materialize_tasks_to_yaml(
+        &conversation.to_conversation_data().tasks,
+    )
+    .unwrap();
+    let original = std::fs::read_to_string(
+        std::path::Path::new(&path).join("000.query-req-1.user_query.yaml"),
+    )
+    .unwrap();
+    assert!(original.contains("question for req-1"));
+    std::fs::remove_dir_all(path).unwrap();
+    assert!(restore(vec![root.clone(), b]).is_err());
+    let mut incomplete = root.clone();
+    incomplete.messages.remove(1);
+    assert!(restore(vec![incomplete]).is_err());
+    assert!(
+        restore(vec![
+            root,
+            create_api_subtask("b", "root", summary_pair("b"))
+        ])
+        .is_err()
+    );
 }
 
 fn with_timing(
