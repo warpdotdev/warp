@@ -2491,6 +2491,7 @@ fn configured_servers_take_precedence_over_the_computer_use_mcp() {
     assert_eq!(
         settings.forwarded_env_vars,
         [
+            "WARP_COMPUTER_USE_NARRATION",
             "WARP_API_KEY",
             "WARP_WORKLOAD_TOKEN",
             "OZ_RUN_ID",

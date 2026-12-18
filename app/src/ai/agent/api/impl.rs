@@ -288,6 +288,9 @@ fn get_supported_tools(params: &RequestParams) -> Vec<api::ToolType> {
         supported_tools.extend(&[api::ToolType::RequestComputerUse]);
 
         if video_recording_enabled() {
+            if params.ambient_agent_task_id.is_some() && crate::computer_use_narration_enabled() {
+                supported_tools.push(api::ToolType::Narrate);
+            }
             supported_tools.extend(&[api::ToolType::StartRecording, api::ToolType::StopRecording]);
         }
     }
