@@ -22,7 +22,7 @@ pub enum RecordingDestination {
 
 pub(crate) struct ActiveRecording {
     id: String,
-    handle: RecordingHandle,
+    pub(super) handle: RecordingHandle,
     frame_rate: u32,
     /// The input batches performed while recording, used to trim idle time from the video and
     /// annotate it.
@@ -78,7 +78,7 @@ pub(crate) async fn finish(
         .map_err(|error| format!("Failed to stop the recording: {error}"))?;
     // The harness may also drive the screen through other tools, so a recording without logged
     // actions is still published, just untrimmed.
-    let video = prepare_recording(&output, action_log.entries(), frame_rate, end_card_enabled)
+    let video = prepare_recording(&output, &action_log, frame_rate, end_card_enabled)
         .await
         .map_err(|error| format!("The recording could not be finalized: {error}"))?;
     let published = publish::publish(

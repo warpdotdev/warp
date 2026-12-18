@@ -8,6 +8,15 @@ use instant::Instant;
 
 use crate::{ActionLogEntry, PointerEvent, PointerSession, PointerSink, RecordingGeometry, Target};
 
+const MAX_CUES: usize = 128;
+const MAX_CUE_CHARS: usize = 500;
+
+/// A line of narration timed against the untrimmed capture.
+pub struct NarrationCue {
+    pub offset: Duration,
+    pub text: String,
+}
+
 /// The input batches performed during a recording.
 pub struct RecordingActionLog {
     /// When capture went live; entry offsets are measured from here.
@@ -18,6 +27,7 @@ pub struct RecordingActionLog {
     /// gesture.
     pointer_session: PointerSession,
     entries: Vec<ActionLogEntry>,
+    narration: Vec<NarrationCue>,
 }
 
 /// An input batch in progress, to commit to its log once the batch succeeds or discard if it
@@ -38,7 +48,35 @@ impl RecordingActionLog {
             geometry,
             pointer_session: PointerSession::new(),
             entries: Vec::new(),
+            narration: Vec::new(),
         }
+    }
+
+    pub fn narrate(
+        &mut self,
+        handle: &mut crate::RecordingHandle,
+        text: &str,
+    ) -> Result<u64, &'static str> {
+        if handle.poll_exit().is_some() {
+            return Err("Recording has ended.");
+        }
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > MAX_CUE_CHARS {
+            return Err("Narration must be 1–500 characters.");
+        }
+        if self.narration.len() >= MAX_CUES {
+            return Err("Recording narration limit reached.");
+        }
+        let offset = self.started_at.elapsed();
+        self.narration.push(NarrationCue {
+            offset,
+            text: text.to_owned(),
+        });
+        Ok(offset.as_millis() as u64)
+    }
+
+    pub fn narration(&self) -> &[NarrationCue] {
+        &self.narration
     }
 
     /// Starts an input batch, returning the sink the actor reports the batch's pointer events to.

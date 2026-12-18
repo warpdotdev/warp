@@ -91,6 +91,7 @@ async fn recording_tools_are_listed_when_recording_is_enabled() {
         .collect();
     assert!(names.contains(&"start_recording".to_owned()));
     assert!(names.contains(&"stop_recording".to_owned()));
+    assert!(!names.contains(&"narrate".to_owned()));
 }
 
 fn reporting_config(cli: &Path) -> ComputerUseMcpConfig {
@@ -122,7 +123,10 @@ async fn report_screenshot_is_listed_when_there_is_a_run_to_publish_to() {
 #[tokio::test]
 async fn tools_match_the_published_contract() {
     let config = ComputerUseMcpConfig {
-        recording: Some(RecordingDestination::Directory(std::env::temp_dir())),
+        recording: Some(RecordingDestination::OzRun {
+            cli: "/nonexistent/oz".into(),
+            run_id: "run-1".into(),
+        }),
         ..reporting_config(Path::new("/nonexistent/oz"))
     };
     let client = connect_with_config(config, &FakeActorLog::default()).await;

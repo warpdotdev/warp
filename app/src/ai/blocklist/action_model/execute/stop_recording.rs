@@ -40,8 +40,10 @@ impl StopRecordingExecutor {
         _ctx: &mut ModelContext<Self>,
     ) -> bool {
         let ExecuteActionInput { action, .. } = input;
-        matches!(action.action, AIAgentActionType::StopRecording { .. })
-            && video_recording_enabled()
+        matches!(
+            action.action,
+            AIAgentActionType::StopRecording { .. } | AIAgentActionType::Narrate { .. }
+        ) && video_recording_enabled()
     }
 
     #[cfg_attr(target_family = "wasm", allow(unused_variables))]
@@ -61,6 +63,19 @@ impl StopRecordingExecutor {
                 action,
                 conversation_id,
             } = input;
+            if let AIAgentActionType::Narrate { text } = &action.action {
+                use ai::agent::action_result::NarrateResult;
+                let result = RecordingController::handle(ctx).update(ctx, |controller, _| {
+                    controller.narrate(conversation_id, text)
+                });
+                return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                    match result {
+                        Ok(ms) => NarrateResult::Recorded(ms),
+                        Err(error) => NarrateResult::Error(error.to_owned()),
+                    },
+                ))
+                .into();
+            }
             let AIAgentActionType::StopRecording {
                 recording_id,
                 should_persist,

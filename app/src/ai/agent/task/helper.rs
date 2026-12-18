@@ -137,6 +137,7 @@ impl ToolExt for api::message::tool_call::Tool {
             Tool::TransferShellCommandControlToUser(_) => "transfer_shell_command_control",
             Tool::RunAgents(_) => "orchestrate",
             Tool::StartRecording(_) => "start_recording",
+            Tool::Narrate(_) => "narrate",
             Tool::StopRecording(_) => "stop_recording",
             // Matches the legacy server-handled name so analytics don't
             // double-count the rollout.

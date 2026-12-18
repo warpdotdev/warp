@@ -74,3 +74,23 @@ fn discarded_groups_are_not_logged_and_forget_their_press() {
     actions.commit_group(group);
     assert_eq!(actions.entries().len(), 1);
 }
+
+#[test]
+fn cues_are_bounded_and_ordered_without_creating_input() {
+    let mut log = action_log();
+    let (mut handle, _) = RecordingHandle::new_test(1920, 1080);
+    for invalid in ["  ".to_owned(), "x".repeat(MAX_CUE_CHARS + 1)] {
+        assert!(log.narrate(&mut handle, &invalid).is_err());
+    }
+    for i in 0..MAX_CUES {
+        log.narrate(&mut handle, &i.to_string()).unwrap();
+    }
+    assert!(log.narrate(&mut handle, "overflow").is_err());
+    assert_eq!(log.narration().len(), MAX_CUES);
+    assert!(
+        log.narration()
+            .windows(2)
+            .all(|w| w[0].offset <= w[1].offset)
+    );
+    assert!(log.entries().is_empty());
+}

@@ -145,7 +145,7 @@ async fn finalize_recording(
     // uploaded unannotated (a no-cut video beats no video).
     let prepared = match computer_use::prepare_recording(
         &output,
-        action_log.entries(),
+        &action_log,
         frame_rate,
         FeatureFlag::VideoRecordingEndCard.is_enabled(),
     )
