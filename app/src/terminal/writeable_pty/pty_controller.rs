@@ -369,6 +369,28 @@ impl<T: EventLoopSender> PtyController<T> {
 
         use super::bootstrap_file::create_bootstrap_file;
 
+        #[cfg(target_os = "macos")]
+        if shell_type == ShellType::Zsh
+            && pending_session_info.session_type
+                == crate::terminal::model::session::BootstrapSessionType::Local
+            && pending_session_info.subshell_info.is_none()
+            && matches!(
+                pending_session_info.launch_data.as_ref(),
+                Some(ShellLaunchData::Executable { .. })
+            )
+            && let Some(file) = create_bootstrap_file(&bootstrap, shell_type, None::<&str>)
+            && let Some(path_bytes) = file.path_as_bytes()
+            && let Ok(path) = std::str::from_utf8(&path_bytes)
+            && !path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            // Sourcing the file temporarily clears SHIN_STDIN while the bootstrap reports shell
+            // options. Read it with zsh's built-in file substitution to keep the interactive state.
+            let path = warp_terminal::shell::shell_quote_arg(path, shell_type);
+            self.bootstrap_file = Some(file);
+            self.write_bytes(format!(" builtin eval \"$(<{path})\"\n").into_bytes(), ctx);
+            return;
+        }
+
         if bootstrap::should_use_rc_file_bootstrap_method(shell_type, pending_session_info) {
             let wsl_distribution = match (
                 &pending_session_info.launch_data,
