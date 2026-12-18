@@ -16,7 +16,9 @@ use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use ai::project_context::model::{
     ProjectContextModel, ProjectContextModelEvent, ProjectRulesResult,
 };
-use warp::settings::{TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent};
+use warp::settings::{
+    AISettings, AISettingsChangedEvent, TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent,
+};
 use warp::tui_export::{
     ActiveSession, ActiveSessionEvent, ChangelogModel, ChangelogModelEvent, ChangelogState,
     SkillManager, SkillManagerEvent, TuiMcpManager, TuiMcpServerStatus, TuiUserInfoManager,
@@ -88,15 +90,20 @@ impl Default for ZeroStateSectionVisibility {
 
 impl ZeroStateSectionVisibility {
     fn from_settings(ctx: &AppContext) -> Self {
+        let mcp_enabled =
+            !ctx.has_singleton_model::<AISettings>() || AISettings::as_ref(ctx).is_mcp_enabled();
         if !ctx.has_singleton_model::<TuiZeroStateSettings>() {
-            return Self::default();
+            return Self {
+                mcp: mcp_enabled,
+                ..Self::default()
+            };
         }
         let settings = TuiZeroStateSettings::as_ref(ctx);
         Self {
             signed_in_user: *settings.show_signed_in_user.value(),
             changelog: *settings.show_changelog.value(),
             project_info: *settings.show_project_info.value(),
-            mcp: *settings.show_mcp.value(),
+            mcp: *settings.show_mcp.value() && mcp_enabled,
             animation: *settings.show_animation.value(),
         }
     }
@@ -208,6 +215,15 @@ impl TuiZeroStateView {
                     | TuiZeroStateSettingsChangedEvent::TuiZeroStateFreezeAnimationWhenUnfocusedSetting {
                         ..
                     } => {}
+                }
+            });
+        }
+
+        if ctx.has_singleton_model::<AISettings>() {
+            ctx.subscribe_to_model(&AISettings::handle(ctx), |view, _, event, ctx| {
+                if matches!(event, AISettingsChangedEvent::McpEnabled { .. }) {
+                    view.section_visibility = ZeroStateSectionVisibility::from_settings(ctx);
+                    ctx.notify();
                 }
             });
         }

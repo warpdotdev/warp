@@ -75,8 +75,8 @@ use super::{
     COST_EMPTY_CONVERSATION_HINT, COST_NO_ACTIVE_CONVERSATION_HINT, CTRL_C_EXIT_HINT,
     CTRL_C_KILL_CHILD_HINT, ConversationRestoreState,
     DETACH_AGENT_FROM_RUNNING_COMMAND_BINDING_NAME, INLINE_MENU_TOP_PADDING_ROWS,
-    LOADING_CONVERSATION_HINT, LOG_BUNDLE_FAILED_HINT, RUNNING_COMMAND_DETACH_HINT,
-    SESSION_CAN_ACCEPT_BLOCKED_TERMINAL_USE_ACTION_FLAG,
+    LOADING_CONVERSATION_HINT, LOG_BUNDLE_FAILED_HINT, MCP_DISABLED_HINT,
+    RUNNING_COMMAND_DETACH_HINT, SESSION_CAN_ACCEPT_BLOCKED_TERMINAL_USE_ACTION_FLAG,
     SESSION_CAN_ATTACH_AGENT_TO_RUNNING_COMMAND_FLAG,
     SESSION_CAN_DETACH_AGENT_FROM_RUNNING_COMMAND_FLAG, SHELL_MODE_HINT, STATUSLINE_RESET_HINT,
     TuiConversationRestoreOrigin, TuiTerminalSessionAction, TuiTerminalSessionEvent,
@@ -504,6 +504,42 @@ fn mcp_primary_action_hints_match_available_actions() {
     );
     assert_eq!(mcp_primary_action_hint(TuiMcpAction::LogOut(id)), None);
     assert_eq!(mcp_primary_action_hint(TuiMcpAction::ReloadConfig), None);
+}
+
+#[test]
+fn mcp_slash_command_is_blocked_and_open_menu_dismisses_when_mcp_is_disabled() {
+    App::test((), |mut app| async move {
+        let fixture = focus_test_fixture(&mut app);
+        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
+        view.update(&mut app, |view, ctx| {
+            view.execute_tui_slash_command(&slash_commands::MCP, None, ctx);
+        });
+        view.read(&app, |view, ctx| {
+            assert!(view.mcp_menu.as_ref(ctx).is_open(ctx));
+        });
+
+        AISettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .mcp_enabled
+                .set_value(false, ctx)
+                .expect("mcp_enabled setting should persist");
+        });
+        view.read(&app, |view, ctx| {
+            assert!(!view.mcp_menu.as_ref(ctx).is_open(ctx));
+        });
+
+        view.update(&mut app, |view, ctx| {
+            view.input_view
+                .update(ctx, |input, ctx| input.set_text("/mcp", ctx));
+            view.execute_tui_slash_command(&slash_commands::MCP, None, ctx);
+        });
+        view.read(&app, |view, ctx| {
+            assert!(!view.mcp_menu.as_ref(ctx).is_open(ctx));
+            assert!(view.input_view.as_ref(ctx).is_empty(ctx));
+        });
+        let footer = render_footer(&mut app, &view, 80).to_lines().join("\n");
+        assert!(footer.contains(MCP_DISABLED_HINT), "{footer}");
+    });
 }
 #[test]
 fn mcp_menu_footer_hides_unavailable_logout_control() {

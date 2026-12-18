@@ -14,7 +14,11 @@ use crate::ai::mcp::{
     FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServerExt,
     TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
 };
+use crate::settings::{AISettings, AISettingsChangedEvent};
 
+fn is_mcp_enabled(ctx: &warpui::AppContext) -> bool {
+    !ctx.has_singleton_model::<AISettings>() || AISettings::as_ref(ctx).is_mcp_enabled()
+}
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TuiMcpServerId {
     /// Stable content hash. File-based installation UUIDs are regenerated on
@@ -232,6 +236,13 @@ impl TuiMcpManager {
                 MCPGalleryManagerEvent::ItemsRefreshed => me.refresh(ctx),
             },
         );
+        if ctx.has_singleton_model::<AISettings>() {
+            ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
+                if matches!(event, AISettingsChangedEvent::McpEnabled { .. }) {
+                    me.refresh(ctx);
+                }
+            });
+        }
 
         let mut model = Self {
             snapshot: TuiMcpSnapshot::default(),
@@ -249,6 +260,9 @@ impl TuiMcpManager {
         id: TuiMcpServerId,
         ctx: &ModelContext<Self>,
     ) -> Result<TuiMcpInstallRequest, String> {
+        if !is_mcp_enabled(ctx) {
+            return Err("MCP is disabled in settings".to_owned());
+        }
         if !self
             .snapshot
             .servers
@@ -325,6 +339,9 @@ impl TuiMcpManager {
     }
 
     pub fn apply_action(&mut self, action: TuiMcpAction, ctx: &mut ModelContext<Self>) {
+        if !is_mcp_enabled(ctx) {
+            return;
+        }
         match action {
             TuiMcpAction::Enable(_) => {}
             TuiMcpAction::ReloadConfig => {
@@ -386,6 +403,15 @@ impl TuiMcpManager {
     }
 
     fn refresh(&mut self, ctx: &mut ModelContext<Self>) {
+        if !is_mcp_enabled(ctx) {
+            let empty = TuiMcpSnapshot::default();
+            if self.snapshot != empty {
+                self.snapshot = empty;
+                ctx.emit(TuiMcpManagerEvent::Updated);
+                ctx.notify();
+            }
+            return;
+        }
         let file_manager = FileBasedMCPManager::as_ref(ctx);
         let runtime_manager = TemplatableMCPServerManager::as_ref(ctx);
         let gallery_manager = MCPGalleryManager::as_ref(ctx);
