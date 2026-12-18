@@ -35,10 +35,11 @@ to design a useful benchmark, not which YAML fields the server accepts.
 - End the prompt, separated by `---`, with a direction not to seek out the
   already-shipped implementation. Add a corresponding success criterion that
   defaults to met and fails only on affirmative evidence of solution mining.
-- Pin every repository attached to the Factory in `factory.yaml`, including
-  deferred repositories, and every other repository the task uses. Default to
-  full commit SHAs that reproduce the starting state. For source runs, use each PR's
-  base SHA when known. For other repositories, use the latest default-branch
+- Pin only repositories needed to replay the task, including any deferred or
+  external repository it needs. Do not pin a repository just because it is
+  attached to the Factory. Default to full commit SHAs that reproduce the
+  starting state. For source runs, use each relevant PR's base SHA when known.
+  For other relevant repositories, use the latest default-branch
   commit at or before that base commit's timestamp, or the source run's start
   time if there is no base commit. Use the earliest commit if the repository
   was created later. Verify pins against any configured repository
