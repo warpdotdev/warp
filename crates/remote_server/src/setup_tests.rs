@@ -417,6 +417,60 @@ fn install_script_installs_binary_and_global_resources() {
 
 #[cfg(unix)]
 #[test]
+fn install_script_prunes_superseded_binaries() {
+    let test_root =
+        std::env::temp_dir().join(format!("remote-server-prune-{}", uuid::Uuid::new_v4()));
+    let fake_home = test_root.join("home");
+    fs::create_dir_all(&fake_home).unwrap();
+
+    let resolve_remote_path = |path: String| path.replacen('~', fake_home.to_str().unwrap(), 1);
+    let binary = resolve_remote_path(remote_server_binary());
+    let install_dir = std::path::Path::new(&binary)
+        .parent()
+        .expect("binary path has a parent")
+        .to_path_buf();
+    let prefix = binary_name();
+
+    // Simulate binaries left behind by earlier client versions, plus files
+    // the cleanup must not touch: the current binary (written by the install
+    // below), an SCP upload still in flight, and unrelated files.
+    fs::create_dir_all(&install_dir).unwrap();
+    let stale_versioned = install_dir.join(format!("{prefix}-0.0.1"));
+    let stale_release = install_dir.join(format!("{prefix}-v0.2020.01.01.00.00.stable_00"));
+    let in_flight_upload = install_dir.join(format!("{prefix}-upload-abc123.tar.gz"));
+    let unrelated = install_dir.join("not-a-remote-server-binary");
+    for path in [&stale_versioned, &stale_release, &in_flight_upload] {
+        fs::write(path, "stale binary").unwrap();
+    }
+    fs::write(&unrelated, "keep me").unwrap();
+
+    let tarball = make_test_tarball(&test_root, "prune", "test skill", false);
+    run_install_script(&tarball, &fake_home);
+
+    assert!(std::path::Path::new(&binary).is_file());
+    assert!(
+        !stale_versioned.exists(),
+        "superseded binary was not pruned"
+    );
+    assert!(
+        !stale_release.exists(),
+        "superseded release binary was not pruned"
+    );
+    assert!(
+        in_flight_upload.exists(),
+        "in-flight SCP upload must not be pruned"
+    );
+    assert_eq!(fs::read_to_string(&unrelated).unwrap(), "keep me");
+    assert!(
+        std::path::Path::new(&resolve_remote_path(remote_server_bundled_resources_dir())).is_dir(),
+        "pruning must not remove the global resources directory"
+    );
+
+    fs::remove_dir_all(test_root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn install_script_tolerates_tarball_without_resources() {
     let test_root = std::env::temp_dir().join(format!(
         "remote-server-no-resources-install-{}",

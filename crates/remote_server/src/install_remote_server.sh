@@ -110,3 +110,16 @@ if [ -d "$resources" ]; then
 fi
 
 mv "$bin" "$install_dir/{binary_name}{version_suffix}"
+
+# Remove binaries left behind by earlier client versions. The install dir is
+# channel-specific, so sibling files sharing this channel's binary prefix are
+# superseded installs. Exclude the current binary and the SCP-upload staging
+# tarball (whose name also starts with the binary prefix) so a concurrent
+# install's upload is never deleted. Unlinking a binary that a running daemon
+# still has open is safe on Unix, and an older client reinstalls its version
+# on its next setup check. Cleanup is best-effort: a stale file that cannot be
+# removed must not fail an otherwise successful install.
+find "$install_dir" -maxdepth 1 -type f -name '{binary_name}-*' \
+  ! -name '{binary_name}{version_suffix}' \
+  ! -name '{binary_name}-upload-*' \
+  -delete 2>/dev/null || true
