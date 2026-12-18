@@ -685,12 +685,20 @@ pub enum Command {
         /// Publish a resolved merge of this same-repository pull request's base into its head.
         #[arg(long, conflicts_with = "base", value_parser = clap::value_parser!(i32).range(1..))]
         merge_pr: Option<i32>,
-        /// Publish signed replacements for an existing linear PR stack.
+        /// Publish signed replacements for an existing PR stack.
         ///
-        /// The JSON plan has base_branch, base_oid, and layers (bottom to top). Each layer has
-        /// pr, branch (head name), before (remote head OID), and prepared (local commit OID).
-        /// Prepare one local commit per layer on base_oid or the previous prepared commit.
-        /// Do not push the prepared commits. Local branches and worktrees are not updated.
+        /// The JSON plan has base_branch, base_oid, and layers (in topological order, bottom to
+        /// top). Each layer has pr, branch (head name), before (remote head OID), prepared (local
+        /// head OID), and an optional base_branch (defaulting to the preceding layer or
+        /// plan.base_branch). Supports multiple commits per PR, commit-count changes (squash,
+        /// split, or dropped commits), merge commits in original PRs, and branching stacks.
+        /// Prepare one or more linear local commits per layer on base_oid or its parent layer's
+        /// prepared head. The installation bot signs and authors every replacement; preserve
+        /// co-author credit in the prepared commit messages. Requires verified bot-authored
+        /// originals (human or unverified commits that are proven merged base ancestors being
+        /// dropped are ignored). Any other human-authored or unverified commit stops the rewrite
+        /// before signing, even when the PR tip is bot-authored. Do not push the prepared commits.
+        /// Local branches and worktrees are not updated.
         #[arg(long, conflicts_with_all = ["message_file", "base", "merge_pr"])]
         rewrite_stack: Option<std::path::PathBuf>,
     },

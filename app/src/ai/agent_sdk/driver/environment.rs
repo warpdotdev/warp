@@ -137,7 +137,12 @@ pub(super) async fn run_shell_commands(
                     });
                 }
                 // Many installers recognize CI and avoid interactive prompts.
-                execute_command("export CI=true".to_string(), spawner).await?;
+                let shell_type = active_shell_type(spawner).await;
+                let set_ci = match shell_type {
+                    ShellType::PowerShell => "$env:CI = 'true'",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "export CI=true",
+                };
+                execute_command(set_ci.to_string(), spawner).await?;
                 for (index, command) in commands.into_iter().enumerate() {
                     let command_index = index + 1;
                     let mut command_for_error = command.clone();
@@ -177,7 +182,11 @@ pub(super) async fn run_shell_commands(
                     log::info!("Successfully completed {name} command #{command_index}");
                 }
                 // Keep the harness out of CI mode while retaining other shell exports.
-                execute_command("unset CI".to_string(), spawner).await?;
+                let unset_ci = match shell_type {
+                    ShellType::PowerShell => "Remove-Item Env:CI",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+                };
+                execute_command(unset_ci.to_string(), spawner).await?;
                 Ok(())
             }
             .await;
@@ -408,6 +417,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
+    pub imported_skill_references: Vec<super::ImportedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -548,6 +558,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -573,6 +584,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -663,6 +675,7 @@ pub(crate) fn prepare_environment(
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
+            imported_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,

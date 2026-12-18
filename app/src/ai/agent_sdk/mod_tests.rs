@@ -118,7 +118,7 @@ fn git_identity_bootstrap_subprocess() {
         .mock("POST", "/graphql/v2")
         .match_query(Matcher::UrlEncoded(
             "op".into(),
-            "TaskGitCredentials".into(),
+            "TaskGitCredentialsWithRefreshAfter".into(),
         ))
         .with_status(200)
         .with_body(
@@ -589,7 +589,7 @@ fn deferred_capability_bootstrap_subprocess() {
         .mock("POST", "/graphql/v2")
         .match_query(Matcher::UrlEncoded(
             "op".into(),
-            "TaskGitCredentials".into(),
+            "TaskGitCredentialsWithRefreshAfter".into(),
         ))
         .match_request(move |request| {
             let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();

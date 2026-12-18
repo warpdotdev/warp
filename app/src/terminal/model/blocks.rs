@@ -603,6 +603,11 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
     }
 }
 
+enum RestoreSource {
+    Terminal(BootstrapStage),
+    Conversation,
+}
+
 impl BlockList {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -2963,26 +2968,30 @@ impl BlockList {
     }
 
     /// Inserts a fully serialized block into the block list.
-    ///
-    /// This is used to insert a block snapshot from a CLI agent conversation
-    /// into an already-initialized block list. The inserted block is restored history and is
-    /// excluded from shared-session scrollback.
     pub fn insert_restored_block(&mut self, block: &SerializedBlock) {
-        let did_active_block_receive_precmd = self.active_block().has_received_precmd();
-        let mut processor = Processor::new();
-        self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-        self.active_block_mut().mark_restored_after_bootstrap();
-        // restore_block consumed the previous active block and made the restored
-        // block the new active (finished) block. Create a fresh active block so
-        // the terminal can continue accepting input.
-        self.create_new_block(
-            BlockId::new(),
-            self.bootstrap_stage,
-            did_active_block_receive_precmd
-                .then(|| self.last_populated_precmd_payload.clone())
-                .flatten(),
-            None,
-        );
+        self.insert_restored_blocks(std::iter::once(block));
+    }
+
+    /// Appends history excluded from shared-session scrollback. A nonempty batch leaves one
+    /// fresh active block with the original live prompt metadata.
+    pub fn insert_restored_blocks<'a>(
+        &mut self,
+        blocks: impl Iterator<Item = &'a SerializedBlock>,
+    ) {
+        let mut blocks = blocks.peekable();
+        if blocks.peek().is_none() {
+            return;
+        }
+        let prompt_metadata = self
+            .active_block()
+            .has_received_precmd()
+            .then(|| self.last_populated_precmd_payload.clone())
+            .flatten();
+        for block in blocks {
+            // A truncated escape sequence must not consume bytes from the next snapshot.
+            self.restore_block_from(block, RestoreSource::Conversation, &mut Processor::new());
+        }
+        self.create_new_block(BlockId::new(), self.bootstrap_stage, prompt_metadata, None);
 
         self.active_block_mut().disable_reset_grid_checks();
     }
@@ -3159,6 +3168,15 @@ impl BlockList {
         bootstrap_stage: BootstrapStage,
         processor: &mut Processor,
     ) {
+        self.restore_block_from(block, RestoreSource::Terminal(bootstrap_stage), processor);
+    }
+
+    fn restore_block_from(
+        &mut self,
+        block: &SerializedBlock,
+        source: RestoreSource,
+        processor: &mut Processor,
+    ) {
         let prompt_metadata = PromptMetadata {
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
@@ -3177,10 +3195,16 @@ impl BlockList {
 
         self.create_new_block(
             block.id.clone(),
-            bootstrap_stage,
+            match source {
+                RestoreSource::Terminal(stage) => stage,
+                RestoreSource::Conversation => BootstrapStage::PostBootstrapPrecmd,
+            },
             Some(prompt_metadata),
             block.is_local,
         );
+        if matches!(source, RestoreSource::Conversation) {
+            self.active_block_mut().mark_restored_after_bootstrap();
+        }
         if let Some(shell_host) = &block.shell_host {
             self.active_block_mut().set_shell_host(shell_host.clone());
         }

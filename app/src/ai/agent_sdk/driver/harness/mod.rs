@@ -948,11 +948,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// Gracefully ask the harness to exit.
     async fn exit(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()>;
 
-    /// Sends a follow-up input shortly after [`Self::exit`], without waiting
-    /// to see whether it's needed, to retry a dropped write or dismiss a
-    /// confirmation the harness may have opened (e.g. Claude Code's
-    /// background-task exit confirmation). No-op by default; override for
-    /// harnesses with a known follow-up worth sending blind.
+    fn graceful_exit_strategy(&self) -> exit_escalation::GracefulExitStrategy {
+        exit_escalation::GracefulExitStrategy::FollowupThenForceKill
+    }
+
+    /// Sends fallback input if the command has not completed after [`Self::exit`].
     async fn exit_followup(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         Ok(())
     }
@@ -967,6 +967,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// settling, so the driver must not schedule its exit on it.
     fn is_settling_turn(&self) -> bool {
         false
+    }
+
+    /// A terminal error detected by the runner, independent of the harness process exit code.
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        None
     }
 
     /// Clean up any harness-owned background state after the harness exits.
