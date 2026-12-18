@@ -7,6 +7,7 @@ mod recording;
 mod screenshot;
 mod util;
 mod window;
+pub(crate) mod window_recording;
 
 use async_trait::async_trait;
 use pathfinder_geometry::vector::Vector2I;

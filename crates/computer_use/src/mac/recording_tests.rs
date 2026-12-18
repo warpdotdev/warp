@@ -6,7 +6,7 @@
 //! `recording_tests.rs` and require a Mac runner with a display.
 
 use super::new_ffmpeg_capture_command;
-use crate::{RecordingConfig, Target};
+use crate::{Recorder, RecordingConfig, Target};
 
 /// Builds the ffmpeg argv (after the program name) for a 1920x1080 capture.
 ///
@@ -91,23 +91,17 @@ fn sets_output_frame_rate_to_capture_rate() {
         "output frame rate should match capture rate, got {args:?}"
     );
 }
-#[test]
-fn ignores_window_target_until_window_scoped_recording_lands() {
-    // Window-scoped recording is deferred (see the TODO in `Recorder::start`);
-    // a `Window` target must not alter the argv and must still record the whole
-    // main display via avfoundation.
-    let window_config = RecordingConfig {
+#[tokio::test]
+async fn rejects_invalid_window_instead_of_recording_the_display() {
+    let config = RecordingConfig {
         target: Target::Window {
-            window_id: 42,
+            window_id: 0,
             pid: 1234,
         },
         ..RecordingConfig::default()
     };
-    let window_args = argv(&window_config);
-    let screen_args = argv(&RecordingConfig::default());
 
-    assert_eq!(
-        window_args, screen_args,
-        "a Window target must not alter the ffmpeg argv until window-scoped recording is implemented"
-    );
+    let error = super::Recorder::new().start(config).await.err().unwrap();
+
+    assert!(error.to_string().contains("valid window"));
 }
