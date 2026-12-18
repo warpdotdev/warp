@@ -469,6 +469,17 @@ void init_warp_nswindow(NSWindow<WarpWindowProtocol> *window, bool testMode, boo
 
 - (void)sendEvent:(NSEvent *)event {
     switch (event.type) {
+        case NSEventTypeKeyDown:
+            // When a native control leaves the view hierarchy, AppKit can leave the window
+            // itself as first responder. Restore the host before dispatch so the first key
+            // goes through its normal text input and IME handling.
+            if (self.firstResponder == self && event.window == self && !self.attachedSheet &&
+                !NSApp.modalWindow && [self.contentView isKindOfClass:[WarpHostView class]]) {
+                [self makeFirstResponder:self.contentView];
+            }
+            [super sendEvent:event];
+            break;
+
         case NSEventTypeLeftMouseDown: {
             NSButton *windowButton = [self standardWindowButtonAtEvent:event];
             if (windowButton) {
