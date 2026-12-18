@@ -42,6 +42,7 @@ fn build_test_tab_config_toml(name: &str, commands: Vec<String>) -> String {
         name: name.to_string(),
         title: None,
         color: None,
+        group: None,
         panes: vec![TabConfigPaneNode {
             id: "main".to_string(),
             pane_type: Some(TabConfigPaneType::Terminal),
@@ -118,6 +119,18 @@ fn test_parse_minimal_toml() {
     assert!(config.title.is_none());
     assert!(config.panes.is_empty());
     assert!(config.params.is_empty());
+    assert!(config.group.is_none());
+}
+
+#[test]
+fn test_parse_group_field() {
+    let toml = r#"
+name = "Grouped Tab"
+group = "Work"
+"#;
+    let config: TabConfig = toml::from_str(toml).expect("Should parse group");
+
+    assert_eq!(config.group.as_deref(), Some("Work"));
 }
 
 #[test]

@@ -151,6 +151,10 @@ pub struct TabConfig {
     /// Optional tab color.
     #[serde(default)]
     pub color: Option<AnsiColorIdentifier>,
+    /// Optional name of the tab group to place the opened tab in. The group is
+    /// created if no existing group has this name.
+    #[serde(default)]
+    pub group: Option<String>,
     /// Flat pane list. The first entry is the root of the pane tree.
     #[serde(default)]
     pub panes: Vec<TabConfigPaneNode>,

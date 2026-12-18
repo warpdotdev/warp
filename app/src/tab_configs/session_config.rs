@@ -151,6 +151,7 @@ pub fn build_tab_config(
         name: config_name(directory, enable_worktree),
         title,
         color: None,
+        group: None,
         panes: vec![TabConfigPaneNode {
             id: "main".to_string(),
             pane_type: Some(pane_type),
@@ -218,6 +219,7 @@ pub fn tab_config_from_pane_snapshot(
         name: "My Tab Config".to_string(),
         title: custom_title,
         color,
+        group: None,
         panes,
         params: HashMap::new(),
         source_path: None,
