@@ -49,10 +49,12 @@ impl ComputerUseMcpServer {
         if config.recording.is_some() {
             tool_router += Self::recording_tool_router();
         }
-        if matches!(
-            config.recording,
-            Some(crate::RecordingDestination::OzRun { .. })
-        ) {
+        if config.narration_enabled
+            && matches!(
+                config.recording,
+                Some(crate::RecordingDestination::OzRun { .. })
+            )
+        {
             tool_router += Self::narration_tool_router();
         }
         if config.screenshots.is_some() {

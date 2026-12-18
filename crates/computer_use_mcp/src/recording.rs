@@ -145,6 +145,7 @@ pub(crate) async fn finish(
     destination: &RecordingDestination,
     reason: RecordingFinalizeReason,
     end_card_enabled: bool,
+    narration_enabled: bool,
 ) -> Result<Value, ToolError> {
     let deadline = Instant::now() + STOP_RECORDING_TIMEOUT;
     let ActiveRecording {
@@ -161,14 +162,18 @@ pub(crate) async fn finish(
         .map_err(|error| format!("Failed to stop the recording: {error}"))?;
     // The harness may also drive the screen through other tools, so a recording without logged
     // actions is still published, just untrimmed.
-    let audio = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        request_narration(destination, &action_log),
-    )
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default();
+    let audio = if narration_enabled {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            request_narration(destination, &action_log),
+        )
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let video =
         prepare_narrated_recording(&output, &action_log, frame_rate, end_card_enabled, &audio)
             .await

@@ -65,6 +65,12 @@ impl StopRecordingExecutor {
             } = input;
             if let AIAgentActionType::Narrate { text } = &action.action {
                 use ai::agent::action_result::NarrateResult;
+                if !crate::computer_use_narration_enabled() || !video_recording_enabled() {
+                    return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
+                        NarrateResult::Error("Narration is unavailable.".into()),
+                    ))
+                    .into();
+                }
                 let result = RecordingController::handle(ctx).update(ctx, |controller, _| {
                     controller.narrate(conversation_id, text)
                 });

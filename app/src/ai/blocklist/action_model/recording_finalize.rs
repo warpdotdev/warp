@@ -144,7 +144,7 @@ async fn finalize_recording(
     // blocked/thinking gaps) and burn the remapped overlay pills into the video
     // before upload. Best-effort: on any failure the original 1x capture is
     // uploaded unannotated (a no-cut video beats no video).
-    let audio = if action_log.narration().is_empty() {
+    let audio = if !crate::computer_use_narration_enabled() || action_log.narration().is_empty() {
         Vec::new()
     } else {
         let lines: Vec<_> = action_log

@@ -609,6 +609,10 @@ impl ServerApi {
     ) -> Result<computer_use_mcp::NarrationResponse> {
         use futures::StreamExt;
         anyhow::ensure!(
+            crate::computer_use_narration_enabled(),
+            "Narration is unavailable"
+        );
+        anyhow::ensure!(
             !lines.is_empty() && lines.len() <= 128,
             "Invalid narration count"
         );

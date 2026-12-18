@@ -968,6 +968,11 @@ fn run_worker_command(worker: &warp_cli::WorkerCommand) -> Result<()> {
     }
 }
 
+pub(crate) fn computer_use_narration_enabled() -> bool {
+    ChannelState::uses_staging_server()
+        && std::env::var("WARP_COMPUTER_USE_NARRATION").as_deref() == Ok("1")
+}
+
 /// Serves computer-use tools to an external agent harness over MCP on stdin/stdout.
 #[cfg(not(target_family = "wasm"))]
 fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -> Result<()> {
@@ -1021,6 +1026,7 @@ fn run_computer_use_mcp(args: &warp_cli::computer_use_mcp::ComputerUseMcpArgs) -
         key_dialect,
         settle_delay: std::time::Duration::from_millis(args.settle_ms),
         recording,
+        narration_enabled: computer_use_narration_enabled(),
         recording_end_card: FeatureFlag::VideoRecordingEndCard.is_enabled(),
         screenshots: run.map(|(cli, run_id)| ScreenshotDestination { cli, run_id }),
     })
