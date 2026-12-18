@@ -53,6 +53,8 @@ use crate::server::server_api::ServerApiProvider;
 use crate::terminal::view::blocklist_filter;
 
 mod conversation_loader;
+#[cfg(test)]
+pub(super) use conversation_loader::MAX_EAGERLY_HYDRATED_CHILD_CONVERSATIONS;
 pub use conversation_loader::{
     CLIAgentConversation, CloudConversationData,
     convert_persisted_conversation_to_ai_conversation_with_metadata, load_conversation_from_server,
