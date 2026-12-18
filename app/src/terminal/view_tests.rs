@@ -10272,7 +10272,7 @@ fn copy_selected_text_from_ai_block() {
         // `AIBlockAction::SelectText` dispatch that happens on a real drag).
         ai_block.update(&mut app, |block, ctx| {
             block.set_block_level_selected_text_for_test(Some("quick brown".to_owned()));
-            block.handle_action(&AIBlockAction::SelectText, ctx);
+            block.handle_action(&AIBlockAction::SelectText { is_complete: true }, ctx);
         });
 
         // The model must now record that the AI block has an active text
@@ -10298,7 +10298,7 @@ fn copy_selected_text_from_ai_block() {
         // so stale text isn't returned by later copy/insert operations.
         ai_block.update(&mut app, |block, ctx| {
             block.set_block_level_selected_text_for_test(None);
-            block.handle_action(&AIBlockAction::SelectText, ctx);
+            block.handle_action(&AIBlockAction::SelectText { is_complete: true }, ctx);
         });
         terminal.read(&app, |view, ctx| {
             let semantic_selection = SemanticSelection::as_ref(ctx);
@@ -10309,6 +10309,126 @@ fn copy_selected_text_from_ai_block() {
                     .has_renderable_selection(semantic_selection, false),
                 "clearing the AI block selection should clear the model's recorded selection"
             );
+        });
+    })
+}
+
+#[test]
+fn copy_on_select_copies_completed_ai_block_selection() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+        let terminal = add_window_with_terminal(&mut app, None);
+
+        terminal.update(&mut app, |view, ctx| {
+            append_exchange_and_handle_event(
+                view,
+                AIAgentInput::UserQuery {
+                    query: "the quick brown fox".to_owned(),
+                    context: Default::default(),
+                    static_query_type: None,
+                    referenced_attachments: Default::default(),
+                    user_query_mode: UserQueryMode::Normal,
+                    running_command: None,
+                    intended_agent: None,
+                    base: None,
+                },
+                ctx,
+            );
+        });
+
+        let ai_block = terminal.read(&app, |view, _| {
+            view.rich_content_views
+                .iter()
+                .find_map(|rich_content| {
+                    rich_content
+                        .ai_block_metadata()
+                        .map(|metadata| metadata.ai_block_handle.clone())
+                })
+                .expect("an AI block should have been inserted")
+        });
+
+        // Ongoing selection updates must not write partial text to the clipboard.
+        ai_block.update(&mut app, |block, ctx| {
+            assert!(SelectionSettings::as_ref(ctx).copy_on_select_enabled());
+            block.set_block_level_selected_text_for_test(Some("quick".to_owned()));
+            block.handle_action(&AIBlockAction::SelectText { is_complete: false }, ctx);
+        });
+        terminal.update(&mut app, |_, ctx| {
+            assert_eq!("", read_from_clipboard(ctx));
+        });
+
+        // Completing the selection must copy the selected text to the clipboard.
+        ai_block.update(&mut app, |block, ctx| {
+            block.set_block_level_selected_text_for_test(Some("quick brown".to_owned()));
+            block.handle_action(&AIBlockAction::SelectText { is_complete: true }, ctx);
+        });
+        terminal.update(&mut app, |_, ctx| {
+            assert_eq!("quick brown", read_from_clipboard(ctx));
+        });
+
+        // Clearing the selection (e.g. plain click) must not overwrite the clipboard.
+        ai_block.update(&mut app, |block, ctx| {
+            block.set_block_level_selected_text_for_test(None);
+            block.handle_action(&AIBlockAction::SelectText { is_complete: true }, ctx);
+        });
+        terminal.update(&mut app, |_, ctx| {
+            assert_eq!("quick brown", read_from_clipboard(ctx));
+        });
+    })
+}
+
+#[test]
+fn copy_on_select_disabled_does_not_copy_ai_block_selection() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+        let terminal = add_window_with_terminal(&mut app, None);
+
+        SelectionSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .copy_on_select
+                .set_value(false, ctx)
+                .expect("can disable copy_on_select");
+        });
+
+        terminal.update(&mut app, |view, ctx| {
+            ctx.clipboard()
+                .write(ClipboardContent::plain_text("existing".to_owned()));
+            append_exchange_and_handle_event(
+                view,
+                AIAgentInput::UserQuery {
+                    query: "the quick brown fox".to_owned(),
+                    context: Default::default(),
+                    static_query_type: None,
+                    referenced_attachments: Default::default(),
+                    user_query_mode: UserQueryMode::Normal,
+                    running_command: None,
+                    intended_agent: None,
+                    base: None,
+                },
+                ctx,
+            );
+        });
+
+        let ai_block = terminal.read(&app, |view, _| {
+            view.rich_content_views
+                .iter()
+                .find_map(|rich_content| {
+                    rich_content
+                        .ai_block_metadata()
+                        .map(|metadata| metadata.ai_block_handle.clone())
+                })
+                .expect("an AI block should have been inserted")
+        });
+
+        ai_block.update(&mut app, |block, ctx| {
+            block.set_block_level_selected_text_for_test(Some("quick brown".to_owned()));
+            block.handle_action(&AIBlockAction::SelectText { is_complete: true }, ctx);
+        });
+
+        terminal.update(&mut app, |_, ctx| {
+            assert_eq!("existing", read_from_clipboard(ctx));
         });
     })
 }
