@@ -2938,6 +2938,7 @@ type PopulateMerkleTreeCacheOutput implements Response {
 union PopulateMerkleTreeCacheResult = PopulateMerkleTreeCacheOutput | UserFacingError
 
 input PrewarmedSandboxConfigInput {
+  supportsPerHostAgentPreparation: Boolean
   supportsCodeForgeInstances: Boolean
   standbyCredentialRenewalContractVersion: Int
   githubCredentialContractVersion: Int
