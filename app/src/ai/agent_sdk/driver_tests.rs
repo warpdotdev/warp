@@ -1517,7 +1517,13 @@ fn metadata_secret_collision_rejects_even_an_empty_injected_value() {
 fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
     // TODO: Audit that the environment access only happens in single-threaded code.
     unsafe { std::env::remove_var("ANTHROPIC_API_KEY") };
+    unsafe { std::env::remove_var("GEMINI_API_KEY") };
+    unsafe { std::env::remove_var("GOOGLE_API_KEY") };
     let secrets = HashMap::from([
+        (
+            "OPENROUTER".to_owned(),
+            ManagedSecretValue::llm_provider_api_key("openrouter", "openrouter-key", None),
+        ),
         (
             "GOOGLE".to_owned(),
             ManagedSecretValue::llm_provider_api_key("google", "google-key", None),
@@ -1530,10 +1536,16 @@ fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
 
     assert_eq!(
         build_secret_env_vars(&secrets, &HashMap::new()).unwrap(),
-        HashMap::from([(
-            OsString::from("ANTHROPIC_API_KEY"),
-            OsString::from("anthropic-key")
-        )])
+        HashMap::from([
+            (
+                OsString::from("ANTHROPIC_API_KEY"),
+                OsString::from("anthropic-key"),
+            ),
+            (
+                OsString::from("GEMINI_API_KEY"),
+                OsString::from("google-key"),
+            ),
+        ])
     );
 }
 
