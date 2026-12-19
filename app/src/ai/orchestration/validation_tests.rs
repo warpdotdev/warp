@@ -31,6 +31,15 @@ fn pi_orchestration_requires_cloud_execution() {
 }
 
 #[test]
+fn antigravity_cannot_be_confirmed_after_switching_to_local() {
+    with_app_ctx(|ctx| {
+        let mut state = state("antigravity", cloud(), AuthSecretSelection::Inherit);
+        state.toggle_execution_mode_to_remote(false);
+        assert!(accept_disabled_reason_with_auth(&state, ctx).is_some());
+    });
+}
+
+#[test]
 fn pi_cloud_accept_requires_server_availability() {
     App::test((), |mut app| async move {
         crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);

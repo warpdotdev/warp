@@ -92,7 +92,7 @@ use self::turn_driver::{
 };
 use super::super::terminal::{CommandHandle, TerminalDriver};
 use super::super::{AgentDriver, AgentDriverError, HarnessSetupStage, sandbox_deadline};
-use super::antigravity::{prepare_antigravity_environment_config, publish_skills_for_antigravity};
+use super::antigravity::prepare_antigravity_environment_config;
 use super::claude_code::{
     default_claude_sessions_to_manual_permission_mode, prepare_claude_environment_config,
 };
@@ -310,14 +310,12 @@ impl AcpHarness {
                     factory_repository_contract,
                 )
             }
-            Harness::Antigravity => {
-                prepare_antigravity_environment_config()?;
-                publish_skills_for_antigravity(
-                    workspace_root,
-                    skill_dirs,
-                    factory_repository_contract,
-                )
-            }
+            Harness::Antigravity => prepare_antigravity_environment_config(
+                &dirs::home_dir().context("could not determine home directory")?,
+                workspace_root,
+                skill_dirs,
+                factory_repository_contract,
+            ),
             Harness::Oz | Harness::OpenCode | Harness::Unknown => Ok(()),
         }
     }

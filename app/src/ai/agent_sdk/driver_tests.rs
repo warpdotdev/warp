@@ -60,6 +60,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
+use crate::ai::agent_sdk::test_support::EnvVarGuard;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
 use crate::ai::blocklist::hooks::{HookRuntime, RunSurface};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -4668,8 +4669,8 @@ fn openai_api_key_exports_only_api_key_not_base_url() {
 #[test]
 #[serial_test::serial]
 fn google_llm_provider_api_key_exports_only_gemini_api_key() {
-    unsafe { std::env::remove_var("GEMINI_API_KEY") };
-    unsafe { std::env::remove_var("GOOGLE_API_KEY") };
+    let _gemini = EnvVarGuard::remove("GEMINI_API_KEY");
+    let _google = EnvVarGuard::remove("GOOGLE_API_KEY");
     let secrets = HashMap::from([(
         "google-key".to_string(),
         ManagedSecretValue::llm_provider_api_key("google", "test-gemini-key", None),

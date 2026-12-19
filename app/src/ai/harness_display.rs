@@ -92,6 +92,7 @@ impl From<AIAgentHarness> for Harness {
             AIAgentHarness::ClaudeCode => Harness::Claude,
             AIAgentHarness::Gemini => Harness::Gemini,
             AIAgentHarness::Pi => Harness::Pi,
+            AIAgentHarness::Antigravity => Harness::Antigravity,
             AIAgentHarness::Codex => Harness::Codex,
             AIAgentHarness::Unknown => Harness::Unknown,
         }

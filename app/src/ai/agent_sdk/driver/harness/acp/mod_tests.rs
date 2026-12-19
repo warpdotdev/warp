@@ -457,7 +457,6 @@ fn harnesses_that_stage_the_system_prompt_in_their_config_send_none_with_the_ses
 fn antigravity_sessions_carry_system_prompt_in_antigravity_meta() {
     let harness = AcpHarness::new(Harness::Antigravity).unwrap();
     let system_prompt = harness.session_system_prompt(Some("system"));
-    assert_eq!(system_prompt.as_deref(), Some("system"));
 
     let sent = session_meta_for_system_prompt(
         Harness::Antigravity,

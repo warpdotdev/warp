@@ -210,8 +210,8 @@ fn build_harness_snapshot(
         .filter(|entry| {
             let harness = resolve_entry_harness(entry.harness, &entry.display_name);
             harness != Harness::Gemini
-                && (harness != Harness::Pi || (!is_local && entry.enabled))
-                && (harness != Harness::Antigravity || (!is_local && entry.enabled))
+                && (!matches!(harness, Harness::Pi | Harness::Antigravity)
+                    || (!is_local && entry.enabled))
                 && (!is_local || local_harness_is_product_enabled(harness))
         })
         .collect();

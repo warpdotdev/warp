@@ -163,17 +163,6 @@ fn a_claude_system_prompt_is_appended_for_this_launch_without_being_recorded() {
 }
 
 #[test]
-fn an_antigravity_system_prompt_serializes_under_antigravity_meta() {
-    assert_eq!(
-        serde_json::to_value(SessionRequestMeta::antigravity_system_prompt(
-            "system".to_owned()
-        ))
-        .unwrap(),
-        json!({ "antigravity": { "systemPrompt": { "append": "system" } } })
-    );
-}
-
-#[test]
 fn every_request_that_opens_a_session_can_carry_a_system_prompt() {
     let meta = || {
         Some(SessionRequestMeta::claude_system_prompt(

@@ -259,7 +259,7 @@ pub fn prepare_remote_child_launch(
         match <Harness as clap::ValueEnum>::from_str(&harness_type, true) {
             Ok(harness) => {
                 let mut harness_config = HarnessConfig::from_harness_type(harness);
-                if harness == Harness::Pi {
+                if matches!(harness, Harness::Pi | Harness::Antigravity) {
                     harness_config.model_id = model_id.take();
                 }
                 Some(harness_config)

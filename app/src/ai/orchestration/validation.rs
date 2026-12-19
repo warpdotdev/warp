@@ -21,8 +21,7 @@ pub(crate) fn local_harness_setup_is_ready(harness: Harness, is_local: bool) -> 
 }
 
 /// Whether a harness can be confirmed as the run-wide harness: excludes
-/// Gemini, local Pi, product-disabled local harnesses, and local harnesses whose CLI setup
-/// is not ready.
+/// Gemini, cloud-only harnesses on Local, and local harnesses whose product or CLI setup is not ready.
 /// Both frontends must filter/disable identically through this predicate.
 // Only the TUI consumes this predicate directly (via `tui_export`); the
 // GUI filters through the harness snapshot builder, which mirrors it.
@@ -81,12 +80,17 @@ pub fn accept_disabled_reason_with_auth(
     state: &OrchestrationConfigState,
     ctx: &AppContext,
 ) -> Option<String> {
-    if Harness::parse_orchestration_harness(&state.harness_type) == Some(Harness::Pi) {
+    if let Some(harness @ (Harness::Pi | Harness::Antigravity)) =
+        Harness::parse_orchestration_harness(&state.harness_type)
+    {
         if !state.execution_mode.is_remote() {
-            return Some("Pi child agents require Cloud execution.".to_string());
+            return Some(format!(
+                "{} child agents require Cloud execution.",
+                harness.display_name()
+            ));
         }
-        if !HarnessAvailabilityModel::as_ref(ctx).is_harness_enabled(Harness::Pi) {
-            return Some("The pi harness is not available.".to_string());
+        if !HarnessAvailabilityModel::as_ref(ctx).is_harness_enabled(harness) {
+            return Some(format!("The {harness} harness is not available."));
         }
     }
     if let Some(reason) = state.accept_disabled_reason() {

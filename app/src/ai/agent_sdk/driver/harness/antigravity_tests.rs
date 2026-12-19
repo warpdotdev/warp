@@ -49,21 +49,25 @@ fn prepare_antigravity_settings_surfaces_malformed_json_as_error() {
 }
 
 #[test]
-fn publish_skills_to_dir_publishes_configured_skills() {
+fn antigravity_publishes_configured_skills_in_the_user_skill_root() {
     let workspace = TempDir::new().unwrap();
     let source_dir = TempDir::new().unwrap();
     let skill_dir = source_dir.path().join("my-skill");
     fs::create_dir_all(&skill_dir).unwrap();
     fs::write(skill_dir.join("SKILL.md"), "# My Skill\n").unwrap();
 
-    let skill_root = TempDir::new().unwrap();
-    publish_skills_to_dir(
-        skill_root.path(),
+    let home = TempDir::new().unwrap();
+    prepare_antigravity_environment_config(
+        home.path(),
         workspace.path(),
         &[source_dir.path().to_path_buf()],
         false,
     )
     .unwrap();
 
-    assert!(skill_root.path().join("my-skill/SKILL.md").exists());
+    assert!(
+        home.path()
+            .join(".gemini/config/skills/my-skill/SKILL.md")
+            .exists()
+    );
 }
