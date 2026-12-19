@@ -657,6 +657,7 @@ fn head_probe_timeout_preserves_later_snapshot_repositories() {
         remove_origins_only: false,
         fail_if_target_exists: false,
         legacy_preparation: false,
+        skill_sources: false,
         managed_azure_devops_credentials: false,
     };
     fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
@@ -719,6 +720,7 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
                 expected_sha: None,
                 remove_origin: false,
                 reuse_objects_from: None,
+                auth: Default::default(),
 
                 source: RepositoryIdentity {
                     code_forge: RepositoryForge::GitHub,
@@ -1696,7 +1698,7 @@ fn only_skill_source_checkouts_run_under_legacy_preparation() {
             );
             let command = command.strip_suffix(" | Out-Host").unwrap_or(&command);
             assert_eq!(
-                command.ends_with(" --legacy-preparation"),
+                command.ends_with(" --legacy-preparation --skill-sources"),
                 skill_sources,
                 "{command}"
             );

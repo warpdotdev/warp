@@ -1,5 +1,5 @@
 //! Parser for Factory skill reference files: YAML files that sit directly in a Factory definition's
-//! `skills/` or `agents/<name>/skills/` folder and select skills from another repository.
+//! `skills/`, `workers/<name>/skills/` or legacy `agents/<name>/skills/` folder.
 
 use std::collections::HashSet;
 
@@ -13,13 +13,37 @@ use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
 use yaml_rust::scanner::Marker;
 use yaml_rust::{Yaml, YamlLoader};
 
-/// A parsed reference file: one source repository and the skills to load from it.
+/// A parsed reference file, with either Git selectors or one catalog selector.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillReferenceFile {
+pub enum SkillReferenceFile {
+    Git(GitSkillReference),
+    Warp(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSkillReference {
     pub source: SkillSource,
     pub include: Vec<SkillReferenceEntry>,
     /// Entries removed from the result of `include`.
     pub exclude: Vec<SkillReferenceEntry>,
+}
+
+fn is_valid_warp_reference(value: &str) -> bool {
+    let Some((name, selector)) = value.strip_prefix("warp/").and_then(|v| v.split_once('@')) else {
+        return false;
+    };
+    let valid = |part: &str, punctuation: &[u8]| {
+        !part.is_empty()
+            && part.len() <= 128
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || punctuation.contains(&byte))
+    };
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && valid(name, b"_-")
+        && valid(selector, b".+_-^~*<>=,")
 }
 
 /// The repository a reference file loads skills from.
@@ -199,7 +223,15 @@ pub fn parse_skill_reference_file(
         return Err(SkillReferenceParseError::UnknownKey);
     }
     let field = |key: &str| mapping.get(&Yaml::String(key.to_owned()));
-    let source = parse_source(field("source"))?;
+    let source = match parse_source(field("source"))? {
+        ReferenceSource::Git(source) => source,
+        ReferenceSource::Warp(reference) => {
+            if field("include").is_some() || field("exclude").is_some() {
+                return Err(SkillReferenceParseError::UnknownKey);
+            }
+            return Ok(SkillReferenceFile::Warp(reference));
+        }
+    };
     let include = match field("include") {
         None | Some(Yaml::Null) => return Err(SkillReferenceParseError::MissingInclude),
         Some(value) => parse_entries(value)?,
@@ -211,11 +243,11 @@ pub fn parse_skill_reference_file(
         None | Some(Yaml::Null) => Vec::new(),
         Some(value) => parse_entries(value)?,
     };
-    Ok(SkillReferenceFile {
+    Ok(SkillReferenceFile::Git(GitSkillReference {
         source,
         include,
         exclude,
-    })
+    }))
 }
 
 fn keys_are_known(mapping: &yaml_rust::yaml::Hash, known: &[&str]) -> bool {
@@ -224,15 +256,32 @@ fn keys_are_known(mapping: &yaml_rust::yaml::Hash, known: &[&str]) -> bool {
         .all(|key| key.as_str().is_some_and(|key| known.contains(&key)))
 }
 
-fn parse_source(value: Option<&Yaml>) -> Result<SkillSource, SkillReferenceParseError> {
+enum ReferenceSource {
+    Git(SkillSource),
+    Warp(String),
+}
+
+fn parse_source(value: Option<&Yaml>) -> Result<ReferenceSource, SkillReferenceParseError> {
     match value {
         None | Some(Yaml::Null) => Err(SkillReferenceParseError::MissingSource),
-        Some(Yaml::String(shorthand)) => parse_source_shorthand(shorthand.trim()),
+        Some(Yaml::String(shorthand)) => {
+            parse_source_shorthand(shorthand.trim()).map(ReferenceSource::Git)
+        }
         Some(Yaml::Hash(mapping)) => {
+            let field = |key: &str| mapping.get(&Yaml::String(key.to_owned()));
+            if let Some(reference) = field("warp") {
+                if !keys_are_known(mapping, &["warp"]) {
+                    return Err(SkillReferenceParseError::UnknownKey);
+                }
+                return reference
+                    .as_str()
+                    .filter(|value| is_valid_warp_reference(value))
+                    .map(|value| ReferenceSource::Warp(value.to_owned()))
+                    .ok_or(SkillReferenceParseError::MalformedSource);
+            }
             if !keys_are_known(mapping, &["owner", "repo", "codeForge", "ref"]) {
                 return Err(SkillReferenceParseError::UnknownKey);
             }
-            let field = |key: &str| mapping.get(&Yaml::String(key.to_owned()));
             let segments = |key: &str| match field(key) {
                 Some(Yaml::String(value)) => Some(trim_segments(value)),
                 _ => None,
@@ -256,12 +305,12 @@ fn parse_source(value: Option<&Yaml>) -> Result<SkillSource, SkillReferenceParse
                 Some(Yaml::String(reference)) => Some(parse_ref(reference.trim())?),
                 Some(_) => return Err(SkillReferenceParseError::MalformedRef),
             };
-            Ok(SkillSource {
+            Ok(ReferenceSource::Git(SkillSource {
                 code_forge,
                 owner,
                 repo,
                 reference,
-            })
+            }))
         }
         Some(_) => Err(SkillReferenceParseError::MalformedSource),
     }

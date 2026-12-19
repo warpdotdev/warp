@@ -5,11 +5,16 @@ use cloud_object_models::CodeForge;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
+use warp_graphql::queries::execution_config::{
+    CodeForge as ConfigForge, FactoryImportedSkillReference, FactorySkillSelector,
+    FactorySkillSelectorKind,
+};
 use warpui::App;
 
 use super::super::AgentDriverOptions;
 use super::super::environment_checkout_protocol::{CheckoutFailureKind, CheckoutOutcome};
 use super::*;
+use crate::ai::agent_sdk::execution_config::imported_skill_references;
 use crate::workspace::view::tests::initialize_app;
 
 const AGENT_SKILLS: &str = "agents/triage/skills";
@@ -364,7 +369,10 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     let checkout = fixture.root.join("source");
     write_skill(&checkout.join(".agents/skills/shared"));
     let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
-    let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
+    let checkouts = HashMap::from([(
+        identity(source, CheckoutAuth::Configured),
+        Ok((checkout, None)),
+    )]);
     let (skill_dirs, report) = materialize(&discovery, &checkouts);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
@@ -581,6 +589,7 @@ fn sample_report() -> SkillSourcesReport {
                     requested_ref: Some("v1.4.0".to_owned()),
                     pinned_sha: None,
                     resolved_sha: Some(SHA.to_owned()),
+                    hosted: None,
                 }),
                 loaded: vec![LoadedSkill {
                     // The payload drops control characters.
@@ -730,6 +739,7 @@ fn checkouts_stop_at_the_helper_batch_limit() {
         "acme".to_owned(),
         format!("repo-{MAX_CHECKOUT_REQUESTS}"),
         None,
+        CheckoutAuth::Configured,
     );
     assert_eq!(planned[&last], Err(UnresolvedReason::CloneFailed));
 }
@@ -780,11 +790,264 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         "platform/backend".to_owned(),
         "skills".to_owned(),
         None,
+        CheckoutAuth::Configured,
     );
     assert_eq!(planned[&nested], Err(UnresolvedReason::CloneFailed));
 }
 
 const APPLIED_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+const HOSTED_REF: &str = "warp/shared@^1.0";
+const HOSTED_YAML: &str = "source: {warp: 'warp/shared@^1.0'}\n";
+
+fn hosted_descriptor(
+    reference_file: &str,
+    worker: Option<&str>,
+    path: &str,
+) -> FactoryImportedSkillReference {
+    FactoryImportedSkillReference {
+        import_file: reference_file.to_owned(),
+        reference_file: Some(reference_file.to_owned()),
+        worker: worker.map(str::to_owned),
+        requested_ref: Some(HOSTED_REF.to_owned()),
+        forge: ConfigForge::GitHub,
+        owner: HOSTED_SKILLS_OWNER.to_owned(),
+        repo: HOSTED_SKILLS_REPO.to_owned(),
+        commit_sha: APPLIED_COMMIT.to_owned(),
+        include: vec![FactorySkillSelector {
+            kind: FactorySkillSelectorKind::Path,
+            value: path.to_owned(),
+            label: path.to_owned(),
+        }],
+        exclude: Vec::new(),
+        anonymous_public: Some(true),
+        catalog_ref: Some("warp/shared@1.2.0".to_owned()),
+        catalog_version: Some("1.2.0".to_owned()),
+    }
+}
+
+#[test]
+fn hosted_skill_requires_the_applied_path_scope_worker_and_exact_authored_ref() {
+    let path = "workers/triage/skills/shared.yaml";
+    let fixture = Fixture::new(&[(path, HOSTED_YAML), ("skills/root.yaml", HOSTED_YAML)]);
+    let dirs = [
+        fixture.root.join("workers/triage/skills"),
+        fixture.root.join("skills"),
+    ];
+    let expected = hosted_descriptor(path, Some("triage"), "skills/shared");
+    let levels = |descriptors| {
+        discover(
+            &dirs,
+            &dirs,
+            GITHUB,
+            imported_skill_references(Some(descriptors)),
+        )
+    };
+    assert!(levels(vec![expected.clone()])[0].files[0].parsed.is_ok());
+    let mut wrong_scope = expected.clone();
+    wrong_scope.worker = None;
+    let mut wrong_worker = expected.clone();
+    wrong_worker.worker = Some("foreman".into());
+    let mut stale = expected.clone();
+    stale.requested_ref = Some("warp/shared@1".into());
+    let mut wrong_path = expected.clone();
+    wrong_path.reference_file = Some("agents/triage/skills/shared.yaml".into());
+    let mut unsafe_package = expected.clone();
+    unsafe_package.include[0].value = "skills/../shared".into();
+    let mut glob = expected.clone();
+    glob.include[0].kind = FactorySkillSelectorKind::PathGlob;
+    let mut extra_package = expected.clone();
+    extra_package.include.push(expected.include[0].clone());
+    let mut configured_auth = expected.clone();
+    configured_auth.anonymous_public = Some(false);
+    let mut legacy_projection = expected.clone();
+    legacy_projection.reference_file = None;
+    legacy_projection.worker = None;
+    legacy_projection.anonymous_public = None;
+    legacy_projection.catalog_ref = None;
+    legacy_projection.catalog_version = None;
+    for descriptors in [
+        vec![],
+        vec![wrong_scope],
+        vec![wrong_worker],
+        vec![stale],
+        vec![wrong_path],
+        vec![unsafe_package],
+        vec![glob],
+        vec![extra_package],
+        vec![configured_auth],
+        vec![legacy_projection],
+        vec![expected.clone(), expected],
+    ] {
+        let levels = levels(descriptors);
+        let reason = levels[0].files[0].parsed.as_ref().unwrap_err().reason;
+        assert_eq!(reason, UnresolvedReason::CatalogNotApplied);
+        let (batch, _) = plan_checkouts(&levels, &fixture.root.join("sources"));
+        assert!(batch.repositories.is_empty());
+    }
+}
+
+#[test]
+fn hosted_skill_checkouts_deduplicate_only_within_the_anonymous_mode() {
+    let customer_yaml =
+        format!("source: warpdotdev/factory-components@{APPLIED_COMMIT}\ninclude: [shared]\n");
+    let mut fixture = Fixture::new(&[
+        ("agents/triage/skills/hosted.yaml", HOSTED_YAML),
+        ("skills/hosted.yaml", HOSTED_YAML),
+        ("skills/customer.yaml", &customer_yaml),
+    ]);
+    fixture.imports = imported_skill_references(Some(vec![
+        hosted_descriptor(
+            "agents/triage/skills/hosted.yaml",
+            Some("triage"),
+            "worker/shared",
+        ),
+        hosted_descriptor("skills/hosted.yaml", None, "factory/shared"),
+    ]));
+    let discovery = fixture.discovery(GITHUB);
+    let workspace = [SourceRepo::new(
+        CodeForge::GitHub,
+        HOSTED_SKILLS_OWNER.into(),
+        HOSTED_SKILLS_REPO.into(),
+    )];
+    let (batch, _) = discovery.plan_sources(&workspace);
+    let [hosted, customer] = batch.repositories.as_slice() else {
+        panic!("expected one checkout per auth mode: {batch:?}");
+    };
+    assert_eq!(hosted.auth, CheckoutAuth::AnonymousPublic);
+    assert_eq!(hosted.head, customer.head);
+    assert_eq!(hosted.expected_sha.as_deref(), Some(APPLIED_COMMIT));
+    assert_eq!(hosted.reuse_objects_from, None);
+    assert_eq!(customer.auth, CheckoutAuth::Configured);
+    assert_eq!(
+        customer.reuse_objects_from,
+        Some(fixture.root.join(HOSTED_SKILLS_REPO))
+    );
+    assert!(batch.validate().is_ok());
+}
+
+#[test]
+fn hosted_skill_uses_exact_package_and_preserves_worker_precedence_and_provenance() {
+    let mut fixture = Fixture::new(&[
+        ("agents/triage/skills/hosted.yaml", HOSTED_YAML),
+        ("skills/a-hosted.yaml", HOSTED_YAML),
+        ("skills/b-missing.yaml", HOSTED_YAML),
+    ]);
+    fixture.imports = imported_skill_references(Some(vec![
+        hosted_descriptor(
+            "agents/triage/skills/hosted.yaml",
+            Some("triage"),
+            "worker/shared",
+        ),
+        hosted_descriptor("skills/a-hosted.yaml", None, "factory/shared"),
+        hosted_descriptor("skills/b-missing.yaml", None, "missing/shared"),
+    ]));
+    let discovery = fixture.discovery(GITHUB);
+    let checkout = fixture.root.join("checkout");
+    write_skill(&checkout.join("worker/shared"));
+    write_skill(&checkout.join("factory/shared"));
+    write_skill(&fixture.root.join("skills/shared"));
+    let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
+    let checkouts = HashMap::from([(
+        identity(source, CheckoutAuth::AnonymousPublic),
+        Ok((checkout, Some(APPLIED_COMMIT.to_owned()))),
+    )]);
+    let (dirs, report) = materialize(&discovery, &checkouts);
+    assert_eq!(
+        dirs,
+        [
+            PathBuf::from(AGENT_SKILLS),
+            fixture.generated(0),
+            FACTORY_SKILLS.into()
+        ]
+    );
+    let [worker, factory, missing] = report.references.as_slice() else {
+        panic!("unexpected report: {report:?}");
+    };
+    assert_eq!(loaded(worker), ["worker/shared"]);
+    assert!(loaded(factory).is_empty());
+    assert_eq!(
+        unresolved(missing),
+        [(HOSTED_REF, UnresolvedReason::NoMatch)]
+    );
+    let timeline = report.timeline_payload();
+    let source = &timeline["references"][0]["source"];
+    assert_eq!(source["requested_ref"], HOSTED_REF);
+    assert_eq!(source["catalog_ref"], "warp/shared@1.2.0");
+    assert_eq!(source["catalog_version"], "1.2.0");
+    assert_eq!(source["expected_sha"], APPLIED_COMMIT);
+    assert_eq!(source["resolved_sha"], APPLIED_COMMIT);
+    assert_eq!(source["catalog_path"], "worker/shared");
+
+    write_skill(&fixture.root.join(AGENT_SKILLS).join("shared"));
+    let (dirs, report) = materialize(&discovery, &checkouts);
+    assert_eq!(dirs, [PathBuf::from(AGENT_SKILLS), FACTORY_SKILLS.into()]);
+    assert!(loaded(&report.references[0]).is_empty());
+}
+
+#[test]
+fn hosted_skill_requires_a_success_report_and_the_exact_detached_head() {
+    let fixture = Fixture::new(&[("skills/hosted.yaml", HOSTED_YAML)]);
+    let (checkout, oid) = {
+        let checkout = fixture.root.join("checkout");
+        let repo = git2::Repository::init(&checkout).unwrap();
+        let signature = git2::Signature::now("Fixture", "fixture@example.com").unwrap();
+        let tree = repo
+            .find_tree(repo.index().unwrap().write_tree().unwrap())
+            .unwrap();
+        let oid = repo
+            .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
+            .unwrap();
+        (checkout, oid)
+    };
+    let mut descriptor = hosted_descriptor("skills/hosted.yaml", None, "skills/shared");
+    descriptor.commit_sha = oid.to_string();
+    let dirs = [fixture.root.join("skills")];
+    let levels = discover(
+        &dirs,
+        &dirs,
+        GITHUB,
+        imported_skill_references(Some(vec![descriptor])),
+    );
+    let source = &levels[0].files[0].parsed.as_ref().unwrap().source;
+    let key = identity(source, CheckoutAuth::AnonymousPublic);
+    let (batch, planned) = plan_checkouts(&levels, &fixture.root.join("sources"));
+    let target = batch.working_dir.join(&batch.repositories[0].checkout_name);
+    fs::create_dir_all(&batch.working_dir).unwrap();
+    fs::rename(checkout, &target).unwrap();
+    let mut report = CheckoutReport {
+        requests: batch.repositories.clone(),
+        outcomes: vec![CheckoutOutcome {
+            request_index: 0,
+            failure: None,
+            diagnostics: String::new(),
+            duration_ms: 0,
+            resolved_head: Some(oid.to_string()),
+        }],
+        identity_diagnostics: None,
+    };
+    assert_eq!(
+        checkouts(planned.clone(), &batch, None)[&key],
+        Err(UnresolvedReason::CloneFailed)
+    );
+    assert_eq!(
+        checkouts(planned.clone(), &batch, Some(&report))[&key],
+        Err(UnresolvedReason::VerifyHeadFailed)
+    );
+    git2::Repository::open(&target)
+        .unwrap()
+        .set_head_detached(oid)
+        .unwrap();
+    assert_eq!(
+        checkouts(planned.clone(), &batch, Some(&report))[&key],
+        Ok((target, Some(oid.to_string())))
+    );
+    report.outcomes[0].resolved_head = Some(APPLIED_COMMIT.to_owned());
+    assert_eq!(
+        checkouts(planned, &batch, Some(&report))[&key],
+        Err(UnresolvedReason::VerifyHeadFailed)
+    );
+}
 
 /// An import's references as the server sends them; each entry is `(value, glob, label)`.
 fn imported(
@@ -795,7 +1058,7 @@ fn imported(
 ) -> ImportedSkillReference {
     ImportedSkillReference {
         import_file: import_file.to_owned(),
-        reference: Ok(SkillReferenceFile {
+        reference: Ok(GitSkillReference {
             source: SkillSource {
                 code_forge: GITHUB,
                 owner: "acme".to_owned(),
@@ -816,6 +1079,11 @@ fn imported(
             .iter()
             .map(|(_, _, label)| (*label).to_owned())
             .collect(),
+        worker: None,
+        reference_file: None,
+        anonymous_public: false,
+        catalog_ref: None,
+        catalog_version: None,
     }
 }
 

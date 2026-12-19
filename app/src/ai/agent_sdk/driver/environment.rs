@@ -1280,7 +1280,7 @@ fn build_checkout_helper_command(
         ""
     };
     let preparation = if legacy_preparation {
-        " --legacy-preparation"
+        " --legacy-preparation --skill-sources"
     } else {
         ""
     };
@@ -1411,6 +1411,7 @@ fn checkout_requests_batch(
                     expected_sha: request.expected_sha.clone(),
                     remove_origin: false,
                     reuse_objects_from: None,
+                    auth: Default::default(),
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,
@@ -1643,8 +1644,7 @@ pub(super) fn checkout_skill_sources(
     ctx: &mut ModelContext<TerminalDriver>,
 ) -> impl Future<Output = Option<CheckoutReport>> + use<> {
     let spawner = ctx.spawner();
-    // The execution preparation policy covers only the run's own repositories, so skill sources
-    // check out under legacy preparation instead. Credentials are unchanged.
+    // The execution preparation policy covers only workspace repositories.
     let legacy_preparation = true;
     async move {
         let checkout = Box::pin(execute_checkout_helper(
