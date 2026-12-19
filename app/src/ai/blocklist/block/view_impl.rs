@@ -68,7 +68,9 @@ use super::{
 use crate::ai::agent::AIAgentInput;
 use crate::ai::blocklist::block::DetectedLinksState;
 use crate::ai::blocklist::block::view_impl::comments::address_comment_chips;
-use crate::ai::blocklist::block::view_impl::header::render_overflow_menu_button;
+use crate::ai::blocklist::block::view_impl::header::{
+    OVERFLOW_BUTTON_SIZE, render_overflow_menu_button,
+};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::inline_action::inline_action_icons::icon_size;
 use crate::ai::blocklist::model::AIBlockModelHelper;
@@ -1025,18 +1027,15 @@ impl View for AIBlock {
                 if did_render_header {
                     contents.add_child(rendered_query.with_content_item_spacing().finish());
                 } else {
+                    // The query element is designed to be exactly icon_size() height.
+                    let rendered_query_height = icon_size(app);
+                    let margin_bottom = (CONTENT_ITEM_VERTICAL_MARGIN
+                        - (OVERFLOW_BUTTON_SIZE - rendered_query_height).max(0.))
+                    .max(0.);
                     contents.add_child(
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                            .with_child(
-                                Expanded::new(
-                                    1.,
-                                    Container::new(rendered_query)
-                                        .with_margin_bottom(CONTENT_ITEM_VERTICAL_MARGIN)
-                                        .finish(),
-                                )
-                                .finish(),
-                            )
+                            .with_child(Expanded::new(1., rendered_query).finish())
                             .with_child(render_overflow_menu_button(
                                 self.state_handles.overflow_menu_handle.clone(),
                                 self.view_id,
@@ -1047,7 +1046,7 @@ impl View for AIBlock {
                             ))
                             .finish()
                             .with_content_item_spacing()
-                            .with_margin_bottom(0.)
+                            .with_margin_bottom(margin_bottom)
                             .finish(),
                     );
                 }

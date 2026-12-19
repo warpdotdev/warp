@@ -19,18 +19,17 @@ use crate::ai::blocklist::BlocklistAIActionModel;
 use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
 use crate::ai::blocklist::history_model::TurnWorkGroupKey;
 
-/// Classification of an output message for work-run folding, matching Factory chat's `compact.ts`
-/// model:
-/// - `Hidden`: never renders, never splits a work run, and never creates an empty group.
-/// - `Boundary`: user-visible agent output (`Text`); never folded, ends any preceding work run.
-/// - `Breakout`: interrupts a work run while staying visible (plans, child launches, blocked
-///   actions, interactive prompts, conversation summaries).
-/// - `Groupable`: folds into a contiguous "Worked for ..." run with adjacent groupable work.
+/// Classification of an output message for work-run folding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkItemClass {
+    /// Never renders, never splits a work run, and never creates an empty group.
     Hidden,
+    /// User-visible agent output (`Text`); never folded and ends any preceding work run.
     Boundary,
+    /// Interrupts a work run while staying visible (plans, child launches, blocked actions,
+    /// interactive prompts, conversation summaries).
     Breakout,
+    /// Folds into a contiguous "Worked for ..." run with adjacent groupable work.
     Groupable,
 }
 
@@ -208,9 +207,8 @@ fn classify_action(action: &AIAgentActionType) -> WorkItemClass {
             }
         }
 
-        // Tool work folded into contiguous "Worked for ..." runs (matching Factory's
-        // `GROUPABLE_TOOL_CASES`). Blocked actions are promoted to `Breakout` before reaching
-        // this match.
+        // Tool work folded into contiguous "Worked for ..." runs. Blocked actions are promoted to
+        // `Breakout` before reaching this match.
         AIAgentActionType::RequestCommandOutput { .. }
         | AIAgentActionType::ReadFiles(_)
         | AIAgentActionType::RequestFileEdits { .. }
@@ -239,7 +237,7 @@ fn are_all_text_sections_blank(sections: &[AIAgentTextSection]) -> bool {
         })
 }
 
-/// Classifies an output message using Factory chat's `compact.ts` rules.
+/// Classifies an output message for work-run folding.
 pub(crate) fn classify_message(
     message: &AIAgentOutputMessage,
     is_action_blocked: bool,
@@ -326,8 +324,7 @@ pub(crate) fn classify_message(
     }
 }
 
-/// Returns `true` for groupable items that stay standalone when they are the sole member of a run
-/// (matching Factory's `isStandaloneSingleton` for lone reasoning blocks).
+/// Returns `true` for groupable items that stay standalone when they are the sole member of a run.
 fn is_standalone_singleton(message: &AIAgentOutputMessage) -> bool {
     matches!(message.message, AIAgentOutputMessageType::Reasoning { .. })
 }
