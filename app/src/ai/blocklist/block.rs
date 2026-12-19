@@ -94,9 +94,11 @@ use warpui::{
 
 use self::model::{AIBlockModel, AIBlockModelHelper};
 use self::secret_redaction::*;
+use self::view_impl::turn_work::compute_turn_work_plan;
 use super::action_model::{AIActionStatus, BlocklistAIActionEvent, RequestFileEditsFormatKind};
 use super::code_block::CodeSnippetButtonHandles;
 use super::controller::ClientIdentifiers;
+use super::history_model::TurnWorkGroupKey;
 use super::inline_action::code_diff_view::{
     CodeDiffState, CodeDiffView, CodeDiffViewAction, CodeDiffViewEvent,
 };
@@ -1131,6 +1133,10 @@ pub struct AIBlock {
     terminal_view_handle: WeakViewHandle<TerminalView>,
 
     ask_user_question_view: Option<ViewHandle<AskUserQuestionView>>,
+
+    turn_work_toggle_mouse_states: HashMap<MessageId, MouseStateHandle>,
+    fallback_turn_work_toggle_mouse_state: MouseStateHandle,
+    turn_work_timer_handle: Option<SpawnedFutureHandle>,
 }
 
 struct EmbeddedCodeEditorView {
@@ -1245,8 +1251,18 @@ impl AIBlock {
                     }
                     ctx.notify();
                 }
-                AISettingsChangedEvent::ThinkingDisplayMode { .. }
-                | AISettingsChangedEvent::OrchestrationMessageDisplayMode { .. }
+                AISettingsChangedEvent::ThinkingDisplayMode { .. } => {
+                    if AISettings::as_ref(ctx)
+                        .thinking_display_mode
+                        .should_collapse_turn_work()
+                    {
+                        me.collapse_collapsed_work_requested_commands(ctx);
+                    }
+                    me.sync_turn_work_timer(ctx);
+                    ctx.emit(AIBlockEvent::AIOutputUpdated);
+                    ctx.notify();
+                }
+                AISettingsChangedEvent::OrchestrationMessageDisplayMode { .. }
                 | AISettingsChangedEvent::UsageDisplayUnit { .. } => {
                     ctx.notify();
                 }
@@ -1580,6 +1596,9 @@ impl AIBlock {
             resolved_blocklist_image_sources: Default::default(),
             terminal_view_handle,
             ask_user_question_view: None,
+            turn_work_toggle_mouse_states: Default::default(),
+            fallback_turn_work_toggle_mouse_state: MouseStateHandle::default(),
+            turn_work_timer_handle: None,
         };
         me.run_secret_redaction_on_user_query(me.client_ids.conversation_id, ctx);
         me.spawn_link_detection(ctx);
@@ -1608,7 +1627,147 @@ impl AIBlock {
             }
             AIBlockOutputStatus::PartiallyReceived { .. } | AIBlockOutputStatus::Pending => (),
         }
+        me.sync_turn_work_timer(ctx);
         me
+    }
+
+    pub(crate) fn exchange_id(&self) -> AIAgentExchangeId {
+        self.client_ids.client_exchange_id
+    }
+
+    fn is_action_in_collapsed_turn_work(
+        &self,
+        action_id: &AIAgentActionId,
+        app: &AppContext,
+    ) -> bool {
+        if !AISettings::as_ref(app)
+            .thinking_display_mode
+            .should_collapse_turn_work()
+        {
+            return false;
+        }
+        let Some(conversation) = self.model.conversation(app) else {
+            return false;
+        };
+        let Some(exchange) = conversation.exchange_with_id(self.client_ids.client_exchange_id)
+        else {
+            return false;
+        };
+        let plan = compute_turn_work_plan(
+            conversation,
+            self.client_ids.client_exchange_id,
+            self.action_model.as_ref(app),
+        );
+        let history_model = BlocklistAIHistoryModel::as_ref(app);
+        plan.is_action_in_collapsed_group(exchange, action_id, |key| {
+            history_model.is_turn_work_expanded(key)
+        })
+    }
+
+    fn collapse_collapsed_work_requested_commands(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.requested_commands.is_empty()
+            || !AISettings::as_ref(ctx)
+                .thinking_display_mode
+                .should_collapse_turn_work()
+        {
+            return;
+        }
+        let Some(conversation) = self.model.conversation(ctx) else {
+            return;
+        };
+        let Some(exchange) = conversation.exchange_with_id(self.client_ids.client_exchange_id)
+        else {
+            return;
+        };
+        let plan = compute_turn_work_plan(
+            conversation,
+            self.client_ids.client_exchange_id,
+            self.action_model.as_ref(ctx),
+        );
+        let history_model = BlocklistAIHistoryModel::as_ref(ctx);
+        let collapsed_ids: Vec<AIAgentActionId> = self
+            .requested_commands
+            .keys()
+            .filter(|id| {
+                plan.is_action_in_collapsed_group(exchange, id, |key| {
+                    history_model.is_turn_work_expanded(key)
+                })
+            })
+            .cloned()
+            .collect();
+        if !collapsed_ids.is_empty() {
+            self.abort_auto_expand_requested_command_timer();
+        }
+        for action_id in collapsed_ids {
+            if let Some(requested_command) = self.requested_commands.get(&action_id)
+                && requested_command.view.as_ref(ctx).is_header_expanded()
+            {
+                requested_command.force_collapse(ctx);
+            }
+        }
+    }
+
+    pub(crate) fn has_active_work_group_anchor(&self, app: &AppContext) -> bool {
+        if !AISettings::as_ref(app)
+            .thinking_display_mode
+            .should_collapse_turn_work()
+        {
+            return false;
+        }
+        let Some(conversation) = self.model.conversation(app) else {
+            return false;
+        };
+        let plan = compute_turn_work_plan(
+            conversation,
+            self.client_ids.client_exchange_id,
+            self.action_model.as_ref(app),
+        );
+        plan.has_active_work_group_anchored_on(self.client_ids.client_exchange_id)
+    }
+
+    pub(crate) fn needs_turn_work_refresh_for_streaming_update(&self, app: &AppContext) -> bool {
+        self.turn_work_timer_handle.is_some() != self.has_active_work_group_anchor(app)
+    }
+
+    fn sync_turn_work_timer(&mut self, ctx: &mut ViewContext<Self>) {
+        let should_tick = self.has_active_work_group_anchor(ctx);
+
+        if should_tick {
+            if self.turn_work_timer_handle.is_none() {
+                self.schedule_turn_work_tick(ctx);
+            }
+        } else if let Some(handle) = self.turn_work_timer_handle.take() {
+            handle.abort();
+        }
+    }
+
+    fn schedule_turn_work_tick(&mut self, ctx: &mut ViewContext<Self>) {
+        self.turn_work_timer_handle = Some(ctx.spawn(
+            async move {
+                Timer::after(std::time::Duration::from_secs(1)).await;
+            },
+            |me, (), ctx| {
+                me.turn_work_timer_handle = None;
+                if me.has_active_work_group_anchor(ctx) {
+                    ctx.notify();
+                    me.schedule_turn_work_tick(ctx);
+                }
+            },
+        ));
+    }
+
+    pub(crate) fn on_turn_work_toggled(&mut self, is_expanded: bool, ctx: &mut ViewContext<Self>) {
+        if !is_expanded {
+            self.collapse_collapsed_work_requested_commands(ctx);
+        }
+        ctx.emit(AIBlockEvent::AIOutputUpdated);
+        ctx.notify();
+    }
+
+    pub(crate) fn on_turn_work_status_changed(&mut self, ctx: &mut ViewContext<Self>) {
+        self.sync_turn_work_timer(ctx);
+        ctx.emit(AIBlockEvent::AIOutputUpdated);
+        ctx.notify();
     }
 
     /// Update this block's directory context (pwd and home_dir) after creation.
@@ -2003,13 +2162,17 @@ impl AIBlock {
                 self.finish(FinishReason::Error, ctx);
             }
         }
+        self.sync_turn_work_timer(ctx);
         ctx.emit(AIBlockEvent::AIOutputUpdated);
         ctx.notify();
     }
 
     fn handle_updated_output(&mut self, output: &AIAgentOutput, ctx: &mut ViewContext<Self>) {
-        // Ensure ui state handles are initialized for todo operation output messages.
+        // Ensure ui state handles are initialized for output messages.
         for message in &output.messages {
+            self.turn_work_toggle_mouse_states
+                .entry(message.id.clone())
+                .or_default();
             if let AIAgentOutputMessageType::TodoOperation(TodoOperation::UpdateTodos { .. }) =
                 &message.message
             {
@@ -5475,7 +5638,10 @@ impl AIBlock {
                 };
 
                 // If user has typed since the last submit, do not auto-expand while they are editing.
-                if me.terminal_model.lock().is_input_dirty() || voice_active {
+                if me.terminal_model.lock().is_input_dirty()
+                    || voice_active
+                    || me.is_action_in_collapsed_turn_work(&requested_command_id, ctx)
+                {
                     return;
                 }
 
@@ -6450,6 +6616,7 @@ pub enum AIBlockAction {
     },
     ToggleTodoListExpanded(MessageId),
     ToggleCollapsibleBlockExpanded(MessageId),
+    ToggleTurnWorkExpanded(TurnWorkGroupKey),
     SetCollapsibleBlockPinnedToBottom {
         message_id: MessageId,
         pinned_to_bottom: bool,
@@ -7080,6 +7247,13 @@ impl TypedActionView for AIBlock {
                 if let Some(state) = self.collapsible_block_states.get_mut(id) {
                     state.toggle_expansion();
                 }
+            }
+            AIBlockAction::ToggleTurnWorkExpanded(group_key) => {
+                let conversation_id = self.client_ids.conversation_id;
+                let group_key = group_key.clone();
+                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+                    history.toggle_turn_work_expanded(conversation_id, group_key, ctx);
+                });
             }
             AIBlockAction::ToggleCodeReviewPane => {
                 ctx.emit(AIBlockEvent::ToggleCodeReviewPane {

@@ -41,8 +41,8 @@ use warpui::elements::new_scrollable::SingleAxisConfig;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Empty, Expanded, Fill, Flex, FormattedTextElement, Hoverable,
-    MainAxisAlignment, MainAxisSize, NewScrollable, OffsetPositioning, ParentAnchor, ParentElement,
-    ParentOffsetBounds, Radius, Shrinkable, Stack, Text, Wrap,
+    MainAxisAlignment, MainAxisSize, MouseStateHandle, NewScrollable, OffsetPositioning,
+    ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Shrinkable, Stack, Text, Wrap,
 };
 use warpui::keymap::Keystroke;
 use warpui::platform::{Cursor, OperatingSystem};
@@ -60,6 +60,9 @@ use super::common::{
 };
 use super::imported_comments::render_imported_comments;
 use super::todos::{render_completed_todo_items, render_todos};
+use super::turn_work::{
+    advance_skipped_text_sections, compute_turn_work_plan, format_turn_work_header,
+};
 use super::{
     CONTENT_HORIZONTAL_PADDING, CONTENT_ITEM_VERTICAL_MARGIN, WithContentItemSpacing,
     add_highlights_to_rich_text, orchestration, render_autonomy_checkbox_setting_speedbump_footer,
@@ -170,6 +173,8 @@ pub(crate) struct Props<'a> {
         &'a HashMap<AIAgentActionId, ViewHandle<SuggestedUnitTestsView>>,
     pub(super) todo_list_states: &'a HashMap<MessageId, TodoListElementState>,
     pub(super) collapsible_block_states: &'a HashMap<MessageId, CollapsibleElementState>,
+    pub(super) turn_work_toggle_mouse_states: &'a HashMap<MessageId, MouseStateHandle>,
+    pub(super) fallback_turn_work_toggle_mouse_state: &'a MouseStateHandle,
     pub(crate) is_selecting_text: bool,
     pub(super) is_ai_input_enabled: bool,
     pub(crate) find_context: Option<FindContext<'a>>,
@@ -235,10 +240,58 @@ fn should_decorate_recorded_use_computer(request: &UseComputerRequest) -> bool {
         .any(|action| !action.action.is_no_op())
 }
 
-pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
-    let mut output_items = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+pub(super) struct RenderedOutput {
+    pub(super) element: Box<dyn Element>,
+    pub(super) has_children: bool,
+    pub(super) is_collapsed_turn_work_continuation: bool,
+}
+
+struct OutputColumn {
+    flex: Flex,
+    has_children: bool,
+}
+
+impl OutputColumn {
+    fn new() -> Self {
+        Self {
+            flex: Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch),
+            has_children: false,
+        }
+    }
+
+    fn add_child(&mut self, child: Box<dyn Element>) {
+        self.has_children = true;
+        self.flex.add_child(child);
+    }
+
+    fn finish(self, is_collapsed_turn_work_continuation: bool) -> RenderedOutput {
+        RenderedOutput {
+            element: self.flex.finish(),
+            has_children: self.has_children,
+            is_collapsed_turn_work_continuation,
+        }
+    }
+}
+
+pub(super) fn render(props: Props, app: &AppContext) -> RenderedOutput {
+    let mut output_items = OutputColumn::new();
     let appearance = Appearance::as_ref(app);
     let request_type = props.model.request_type(app);
+
+    let collapse_turn_work =
+        request_type.is_active() && props.thinking_display_mode.should_collapse_turn_work();
+    let current_exchange_id = props.model.exchange_id(app);
+    let turn_work_plan = collapse_turn_work
+        .then(|| {
+            let conversation = props.model.conversation(app)?;
+            let exchange_id = current_exchange_id?;
+            Some(compute_turn_work_plan(
+                conversation,
+                exchange_id,
+                props.action_model.as_ref(app),
+            ))
+        })
+        .flatten();
 
     let conversation_status = props.model.conversation(app).map(|c| c.status());
     let is_conversation_in_progress = conversation_status.is_some_and(|s| s.is_in_progress());
@@ -328,7 +381,64 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                     AIBlockAction::CopyAIBlockCodeSnippet(snippet)
                 }
 
-                for output_message in output.messages.iter() {
+                let history_model = BlocklistAIHistoryModel::as_ref(app);
+
+                for (message_index, output_message) in output.messages.iter().enumerate() {
+                    let mut is_in_work_group = false;
+                    if let (Some(plan), Some(exchange_id)) = (&turn_work_plan, current_exchange_id)
+                    {
+                        if let Some(group) = plan.header_at(exchange_id, message_index) {
+                            let is_expanded = history_model.is_turn_work_expanded(&group.key);
+                            let header_text =
+                                format_turn_work_header(group.is_working, group.duration);
+                            let theme = appearance.theme();
+                            let text_color =
+                                internal_colors::text_disabled(theme, theme.surface_2());
+                            let toggle_mouse_state = props
+                                .turn_work_toggle_mouse_states
+                                .get(&group.key.message_id)
+                                .unwrap_or(props.fallback_turn_work_toggle_mouse_state)
+                                .clone();
+                            output_items.add_child(
+                                Container::new(render_collapsible_toggle_header(
+                                    header_text,
+                                    is_expanded,
+                                    toggle_mouse_state,
+                                    AIBlockAction::ToggleTurnWorkExpanded(group.key.clone()),
+                                    text_color,
+                                    app,
+                                ))
+                                .with_margin_bottom(16.)
+                                .finish(),
+                            );
+                        }
+
+                        if let Some(group) = plan.member_group(exchange_id, message_index) {
+                            is_in_work_group = true;
+                            if !history_model.is_turn_work_expanded(&group.key) {
+                                if let AIAgentOutputMessageType::Reasoning {
+                                    text: AIAgentText { sections },
+                                    ..
+                                } = &output_message.message
+                                    && !are_all_text_sections_empty(sections)
+                                {
+                                    advance_skipped_text_sections(
+                                        sections,
+                                        &mut text_section_index,
+                                        &mut code_section_index,
+                                        &mut table_section_index,
+                                        &mut image_section_index,
+                                    );
+                                }
+                                if let AIAgentOutputMessageType::Action(..) = output_message.message
+                                {
+                                    action_index += 1;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+
                     match &output_message.message {
                         // Skip rendering text and reasoning sections if this is a passive conversation.
                         AIAgentOutputMessageType::Text(_)
@@ -398,23 +508,36 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                         } if !are_all_text_sections_empty(sections)
                             && props.thinking_display_mode.should_render() =>
                         {
-                            let header_text = if let Some(dur) = finished_duration {
-                                format!("Thought for {}", format_elapsed_seconds(*dur))
+                            if is_in_work_group {
+                                output_items.add_child(render_muted_text_sections(
+                                    sections,
+                                    &mut text_section_index,
+                                    &mut code_section_index,
+                                    &mut table_section_index,
+                                    &mut image_section_index,
+                                    props,
+                                    app,
+                                ));
+                                has_rendered_first_text_section = true;
                             } else {
-                                "Thinking".to_string()
-                            };
-                            if let Some(element) = render_collapsible_block(
-                                output_message,
-                                header_text,
-                                sections,
-                                true,
-                                props,
-                                &mut has_rendered_first_text_section,
-                                &mut text_section_index,
-                                &mut code_section_index,
-                                app,
-                            ) {
-                                output_items.add_child(element);
+                                let header_text = if let Some(dur) = finished_duration {
+                                    format!("Thought for {}", format_elapsed_seconds(*dur))
+                                } else {
+                                    "Thinking".to_string()
+                                };
+                                if let Some(element) = render_collapsible_block(
+                                    output_message,
+                                    header_text,
+                                    sections,
+                                    true,
+                                    props,
+                                    &mut has_rendered_first_text_section,
+                                    &mut text_section_index,
+                                    &mut code_section_index,
+                                    app,
+                                ) {
+                                    output_items.add_child(element);
+                                }
                             }
                         }
                         // When reasoning is present but not rendered (thinking display
@@ -1298,7 +1421,16 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
         output_items.add_child(render_stopped_output(props, app))
     }
 
-    output_items.finish()
+    let history_model = BlocklistAIHistoryModel::as_ref(app);
+    let is_collapsed_turn_work_continuation = turn_work_plan
+        .as_ref()
+        .zip(current_exchange_id)
+        .is_some_and(|(plan, exchange_id)| {
+            plan.is_preceded_by_collapsed_group(exchange_id, |key| {
+                history_model.is_turn_work_expanded(key)
+            })
+        });
+    output_items.finish(is_collapsed_turn_work_continuation)
 }
 
 fn dispatch_chatgpt_subscription_action(
@@ -4013,27 +4145,21 @@ pub(super) fn blocked_action_header<V: View>(
         })
 }
 
-fn render_collapsible_header(
-    message_id: &MessageId,
-    element_state: &CollapsibleElementState,
+fn render_collapsible_toggle_header(
     header_text: String,
+    is_expanded: bool,
+    toggle_mouse_state: MouseStateHandle,
+    action: AIBlockAction,
     text_color: ColorU,
     app: &AppContext,
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let icon_size = icon_size(app);
-    let is_expanded = matches!(
-        element_state.expansion_state,
-        CollapsibleExpansionState::Expanded { .. }
-    );
-
     let chevron_icon = if is_expanded {
         Icon::ChevronDown
     } else {
         Icon::ChevronRight
     };
-    let message_id_clone = message_id.clone();
-    let toggle_mouse_state = element_state.expansion_toggle_mouse_state.clone();
 
     let expandable = Hoverable::new(toggle_mouse_state, move |_is_hovered| {
         Flex::row()
@@ -4055,21 +4181,88 @@ fn render_collapsible_header(
                         .with_height(icon_size - 2.)
                         .finish(),
                 )
-                .with_margin_right(4.)
+                .with_margin_left(4.)
                 .finish(),
             )
             .finish()
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| {
-        ctx.dispatch_typed_action(AIBlockAction::ToggleCollapsibleBlockExpanded(
-            message_id_clone.clone(),
-        ));
+        ctx.dispatch_typed_action(action.clone());
     });
 
     Container::new(Flex::row().with_child(expandable.finish()).finish())
         .with_horizontal_margin(CONTENT_HORIZONTAL_PADDING + icon_size + 16.)
         .finish()
+}
+
+fn render_collapsible_header(
+    message_id: &MessageId,
+    element_state: &CollapsibleElementState,
+    header_text: String,
+    text_color: ColorU,
+    app: &AppContext,
+) -> Box<dyn Element> {
+    let is_expanded = matches!(
+        element_state.expansion_state,
+        CollapsibleExpansionState::Expanded { .. }
+    );
+    render_collapsible_toggle_header(
+        header_text,
+        is_expanded,
+        element_state.expansion_toggle_mouse_state.clone(),
+        AIBlockAction::ToggleCollapsibleBlockExpanded(message_id.clone()),
+        text_color,
+        app,
+    )
+}
+
+fn render_muted_text_sections(
+    sections: &[AIAgentTextSection],
+    text_section_index: &mut usize,
+    code_section_index: &mut usize,
+    table_section_index: &mut usize,
+    image_section_index: &mut usize,
+    props: Props,
+    app: &AppContext,
+) -> Box<dyn Element> {
+    let theme = Appearance::as_ref(app).theme();
+    let text_color = internal_colors::text_disabled(theme, theme.surface_2());
+    render_text_sections(
+        TextSectionsProps {
+            model: props.model,
+            starting_text_section_index: text_section_index,
+            starting_code_section_index: code_section_index,
+            starting_table_section_index: table_section_index,
+            starting_image_section_index: image_section_index,
+            sections,
+            text_color,
+            selectable: true,
+            find_context: props.find_context,
+            current_working_directory: props.current_working_directory,
+            shell_launch_data: props.shell_launch_data,
+            embedded_code_editor_views: &[],
+            code_snippet_button_handles: &[],
+            table_section_handles: &[],
+            image_section_tooltip_handles: &[],
+            is_ai_input_enabled: props.is_ai_input_enabled,
+            open_code_block_action_factory: (None as Option<
+                &'static dyn Fn(CodeSource) -> AIBlockAction,
+            >),
+            copy_code_action_factory: (None as Option<&'static dyn Fn(String) -> AIBlockAction>),
+            detected_links: Some(props.detected_links_state),
+            secret_redaction_state: props.secret_redaction_state,
+            is_selecting_text: props.state_handles.selection_handle.is_selecting(),
+            item_spacing: CONTENT_ITEM_VERTICAL_MARGIN,
+            #[cfg(feature = "local_fs")]
+            resolved_code_block_paths: Some(props.resolved_code_block_paths),
+            #[cfg(feature = "local_fs")]
+            resolved_blocklist_image_sources: Some(props.resolved_blocklist_image_sources),
+        },
+        app,
+    )
+    .with_agent_output_item_spacing(app)
+    .finish()
 }
 
 pub fn are_all_text_sections_empty(text_sections: &[AIAgentTextSection]) -> bool {
@@ -4147,42 +4340,15 @@ fn render_collapsible_text_block_section(
     // Render sections with markdown support
     let mut table_section_index = 0;
     let mut image_section_index = 0;
-    let rendered_sections = render_text_sections(
-        TextSectionsProps {
-            model: props.model,
-            starting_text_section_index: text_section_index,
-            starting_code_section_index: code_section_index,
-            starting_table_section_index: &mut table_section_index,
-            starting_image_section_index: &mut image_section_index,
-            sections,
-            text_color,
-            selectable: true,
-            find_context: props.find_context,
-            current_working_directory: props.current_working_directory,
-            shell_launch_data: props.shell_launch_data,
-            embedded_code_editor_views: &[],
-            code_snippet_button_handles: &[],
-            table_section_handles: &[],
-            image_section_tooltip_handles: &[],
-            is_ai_input_enabled: props.is_ai_input_enabled,
-            open_code_block_action_factory: (None as Option<
-                &'static dyn Fn(CodeSource) -> AIBlockAction,
-            >),
-            copy_code_action_factory: (None as Option<&'static dyn Fn(String) -> AIBlockAction>),
-            detected_links: Some(props.detected_links_state),
-            secret_redaction_state: props.secret_redaction_state,
-            is_selecting_text: props.state_handles.selection_handle.is_selecting(),
-            item_spacing: CONTENT_ITEM_VERTICAL_MARGIN,
-            #[cfg(feature = "local_fs")]
-            resolved_code_block_paths: Some(props.resolved_code_block_paths),
-            #[cfg(feature = "local_fs")]
-            resolved_blocklist_image_sources: Some(props.resolved_blocklist_image_sources),
-        },
+    let rendered_sections = render_muted_text_sections(
+        sections,
+        text_section_index,
+        code_section_index,
+        &mut table_section_index,
+        &mut image_section_index,
+        props,
         app,
     );
-    let rendered_sections = rendered_sections
-        .with_agent_output_item_spacing(app)
-        .finish();
 
     // Use a larger height more amenable to reading once streaming is complete.
     // When thinking_display_mode is AlwaysShow, always use the larger height so the

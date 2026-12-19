@@ -23711,6 +23711,11 @@ impl Workspace {
             crate::settings::ThinkingDisplayMode::NeverShow => {
                 context.set.insert(flags::THINKING_DISPLAY_NEVER_SHOW);
             }
+            crate::settings::ThinkingDisplayMode::CollapseTurnWork => {
+                context
+                    .set
+                    .insert(flags::THINKING_DISPLAY_COLLAPSE_TURN_WORK);
+            }
         }
 
         match ai_settings.orchestration_message_display_mode {
