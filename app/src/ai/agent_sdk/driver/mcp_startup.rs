@@ -8,10 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer, JSONTransportType, MCPServerState};
+use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::{self, Either};
-use futures::{StreamExt as _, stream};
 use handlebars::get_arguments;
 use instant::Instant;
 use itertools::Itertools as _;
@@ -24,10 +26,12 @@ use warp_cli::{
     WS_SERVER_URL_OVERRIDE_ENV,
 };
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::mutations::create_managed_mcp_client_config::CreateManagedMcpClientConfigOutput;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::credentials::Credentials;
 use warp_server_client::base_client::AMBIENT_WORKLOAD_TOKEN_HEADER;
 use warpui::r#async::{FutureExt as _, TimeoutError};
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, ModelSpawner, SingletonEntity};
@@ -36,33 +40,28 @@ use super::harness::{HarnessMcpSettings, ResolvedMCPServers};
 use super::managed_mcp_refresh::{self, ManagedMcpLease, ManagedMcpRefresh};
 use super::{AgentDriver, AgentDriverError, git_credentials};
 use crate::ai::agent_sdk::retry::{is_transient_graphql_or_http_error, with_bounded_retry_using};
-use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent_sdk::setup_observability::{
+    SetupClientEventReporter, SetupStep, SetupTimestamp,
+};
 use crate::ai::blocklist::{BlocklistAIPermissions, video_recording_enabled};
 use crate::ai::mcp::file_based_manager::{FileBasedMCPManager, FileBasedMCPManagerEvent};
 use crate::ai::mcp::parsing::{ParsedTemplatableMCPServerResult, normalize_mcp_json, resolve_json};
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    JSONMCPServer, JSONTransportType, MCPServerState, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager, VariableType, VariableValue, builtin,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
+    builtin,
 };
-use crate::auth::AuthStateProvider;
-use crate::auth::credentials::Credentials;
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::TaskStatusUpdate;
+use crate::server::server_api::ai::{AgentRunClientMcpWait, TaskStatusUpdate};
 use crate::server::server_api::managed_mcp::ManagedMcpClient;
 
 /// Default readiness timeout when driver options do not supply an override.
 pub(crate) const MCP_SERVER_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 /// Bounds the wait for standby MCP servers to stop before an assignment restarts them.
 const MCP_SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
-/// Attempt budget for resolving one managed MCP server's client config
-/// (`ManagedMcpClient::create_managed_mcp_client_config`) in
-/// [`AgentDriver::resolve_mcp_specs_with_local_uuids`].
-///
-/// A transient warp-server 5xx during this call otherwise fails the whole run (see
-/// `AgentDriverError::ManagedMcpResolutionFailed`), so this needs a larger budget than the
-/// shared [`crate::server::retry_strategies::MAX_ATTEMPTS`] default (~2s), which is too short
+/// A transient warp-server 5xx during managed MCP resolution otherwise fails the whole run,
+/// so this needs a larger budget than the shared
+/// [`crate::server::retry_strategies::MAX_ATTEMPTS`] default (~2s), which is too short
 /// to ride out even a brief backend blip. Against the shared exponential backoff schedule
 /// (500ms, 1s, 2s, 4s, 8s), 6 attempts sum to ~15.5s nominal (~20s with jitter): more than
 /// double the shortest fully-failed window observed in a real incident (a 503 storm from
@@ -70,7 +69,7 @@ const MCP_SERVER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
 /// capacity period), while staying well under the ~35s a run had before it was marked
 /// FAILED in that incident.
 const MANAGED_MCP_RESOLVE_MAX_ATTEMPTS: usize = 6;
-const MCP_SPEC_RESOLVE_CONCURRENCY: usize = 8;
+const MANAGED_MCP_RESOLVE_BATCH_SIZE: usize = 50;
 
 /// Fixed namespace for [`ephemeral_mcp_installation_id`]. Arbitrary; never reused.
 const EPHEMERAL_MCP_INSTALLATION_NAMESPACE: Uuid = Uuid::from_bytes([
@@ -125,6 +124,7 @@ fn log_unresolved_secret_refs(
 struct ResolvedMcpSpecs {
     local_uuids: Vec<Uuid>,
     ephemeral_installations: Vec<TemplatableMCPServerInstallation>,
+    unrefreshable_managed_credentials: Vec<String>,
     /// The expiring credentials among `ephemeral_installations`.
     leases: Vec<ManagedMcpLease>,
 }
@@ -137,6 +137,7 @@ enum ResolvedMcpSpec {
     ManagedInstallations {
         installations: Vec<TemplatableMCPServerInstallation>,
         leases: Vec<ManagedMcpLease>,
+        unrefreshable_credential: bool,
     },
     Skipped,
 }
@@ -148,17 +149,24 @@ impl ResolvedMcpSpec {
         warp_id: &str,
     ) -> Self {
         let leases = managed_mcp_refresh::leases_for_installations(config, &installations, warp_id);
+        let carries_credential =
+            config.authorization_header_value.is_some() || config.expires_at.is_some();
+        let unrefreshable_credential =
+            carries_credential && (leases.is_empty() || leases.len() != installations.len());
         Self::ManagedInstallations {
             installations,
             leases,
+            unrefreshable_credential,
         }
     }
 }
 
-enum PreparedMcpSpec<'a> {
-    Uuid(&'a Uuid),
-    WellKnown(&'a str),
-    EphemeralInstallations(Vec<TemplatableMCPServerInstallation>),
+enum PreparedMcpSpec {
+    Resolved(ResolvedMcpSpec),
+    Managed {
+        uid: String,
+        required_uuid: Option<Uuid>,
+    },
 }
 
 /// Why an [`await_model_event`] wait resolved without a value.
@@ -167,6 +175,94 @@ enum ModelEventWaitError {
     /// The subscription was torn down before the predicate matched.
     SubscriptionDropped,
     TimedOut,
+}
+
+const MAX_REPORTED_MCP_WAITS: usize = 64;
+
+struct McpWaitTiming {
+    reporter: SetupClientEventReporter,
+    start: SetupTimestamp,
+    observations: Mutex<McpWaitObservations>,
+}
+
+struct McpWaitObservations {
+    failed: bool,
+    waits: Vec<AgentRunClientMcpWait>,
+}
+
+impl McpWaitTiming {
+    fn begin(
+        driver: &AgentDriver,
+        ids: impl Iterator<Item = Uuid>,
+        required: bool,
+        ctx: &ModelContext<AgentDriver>,
+    ) -> Option<Arc<Self>> {
+        let task_id = driver.task_id?;
+        let waits = ids
+            .k_smallest(MAX_REPORTED_MCP_WAITS)
+            .map(|installation_id| AgentRunClientMcpWait {
+                installation_id,
+                required,
+                latency_ms: 0,
+                outcome: "",
+            })
+            .collect();
+        Some(Arc::new(Self {
+            reporter: SetupClientEventReporter::new(
+                task_id,
+                ServerApiProvider::as_ref(ctx).get_ai_client(),
+                ctx.background_executor(),
+            ),
+            start: SetupTimestamp::now(),
+            observations: Mutex::new(McpWaitObservations {
+                failed: false,
+                waits,
+            }),
+        }))
+    }
+
+    fn record(&self, id: Uuid, outcome: &'static str) {
+        let Ok(mut observations) = self.observations.lock() else {
+            return;
+        };
+        observations.failed |= outcome == "failed";
+        if let Some(wait) = observations
+            .waits
+            .iter_mut()
+            .find(|wait| wait.installation_id == id)
+        {
+            wait.latency_ms = self.start.elapsed_ms(SetupTimestamp::now());
+            wait.outcome = outcome;
+        }
+    }
+
+    fn finish(&self, event: &'static str, result: &Result<(), ModelEventWaitError>) {
+        let Ok(mut observations) = self.observations.lock() else {
+            return;
+        };
+        let finish = SetupTimestamp::now();
+        let pending_outcome = match result {
+            Ok(()) => None,
+            Err(ModelEventWaitError::TimedOut) => Some("timeout"),
+            Err(ModelEventWaitError::SubscriptionDropped) => Some("dropped"),
+        };
+        observations.waits.retain_mut(|wait| {
+            if !wait.outcome.is_empty() {
+                return true;
+            }
+            if let Some(outcome) = pending_outcome {
+                wait.latency_ms = self.start.elapsed_ms(finish);
+                wait.outcome = outcome;
+                return true;
+            }
+            false
+        });
+        let is_error = result.is_err() || observations.failed;
+        let waits = mem::take(&mut observations.waits);
+        drop(observations);
+        self.reporter
+            .post_timing(event, self.start, finish, is_error, None, waits);
+    }
 }
 
 /// Resolves with the first value `on_event` produces for an event from `handle`, or an
@@ -374,6 +470,7 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
     mode: McpStartupMode,
     task_id: Option<AmbientAgentTaskId>,
     foreground: &ModelSpawner<AgentDriver>,
+    setup_events: &SetupClientEventReporter,
 ) -> Result<(), AgentDriverError> {
     let mcp_specs = mcp_specs
         .iter()
@@ -383,8 +480,22 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
         })
         .cloned()
         .collect::<Vec<_>>();
-    let resolved_mcp_specs =
-        resolve_mcp_specs(&mcp_specs, managed_mcp_client, task_id, foreground).await?;
+    let resolved_mcp_specs = setup_events
+        .record_value_with_error_flag(
+            SetupStep::McpConfigResolution,
+            resolve_mcp_specs(&mcp_specs, managed_mcp_client.clone(), task_id, foreground),
+            Result::is_err,
+        )
+        .await?;
+    if matches!(mode, McpStartupMode::Standby)
+        && !resolved_mcp_specs
+            .unrefreshable_managed_credentials
+            .is_empty()
+    {
+        return Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Standby managed MCP credentials cannot be refreshed"
+        )));
+    }
     let mut existing_uuids = resolved_mcp_specs.local_uuids;
     let mut ephemeral_installations = resolved_mcp_specs.ephemeral_installations;
     if matches!(mode, McpStartupMode::Standby) {
@@ -404,9 +515,15 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
             .await?;
     }
     let leases = match mode {
-        McpStartupMode::Run => resolved_mcp_specs.leases,
-        // An assignment resolves its servers again, so standby credentials are never refreshed.
-        McpStartupMode::Standby => Vec::new(),
+        McpStartupMode::Run if !FeatureFlag::ManagedMcpCredentialRefresh.is_enabled() => Vec::new(),
+        McpStartupMode::Run | McpStartupMode::Standby => resolved_mcp_specs.leases,
+    };
+
+    #[cfg(not(target_family = "wasm"))]
+    let standby_registration = if matches!(mode, McpStartupMode::Standby) {
+        foreground.spawn(|me, _| me.standby_renewal.clone()).await?
+    } else {
+        None
     };
 
     attach_builtin_mcp_servers(
@@ -450,6 +567,37 @@ pub(crate) async fn start_task_and_profile_mcp_servers(
 
     foreground
         .spawn(move |me, ctx| {
+            #[cfg(not(target_family = "wasm"))]
+            let result = start_mcp_servers_concurrently(
+                me,
+                existing_uuids,
+                ephemeral_installations,
+                leases,
+                profile_allowlist,
+                mode,
+                ctx,
+            );
+            #[cfg(not(target_family = "wasm"))]
+            {
+                if let Some(registration) = standby_registration
+                    && let Some(refresh) = me.managed_mcp_refresh.take()
+                    && let Err(error) = registration.register(
+                        refresh
+                            .run_standby(
+                                managed_mcp_client,
+                                registration.clone(),
+                                super::standby_renewal::Clock::default(),
+                            )
+                            .boxed(),
+                    )
+                {
+                    return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+                        error,
+                    ))));
+                }
+                Either::Left(result)
+            }
+            #[cfg(target_family = "wasm")]
             start_mcp_servers_concurrently(
                 me,
                 existing_uuids,
@@ -527,6 +675,18 @@ fn start_mcp_servers_concurrently(
         )
     }));
 
+    let lease_count = leases.len();
+    if matches!(mode, McpStartupMode::Standby)
+        && leases.iter().any(|lease| {
+            !ephemeral_installations
+                .iter()
+                .any(|installation| installation.uuid() == lease.installation_id)
+        })
+    {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential lost its installation"),
+        ))));
+    }
     let refresh = ManagedMcpRefresh::new(leases.into_iter().filter(|lease| {
         ephemeral_installations
             .iter()
@@ -536,9 +696,24 @@ fn start_mcp_servers_concurrently(
         .as_ref()
         .map(ManagedMcpRefresh::headers)
         .unwrap_or_default();
+    if matches!(mode, McpStartupMode::Standby) && refreshable_headers.len() != lease_count {
+        return Either::Right(future::ready(Err(AgentDriverError::ConfigBuildFailed(
+            anyhow::anyhow!("Standby managed MCP credential cannot be refreshed"),
+        ))));
+    }
     me.managed_mcp_refresh = refresh;
 
-    let wait = wait_for_mcp_servers_started(me, named_servers, ctx);
+    let timing = matches!(mode, McpStartupMode::Run)
+        .then(|| {
+            McpWaitTiming::begin(
+                me,
+                named_servers.keys().copied(),
+                me.strict_mcp_startup,
+                ctx,
+            )
+        })
+        .flatten();
+    let wait = wait_for_mcp_servers_started(me, named_servers, timing, ctx);
     TemplatableMCPServerManager::handle(ctx).update(ctx, move |manager, ctx| {
         for uuid in persistent_servers {
             manager.spawn_server(uuid, ctx);
@@ -602,6 +777,7 @@ fn get_mcp_servers_to_start(
 fn wait_for_mcp_servers_started(
     me: &AgentDriver,
     servers: HashMap<Uuid, String>,
+    timing: Option<Arc<McpWaitTiming>>,
     ctx: &mut ModelContext<AgentDriver>,
 ) -> impl Future<Output = Result<(), AgentDriverError>> + use<> {
     if servers.is_empty() {
@@ -612,6 +788,7 @@ fn wait_for_mcp_servers_started(
     let timeout = me.mcp_startup_timeout;
     let pending = Arc::new(Mutex::new(servers));
     let failed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let timing_for_subscription = timing.clone();
     let pending_for_subscription = Arc::clone(&pending);
     let failed_for_subscription = Arc::clone(&failed);
 
@@ -625,9 +802,15 @@ fn wait_for_mcp_servers_started(
         let name = pending_servers.get(uuid).cloned()?;
         match state {
             MCPServerState::Running => {
+                if let Some(timing) = &timing_for_subscription {
+                    timing.record(*uuid, "ready");
+                }
                 pending_servers.remove(uuid);
             }
             MCPServerState::FailedToStart => {
+                if let Some(timing) = &timing_for_subscription {
+                    timing.record(*uuid, "failed");
+                }
                 pending_servers.remove(uuid);
                 let error = TemplatableMCPServerManager::as_ref(ctx)
                     .get_server_error_message(*uuid)
@@ -652,8 +835,12 @@ fn wait_for_mcp_servers_started(
     });
 
     Either::Left(async move {
+        let result = wait.await;
+        if let Some(timing) = timing {
+            timing.finish("setup_configured_mcp_wait", &result);
+        }
         let mut still_starting: Vec<String> = Vec::new();
-        match wait.await {
+        match result {
             Ok(()) => {}
             Err(ModelEventWaitError::SubscriptionDropped) => {
                 log::error!("Subscription dropped before MCP servers started");
@@ -745,7 +932,7 @@ impl AgentDriver {
     ) -> Result<(), AgentDriverError> {
         foreground
             .spawn(move |me, ctx| {
-                let names = retained
+                let names: HashMap<_, _> = retained
                     .iter()
                     .map(|installation| {
                         (
@@ -754,7 +941,17 @@ impl AgentDriver {
                         )
                     })
                     .collect();
-                let wait = wait_for_mcp_servers_started(me, names, ctx);
+                let timing = if me
+                    .terminal_driver
+                    .as_ref(ctx)
+                    .shared_session_start()
+                    .is_some()
+                {
+                    McpWaitTiming::begin(me, names.keys().copied(), me.strict_mcp_startup, ctx)
+                } else {
+                    None
+                };
+                let wait = wait_for_mcp_servers_started(me, names, timing, ctx);
                 TemplatableMCPServerManager::handle(ctx).update(ctx, |manager, ctx| {
                     for installation in retained {
                         manager.spawn_ephemeral_server(installation, ctx);
@@ -907,29 +1104,79 @@ impl AgentDriver {
         managed_mcp_client: Arc<dyn ManagedMcpClient>,
         task_id: Option<AmbientAgentTaskId>,
     ) -> Result<ResolvedMcpSpecs, AgentDriverError> {
-        let mut resolved = ResolvedMcpSpecs::default();
-        let resolutions = specs
+        let prepared = specs
             .iter()
             .map(|spec| {
-                let spec = match spec {
-                    MCPSpec::Uuid(uuid) => PreparedMcpSpec::Uuid(uuid),
-                    MCPSpec::WellKnown(id) => PreparedMcpSpec::WellKnown(id),
-                    MCPSpec::Json(json_str) => PreparedMcpSpec::EphemeralInstallations(
-                        Self::installations_from_user_mcp_json(json_str)?,
-                    ),
-                };
-                Ok(Self::resolve_mcp_spec(
-                    spec,
-                    local_installed_uuids,
-                    managed_mcp_client.as_ref(),
-                    task_id,
-                ))
+                Ok(match spec {
+                    MCPSpec::Uuid(uuid) if local_installed_uuids.contains(uuid) => {
+                        PreparedMcpSpec::Resolved(ResolvedMcpSpec::LocalUuid(*uuid))
+                    }
+                    MCPSpec::Uuid(uuid) => PreparedMcpSpec::Managed {
+                        uid: uuid.to_string(),
+                        required_uuid: Some(*uuid),
+                    },
+                    MCPSpec::WellKnown(id) if FeatureFlag::WellKnownMcpIds.is_enabled() => {
+                        PreparedMcpSpec::Managed {
+                            uid: id.clone(),
+                            required_uuid: None,
+                        }
+                    }
+                    MCPSpec::WellKnown(id) => {
+                        // Persisted specs may outlive the flag that enabled them.
+                        log::warn!(
+                            "Skipping well-known MCP server '{id}': WellKnownMcpIds is disabled"
+                        );
+                        PreparedMcpSpec::Resolved(ResolvedMcpSpec::Skipped)
+                    }
+                    MCPSpec::Json(json_str) => {
+                        PreparedMcpSpec::Resolved(ResolvedMcpSpec::EphemeralInstallations(
+                            Self::installations_from_user_mcp_json(json_str)?,
+                        ))
+                    }
+                })
             })
             .collect::<Result<Vec<_>, AgentDriverError>>()?;
-        let mut outcomes = stream::iter(resolutions).buffered(MCP_SPEC_RESOLVE_CONCURRENCY);
 
-        while let Some(outcome) = outcomes.next().await {
-            match outcome? {
+        let uids = prepared
+            .iter()
+            .filter_map(|spec| match spec {
+                PreparedMcpSpec::Managed { uid, .. } => Some(uid.clone()),
+                PreparedMcpSpec::Resolved(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let mut batches = uids.chunks(MANAGED_MCP_RESOLVE_BATCH_SIZE);
+        let mut configs = Vec::new().into_iter();
+        let mut resolved = ResolvedMcpSpecs::default();
+
+        for spec in prepared {
+            let outcome = match spec {
+                PreparedMcpSpec::Resolved(outcome) => outcome,
+                PreparedMcpSpec::Managed { uid, required_uuid } => {
+                    if configs.len() == 0 {
+                        let batch = batches
+                            .next()
+                            .ok_or(AgentDriverError::InvalidRuntimeState)?;
+                        configs = with_bounded_retry_using(
+                            "resolve managed MCP server configs",
+                            MANAGED_MCP_RESOLVE_MAX_ATTEMPTS,
+                            is_transient_graphql_or_http_error,
+                            || managed_mcp_client.create_managed_mcp_client_configs(batch),
+                        )
+                        .await
+                        .map_err(|err| {
+                            AgentDriverError::EnvironmentSetupFailed(format!(
+                                "Managed MCP batch could not be resolved: {err:#}"
+                            ))
+                        })?
+                        .into_iter();
+                    }
+                    let config = configs
+                        .next()
+                        .ok_or(AgentDriverError::InvalidRuntimeState)?;
+                    Self::resolve_managed_mcp_spec(&uid, required_uuid, config, task_id)?
+                }
+            };
+            match outcome {
                 ResolvedMcpSpec::LocalUuid(uuid) => resolved.local_uuids.push(uuid),
                 ResolvedMcpSpec::EphemeralInstallations(installations) => {
                     resolved.ephemeral_installations.extend(installations);
@@ -937,7 +1184,15 @@ impl AgentDriver {
                 ResolvedMcpSpec::ManagedInstallations {
                     installations,
                     leases,
+                    unrefreshable_credential,
                 } => {
+                    if unrefreshable_credential {
+                        resolved.unrefreshable_managed_credentials.extend(
+                            installations.iter().map(|installation| {
+                                installation.templatable_mcp_server().name.clone()
+                            }),
+                        );
+                    }
                     resolved.ephemeral_installations.extend(installations);
                     resolved.leases.extend(leases);
                 }
@@ -948,80 +1203,30 @@ impl AgentDriver {
         Ok(resolved)
     }
 
-    async fn resolve_mcp_spec(
-        spec: PreparedMcpSpec<'_>,
-        local_installed_uuids: &HashSet<Uuid>,
-        managed_mcp_client: &dyn ManagedMcpClient,
+    fn resolve_managed_mcp_spec(
+        uid: &str,
+        required_uuid: Option<Uuid>,
+        config: anyhow::Result<CreateManagedMcpClientConfigOutput>,
         task_id: Option<AmbientAgentTaskId>,
     ) -> Result<ResolvedMcpSpec, AgentDriverError> {
-        match spec {
-            PreparedMcpSpec::Uuid(uuid) if local_installed_uuids.contains(uuid) => {
-                Ok(ResolvedMcpSpec::LocalUuid(*uuid))
-            }
-            PreparedMcpSpec::Uuid(uuid) => {
-                let client_config = with_bounded_retry_using(
-                    &format!("resolve managed MCP server '{uuid}'"),
-                    MANAGED_MCP_RESOLVE_MAX_ATTEMPTS,
-                    is_transient_graphql_or_http_error,
-                    || managed_mcp_client.create_managed_mcp_client_config(uuid.to_string()),
-                )
-                .await
-                .map_err(|err| AgentDriverError::ManagedMcpResolutionFailed {
-                    uid: *uuid,
-                    message: format!("{err:#}"),
-                })?;
-                Self::installations_from_managed_client_config_json(
-                    &client_config.mcp_config_json,
-                    task_id,
-                    &uuid.to_string(),
-                )
-                .map(|installations| {
-                    ResolvedMcpSpec::managed(&client_config, installations, &uuid.to_string())
-                })
-                .map_err(|err| AgentDriverError::ManagedMcpResolutionFailed {
-                    uid: *uuid,
-                    message: err.to_string(),
-                })
-            }
-            PreparedMcpSpec::WellKnown(id) => {
-                // Persisted specs may outlive the flag that enabled them.
-                if !FeatureFlag::WellKnownMcpIds.is_enabled() {
-                    log::warn!(
-                        "Skipping well-known MCP server '{id}': WellKnownMcpIds is disabled"
-                    );
-                    return Ok(ResolvedMcpSpec::Skipped);
-                }
-                // Disconnected integrations are best-effort, but transient failures still get retries.
-                let client_config = match with_bounded_retry_using(
-                    &format!("resolve well-known MCP server '{id}'"),
-                    MANAGED_MCP_RESOLVE_MAX_ATTEMPTS,
-                    is_transient_graphql_or_http_error,
-                    || managed_mcp_client.create_managed_mcp_client_config(id.to_string()),
-                )
-                .await
-                {
-                    Ok(client_config) => client_config,
-                    Err(err) => {
-                        log::warn!("Skipping well-known MCP server '{id}': {err:#}");
-                        return Ok(ResolvedMcpSpec::Skipped);
-                    }
-                };
-                match Self::installations_from_managed_client_config_json(
-                    &client_config.mcp_config_json,
-                    task_id,
-                    id,
-                ) {
-                    Ok(installations) => {
-                        Ok(ResolvedMcpSpec::managed(&client_config, installations, id))
-                    }
-                    Err(err) => {
-                        log::warn!("Skipping well-known MCP server '{id}': {err}");
-                        Ok(ResolvedMcpSpec::Skipped)
-                    }
-                }
-            }
-            PreparedMcpSpec::EphemeralInstallations(installations) => {
-                Ok(ResolvedMcpSpec::EphemeralInstallations(installations))
+        let outcome = config.and_then(|config| {
+            let installations = Self::installations_from_managed_client_config_json(
+                &config.mcp_config_json,
+                task_id,
+                uid,
+            )?;
+            Ok(ResolvedMcpSpec::managed(&config, installations, uid))
+        });
+
+        match (outcome, required_uuid) {
+            (Ok(outcome), _) => Ok(outcome),
+            (Err(err), Some(uid)) => Err(AgentDriverError::ManagedMcpResolutionFailed {
+                uid,
+                message: format!("{err:#}"),
+            }),
+            (Err(_), None) => {
+                log::warn!("Skipping well-known MCP server '{uid}': client config unavailable");
+                Ok(ResolvedMcpSpec::Skipped)
             }
         }
     }
@@ -1453,6 +1658,8 @@ impl AgentDriver {
         );
 
         let manager = TemplatableMCPServerManager::handle(ctx);
+        let timing = McpWaitTiming::begin(self, pending_uuids.iter().copied(), false, ctx);
+        let timing_for_subscription = timing.clone();
         let pending_state_details_for_subscription = Arc::clone(&pending_state_details);
         let wait = await_model_event(&manager, timeout, ctx, move |event, ctx| {
             let TemplatableMCPServerManagerEvent::StateChanged { uuid, state } = event else {
@@ -1476,6 +1683,14 @@ impl AgentDriver {
                 MCPServerState::Running
                 | MCPServerState::FailedToStart
                 | MCPServerState::NotRunning => {
+                    if let Some(timing) = &timing_for_subscription {
+                        let outcome = match state {
+                            MCPServerState::Running => "ready",
+                            MCPServerState::FailedToStart => "failed",
+                            _ => "removed",
+                        };
+                        timing.record(*uuid, outcome);
+                    }
                     pending_uuids.remove(uuid);
                     if let Ok(mut details) = pending_state_details_for_subscription.lock() {
                         details.remove(uuid);
@@ -1493,7 +1708,11 @@ impl AgentDriver {
         });
 
         Either::Left(async move {
-            match wait.await {
+            let result = wait.await;
+            if let Some(timing) = timing {
+                timing.finish("setup_file_based_mcp_wait", &result);
+            }
+            match result {
                 Ok(()) => {}
                 Err(ModelEventWaitError::SubscriptionDropped) => {
                     log::warn!(
@@ -1564,20 +1783,44 @@ impl AgentDriver {
 /// only use it to decide whether to get the computer use MCP server.
 pub(crate) fn harness_takes_computer_use_config(harness: Harness) -> bool {
     harness == Harness::Oz
-        || (FeatureFlag::ComputerUseMcp.is_enabled()
-            && computer_use_model_family(harness).is_some())
+        || (FeatureFlag::ComputerUseMcp.is_enabled() && harness_hosts_computer_use_mcp(harness))
 }
 
-/// The model family whose conventions the computer use MCP server follows for `harness`, or `None`
-/// when `harness` can't be given the server.
-fn computer_use_model_family(harness: Harness) -> Option<&'static str> {
+/// Whether `harness` can be given the computer use MCP server for the length of one run.
+fn harness_hosts_computer_use_mcp(harness: Harness) -> bool {
+    match harness {
+        Harness::Claude | Harness::Codex | Harness::Pi => true,
+        // Gemini only reads MCP servers from settings files that outlive the run, which would
+        // leave it in control of the computer after the run ends.
+        Harness::Gemini => false,
+        Harness::Oz | Harness::OpenCode | Harness::Unknown => false,
+    }
+}
+
+/// The model family whose conventions the computer use MCP server follows for a run of `harness`
+/// on `model`, or `None` when `harness` can't be given the server.
+fn computer_use_model_family(
+    harness: Harness,
+    model: Option<&HarnessModelConfig>,
+) -> Option<&'static str> {
     match harness {
         Harness::Claude => Some("anthropic"),
         Harness::Codex => Some("openai"),
-        // Gemini only reads MCP servers from settings files that outlive the run, which would
-        // leave it in control of the computer after the run ends.
-        Harness::Gemini => None,
-        Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => None,
+        Harness::Pi => Some(pi_computer_use_model_family(model)),
+        Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+    }
+}
+
+/// Pi runs models from any provider, so the family follows the provider in the run's
+/// `provider/model` id. Anthropic is the fallback because its screenshot limits are the smaller
+/// ones: a model of an unrecognized family is never sent a larger image than either family takes.
+fn pi_computer_use_model_family(model: Option<&HarnessModelConfig>) -> &'static str {
+    let provider = model
+        .and_then(|model| model.model_id.split_once('/'))
+        .map(|(provider, _)| provider);
+    match provider {
+        Some("openai") => "openai",
+        Some(_) | None => "anthropic",
     }
 }
 
@@ -1593,9 +1836,10 @@ const COMPUTER_USE_MCP_ENV_VARS: &[&str] = &[
 ];
 
 /// Variables the computer use MCP server needs from the harness's environment: the Warp CLI that
-/// uploads recordings authenticates with the API key, proves it belongs to the run with the
-/// workload token on platforms that supply one through the environment, only reaches a server
-/// behind IAP as the run it finds in its environment, and honors the server URL overrides.
+/// uploads recordings and screenshots authenticates with the API key, proves it belongs to the
+/// run with the workload token on platforms that supply one through the environment, only reaches
+/// a server behind IAP as the run it finds in its environment, and honors the server URL
+/// overrides.
 const COMPUTER_USE_MCP_FORWARDED_ENV_VARS: &[&str] = &[
     "WARP_API_KEY",
     "WARP_WORKLOAD_TOKEN",
@@ -1626,8 +1870,10 @@ impl AgentDriver {
 
     /// Returns the computer use MCP server to give `harness`, or `None` when computer use isn't
     /// enabled for this run. This mirrors the gate Oz applies before offering its own computer use
-    /// tools, except that the run must allow computer use without asking: a third-party harness
-    /// can't surface Warp's approval prompt.
+    /// tools, with two exceptions. The run must allow computer use without asking: a third-party
+    /// harness can't surface Warp's approval prompt. And a team policy can't enable computer use
+    /// for a run that didn't select it: the run's selection is how the server says whether it set
+    /// this run up for computer use on a third-party harness.
     fn builtin_computer_use_mcp_for_run(
         &self,
         harness: Harness,
@@ -1645,12 +1891,11 @@ impl AgentDriver {
             .ai_controller()
             .as_ref(ctx)
             .team_context(ctx);
-        let permission = BlocklistAIPermissions::as_ref(ctx).get_computer_use_setting(
-            Some(terminal_view.id()),
+        if !BlocklistAIPermissions::as_ref(ctx).computer_use_allowed_without_asking(
+            terminal_view.id(),
             &scope,
             ctx,
-        );
-        if !permission.is_always_allow() {
+        ) {
             return None;
         }
         if !computer_use::is_supported_on_current_platform() {
@@ -1669,6 +1914,7 @@ impl AgentDriver {
         let env = computer_use_mcp_env(&self.resolved_env_vars, |name| std::env::var_os(name));
         computer_use_mcp_server(
             harness,
+            self.third_party_harness_model_config.as_ref(),
             cli_path,
             self.task_id.map(|task_id| task_id.to_string()),
             video_recording_enabled(),
@@ -1704,29 +1950,35 @@ fn attach_computer_use_mcp(servers: &mut ResolvedMCPServers, server: JSONMCPServ
                     // The server controls the computer, so it must not stay configured once the
                     // run that was allowed to use it ends.
                     run_scoped: true,
+                    // Held mouse buttons, the screenshot that coordinates and `report_screenshot`
+                    // refer to, and a recording in progress all live in the server process.
+                    stateful: true,
                 },
             );
         }
     }
 }
 
-/// Builds the stdio MCP server entry that serves computer use to `harness` from the CLI at
-/// `cli_path`, or `None` when `harness` can't be given the server. Screen recordings are attached
-/// to `run_id` when there is one, and saved locally otherwise.
+/// Builds the stdio MCP server entry that serves computer use to a run of `harness` on `model`
+/// from the CLI at `cli_path`, or `None` when `harness` can't be given the server. Screen
+/// recordings and reported screenshots are attached to `run_id` when there is one; otherwise
+/// recordings are saved locally and screenshots can't be reported.
 fn computer_use_mcp_server(
     harness: Harness,
+    model: Option<&HarnessModelConfig>,
     cli_path: String,
     run_id: Option<String>,
     recording_enabled: bool,
     env: HashMap<String, String>,
 ) -> Option<JSONMCPServer> {
-    let model_family = computer_use_model_family(harness)?;
+    let model_family = computer_use_model_family(harness, model)?;
     let mut args: Vec<String> = ["computer-use-mcp", "--model-family", model_family]
         .map(str::to_owned)
         .to_vec();
     if !recording_enabled {
         args.push("--no-recording".to_owned());
-    } else if let Some(run_id) = run_id {
+    }
+    if let Some(run_id) = run_id {
         args.extend(["--run-id".to_owned(), run_id]);
     }
     Some(JSONMCPServer {

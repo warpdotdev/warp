@@ -1,19 +1,18 @@
+use cloud_object_models::EnvVar;
 use itertools::Itertools;
 use warp_core::session_id::SessionId;
-use warp_terminal::bootstrap::SESSION_ID_PLACEHOLDER;
-pub use warp_terminal::bootstrap::{
-    generate_session_id, init_shell_script_for_shell, load_and_escape_script, script_for_shell,
-};
+use warp_terminal::bootstrap::{SESSION_ID_PLACEHOLDER, load_and_escape_script};
+#[cfg(feature = "local_fs")]
+use warp_terminal::shell::ShellLaunchData;
+use warp_terminal::shell::ShellType;
 use warpui::{AppContext, AssetProvider, SingletonEntity};
 
 #[cfg(feature = "local_fs")]
-use super::{
-    model::session::{BootstrapSessionType, SessionInfo},
-    warpify::settings::{PIPENV_SUBSHELL_COMMAND_REGEX, POETRY_SUBSHELL_COMMAND_REGEX},
-};
-use crate::env_vars::{EnvVar, EnvVarExt};
+use super::model::session::{BootstrapSessionType, SessionInfo};
+#[cfg(feature = "local_fs")]
+use super::warpify::settings::{PIPENV_SUBSHELL_COMMAND_REGEX, POETRY_SUBSHELL_COMMAND_REGEX};
+use crate::env_vars::EnvVarExt;
 use crate::terminal::session_settings::SessionSettings;
-use crate::terminal::shell::ShellType;
 
 #[cfg(feature = "local_fs")]
 pub fn is_container_subshell(session_info: &SessionInfo) -> bool {
@@ -55,8 +54,6 @@ pub fn should_use_rc_file_bootstrap_method(
     shell_type: ShellType,
     session_info: &SessionInfo,
 ) -> bool {
-    use super::ShellLaunchData;
-
     // Container subshells cannot access host temp files, so the RC-file
     // method is never viable for them.
     if is_container_subshell(session_info) {

@@ -1,3 +1,4 @@
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity};
 
@@ -10,7 +11,6 @@ use crate::ai_assistant::test_util::{
 };
 use crate::ai_assistant::utils::{CodeBlockIndex, TranscriptPart, TranscriptPartSubType};
 use crate::appearance;
-use crate::auth::AuthStateProvider;
 use crate::server::server_api::ServerApiProvider;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;

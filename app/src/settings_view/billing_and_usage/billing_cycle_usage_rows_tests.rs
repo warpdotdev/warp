@@ -1,14 +1,17 @@
 use pathfinder_color::ColorU;
+use warp_graphql::billing::{
+    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
+    AiCreditsUsageSource,
+};
+use warp_server_auth::user_uid::UserUid;
 
 use super::{
     DISABLED_MEMBER_TOOLTIP_TEXT, MemberUsageRow, SourceFilter, dimmed_row_text_color,
     disabled_member_tooltip_text,
 };
-use crate::auth::UserUid;
 use crate::workspaces::team::MembershipRole;
 use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostSubjectType, AiCreditsUsageAndCostType, AiCreditsUsageBucket,
-    AiCreditsUsageSource, BillingCycleUsageEntry, WorkspaceMember, WorkspaceMemberUsageInfo,
+    BillingCycleUsageEntry, WorkspaceMember, WorkspaceMemberUsageInfo,
 };
 
 const VIEWER_UID: &str = "viewer-uid";

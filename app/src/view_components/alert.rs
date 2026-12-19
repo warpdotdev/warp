@@ -1,4 +1,6 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{
@@ -6,9 +8,6 @@ use warpui::elements::{
     ParentElement, Radius, Shrinkable,
 };
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-
-use crate::appearance::Appearance;
-use crate::themes::theme::Fill;
 
 const ALERT_CORNER_RADIUS: f32 = 4.;
 const ALERT_VERTICAL_PADDING: f32 = 8.;

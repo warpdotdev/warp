@@ -1,8 +1,9 @@
 use std::collections::{HashSet, VecDeque};
 
+use ai_types::AIAgentActionId;
 use uuid::Uuid;
 
-use crate::ai::agent::{AIAgentAction, AIAgentActionId};
+use crate::ai::agent::AIAgentAction;
 
 /// A unique ID for a batch of preprocessed actions.
 #[derive(Clone, Debug, PartialEq)]

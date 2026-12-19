@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
+use warp_cli::agent::Harness;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
 
@@ -20,6 +22,51 @@ fn assert_state_and_code(
     assert_eq!(
         update.error_code, expected_code,
         "unexpected error_code for {error}"
+    );
+}
+
+#[test]
+fn assignment_failure_status_names_assignment_commands() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::AssignmentCommand {
+        command: "./configure".into(),
+        output: Some("permission denied".into()),
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("Failed to run assignment command"));
+    let messages = &update.platform_error.unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "Failed to run assignment command `./configure`:\n\n    permission denied\n\nCheck your assignment commands."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
+    );
+}
+
+#[test]
+fn assignment_timeout_and_shell_exit_are_configuration_failures() {
+    assert_state_and_code(
+        AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandTimedOut {
+            command_index: 1,
+            command: "./configure".into(),
+            phase: SetupCommandPhase::Execute,
+            timeout_seconds: 1800,
+        }),
+        AgentTaskState::Failed,
+        Some(PlatformErrorCode::EnvironmentSetupFailed),
+    );
+    assert_state_and_code(
+        AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
+            command: "./configure".into(),
+        }),
+        AgentTaskState::Failed,
+        Some(PlatformErrorCode::EnvironmentSetupFailed),
     );
 }
 
@@ -496,6 +543,25 @@ fn conversation_error_classifies_server_stream_failure() {
         Some(PlatformErrorCode::AgentStreamFailure)
     );
     assert!(!update.platform_error.unwrap().retryable);
+}
+
+#[test]
+fn acp_turn_timeout_names_the_harness_without_claiming_a_network_denial() {
+    let (state, update) = classify_driver_error(&AgentDriverError::AcpTurnTimedOut {
+        harness: Harness::Claude,
+        timeout: Duration::from_secs(900),
+    });
+
+    assert_eq!(state, AgentTaskState::Error);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::AgentStreamFailure)
+    );
+    assert!(!update.platform_error.unwrap().retryable);
+    assert_eq!(
+        update.message,
+        "Claude Code did not make progress for 15 minutes. Check that the sandbox can reach your model provider, then retry."
+    );
 }
 
 #[test]

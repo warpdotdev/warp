@@ -4,10 +4,10 @@ use settings::{SupportedPlatforms, SyncToCloud};
 define_settings_group!(IapRoutingSettings, settings: [
     routing_enabled: IapRoutingEnabled {
         type: bool,
-        default: false,
+        default: true,
         supported_platforms: SupportedPlatforms::DESKTOP,
         sync_to_cloud: SyncToCloud::Never,
-        surface: settings::SettingSurfaces::GUI,
+        surface: settings::SettingSurfaces::ALL,
         private: true,
     },
 ]);

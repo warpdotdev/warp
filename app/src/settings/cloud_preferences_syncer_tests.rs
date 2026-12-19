@@ -2,11 +2,20 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ::settings::macros::define_settings_group;
+use ::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
 use chrono::{DateTime, Utc};
-use cloud_object_client::MockObjectClient;
-use warp_core::settings::macros::define_settings_group;
-use warp_core::settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
+use cloud_object_client::{InitialLoadResponse, MockObjectClient, ObjectDeleteResult};
+use cloud_object_models::{CloudPreferenceModel, Platform, ServerPreference};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
+    GenericStringObjectUniqueKey, JsonObjectType, ObjectIdType, Owner, Revision,
+    RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions, UniquePer,
+    UpdateCloudObjectResult,
+};
+use cloud_objects::ids::{ClientId, GenericStringObjectId, ServerId, ServerIdAndType, SyncId};
 use warp_core::user_preferences::GetUserPreferences;
+use warp_server_auth::auth_state::AuthState;
 use warpui::{App, SingletonEntity};
 
 use super::{
@@ -14,24 +23,13 @@ use super::{
     SETTINGS_FILE_LAST_SYNCED_HASH_KEY, initialize_cloud_preferences_syncer,
 };
 use crate::ASSETS;
-use crate::auth::auth_state::AuthState;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{
-    BulkCreateCloudObjectResult, CreatedCloudObject, GenericStringObjectFormat,
-    GenericStringObjectUniqueKey, JsonObjectType, ObjectDeleteResult, ObjectIdType, Owner,
-    Revision, RevisionAndLastEditor, ServerMetadata, ServerObject, ServerPermissions,
-    ServerPreference, UniquePer, UpdateCloudObjectResult,
-};
 use crate::server::cloud_objects::fake_object_client::FakeObjectClient;
 use crate::server::cloud_objects::test_utils::{
     UpdateManagerStruct, create_update_manager_struct, initialize_app,
 };
-use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
-use crate::server::ids::{ClientId, ServerId, ServerIdAndType, SyncId};
+use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::cloud_preferences::{
-    CloudPreferenceModel, CloudPreferencesSettings, Platform,
-};
+use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::test_util::assert_eventually;
 
 define_settings_group!(TestSettings, settings: [

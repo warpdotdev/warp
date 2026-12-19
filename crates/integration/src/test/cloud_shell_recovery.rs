@@ -1,4 +1,3 @@
-use warp::features::FeatureFlag;
 use warp::integration_testing::cloud_shell_recovery::{
     add_shared_ambient_bash_tab, execute_agent_command, execute_agent_shell_exit,
     sync_session_environment_variable, wait_for_agent_command_result,
@@ -6,6 +5,7 @@ use warp::integration_testing::cloud_shell_recovery::{
     wait_for_tab_count,
 };
 use warp::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
+use warp_features::FeatureFlag;
 
 use super::new_builder;
 use crate::Builder;

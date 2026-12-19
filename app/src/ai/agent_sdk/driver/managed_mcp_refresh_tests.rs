@@ -14,6 +14,7 @@ use futures::task::LocalSpawnExt as _;
 use http::StatusCode;
 use mcp::refreshable_headers::{RefreshableHeaders, RejectionHandler};
 use uuid::Uuid;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::mutations::create_managed_mcp_client_config::{
     CreateManagedMcpClientConfigOutput, ManagedMcpTransportKind,
 };
@@ -21,7 +22,6 @@ use warp_graphql::response_context::ResponseContext;
 use warp_server_client::graphql_helpers::AUTH_REJECTED_MESSAGE;
 
 use super::*;
-use crate::server::graphql::GraphQLError;
 use crate::server::server_api::managed_mcp::{
     ManagedMcpClientConfigRejected, MockManagedMcpClient,
 };
@@ -105,6 +105,7 @@ fn lease(expires_at: DateTime<Utc>) -> ManagedMcpLease {
         credential: ManagedMcpCredential {
             header_value: "Bearer first".to_owned(),
             expires_at,
+            proxy_url: Some("https://proxy.test/mcp".to_owned()),
         },
     }
 }
@@ -167,6 +168,13 @@ impl ManagedMcpClient for UnansweringClient {
     async fn create_managed_mcp_client_config(&self, _uid: String) -> MintResult {
         self.mints.fetch_add(1, Ordering::SeqCst);
         future::pending().await
+    }
+
+    async fn create_managed_mcp_client_configs(
+        &self,
+        _uids: &[String],
+    ) -> anyhow::Result<Vec<MintResult>> {
+        panic!("credential refresh must use the single-config mutation")
     }
 }
 
@@ -725,4 +733,44 @@ fn leases_with_unusable_headers_are_left_out() {
 
     assert!(ManagedMcpRefresh::new([unusable]).is_none());
     assert!(ManagedMcpRefresh::new([]).is_none());
+}
+
+#[test]
+fn standby_refresh_updates_the_connected_headers() {
+    let clock = TestClock::new();
+    let deadline = clock.now() + 12 * HOUR;
+    let (registration, _supervisor) = super::super::standby_renewal::registry(deadline, 5 * MINUTE);
+    let refresh = ManagedMcpRefresh::new([lease(clock.now() + HOUR)]).unwrap();
+    let headers = refresh.headers()[&Uuid::from_u128(1)].clone();
+    let (client, mints) = client_answering([Ok(url_config("replacement", deadline))]);
+    let timing = clock.refresh_clock();
+    let renewal_clock = super::super::standby_renewal::Clock {
+        now: timing.now,
+        sleep: timing.sleep,
+    };
+    let mut pool = LocalPool::new();
+    pool.spawner()
+        .spawn_local(async move {
+            refresh
+                .run_standby(Arc::new(client), registration, renewal_clock)
+                .await
+                .unwrap();
+        })
+        .unwrap();
+    pool.run_until_stalled();
+    assert_eq!(headers.current()["Authorization"], "Bearer first");
+    clock.advance(50 * MINUTE);
+    pool.run_until_stalled();
+    assert_eq!(mints.load(Ordering::SeqCst), 1);
+    assert_eq!(headers.current()["Authorization"], "Bearer replacement");
+}
+
+#[test]
+fn mint_rejects_changed_endpoint_without_replacing_headers() {
+    let clock = TestClock::new();
+    let mut changed = url_config("replacement", clock.now() + 3 * HOUR);
+    changed.proxy_url = Some("https://different.test/mcp".into());
+    let (client, _) = client_answering([Ok(changed)]);
+    let result = futures::executor::block_on(mint_credential(&client, &lease(clock.now() + HOUR)));
+    assert!(matches!(result, Err(MintError::Rejected(_))));
 }

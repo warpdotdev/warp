@@ -1,13 +1,12 @@
 //! Action buttons row for conversation details panel.
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::elements::{ChildView, CrossAxisAlignment, Empty, Flex, ParentElement};
 use warpui::{AppContext, Element, Entity, TypedActionView, View, ViewContext, ViewHandle};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::{AgentConversationEntryId, AgentRunDisplayStatus};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 use crate::view_components::copyable_text_field::COPY_FEEDBACK_DURATION;
 use crate::workspace::WorkspaceAction;

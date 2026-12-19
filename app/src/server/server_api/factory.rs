@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use cynic::{MutationBuilder, QueryBuilder};
 #[cfg(test)]
 use mockall::automock;
+use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::delete_runner::{
     DeleteRunner, DeleteRunnerInput, DeleteRunnerResult, DeleteRunnerVariables,
 };
@@ -14,7 +15,6 @@ use warp_graphql::queries::get_runners::{
 };
 
 use super::ServerApi;
-use crate::server::graphql::{get_request_context, get_user_facing_error_message};
 use crate::server::team_scope::RequestTeamScope;
 
 /// The result of upserting a runner: the resulting [`Runner`] plus whether the

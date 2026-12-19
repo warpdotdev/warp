@@ -15,7 +15,9 @@
 use std::path::Path;
 
 use fuzzy_match::FuzzyMatchResult;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, Highlight, MainAxisSize, ParentElement, Shrinkable, Text,
 };
@@ -23,8 +25,6 @@ use warpui::fonts::{Properties, Weight};
 use warpui::text_layout::{ClipConfig, ClipDirection, ClipStyle};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::appearance::Appearance;
-use crate::search::ItemHighlightState;
 use crate::search::ai_context_menu::safe_truncate;
 
 pub const MAX_COMBINED_LENGTH: usize = 55;

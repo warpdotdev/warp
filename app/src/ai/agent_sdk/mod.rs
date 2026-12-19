@@ -11,7 +11,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ai::api_keys::{ApiKeyManager, AwsCredentialsRefreshStrategy};
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context;
+use cloud_object_models::{
+    AgentConfigSnapshot, AmbientAgentEnvironment, CloudAmbientAgentEnvironment, HarnessConfig,
+    SourceRepo, Workflow,
+};
+use cloud_objects::ids::{ServerId, SyncId};
 pub use driver::AgentDriver;
 use driver::AgentDriverError;
 use driver::agent_setup::configured_skills::{self, merge_skill_dirs};
@@ -40,8 +47,8 @@ use warp_cli::share::ShareRequest;
 use warp_cli::skill::SkillSpec;
 use warp_cli::task::{MessageCommand, TaskCommand};
 use warp_cli::{CliCommand, GlobalOptions, OZ_HARNESS_ENV};
-use warp_core::features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::OwnerType;
 use warp_graphql::queries::execution_config::ExecutionConfiguration;
 use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
@@ -49,6 +56,7 @@ use warp_isolation_platform::IsolationPlatformError;
 #[cfg(not(target_family = "wasm"))]
 use warp_logging::log_file_path;
 use warp_managed_secrets::{ManagedSecretValue, convert_task_secrets};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::iap::{IapManager, IapManagerEvent};
 use warpui::platform::TerminationMode;
 use warpui::{AppContext, Entity, ModelSpawner, SingletonEntity};
@@ -57,7 +65,6 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::api::convert_conversation::{
     RestorationMode, convert_conversation_data_to_ai_conversation,
 };
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
 use crate::ai::agent_sdk::driver::{AgentDriverOptions, AgentRunPrompt, Task};
@@ -65,31 +72,21 @@ use crate::ai::agent_sdk::mcp_config::build_mcp_servers_from_specs;
 use crate::ai::agent_sdk::setup_observability::{
     OzRunTimelineEvent, SetupClientEventReporter, SetupStep,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::{HarnessConfig, TaskAttachment};
+use crate::ai::ambient_agents::task::TaskAttachment;
 use crate::ai::attachment_utils::attachments_download_dir;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::aws_credentials::{BedrockOidcCredentialsConfig, refresh_aws_credentials_oidc};
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironment, SourceRepo,
-};
-use crate::ai::llms::LLMId;
 use crate::ai::skills::ResolvedSkill;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::send_telemetry_sync_from_app_ctx;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::retry_strategies::with_retry;
-use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, GitCredential, TaskGitCredentialsError,
-};
+use crate::server::server_api::ai::{AIClient, GitCredential, TaskGitCredentialsError};
 use crate::server::server_api::managed_secrets::AppManagedSecretManager as ManagedSecretManager;
 use crate::server::server_api::{ServerApi, ServerApiProvider};
 use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
-use crate::workflows::workflow::Workflow;
 #[cfg(not(target_family = "wasm"))]
 use crate::workspaces::update_manager::{TeamUpdateManager, WorkspaceMetadataRetryPolicy};
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
@@ -106,7 +103,7 @@ mod config_file;
 pub(crate) mod driver;
 mod environment;
 pub(crate) mod environment_snapshot;
-mod execution_config;
+pub(crate) mod execution_config;
 mod federate;
 mod harness_support;
 #[cfg(not(target_family = "wasm"))]
@@ -133,6 +130,8 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
 fn maybe_warn_team_api_key(ctx: &AppContext) {
@@ -650,7 +649,7 @@ fn build_execution_task_and_options(
     AgentDriverOptions,
     Task,
     Option<String>,
-    crate::ai::cloud_environments::ProvidersConfig,
+    cloud_object_models::ProvidersConfig,
 )> {
     let RepositoryContract {
         supports_deferred_repositories,
@@ -746,6 +745,7 @@ fn build_execution_task_and_options(
         idle_on_complete,
         idle_on_fail,
         secrets: Default::default(),
+        gateway: None,
         environment_variables: HashMap::new(),
         resume: None,
         cloud_providers: Vec::new(),
@@ -760,10 +760,14 @@ fn build_execution_task_and_options(
                 execution_id.to_owned(),
                 working_dir.clone(),
                 supports_deferred_repositories,
+                &hooks.sources,
             )?;
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
             workspace.factory_definition_sha = factory_definition_sha;
+            workspace.imported_skill_references =
+                execution_config::imported_skill_references(config.factory_skill_references);
+            workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },
         computer_use_config: harness_takes_computer_use_config(selected_harness).then(|| {
@@ -899,6 +903,7 @@ struct ExecutionTaskData {
     config: ExecutionConfiguration,
     repository_contract: RepositoryContract,
     secrets: HashMap<String, ManagedSecretValue>,
+    gateway: Option<driver::gateway::ResolvedGateway>,
     attachments: anyhow::Result<Vec<TaskAttachment>>,
 }
 
@@ -1038,6 +1043,7 @@ impl AgentDriverRunner {
                     execution_data,
                 )
                 .await?;
+
 
             // Update the effective task ID so errors are reported correctly.
             // This only matters if we created a task ID locally.
@@ -1263,11 +1269,19 @@ impl AgentDriverRunner {
         )
         .await
         .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let secrets = if no_isolation {
-            HashMap::new()
+        let (secrets, gateway) = if no_isolation {
+            (HashMap::new(), None)
         } else {
-            convert_task_secrets(data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?)
-                .map_err(AgentDriverError::SecretsFetchFailed)?
+            let data = data.secrets.map_err(AgentDriverError::SecretsFetchFailed)?;
+            let gateway = data
+                .gateway
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(AgentDriverError::ConfigBuildFailed)?;
+            (
+                convert_task_secrets(data.secrets).map_err(AgentDriverError::SecretsFetchFailed)?,
+                gateway,
+            )
         };
         Ok(ExecutionTaskData {
             server_api: api,
@@ -1277,6 +1291,7 @@ impl AgentDriverRunner {
                 use_factory_repositories,
             },
             secrets,
+            gateway,
             attachments: data.attachments,
         })
     }
@@ -1543,6 +1558,7 @@ impl AgentDriverRunner {
             config,
             repository_contract,
             secrets,
+            gateway,
             attachments,
         }) = execution_data
         {
@@ -1581,6 +1597,7 @@ impl AgentDriverRunner {
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
             options.github_credential_mode = github_credential_mode;
             options.team_scope = agent_driver_team_scope;
+            options.gateway = gateway;
             let task_id = options
                 .task_id
                 .ok_or(AgentDriverError::InvalidRuntimeState)?;
@@ -1654,6 +1671,7 @@ impl AgentDriverRunner {
                     idle_on_complete: args.idle_on_complete.map(|d| d.into()),
                     idle_on_fail: args.effective_idle_on_fail().map(|d| d.into()),
                     secrets: Default::default(),
+                    gateway: None,
                     environment_variables: HashMap::new(),
                     resume: None,
                     cloud_providers: Vec::new(),
@@ -1895,7 +1913,7 @@ impl AgentDriverRunner {
                 move |_, ctx| {
                     let task_secrets = ManagedSecretManager::handle(ctx)
                         .as_ref(ctx)
-                        .get_task_secrets(task_id_str);
+                        .get_task_startup_secrets(task_id_str);
                     let server_api = ServerApiProvider::handle(ctx).as_ref(ctx).get();
                     (task_secrets, server_api)
                 }
@@ -1983,7 +2001,7 @@ impl AgentDriverRunner {
             }
         }
 
-        let secrets = match secrets_result {
+        let warp_managed_secrets::TaskStartupData { secrets, gateway } = match secrets_result {
             Ok(secrets) => secrets,
             Err(err) => {
                 // Ignore errors due to running in a non-isolated environment.
@@ -2062,6 +2080,10 @@ impl AgentDriverRunner {
         driver_options.task_id = parsed_task_id;
         driver_options.parent_run_id = parent_run_id;
         driver_options.experimental = experimental;
+        driver_options.gateway = gateway
+            .map(TryInto::try_into)
+            .transpose()
+            .map_err(AgentDriverError::ConfigBuildFailed)?;
         driver_options.secrets = secrets;
         // The server-reported task scope is authoritative for the headless window this run
         // creates; it supersedes whatever scope was resolved from CLI args before the task was
@@ -2103,7 +2125,7 @@ impl AgentDriverRunner {
                     harness: harness_name,
                     reason: reason.as_str(),
                 };
-                crate::send_telemetry_from_app_ctx!(event, ctx);
+                warp_core::send_telemetry_from_app_ctx!(event, ctx);
             })
             .await;
     }
@@ -2662,7 +2684,23 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
                         artifact_type: "pull_request",
                     }
                 }
+                ReportArtifactCommand::Screenshot(_) => {
+                    CliTelemetryEvent::HarnessSupportReportArtifact {
+                        artifact_type: "screenshot",
+                    }
+                }
+                ReportArtifactCommand::Video(_) => {
+                    CliTelemetryEvent::HarnessSupportReportArtifact {
+                        artifact_type: "video",
+                    }
+                }
             },
+            HarnessSupportCommand::PrMediaMarkdown => {
+                CliTelemetryEvent::HarnessSupportPrMediaMarkdown
+            }
+            HarnessSupportCommand::MediaArtifactLinks(_) => {
+                CliTelemetryEvent::HarnessSupportMediaArtifactLinks
+            }
             HarnessSupportCommand::ReportExternalReference(_) => {
                 CliTelemetryEvent::HarnessSupportReportArtifact {
                     artifact_type: "external_reference",

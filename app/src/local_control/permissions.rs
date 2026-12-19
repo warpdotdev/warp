@@ -1,8 +1,8 @@
 //! Permission checks for local control.
 use ::local_control::{ActionKind, ControlError, ErrorCode, PROTOCOL_VERSION};
+use warp_features::FeatureFlag;
 use warpui::{ModelContext, SingletonEntity};
 
-use crate::features::FeatureFlag;
 use crate::local_control::LocalControlBridge;
 use crate::settings::LocalControlSettings;
 

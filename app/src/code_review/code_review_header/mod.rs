@@ -1,7 +1,9 @@
 mod header_revamp;
 
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex,
     Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning, ParentAnchor,
@@ -14,14 +16,12 @@ use warpui::ui_components::button::{ButtonVariant, TextAndIcon, TextAndIconAlign
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, ModelHandle, ViewHandle};
 
-use crate::appearance::Appearance;
 use crate::code_review::code_review_view::{
     CONTENT_TOP_MARGIN, CodeReviewAction, CodeReviewHeaderFields, CodeReviewView, LoadedState,
     get_discard_button_disabled_tooltip,
 };
 use crate::code_review::diff_state::DiffStateModel;
 use crate::menu::Menu;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 
 // This is a best effort guess of the size of all of the elements in the header to know when we should start to wrap to the second row

@@ -2,26 +2,27 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Local, TimeZone as _};
+use cloud_object_models::{Workflow, WorkflowId};
+use cloud_objects::ids::{ClientId, HashableId as _, SyncId};
 use futures::Future;
 use serde::{Deserialize, Serialize};
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
+use warp_terminal::shell::ShellType;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::model::block::{AgentInteractionMetadata, Block, SerializedAIMetadata, SerializedBlock};
-use super::shell::ShellType;
 use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::server::ids::{ClientId, HashableId as _, SyncId};
-use crate::terminal::model::session::{Session, SessionId};
+use crate::terminal::model::session::Session;
 use crate::util::dedupe_from_last;
 use crate::workflows::local_workflows::LocalWorkflows;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{WorkflowId, WorkflowSource, WorkflowType};
+use crate::workflows::{WorkflowSource, WorkflowType};
 
 mod up_arrow;
 pub use up_arrow::UpArrowHistoryConfig;
+use warp_core::SessionId;
 
 /// Data model for a history command persisted to sqlite, used as an intermediate representation
 /// between the sqlite schema (sqlite::model::Command) and the [`History`] model.
@@ -41,8 +42,8 @@ pub struct PersistedCommand {
     pub is_agent_executed: bool,
 }
 
-impl From<crate::persistence::model::Command> for PersistedCommand {
-    fn from(command: crate::persistence::model::Command) -> Self {
+impl From<persistence::model::Command> for PersistedCommand {
+    fn from(command: persistence::model::Command) -> Self {
         PersistedCommand {
             id: command.id,
             command: command.command,
@@ -114,7 +115,7 @@ impl ShellHost {
         }
     }
 
-    pub fn try_from_persisted_block(block: &crate::persistence::model::Block) -> Option<Self> {
+    pub fn try_from_persisted_block(block: &persistence::model::Block) -> Option<Self> {
         block
             .shell
             .as_ref()

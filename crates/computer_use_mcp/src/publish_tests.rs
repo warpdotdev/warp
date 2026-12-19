@@ -4,6 +4,10 @@ use std::path::Path;
 use serde_json::json;
 
 use super::*;
+#[cfg(unix)]
+use crate::test_util::{
+    FULL_SCREEN_IMAGE, REPORT_SCREENSHOT_CLI_BODY, fake_cli, synthetic_screenshot, test_config,
+};
 
 fn far_deadline() -> Instant {
     Instant::now() + Duration::from_secs(60)
@@ -78,22 +82,6 @@ async fn saving_to_a_directory_moves_the_video() {
     assert_eq!(published, json!({ "status": "saved", "path": saved }));
     assert!(!video.exists());
     assert_eq!(std::fs::read(saved).unwrap(), b"video");
-}
-
-/// Writes an executable that stands in for the Warp CLI: it records its arguments next to itself
-/// and then runs `body`.
-#[cfg(unix)]
-fn fake_cli(directory: &Path, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let cli = directory.join("oz");
-    std::fs::write(
-        &cli,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$(dirname \"$0\")/args.txt\"\n{body}\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-    cli
 }
 
 #[cfg(unix)]
@@ -199,4 +187,130 @@ async fn uploads_that_miss_the_deadline_keep_the_video() {
         "{error}"
     );
     assert!(video.exists());
+}
+
+#[test]
+fn report_screenshot_args_report_the_file_for_the_run_as_json() {
+    assert_eq!(
+        strings(report_screenshot_args(
+            Path::new("/tmp/screenshot.png"),
+            "run-1",
+            "--help is shown in the footer"
+        )),
+        [
+            "harness-support",
+            "--run-id",
+            "run-1",
+            "report-artifact",
+            "screenshot",
+            "--path",
+            "/tmp/screenshot.png",
+            "--description=--help is shown in the footer",
+            "--output-format",
+            "json",
+        ]
+    );
+}
+
+#[cfg(unix)]
+fn screenshot_destination(cli: std::path::PathBuf) -> ScreenshotDestination {
+    ScreenshotDestination {
+        cli,
+        run_id: "run-1".to_owned(),
+    }
+}
+
+#[cfg(unix)]
+fn full_screen_image() -> Screenshot {
+    synthetic_screenshot(test_config().image_constraints.screenshot_params(None))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn screenshots_are_reported_through_the_cli_with_their_exact_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let cli = fake_cli(temp.path(), REPORT_SCREENSHOT_CLI_BODY);
+
+    let published = publish_screenshot(
+        &full_screen_image(),
+        &screenshot_destination(cli),
+        "Login page",
+        far_deadline(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        published,
+        json!({ "status": "uploaded", "artifact_uid": "artifact-123" })
+    );
+    assert_eq!(
+        std::fs::read(temp.path().join("reported-image")).unwrap(),
+        FULL_SCREEN_IMAGE
+    );
+    let args = std::fs::read_to_string(temp.path().join("args.txt")).unwrap();
+    let args: Vec<_> = args.lines().collect();
+    let image_path = Path::new(args[6]);
+    assert_eq!(
+        args,
+        [
+            "harness-support",
+            "--run-id",
+            "run-1",
+            "report-artifact",
+            "screenshot",
+            "--path",
+            image_path.to_str().unwrap(),
+            "--description=Login page",
+            "--output-format",
+            "json",
+        ]
+    );
+    assert_eq!(
+        image_path
+            .extension()
+            .and_then(|extension| extension.to_str()),
+        Some("png")
+    );
+    assert!(!image_path.exists(), "the temporary image is cleaned up");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn failed_screenshot_reports_carry_the_cli_error() {
+    let temp = tempfile::tempdir().unwrap();
+    let cli = fake_cli(temp.path(), "echo 'not found' >&2\nexit 1");
+
+    let error = publish_screenshot(
+        &full_screen_image(),
+        &screenshot_destination(cli),
+        "Login page",
+        far_deadline(),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(
+        error.starts_with("Uploading the screenshot failed"),
+        "{error}"
+    );
+    assert!(error.ends_with("not found"), "{error}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn screenshot_reports_that_miss_the_deadline_time_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let cli = fake_cli(temp.path(), "sleep 30");
+
+    let error = publish_screenshot(
+        &full_screen_image(),
+        &screenshot_destination(cli),
+        "Login page",
+        Instant::now() + Duration::from_millis(200),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(error, "Timed out uploading the screenshot.");
 }

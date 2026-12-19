@@ -6,16 +6,16 @@ use std::sync::Arc;
 
 use typed_path::{TypedPath, TypedPathBuf};
 #[cfg(unix)]
+use virtual_fs::{Stub, VirtualFS};
+#[cfg(unix)]
 use warp_completer::completer::EngineDirEntry;
 use warp_completer::signatures::CommandRegistry;
+use warp_terminal::shell::ShellType;
 use warpui::App;
 
 use crate::completer::SessionContext;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
 use crate::terminal::model::session::{Session, SessionInfo};
-use crate::terminal::shell::ShellType;
-#[cfg(unix)]
-use crate::test_util::{Stub, VirtualFS};
 
 fn test_session_context(session: Session, cwd: TypedPathBuf, app: &App) -> SessionContext {
     app.read(|ctx| SessionContext::new(session, CommandRegistry::default().into(), cwd, ctx))

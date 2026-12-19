@@ -36,7 +36,7 @@ fn prepare_local_child_with_fetch_failures(
             let attempts = attempts.clone();
             move |token| {
                 if attempts.fetch_add(1, Ordering::SeqCst) < transient_failures {
-                    return Err(crate::server::graphql::GraphQLError::HttpError {
+                    return Err(warp_graphql::client::GraphQLError::HttpError {
                         status: http::StatusCode::SERVICE_UNAVAILABLE,
                         body: "temporary failure".into(),
                     }

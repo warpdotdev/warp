@@ -3,15 +3,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::anyhow;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::credentials::{Credentials, LoginToken, RefreshToken};
+use warp_server_auth::user::{FirebaseAuthTokens, TEST_USER_UID, User};
+use warp_server_auth::user_uid::UserUid;
+use warp_server_client::auth::{MockAuthClient, UserAuthenticationError};
 use warpui::{App, SingletonEntity};
 
 use super::{AuthManager, AuthManagerEvent, request_device_code_with_timeout};
 use crate::ServerApiProvider;
 use crate::auth::auth_view_modal::AuthRedirectPayload;
-use crate::auth::credentials::{Credentials, LoginToken, RefreshToken};
-use crate::auth::user::{FirebaseAuthTokens, TEST_USER_UID, User};
-use crate::auth::{AuthStateProvider, UserUid};
-use crate::server::server_api::auth::{MockAuthClient, UserAuthenticationError};
 
 fn initialize_app(app: &mut App) {
     app.add_singleton_model(|_ctx| ServerApiProvider::new_for_test());

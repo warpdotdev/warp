@@ -20,7 +20,9 @@ mod transport;
 pub mod types;
 
 pub use config::{LanguageId, LspServerConfig, default_init_params};
-pub use jsonrpc::{JsonRpcService, ServerNotificationEvent, Transport};
+#[cfg(not(target_arch = "wasm32"))]
+use jsonrpc::JsonRpcService;
+use jsonrpc::ServerNotificationEvent;
 pub use lsp_types::notification::{self};
 pub use lsp_types::{Position, Range};
 pub use manager::{LspManagerModel, LspManagerModelEvent};

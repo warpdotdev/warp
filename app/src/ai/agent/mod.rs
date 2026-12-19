@@ -22,44 +22,43 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-// Re-export types that were moved to the ai and ai_types crates.
-pub use ai::agent::action::*;
-pub use ai::agent::action_result::*;
+use ai::agent::AIAgentCitation;
+use ai::agent::action::*;
+use ai::agent::action_result::*;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-pub use ai::agent::{AIAgentCitation, FileLocations};
-use ai::skills::ParsedSkill;
-pub use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
+use ai::llm_id::LLMId;
+use ai::skills::{ParsedSkill, SkillDescriptor};
+use ai_types::{
+    AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType, TaskId, WarpAiExecutionContext,
+};
 use chrono::{DateTime, Local, TimeDelta};
+use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
 use derivative::Derivative;
 use markdown_parser::{FormattedTable, FormattedText, FormattedTextInline, parse_markdown};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::ParticipantId;
-use task::TaskId;
 pub use telemetry::AIIdentifiers;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
 use warp_editor::render::model::LineCount;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
 
 pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
 pub use self::base_user_query::BaseUserQuery;
-use super::llms::LLMId;
 use crate::TelemetryEvent;
 use crate::ai::block_context::BlockContext;
 use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
-use crate::ai::skills::SkillDescriptor;
-use crate::ai_assistant::execution_context::WarpAiExecutionContext;
 use crate::code::editor_management::CodeSource;
 use crate::code_review::comments::{
     AttachedReviewComment as CodeReviewComment, ReviewCommentBatch,
 };
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::{AIApiError, DeserializationError};
-use crate::terminal::model::block::BlockId;
-use crate::terminal::shell::ShellType;
 
 /// A server supplied ID for a specific AI generated output.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
@@ -1288,10 +1287,7 @@ impl<'a> std::fmt::Display for MarkdownActionResult<'a> {
         match self.0 {
             AIAgentActionResultType::RequestCommandOutput(result) => match result {
                 RequestCommandOutputResult::Completed {
-                    command,
-                    output,
-                    exit_code: _,
-                    ..
+                    command, output, ..
                 } => {
                     write!(
                         f,
@@ -3667,8 +3663,6 @@ pub struct RequestMetadata {
     /// Whether this request is an automatic resume triggered by a previous error.
     pub is_auto_resume_after_error: bool,
 }
-
-pub use cloud_object_models::SuggestedLoggingId;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SuggestedRule {

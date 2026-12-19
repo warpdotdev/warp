@@ -9,10 +9,6 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use persistence::model;
-#[cfg_attr(not(feature = "local_fs"), expect(unused_imports))]
-pub use persistence::schema;
-
 #[cfg(feature = "integration_tests")]
 pub mod testing;
 
@@ -25,8 +21,15 @@ use std::thread::JoinHandle;
 use ai::project_context::model::ProjectRulePath;
 use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local, Utc};
+use cloud_object_client::ObjectAction;
+use cloud_object_models::{CloudFolder, CloudNotebook, CloudWorkflow, UserProfileWithUID};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
+};
+use cloud_objects::ids::SyncId;
 use instant::Instant;
 use lsp::supported_servers::LSPServerType;
+use persistence::model::{AgentConversation, AgentConversationData, Project};
 #[cfg(any(feature = "local_fs", feature = "integration_tests"))]
 pub use sqlite::database_file_path_for_current_scope;
 // Only re-exported for integration tests (via `integration_testing::persistence`);
@@ -37,33 +40,24 @@ pub use sqlite::database_file_path_for_scope;
 #[cfg(any(feature = "local_fs", feature = "integration_tests"))]
 pub use sqlite::establish_ro_connection;
 use uuid::Uuid;
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
 use warp_errors::report_error;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warp_multi_agent_api as api;
 use warpui::{AppContext, Entity, SingletonEntity};
 
-use self::model::{AgentConversation, AgentConversationData, Project};
 use crate::ai::blocklist::PersistedAIInput;
 use crate::ai::mcp::TemplatableMCPServerInstallation;
 use crate::ai::persisted_workspace::EnablementState;
 use crate::app_state::AppState;
 use crate::auth::auth_manager::PersistedCurrentUserInformation;
-use crate::cloud_object::model::actions::ObjectAction;
+use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::generic_string_model::CloudStringObject;
-use crate::cloud_object::{
-    CloudObject, CloudObjectMetadata, ObjectIdType, RevisionAndLastEditor, ServerCreationInfo,
-};
-use crate::drive::folders::CloudFolder;
-use crate::notebooks::CloudNotebook;
 use crate::server::experiments::ServerExperiment;
-use crate::server::ids::SyncId;
 use crate::suggestions::ignored_suggestions_model::SuggestionType;
 use crate::terminal::history::PersistedCommand;
 use crate::terminal::model::block::{SerializedAgentViewVisibility, SerializedBlock};
-use crate::terminal::model::session::SessionId;
-use crate::workflows::CloudWorkflow;
-use crate::workspaces::user_profiles::UserProfileWithUID;
 use crate::workspaces::workspace::{Workspace as WorkspaceMetadata, WorkspaceUid};
 
 #[derive(Clone)]

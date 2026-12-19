@@ -6,6 +6,7 @@ use std::ops::{AddAssign, Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use instant::SystemTime;
@@ -14,50 +15,43 @@ use selection::BlockListSelection;
 pub use selection::SelectionRange;
 use sum_tree::{Dimension, Item, SeekBias, SumTree};
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_terminal::event::ObservedExitStatus;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::ansi::{
+    Attr, BootstrappedValue, CharsetIndex, ClearMode, CommandFinishedValue, CompletionMetadata,
+    CursorShape, CursorStyle, Handler, InputBufferValue, LineClearMode, Mode, PrecmdValue,
+    PreexecValue, Processor, PromptMetadata, StandardCharset, TabulationClearMode,
+};
+use warp_terminal::model::block_filter::BlockFilterQuery;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::grid::grid_handler::{FragmentBoundary, GridHandler, Link, PossiblePath};
+use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::index::{Point, VisibleRow};
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::secrets::{ObfuscateSecrets, RespectObfuscatedSecrets};
+use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{BlockId, KeyboardModes, KeyboardModesApplyBehavior, ansi};
 use warpui::r#async::executor::Background;
 use warpui::color::ColorU;
 use warpui::units::{IntoLines, IntoPixels, Lines};
 use warpui::{AppContext, EntityId, ViewHandle, record_trace_event};
 
-use super::ansi::{Handler, InputBufferValue};
-use super::block::{BlockId, BlockSize, BlockState, SerializedAIMetadata};
+use super::block::{BlockSize, BlockState, SerializedAIMetadata};
 use super::early_output::EarlyOutput;
-use super::grid::RespectDisplayedOutput;
-use super::grid::grid_handler::{FragmentBoundary, GridHandler, Link, PossiblePath};
-use super::image_map::StoredImageMetadata;
-use super::kitty::{KittyAction, KittyResponse};
 use super::lifecycle::NextBlockIdDisposition;
 use super::rich_content::RichContentType;
-use super::secrets::RespectObfuscatedSecrets;
-use super::selection::ScrollDelta;
-use super::terminal_model::RangeInModel;
-use crate::ai::agent::AIAgentActionId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::{AIBlock, SerializedBlockListItem};
-use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::event::Event::{AfterBlockCompleted, TerminalClear};
 use crate::terminal::event::{AfterBlockCompletedEvent, BlockType, Event as TerminalEvent};
-use crate::terminal::event_listener::ChannelEventListener;
-use crate::terminal::model::ansi;
-use crate::terminal::model::ansi::{
-    Attr, BootstrappedValue, CharsetIndex, ClearMode, CommandFinishedValue, CompletionMetadata,
-    CursorShape, CursorStyle, LineClearMode, Mode, PrecmdValue, PreexecValue, Processor,
-    PromptMetadata, StandardCharset, TabulationClearMode,
-};
 use crate::terminal::model::block::{
     AgentViewVisibility, Block, InteractionMode, SerializedBlock, TranscriptScope,
 };
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::model::bootstrap::BootstrapStage;
-use crate::terminal::model::grid::Dimensions;
-use crate::terminal::model::index::{Point, VisibleRow};
-use crate::terminal::model::iterm_image::ITermImage;
-use crate::terminal::model::secrets::ObfuscateSecrets;
-use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
+use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
 
@@ -607,6 +601,11 @@ impl<'a> SharedSessionScrollbackBlocks<'a> {
             },
         }
     }
+}
+
+enum RestoreSource {
+    Terminal(BootstrapStage),
+    Conversation,
 }
 
 impl BlockList {
@@ -2969,24 +2968,30 @@ impl BlockList {
     }
 
     /// Inserts a fully serialized block into the block list.
-    ///
-    /// This is used to insert a block snapshot from a CLI agent conversation
-    /// into an already-initialized block list.
     pub fn insert_restored_block(&mut self, block: &SerializedBlock) {
-        let did_active_block_receive_precmd = self.active_block().has_received_precmd();
-        let mut processor = Processor::new();
-        self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-        // restore_block consumed the previous active block and made the restored
-        // block the new active (finished) block. Create a fresh active block so
-        // the terminal can continue accepting input.
-        self.create_new_block(
-            BlockId::new(),
-            self.bootstrap_stage,
-            did_active_block_receive_precmd
-                .then(|| self.last_populated_precmd_payload.clone())
-                .flatten(),
-            None,
-        );
+        self.insert_restored_blocks(std::iter::once(block));
+    }
+
+    /// Appends history excluded from shared-session scrollback. A nonempty batch leaves one
+    /// fresh active block with the original live prompt metadata.
+    pub fn insert_restored_blocks<'a>(
+        &mut self,
+        blocks: impl Iterator<Item = &'a SerializedBlock>,
+    ) {
+        let mut blocks = blocks.peekable();
+        if blocks.peek().is_none() {
+            return;
+        }
+        let prompt_metadata = self
+            .active_block()
+            .has_received_precmd()
+            .then(|| self.last_populated_precmd_payload.clone())
+            .flatten();
+        for block in blocks {
+            // A truncated escape sequence must not consume bytes from the next snapshot.
+            self.restore_block_from(block, RestoreSource::Conversation, &mut Processor::new());
+        }
+        self.create_new_block(BlockId::new(), self.bootstrap_stage, prompt_metadata, None);
 
         self.active_block_mut().disable_reset_grid_checks();
     }
@@ -3163,6 +3168,15 @@ impl BlockList {
         bootstrap_stage: BootstrapStage,
         processor: &mut Processor,
     ) {
+        self.restore_block_from(block, RestoreSource::Terminal(bootstrap_stage), processor);
+    }
+
+    fn restore_block_from(
+        &mut self,
+        block: &SerializedBlock,
+        source: RestoreSource,
+        processor: &mut Processor,
+    ) {
         let prompt_metadata = PromptMetadata {
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
@@ -3181,10 +3195,16 @@ impl BlockList {
 
         self.create_new_block(
             block.id.clone(),
-            bootstrap_stage,
+            match source {
+                RestoreSource::Terminal(stage) => stage,
+                RestoreSource::Conversation => BootstrapStage::PostBootstrapPrecmd,
+            },
             Some(prompt_metadata),
             block.is_local,
         );
+        if matches!(source, RestoreSource::Conversation) {
+            self.active_block_mut().mark_restored_after_bootstrap();
+        }
         if let Some(shell_host) = &block.shell_host {
             self.active_block_mut().set_shell_host(shell_host.clone());
         }
@@ -3333,7 +3353,7 @@ impl BlockList {
             log::info!(
                 "Incrementing stage from {:?} to {:?}",
                 self.bootstrap_stage,
-                &next_bootstrap_stage
+                next_bootstrap_stage
             );
             self.bootstrap_stage = next_bootstrap_stage;
         }
@@ -4252,6 +4272,7 @@ impl ToTotalIndex for BlockIndex {
 #[path = "blocks_tests.rs"]
 mod tests;
 use warp_errors::report_error;
+use warp_terminal::model::{BlockIndex, RangeInModel};
 
 #[cfg(test)]
 pub use self::tests::insert_block;

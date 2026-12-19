@@ -15,6 +15,8 @@ pub struct EnvironmentCheckoutArgs {
     /// repositories.
     #[arg(long)]
     pub legacy_preparation: bool,
+    #[arg(long, hide = true)]
+    pub managed_azure_devops_credentials: bool,
 }
 
 #[cfg(test)]

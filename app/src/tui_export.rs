@@ -2,14 +2,31 @@
 
 mod history;
 
-pub use ::ai::agent::action::{AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType};
-pub use ::ai::agent::action_result::AskUserQuestionAnswerItem;
+pub use ::ai::agent::action::{
+    AIAgentActionType, AIAgentPtyWriteMode, AskUserQuestionItem, AskUserQuestionOption,
+    AskUserQuestionType, ShellCommandDelay,
+};
+pub use ::ai::agent::action_result::{
+    AIAgentActionResultType, AskUserQuestionAnswerItem, AskUserQuestionResult, FileGlobV2Result,
+    GrepResult, RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult,
+    StopRecordingResult, SuggestNewConversationResult,
+};
 pub use ::ai::agent::{
     AskUserQuestionAction, AskUserQuestionEffect, AskUserQuestionPhase, AskUserQuestionSession,
     QuestionDraft,
 };
-pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
+pub use ai::agent::action::{
+    RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest, StartAgentExecutionMode,
+};
+pub use ai::agent::action_result::{SearchCodebaseFailureReason, SearchCodebaseResult};
 pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+pub use ai::llm_id::LLMId;
+pub use ai::skills::SkillReference;
+pub use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId, TaskId};
+pub use cloud_object_models::AgentConfigSnapshot;
+pub use cloud_objects::ids::{ServerId, SyncId};
+pub use input_classifier::InputType;
+pub use persistence::model::ChargedUsageTotals;
 pub use repo_metadata::repositories::RepoDetectionSource;
 #[cfg(feature = "voice_input")]
 pub use voice_input::{
@@ -19,28 +36,33 @@ pub use voice_input::{
 pub use warp_cli::agent::Harness;
 use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensitivity};
 use warp_completer::signatures::CommandRegistry;
+pub use warp_completer::util::parse_current_commands_and_tokens;
 pub use warp_core::SessionId;
+pub use warp_core::ui::appearance::Appearance;
+pub use warp_graphql::billing::{AiCreditsUsageAndCostType, BonusGrantType};
+pub use warp_server_auth::auth_state::AuthStateProvider;
+pub use warp_terminal::SizeInfo;
+pub use warp_terminal::model::blockgrid::BlockGrid;
+pub use warp_terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
+pub use warp_terminal::model::grid::grid_handler::{GridHandler, TermMode};
+pub use warp_terminal::model::{BlockId, BlockIndex};
+pub use warp_terminal::shell::ShellLaunchData;
 use warpui::SingletonEntity as _;
 
 pub use self::history::{TuiUpArrowHistoryItem, TuiUpArrowHistoryItemKind, tui_up_arrow_history};
 pub use crate::ai::agent::api::ServerConversationToken;
 pub use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, ConversationStatus,
-    ConversationUsageTotals, TodoStatus,
+    AIConversation, AIConversationAutoexecuteMode, ConversationStatus, ConversationUsageTotals,
+    TodoStatus,
 };
-pub use crate::ai::agent::task::TaskId;
 pub use crate::ai::agent::todos::AIAgentTodoList;
 pub use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentPtyWriteMode, AIAgentText,
-    AIAgentTextSection, AIAgentTodo, AIAgentTodoId, AgentOutputImage, AgentOutputImageLayout,
-    AgentOutputMermaidDiagram, AgentOutputTable, AskUserQuestionResult, CancellationReason,
-    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, FileGlobV2Result,
-    GrepResult, ImageContext, MessageId, ReceivedMessageDisplay, RenderableAIError,
-    RequestCommandOutputResult, RunAgentsAgentOutcomeKind, RunAgentsResult,
-    SearchCodebaseFailureReason, SearchCodebaseResult, ServerOutputId, Shared, ShellCommandDelay,
-    StartAgentExecutionMode, StopRecordingResult, SuggestNewConversationResult, SummarizationType,
+    AIAgentAction, AIAgentActionResult, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentText, AIAgentTextSection,
+    AIAgentTodo, AIAgentTodoId, AgentOutputImage, AgentOutputImageLayout,
+    AgentOutputMermaidDiagram, AgentOutputTable, CancellationReason,
+    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, ImageContext, MessageId,
+    ReceivedMessageDisplay, RenderableAIError, ServerOutputId, Shared, SummarizationType,
     TodoOperation, UserQueryMode,
 };
 pub use crate::ai::agent_conversations_model::{
@@ -50,7 +72,6 @@ pub use crate::ai::agent_conversations_model::{
     query_conversation_entries,
 };
 pub use crate::ai::agent_sdk::authenticate_then_execute;
-pub use crate::ai::ambient_agents::AmbientAgentTaskId;
 pub use crate::ai::ambient_agents::telemetry::{
     CloudAgentTelemetryEvent, HandoffEntryPoint, HandoffSurface,
 };
@@ -115,7 +136,7 @@ pub use crate::ai::blocklist::{
     AIActionStatus, AskUserQuestionExecutor, AttachmentType, BlocklistAIActionEvent,
     BlocklistAIActionModel, BlocklistAIContextEvent, BlocklistAIContextModel,
     BlocklistAIController, BlocklistAIInputModel, InputConfig, InputModePolicy,
-    InputModePolicyHandle, InputType, InputTypeAutoDetectionSource, NewConversationDecision,
+    InputModePolicyHandle, InputTypeAutoDetectionSource, NewConversationDecision,
     PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate, QueuedQueryEvent,
     QueuedQueryModel, RequestFileEditsExecutor, RunAgentsExecutor, RunAgentsExecutorEvent,
     RunAgentsSpawningSnapshot, ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor,
@@ -144,7 +165,7 @@ pub use crate::ai::harness_availability::{
     HarnessAvailabilityModel, HarnessModelInfo,
 };
 pub use crate::ai::llms::{
-    LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, should_show_bedrock_icon_for_model,
+    LLMInfo, LLMPreferences, LLMPreferencesEvent, should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
 pub use crate::ai::orchestration::{
@@ -161,12 +182,10 @@ pub use crate::ai::orchestration::{
     resolve_auth_secret_selection_for_harness, resolve_default_environment_id,
     resolve_default_host_slug, should_show_auth_secret_picker,
 };
-pub use crate::ai::request_usage_model::{AIRequestUsageModel, BonusGrantType};
-pub use crate::ai::skills::{SkillManager, SkillManagerEvent, SkillReference};
+pub use crate::ai::request_usage_model::AIRequestUsageModel;
+pub use crate::ai::skills::{SkillManager, SkillManagerEvent};
 #[cfg(not(target_family = "wasm"))]
 pub use crate::ai::tui_api_keys::notify_tui_api_keys_changed;
-pub use crate::appearance::Appearance;
-pub use crate::auth::AuthStateProvider;
 pub use crate::banner::BannerState;
 pub use crate::changelog_model::{
     ChangelogModel, ChangelogRequestType, ChangelogState, Event as ChangelogModelEvent,
@@ -179,7 +198,6 @@ pub use crate::code_review::github_repo_model::GitHubRepoModel;
 pub use crate::completer::SessionContext;
 pub use crate::global_resource_handles::GlobalResourceHandlesProvider;
 pub use crate::persistence::PersistenceWriter;
-pub use crate::persistence::model::ChargedUsageTotals;
 pub use crate::prefix::longest_common_prefix;
 pub use crate::search::slash_command_menu::static_commands::commands::{
     self as slash_commands, COMMAND_REGISTRY,
@@ -188,12 +206,11 @@ pub use crate::search::slash_command_menu::static_commands::{
     SlashCommandKind, SlashCommandSurfaces,
 };
 pub use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
-pub use crate::server::ids::{ServerId, SyncId};
 pub use crate::server::server_api::ServerApiProvider;
 #[cfg(feature = "voice_input")]
 pub use crate::server::server_api::TranscribeError;
 pub use crate::server::server_api::ai::{
-    AIClient, AgentConfigSnapshot, AttachmentInput, SpawnAgentRequest, SpawnAgentResponse,
+    AIClient, AttachmentInput, SpawnAgentRequest, SpawnAgentResponse,
 };
 pub use crate::server::server_api::factory::FactoryGitTokenResponse;
 pub use crate::server::team_scope::RequestTeamScope;
@@ -207,7 +224,6 @@ pub use crate::terminal::conversation_restoration::{
 };
 pub use crate::terminal::event::{AfterBlockCompletedEvent, BlockType, UserBlockCompleted};
 pub use crate::terminal::input::CommandExecutionSource;
-pub use crate::terminal::input::decorations::parse_current_commands_and_tokens;
 pub use crate::terminal::input::models::{ModelPickerChoice, query_model_picker_choices};
 pub use crate::terminal::input::skills::{
     AcceptSkill, LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE, SelectableSkill,
@@ -230,19 +246,13 @@ pub use crate::terminal::local_tty::{
     TerminalManager as LocalTtyTerminalManager, TerminalManagerInit, TerminalSurfaceInit,
     TerminalSurfaceResult,
 };
-pub use crate::terminal::model::block::{
-    AgentInteractionMetadata, Block, BlockId, TranscriptScope,
-};
-pub use crate::terminal::model::blockgrid::BlockGrid;
+pub use crate::terminal::model::block::{AgentInteractionMetadata, Block, TranscriptScope};
 pub use crate::terminal::model::blocks::{
     BlockHeight, BlockHeightItem, BlockHeightSummary, BlockList, RichContentItem, TotalIndex,
 };
-pub use crate::terminal::model::escape_sequences::{KeystrokeWithDetails, ToEscapeSequence};
-pub use crate::terminal::model::grid::grid_handler::{GridHandler, TermMode};
 pub use crate::terminal::model::rich_content::RichContentType;
 pub use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 pub use crate::terminal::model::session::{Session, Sessions, SessionsEvent};
-pub use crate::terminal::model::terminal_model::BlockIndex;
 pub use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 pub use crate::terminal::session_settings::SessionSettings;
 pub use crate::terminal::shared_session::IsSharedSessionCreator;
@@ -250,9 +260,8 @@ pub use crate::terminal::terminal_manager::BlockSpacing;
 pub use crate::terminal::view::blocklist_filter::should_show_task_in_blocklist;
 pub use crate::terminal::view::{ExecuteCommandEvent, WAKEUP_THROTTLE_PERIOD};
 pub use crate::terminal::{
-    BlockPadding, History, HistoryEvent, LinkedWorkflowData, PtyIntent, PtyIntentEvent,
-    ShellLaunchData, SizeInfo, SizeUpdate, TerminalManager as TerminalManagerTrait, TerminalModel,
-    TerminalSurface, UpArrowHistoryConfig,
+    BlockPadding, History, HistoryEvent, LinkedWorkflowData, PtyIntent, PtyIntentEvent, SizeUpdate,
+    TerminalManager as TerminalManagerTrait, TerminalModel, TerminalSurface, UpArrowHistoryConfig,
 };
 pub use crate::themes::default_themes::{dark_theme, light_theme};
 pub use crate::throttle::throttle;
@@ -288,9 +297,7 @@ pub use crate::workspaces::user_workspaces::{
     ResolvedTeamScope, TeamContext, TeamContextForOperation, TeamContextResolver, TeamScope,
     UserWorkspaces, UserWorkspacesEvent,
 };
-pub use crate::workspaces::workspace::{
-    AiCreditsUsageAndCostType, ChargeUnit, UsageVisibilityGranularity,
-};
+pub use crate::workspaces::workspace::{ChargeUnit, UsageVisibilityGranularity};
 
 pub fn format_usage_cost_cents(cents: f64) -> String {
     crate::settings_view::format_cost_cents(cents)

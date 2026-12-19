@@ -101,7 +101,7 @@ async fn trims_idle_gaps_without_overlays_or_speedup() {
         } else {
             [0, 0, 255]
         };
-        for pixel in frame.chunks_exact(3) {
+        for pixel in frame.as_chunks::<3>().0 {
             assert!(
                 pixel
                     .iter()

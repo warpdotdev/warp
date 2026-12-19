@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, Result};
 use command::Stdio;
 use command::r#async::Command;
@@ -43,7 +44,6 @@ use warpui::r#async::FutureExt as _;
 use warpui::r#async::executor::Background;
 
 use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ai::{
     AIClient, InitialSnapshotToken, SnapshotUploadFileInfo as AiSnapshotUploadFileInfo,
     UploadLocalHandoffSnapshotRequest,
@@ -932,7 +932,7 @@ pub(crate) async fn upload_snapshot_for_handoff(
         );
     }
     let mut target_map: HashMap<String, UploadTarget> = HashMap::new();
-    for (file, target) in file_infos.iter().zip(response.uploads.into_iter()) {
+    for (file, target) in file_infos.iter().zip(response.uploads) {
         target_map.insert(file.filename.clone(), target);
     }
 
@@ -1243,7 +1243,7 @@ async fn upload_gathered_snapshot(
                 chunk.len(),
             );
         }
-        for (file, target) in chunk.iter().zip(targets.into_iter()) {
+        for (file, target) in chunk.iter().zip(targets) {
             target_map.insert(file.filename.clone(), target);
         }
     }

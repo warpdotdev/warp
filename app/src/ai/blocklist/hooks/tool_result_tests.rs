@@ -1,23 +1,21 @@
+use ai::agent::action::{AIAgentPtyWriteMode, RunAgentsExecutionMode, RunAgentsRequest};
 use ai::agent::action_result::{
     CallMCPToolResult, ReadFilesResult, RequestCommandOutputResult, RunAgentsResult,
 };
 use ai::hooks::test_util::{ScriptedRunner, test_binding, test_source_id};
 use ai::hooks::{DeclaredBinding, HookBoundary, HookPayload};
+use ai_types::{AIAgentActionId, TaskId};
 use chrono::Local;
+use warp_terminal::model::BlockId;
 use warpui::{App, ModelHandle, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{
-    AIAgentActionId, AIAgentActionResult, AIAgentPtyWriteMode, RunAgentsExecutionMode,
-    RunAgentsRequest,
-};
+use crate::ai::agent::AIAgentActionResult;
 use crate::ai::blocklist::hooks::test_utils::{
     HookTestApp, action_model, hook_test_app, init_project_action, read_nothing_action, settle,
     shell_action,
 };
 use crate::ai::blocklist::{BlocklistAIActionModel, BlocklistAIHistoryModel};
-use crate::terminal::model::block::BlockId;
 
 fn observe(
     app: &mut App,

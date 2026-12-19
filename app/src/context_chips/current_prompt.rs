@@ -10,6 +10,7 @@ use warp_completer::completer::CommandExitStatus;
 use warp_core::r#async::debounce;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::{
     AppContext, Entity, EntityId, ModelAsRef, ModelContext, ModelHandle, SingletonEntity,
@@ -30,7 +31,6 @@ use crate::code_review::git_repo_model::{GitRepoStatusEvent, GitRepoStatusModel}
 use crate::code_review::github_repo_model::{GitHubRepoEvent, GitHubRepoModel};
 use crate::context_chips::display_chip::GitLineChanges;
 use crate::editor::EditorView;
-use crate::features::FeatureFlag;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::settings::{AISettings, AISettingsChangedEvent, InputSettings, WarpPromptSeparator};
 use crate::terminal::event::BlockType;
@@ -204,7 +204,7 @@ struct ShellCommandExecutionContext {
     command: String,
     current_dir_path: Option<String>,
     environment_variables: Option<HashMap<String, String>>,
-    shell_type: crate::terminal::shell::ShellType,
+    shell_type: warp_terminal::shell::ShellType,
 }
 
 impl CurrentPrompt {

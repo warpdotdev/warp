@@ -270,7 +270,11 @@ fn assignment_without_github_removes_standby_authentication() -> Result<()> {
                 std::fs::read_to_string(home.join(".git-credentials"))?,
                 "https://oauth2:gitlab-token@gitlab.com\n"
             );
-            assert!(!gh_config_dir(home).join(GH_HOSTS_FILENAME).exists());
+            let hosts = read_cli_configuration(&gh_config_dir(home).join(GH_HOSTS_FILENAME))?;
+            let github = hosts[&serde_yaml::Value::String("github.com".into())]
+                .as_mapping()
+                .unwrap();
+            assert!(!github.contains_key(&serde_yaml::Value::String("oauth_token".into())));
             Ok(())
         },
     )
@@ -287,7 +291,11 @@ fn assignment_without_credentials_removes_standby_authentication() -> Result<()>
             configure_assignment_git_credentials(&[], &[])?;
 
             assert!(!home.join(".git-credentials").exists());
-            assert!(!gh_config_dir(home).join(GH_HOSTS_FILENAME).exists());
+            let hosts = read_cli_configuration(&gh_config_dir(home).join(GH_HOSTS_FILENAME))?;
+            let github = hosts[&serde_yaml::Value::String("github.com".into())]
+                .as_mapping()
+                .unwrap();
+            assert!(!github.contains_key(&serde_yaml::Value::String("oauth_token".into())));
             Ok(())
         },
     )
@@ -306,6 +314,7 @@ fn assignment_replaces_standby_author_and_credentials() -> Result<()> {
                 username: Some("creator".into()),
                 email: Some("creator@example.com".into()),
                 host: GITHUB_HOST.into(),
+                refresh_after: None,
             };
 
             clear_standby_credentials()?;
@@ -341,6 +350,7 @@ fn assignment_preserves_setup_authors() -> Result<()> {
             username: Some("creator".into()),
             email: Some("creator@example.com".into()),
             host: GITHUB_HOST.into(),
+            refresh_after: None,
         };
 
         clear_standby_credentials()?;
@@ -458,7 +468,7 @@ fn retained_scope_refresh_subprocess() {
         return;
     }
     for captured_scope in [false, true] {
-        let _flag = warp_core::features::FeatureFlag::FactoryDeferredRepositories
+        let _flag = warp_features::FeatureFlag::FactoryDeferredRepositories
             .override_enabled(!captured_scope);
         let mut ai_client = MockAIClient::new();
         ai_client
@@ -630,6 +640,7 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
             username: Some("octocat".to_string()),
             email: Some("octocat@example.com".to_string()),
             host: "github.com".to_string(),
+            refresh_after: None,
         }],
         &gh_config_dir,
     )?;
@@ -644,9 +655,9 @@ fn write_gh_hosts_yml_uses_gh_cli_filename() -> Result<()> {
 
     let hosts = std::fs::read_to_string(hosts_path)?;
     assert!(hosts.contains("github.com:"));
-    assert!(hosts.contains("    oauth_token: token"));
-    assert!(hosts.contains("    git_protocol: https"));
-    assert!(hosts.contains("    user: octocat"));
+    assert!(hosts.contains("oauth_token: token"));
+    assert!(hosts.contains("git_protocol: https"));
+    assert!(hosts.contains("user: octocat"));
 
     Ok(())
 }
@@ -663,12 +674,14 @@ fn write_gh_hosts_yml_excludes_gitlab_credentials() -> Result<()> {
                 username: Some("octocat".to_string()),
                 email: None,
                 host: "github.com".to_string(),
+                refresh_after: None,
             },
             GitCredential {
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
                 host: "gitlab.com".to_string(),
+                refresh_after: None,
             },
         ],
         &gh_config_dir,
@@ -693,6 +706,7 @@ fn write_gh_hosts_yml_skips_gitlab_only_credentials() -> Result<()> {
             username: Some("oauth2".to_string()),
             email: None,
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         &gh_config_dir,
     )?;
@@ -774,6 +788,7 @@ fn github_credential() -> GitCredential {
         username: None,
         email: None,
         host: "github.com".to_string(),
+        refresh_after: None,
     }
 }
 fn azure_devops_credential(token: &str) -> GitCredential {
@@ -782,6 +797,7 @@ fn azure_devops_credential(token: &str) -> GitCredential {
         username: None,
         email: None,
         host: AZURE_DEVOPS_HOST.to_string(),
+        refresh_after: None,
     }
 }
 
@@ -791,6 +807,7 @@ fn gitlab_credential() -> GitCredential {
         username: Some("oauth2".to_string()),
         email: None,
         host: "gitlab.com".to_string(),
+        refresh_after: None,
     }
 }
 
@@ -952,6 +969,7 @@ fn credential_diagnostics_reports_presence_without_values() {
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         &[],
     );
@@ -1187,6 +1205,7 @@ fn write_glab_config_uses_glab_cli_filename() -> Result<()> {
             username: Some("oauth2".to_string()),
             email: Some("user@example.com".to_string()),
             host: "gitlab.com".to_string(),
+            refresh_after: None,
         }],
         temp_dir.path(),
     )?;
@@ -1201,10 +1220,10 @@ fn write_glab_config_uses_glab_cli_filename() -> Result<()> {
 
     let config = std::fs::read_to_string(config_path)?;
     assert!(config.contains("hosts:"));
-    assert!(config.contains("    gitlab.com:"));
-    assert!(config.contains("        token: gitlab-token"));
-    assert!(config.contains("        git_protocol: https"));
-    assert!(config.contains("        api_protocol: https"));
+    assert!(config.contains("gitlab.com:"));
+    assert!(config.contains("token: gitlab-token"));
+    assert!(config.contains("git_protocol: https"));
+    assert!(config.contains("api_protocol: https"));
 
     Ok(())
 }
@@ -1221,12 +1240,14 @@ fn write_glab_config_excludes_github_credentials() -> Result<()> {
                 username: Some("octocat".to_string()),
                 email: None,
                 host: "github.com".to_string(),
+                refresh_after: None,
             },
             GitCredential {
                 token: "gitlab-token".to_string(),
                 username: Some("oauth2".to_string()),
                 email: None,
                 host: "gitlab.com".to_string(),
+                refresh_after: None,
             },
         ],
         temp_dir.path(),
@@ -1250,6 +1271,7 @@ fn write_glab_config_skips_github_only_credentials() -> Result<()> {
             username: Some("octocat".to_string()),
             email: None,
             host: "github.com".to_string(),
+            refresh_after: None,
         }],
         temp_dir.path(),
     )?;
@@ -1351,4 +1373,132 @@ fn git_home_dir_resolves_from_the_environment_in_git_order() -> Result<()> {
         assert_eq!(resolved, case.expected.map(PathBuf::from), "{}", case.name);
     }
     Ok(())
+}
+
+fn refresh_cycle_start() -> DateTime<Utc> {
+    DateTime::from_timestamp(1_800_000_000, 0).expect("a valid timestamp")
+}
+
+#[test]
+fn partial_refresh_updates_the_deadline_for_a_replaced_credential() -> Result<()> {
+    with_assignment_git_home(
+        "partial_refresh_updates_the_deadline_for_a_replaced_credential",
+        |_| {
+            let start = refresh_cycle_start();
+            configure_git_credentials(&[GitCredential {
+                refresh_after: Some(start),
+                ..github_credential()
+            }])?;
+
+            assert!(!apply_refreshed_credentials(TaskGitCredentialsResponse {
+                credentials: vec![GitCredential {
+                    token: "replacement".into(),
+                    refresh_after: Some(start + Duration::from_secs(20 * 60)),
+                    ..github_credential()
+                }],
+                failed_hosts: vec![GLAB_HOST.into()],
+            })?);
+
+            assert_eq!(
+                next_refresh_deadline(start, recorded_refresh_after(), true),
+                start + Duration::from_secs(1205)
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn partial_refresh_preserves_the_deadline_for_a_failed_host() -> Result<()> {
+    with_assignment_git_home(
+        "partial_refresh_preserves_the_deadline_for_a_failed_host",
+        |_| {
+            let start = refresh_cycle_start();
+            let refresh_after = start + Duration::from_secs(20 * 60);
+            configure_git_credentials(&[GitCredential {
+                refresh_after: Some(refresh_after),
+                ..github_credential()
+            }])?;
+
+            assert!(!apply_refreshed_credentials(TaskGitCredentialsResponse {
+                credentials: vec![gitlab_credential()],
+                failed_hosts: vec![GITHUB_HOST.into()],
+            })?);
+
+            assert_eq!(recorded_refresh_after(), Some(refresh_after));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn refresh_deadline_uses_the_fixed_interval_without_a_refresh_time() {
+    let start = refresh_cycle_start();
+
+    assert_eq!(
+        next_refresh_deadline(start, None, false),
+        start + GIT_CREDENTIALS_REFRESH_INTERVAL
+    );
+}
+
+#[test]
+fn refresh_deadline_follows_a_refresh_time_inside_the_interval() {
+    let start = refresh_cycle_start();
+    let refresh_after = start + Duration::from_secs(20 * 60);
+
+    assert_eq!(
+        next_refresh_deadline(start, Some(refresh_after), false),
+        refresh_after + REFRESH_AFTER_MARGIN
+    );
+}
+
+#[test]
+fn refresh_deadline_never_exceeds_the_fixed_interval() {
+    let start = refresh_cycle_start();
+    let latest = start + GIT_CREDENTIALS_REFRESH_INTERVAL;
+
+    for refresh_after in [
+        latest - Duration::from_secs(1),
+        latest,
+        start + Duration::from_secs(8 * 60 * 60),
+        DateTime::<Utc>::MAX_UTC,
+    ] {
+        assert_eq!(
+            next_refresh_deadline(start, Some(refresh_after), false),
+            latest,
+            "{refresh_after}"
+        );
+    }
+}
+
+#[test]
+fn refresh_deadline_waits_the_minimum_interval_for_a_due_refresh_time() {
+    let start = refresh_cycle_start();
+
+    for refresh_after in [
+        start - Duration::from_secs(10 * 60),
+        start,
+        start + Duration::from_secs(30),
+    ] {
+        assert_eq!(
+            next_refresh_deadline(start, Some(refresh_after), false),
+            start + MIN_REFRESH_INTERVAL,
+            "{refresh_after}"
+        );
+    }
+}
+
+#[test]
+fn refresh_deadline_can_ignore_a_due_refresh_time_but_not_an_upcoming_one() {
+    let start = refresh_cycle_start();
+    let upcoming = start + Duration::from_secs(20 * 60);
+
+    assert_eq!(
+        next_refresh_deadline(start, Some(start - Duration::from_secs(1)), true),
+        start + GIT_CREDENTIALS_REFRESH_INTERVAL
+    );
+    assert_eq!(
+        next_refresh_deadline(start, Some(upcoming), true),
+        upcoming + REFRESH_AFTER_MARGIN
+    );
 }

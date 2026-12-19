@@ -3,10 +3,10 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use itertools::Itertools as _;
+use regex_dfas::RegexDFAs;
 use warp_errors::report_error;
 
 use super::GridHandler;
-use crate::model::find::RegexDFAs;
 use crate::model::grid::displayed_output::{DisplaySource, DisplayedOutput, DisplayedRows};
 use crate::model::index::Point;
 

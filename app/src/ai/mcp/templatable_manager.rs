@@ -8,6 +8,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[cfg(not(target_family = "wasm"))]
+use cloud_object_models::CloudTemplatableMCPServer;
+use cloud_object_models::MCPServerState;
+#[cfg(not(target_family = "wasm"))]
+use cloud_object_models::{StaticEnvVar, TransportType};
+#[cfg(not(target_family = "wasm"))]
 use diesel::SqliteConnection;
 use futures_util::stream::AbortHandle;
 use mcp::TemplatableMCPServerInfo;
@@ -30,12 +35,8 @@ use warpui::{Entity, SingletonEntity};
 use crate::ai::agent_sdk::driver::git_credentials::restricted::{
     active_restricted_child_environment, protected_environment_key,
 };
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
+use crate::ai::mcp::FileBasedMCPManager;
 use crate::ai::mcp::templatable_installation::TemplatableMCPServerInstallation;
-use crate::ai::mcp::{FileBasedMCPManager, MCPServerState};
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::mcp::{StaticEnvVar, TransportType};
 
 #[cfg(not(target_family = "wasm"))]
 type ReconnectResultSender =

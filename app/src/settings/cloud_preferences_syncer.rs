@@ -3,14 +3,24 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cloud_object_models::JsonSerializer;
+use ::settings::ChangeEventReason;
+use ::settings::manager::SettingsEvent;
+use cloud_object_models::{
+    CloudPreference, CloudPreferenceModel, JsonSerializer, Platform, Preference,
+};
+use cloud_objects::cloud_object::{
+    CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, GenericStringObjectId, SyncId};
 use lazy_static::lazy_static;
+use settings::manager::SettingsManager;
 use settings::{Setting as _, SyncToCloud};
 use warp_core::r#async::debounce;
 use warp_core::execution_mode::AppExecutionMode;
-use warp_core::settings::ChangeEventReason;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_if_error;
+use warp_server_auth::auth_state::AuthState;
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 use warpui_extras::user_preferences::toml_backed::TomlBackedUserPreferences;
@@ -18,21 +28,11 @@ use warpui_extras::user_preferences::toml_backed::TomlBackedUserPreferences;
 use super::PrivacySettings;
 use super::ai::{CustomEndpoints, ExecutionProfiles};
 use super::cloud_preferences::{CloudPreferencesSettings, CloudPreferencesSettingsChangedEvent};
-use super::manager::SettingsEvent;
-use crate::auth::auth_state::AuthState;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{CloudObjectEventEntrypoint, GenericStringObjectFormat, JsonObjectType};
-use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::{
     GenericStringObjectInput, InitiatedBy, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, SyncId};
 use crate::server::sync_queue::{SyncQueue, SyncQueueEvent};
-use crate::settings::cloud_preferences::{
-    CloudPreference, CloudPreferenceModel, Platform, Preference,
-};
-use crate::settings::manager::SettingsManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 /// Provides client ids for creating cloud preferences.

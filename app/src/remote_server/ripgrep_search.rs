@@ -1,11 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use futures::StreamExt as _;
-
-use super::proto::{
+use ::remote_server::proto::{
     RipgrepSearchError, RipgrepSearchMatch, RipgrepSearchRequest, RipgrepSearchResponse,
     RipgrepSearchSubmatch, RipgrepSearchSuccess, ripgrep_search_response,
 };
+use futures::StreamExt as _;
 
 /// Server-side cap on the number of matched lines returned by `RipgrepSearch`.
 const MAX_RIPGREP_SEARCH_MATCH_CAP: usize = 5_000;

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use cloud_object_models::Workflow;
 use warp_util::path::ShellFamily;
 use warp_workflows::workflows as global_workflows;
 #[cfg(not(target_family = "wasm"))]
@@ -9,7 +10,6 @@ use warpui::platform::OperatingSystem;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::WorkflowSource;
-use super::workflow::Workflow;
 use crate::terminal::model::session::Session;
 use crate::user_config::WarpConfig;
 #[cfg(feature = "local_fs")]

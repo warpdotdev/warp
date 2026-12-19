@@ -1,24 +1,22 @@
 //! Ambient agent task types and utilities.
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-#[cfg(not(target_family = "wasm"))]
-pub use cloud_object_models::HarnessModelConfig;
-pub use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
+use cloud_object_models::AgentConfigSnapshot;
 use iso8601_duration::Duration as Iso8601Duration;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::SessionId;
 use url::Url;
 use warp_cli::agent::Harness;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_errors::report_error;
 use warpui::color::ColorU;
 use warpui::{SingletonEntity, View, ViewContext};
 
-use super::AmbientAgentTaskId;
 use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::artifacts::{Artifact, deserialize_artifacts};
 use crate::server::server_api::ServerApiProvider;
-use crate::ui_components::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 

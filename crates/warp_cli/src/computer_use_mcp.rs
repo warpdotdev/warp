@@ -22,7 +22,8 @@ pub struct ComputerUseMcpArgs {
     #[arg(long, default_value_t = 500)]
     pub settle_ms: u64,
 
-    /// The Oz run to attach screen recordings to. Without one, recordings are saved locally.
+    /// The Oz run to attach screen recordings and reported screenshots to. Without one,
+    /// recordings are saved locally and screenshots can't be reported.
     #[arg(long)]
     pub run_id: Option<String>,
 

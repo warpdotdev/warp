@@ -1,3 +1,5 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::{AgentTaskState, PlatformErrorCode};
 use crate::error::UserFacingError;
 pub use crate::platform_error::{
@@ -5,7 +7,6 @@ pub use crate::platform_error::{
 };
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct UpdateAgentTaskVariables {

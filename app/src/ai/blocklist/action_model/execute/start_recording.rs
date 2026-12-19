@@ -1,21 +1,21 @@
 use std::time::SystemTime;
 
+use ai::agent::action::AIAgentActionType;
 use ai::agent::action_result::{AIAgentActionResultType, RecordingStarted, StartRecordingResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_features::FeatureFlag;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::AIAgentActionType;
 use crate::ai::blocklist::action_model::RecordingTelemetryEvent;
 use crate::ai::blocklist::action_model::recording_controller::{
     RecordingController, video_recording_enabled,
 };
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::blocklist::action_model::recording_finalize::spawn_recording_exit_watcher;
-use crate::send_telemetry_from_ctx;
 
 pub struct StartRecordingExecutor;
 

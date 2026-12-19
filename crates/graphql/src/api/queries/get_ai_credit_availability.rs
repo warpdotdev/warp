@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::ai::AICreditAvailability;
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 /*
 query GetAICreditAvailability($requestContext: RequestContext!) {

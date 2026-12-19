@@ -1,12 +1,11 @@
+use cloud_object_models::CloudAIFactModel;
+use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use warpui::integration::{AssertionCallback, AssertionWithDataCallback};
 use warpui::{AppContext, SingletonEntity, async_assert, async_assert_eq};
 
-use crate::ai::facts::CloudAIFactModel;
 use crate::ai::facts::view::AIFactPage;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::integration_testing::view_getters::workspace_view;
-use crate::server::ids::SyncId;
 
 /// Assert that a specific AI fact exists with the given content
 pub fn assert_rule_exists(
@@ -22,7 +21,7 @@ pub fn assert_rule_exists(
                 cloud_model.get_object_of_type::<GenericStringObjectId, CloudAIFactModel>(sync_id)
             {
                 let content = match &ai_fact.model().string_model {
-                    crate::ai::facts::AIFact::Memory(memory) => &memory.content,
+                    cloud_object_models::AIFact::Memory(memory) => &memory.content,
                 };
                 async_assert_eq!(content, &expected_content, "AI fact content should match")
             } else {

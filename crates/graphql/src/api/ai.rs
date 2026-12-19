@@ -1,12 +1,13 @@
 use std::str::FromStr;
 
+use warp_graphql_schema::schema;
+
 use crate::object::ObjectMetadata;
 use crate::object_permissions::ObjectPermissions;
 use crate::queries::get_conversation_usage::{
     TokenUsage, ToolUsageMetadata, convert_token_usage, total_billed_cost_in_cents,
 };
 use crate::scalars::Time;
-use crate::schema;
 use crate::user::PublicUserProfile;
 
 #[derive(cynic::Enum, Clone, Copy, Debug)]

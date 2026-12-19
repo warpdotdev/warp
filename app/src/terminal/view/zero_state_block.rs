@@ -1,5 +1,7 @@
 use settings::Setting;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_if_error;
 use warpui::elements::{
     ChildAnchor, Container, CrossAxisAlignment, Flex, MainAxisSize, OffsetPositioning,
@@ -20,7 +22,6 @@ use crate::ai::blocklist::agent_view::{
     AgentViewController, AgentViewControllerEvent, AgentViewEntryOrigin,
     ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE, ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
 };
-use crate::appearance::Appearance;
 use crate::settings::{AISettings, AISettingsChangedEvent, InputModeSettings};
 use crate::terminal::event::BlockType;
 use crate::terminal::input::message_bar::common::render_standard_message;
@@ -29,7 +30,6 @@ use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::settings::{TerminalSettings, TerminalSettingsChangedEvent};
 use crate::terminal::view::TerminalAction;
 use crate::terminal::{self};
-use crate::ui_components::blended_colors;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::workspace::tab_settings::{TabSettings, TabSettingsChangedEvent};
 use crate::workspace::view::TOGGLE_RIGHT_PANEL_BINDING_NAME;
@@ -380,7 +380,7 @@ fn render_nld_checkbox(mouse_state: MouseStateHandle, app: &AppContext) -> Box<d
                 .main_text_color(theme.background())
                 .into_solid(),
         ),
-        background: Some(blended_colors::neutral_3(theme).into()),
+        background: Some(internal_colors::neutral_3(theme).into()),
         font_size: Some(appearance.monospace_font_size()),
         height: Some(appearance.monospace_font_size() + 2.),
         width: Some(appearance.monospace_font_size() + 2.),
@@ -390,7 +390,7 @@ fn render_nld_checkbox(mouse_state: MouseStateHandle, app: &AppContext) -> Box<d
         ..Default::default()
     };
     let hovered_styles = styles.merge(UiComponentStyles {
-        background: Some(blended_colors::neutral_4(theme).into()),
+        background: Some(internal_colors::neutral_4(theme).into()),
         ..Default::default()
     });
 

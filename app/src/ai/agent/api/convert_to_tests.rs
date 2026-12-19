@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AIAgentActionResultType, TransferShellCommandControlToUserResult};
+use ai_types::TaskId;
 use chrono::{DateTime, Utc};
 use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockId;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    BaseUserQuery, RunningCommand, TransferShellCommandControlToUserResult, UserQueryMode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
+    RunningCommand, UserQueryMode,
 };
-use crate::terminal::model::block::BlockId;
 
 #[test]
 fn git_context_converts_repository_and_pull_request_metadata() {

@@ -2,42 +2,42 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use cloud_object_client::MockObjectClient;
+use cloud_object_client::{
+    InitialLoadResponse, MockObjectClient, ObjectClient, ObjectUpdateMessage,
+};
+use cloud_object_models::{
+    CloudFolderModel, CloudNotebookModel, CloudWorkflowModel, NotebookId, Preference,
+};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus,
+    GenericStringModel, NumInFlightRequests, ObjectIdType, Owner, ServerMetadata,
+    ServerPermissions,
+};
+use cloud_objects::ids::{FolderId, ServerId, ServerIdAndType};
 use lazy_static::lazy_static;
 use mockall::Sequence;
 use rand::Rng;
 use settings::{RespectUserSyncSetting, SyncToCloud};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, ModelHandle};
 
 use super::*;
 use crate::auth::auth_manager::AuthManager;
-use crate::auth::user::TEST_USER_UID;
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
-use crate::cloud_object::model::generic_string_model::GenericStringModel;
 use crate::cloud_object::model::view::{
     CloudViewModel, EDITOR_TIMEOUT_DURATION_MINUTES, EditorState, UpdateTimestamp,
 };
-use crate::cloud_object::{
-    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus,
-    NumInFlightRequests, ObjectIdType, Owner, ServerMetadata, ServerPermissions,
-};
 use crate::drive::DriveIndexVariant;
-use crate::drive::folders::{CloudFolderModel, FolderId};
-use crate::features::FeatureFlag;
-use crate::notebooks::{CloudNotebookModel, NotebookId};
-use crate::server::cloud_objects::listener::ObjectUpdateMessage;
-use crate::server::cloud_objects::update_manager::InitialLoadResponse;
-use crate::server::ids::{ServerId, ServerIdAndType};
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::object::ObjectClient;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::server::sync_queue::SyncQueue;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{Preference, init_and_register_user_preferences};
+use crate::settings::init_and_register_user_preferences;
 use crate::system::SystemStats;
-use crate::workflows::CloudWorkflowModel;
 use crate::workspaces::team::Team;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;

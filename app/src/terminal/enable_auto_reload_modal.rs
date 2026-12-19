@@ -3,7 +3,10 @@ use std::sync::Arc;
 use enclose::enclose;
 use itertools::Itertools as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warp_graphql::billing::AddonCreditsOption;
 use warpui::elements::{
     Border, ChildView, Container, CrossAxisAlignment, Empty, Flex, HighlightedHyperlink,
@@ -15,16 +18,13 @@ use warpui::ui_components::components::{Coords, UiComponent as _, UiComponentSty
 use warpui::{AppContext, Element, Entity, SingletonEntity as _, View, ViewContext, ViewHandle};
 
 use crate::ai::blocklist::view_util::usage_display_unit;
-use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
 use crate::modal::{MODAL_PADDING, MODAL_WIDTH, Modal, ModalEvent};
 use crate::pricing::addon_pack::pack_menu_label;
 use crate::pricing::{PricingInfoModel, PricingInfoModelEvent};
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::{AutoReloadModalAction, TelemetryEvent};
 use crate::settings::{AISettings, AISettingsChangedEvent};
 use crate::settings_view::create_discount_badge;
-use crate::ui_components::blended_colors;
 use crate::view_components::{Dropdown, DropdownAction, ToastFlavor};
 use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 
@@ -115,8 +115,8 @@ impl EnableAutoReloadModalBody {
                             ctx.emit(EnableAutoReloadModalBodyEvent::Close);
                         }
                     }
-                    UserWorkspacesEvent::UpdateWorkspaceSettingsRejected(_err) => {
-                        if me.update_workspace_settings_loading {
+                    UserWorkspacesEvent::UpdateWorkspaceSettingsRejected(_err)
+                        if me.update_workspace_settings_loading => {
                             me.update_workspace_settings_loading = false;
                             ctx.emit(EnableAutoReloadModalBodyEvent::ShowToast {
                                 message: "Failed to enable auto-reload. Please try updating your settings in Billing & usage.".to_string(),
@@ -124,7 +124,6 @@ impl EnableAutoReloadModalBody {
                             });
                             ctx.notify();
                         }
-                    }
                     _ => {}
                 }
             },
@@ -243,7 +242,7 @@ impl EnableAutoReloadModalBody {
             appearance.ui_font_size(),
             appearance.ui_font_family(),
             appearance.ui_font_family(),
-            blended_colors::text_sub(theme, theme.surface_1()),
+            internal_colors::text_sub(theme, theme.surface_1()),
             HighlightedHyperlink::default(),
         )
         .with_hyperlink_font_color(theme.accent().into_solid())

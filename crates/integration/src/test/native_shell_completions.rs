@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use settings::Setting as _;
-use warp::features::FeatureFlag;
 use warp::integration_testing::input::{input_is_empty, tab_completions_menu_is_open};
 use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::terminal::util::{
@@ -25,7 +24,8 @@ use warp::integration_testing::view_getters::{
 };
 use warp::settings::{NativeShellCompletionsEnabled, WarpCompletionsEnabled};
 use warp::terminal::model::block::TranscriptScope;
-use warp::terminal::shell::ShellType;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 use warpui_core::async_assert;
 use warpui_core::units::Lines;
 

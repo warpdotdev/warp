@@ -1,18 +1,16 @@
 use std::collections::HashMap;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use chrono::Utc;
+use cloud_objects::cloud_object::{Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::ServerId;
+use persistence::model::ConversationUsageMetadata;
 use warp_multi_agent_api as api;
 
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::api::convert_conversation::*;
-use crate::ai::agent::conversation::{
-    AIAgentHarness, AIConversationId, ServerAIConversationMetadata,
-};
+use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent::{AIAgentInput, UserQueryMode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::cloud_object::{Revision, ServerMetadata, ServerPermissions};
-use crate::persistence::model::ConversationUsageMetadata;
-use crate::server::ids::ServerId;
 
 #[test]
 fn terminal_busy_restores_as_recoverable_error() {
@@ -238,7 +236,7 @@ fn set_server_metadata_with_zero_usage_keeps_footer_usage_hidden() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_transfer_control_snapshot() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -273,8 +271,8 @@ fn test_convert_tool_call_result_to_input_transfer_control_snapshot() {
 
     match input {
         AIAgentInput::ActionResult { result, .. } => match result.result {
-            crate::ai::agent::AIAgentActionResultType::TransferShellCommandControlToUser(
-                crate::ai::agent::TransferShellCommandControlToUserResult::Snapshot {
+            ai::agent::action_result::AIAgentActionResultType::TransferShellCommandControlToUser(
+                ai::agent::action_result::TransferShellCommandControlToUserResult::Snapshot {
                     block_id,
                     grid_contents,
                     cursor,
@@ -293,7 +291,7 @@ fn test_convert_tool_call_result_to_input_transfer_control_snapshot() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_upload_artifact_success() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -321,8 +319,8 @@ fn test_convert_tool_call_result_to_input_upload_artifact_success() {
 
     match input {
         AIAgentInput::ActionResult { result, .. } => match result.result {
-            crate::ai::agent::AIAgentActionResultType::UploadArtifact(
-                crate::ai::agent::UploadArtifactResult::Success {
+            ai::agent::action_result::AIAgentActionResultType::UploadArtifact(
+                ai::agent::action_result::UploadArtifactResult::Success {
                     artifact_uid,
                     filepath,
                     mime_type,
@@ -344,7 +342,7 @@ fn test_convert_tool_call_result_to_input_upload_artifact_success() {
 
 #[test]
 fn test_convert_tool_call_result_to_input_upload_artifact_missing_result_is_error() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let tool_call_result = api::message::ToolCallResult {
         tool_call_id: "tool_call".to_string(),
@@ -364,8 +362,8 @@ fn test_convert_tool_call_result_to_input_upload_artifact_missing_result_is_erro
 
     match input {
         AIAgentInput::ActionResult { result, .. } => match result.result {
-            crate::ai::agent::AIAgentActionResultType::UploadArtifact(
-                crate::ai::agent::UploadArtifactResult::Error(message),
+            ai::agent::action_result::AIAgentActionResultType::UploadArtifact(
+                ai::agent::action_result::UploadArtifactResult::Error(message),
             ) => {
                 assert_eq!(message, "Upload artifact tool call returned no result");
             }
@@ -377,7 +375,7 @@ fn test_convert_tool_call_result_to_input_upload_artifact_missing_result_is_erro
 
 #[test]
 fn test_convert_tool_call_result_to_input_transfer_control_cancelled() {
-    let task_id = crate::ai::agent::task::TaskId::new("task".to_string());
+    let task_id = ai_types::TaskId::new("task".to_string());
     let mut document_versions = HashMap::new();
     let original_tool_call = api::message::ToolCall {
         tool_call_id: "tool_call".to_string(),
@@ -407,8 +405,8 @@ fn test_convert_tool_call_result_to_input_transfer_control_cancelled() {
 
     match input {
         AIAgentInput::ActionResult { result, .. } => match result.result {
-            crate::ai::agent::AIAgentActionResultType::TransferShellCommandControlToUser(
-                crate::ai::agent::TransferShellCommandControlToUserResult::Cancelled,
+            ai::agent::action_result::AIAgentActionResultType::TransferShellCommandControlToUser(
+                ai::agent::action_result::TransferShellCommandControlToUserResult::Cancelled,
             ) => {}
             other => panic!("Expected cancelled transfer-control result, got {other:?}"),
         },
@@ -954,14 +952,15 @@ fn test_into_exchanges_with_tool_calls_and_cancellation() {
 
     for input in &second_exchange.input {
         if let crate::ai::agent::AIAgentInput::ActionResult { result, .. } = input
-            && let crate::ai::agent::AIAgentActionResultType::RequestCommandOutput(command_result) =
-                &result.result
+            && let ai::agent::action_result::AIAgentActionResultType::RequestCommandOutput(
+                command_result,
+            ) = &result.result
         {
             match command_result {
-                crate::ai::agent::RequestCommandOutputResult::CancelledBeforeExecution => {
+                ai::agent::action_result::RequestCommandOutputResult::CancelledBeforeExecution => {
                     found_cancelled = true;
                 }
-                crate::ai::agent::RequestCommandOutputResult::Completed { .. } => {
+                ai::agent::action_result::RequestCommandOutputResult::Completed { .. } => {
                     found_successful += 1;
                 }
                 _ => {}
@@ -1224,8 +1223,8 @@ fn test_into_exchanges_with_code_diffs() {
         if let crate::ai::agent::AIAgentInput::ActionResult { result, .. } = input {
             matches!(
                 result.result,
-                crate::ai::agent::AIAgentActionResultType::RequestFileEdits(
-                    crate::ai::agent::RequestFileEditsResult::Cancelled
+                ai::agent::action_result::AIAgentActionResultType::RequestFileEdits(
+                    ai::agent::action_result::RequestFileEditsResult::Cancelled
                 )
             )
         } else {
@@ -1243,8 +1242,8 @@ fn test_into_exchanges_with_code_diffs() {
         if let crate::ai::agent::AIAgentInput::ActionResult { result, .. } = input {
             matches!(
                 result.result,
-                crate::ai::agent::AIAgentActionResultType::RequestFileEdits(
-                    crate::ai::agent::RequestFileEditsResult::Success { .. }
+                ai::agent::action_result::AIAgentActionResultType::RequestFileEdits(
+                    ai::agent::action_result::RequestFileEditsResult::Success { .. }
                 )
             )
         } else {
@@ -1690,9 +1689,8 @@ fn test_exchanges_grouped_by_request_id() {
 /// causing a version mismatch during restoration and preventing the inline action from rendering.
 #[test]
 fn test_multiple_create_documents_get_default_version() {
-    use crate::ai::agent::{AIAgentActionResultType, CreateDocumentsResult};
-    use crate::ai::document::ai_document_model::AIDocumentVersion;
-
+    use ai::agent::action_result::{AIAgentActionResultType, CreateDocumentsResult};
+    use ai::document::AIDocumentVersion;
     let doc_id_a = uuid::Uuid::new_v4().to_string();
     let doc_id_b = uuid::Uuid::new_v4().to_string();
 
@@ -1908,9 +1906,10 @@ fn test_multiple_create_documents_get_default_version() {
 /// - Create doc B → v1 (independent new document)
 #[test]
 fn test_create_then_edit_then_create_version_tracking() {
-    use crate::ai::agent::{AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult};
-    use crate::ai::document::ai_document_model::AIDocumentVersion;
-
+    use ai::agent::action_result::{
+        AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+    };
+    use ai::document::AIDocumentVersion;
     let doc_id_a = uuid::Uuid::new_v4().to_string();
     let doc_id_b = uuid::Uuid::new_v4().to_string();
 

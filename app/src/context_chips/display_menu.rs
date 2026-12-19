@@ -4,11 +4,14 @@ use std::fmt::Debug;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use cloud_object_models::CloudAmbientAgentEnvironment;
+use cloud_objects::ids::{ClientId, HashableId, ServerId, SyncId};
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use instant::Instant;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::MIN_FONT_SIZE;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
@@ -32,14 +35,11 @@ use warpui::{
     ViewContext, ViewHandle, WindowId,
 };
 
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, TextOptions,
 };
-use crate::server::ids::{ClientId, HashableId, ServerId, SyncId};
-use crate::ui_components::icons::Icon;
 use crate::view_components::copyable_text_field::{
     COPY_FEEDBACK_DURATION, CopyButtonPlacement, CopyableTextFieldConfig,
     render_copyable_text_field,

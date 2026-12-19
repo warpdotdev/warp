@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use ai::llm_id::LLMId;
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::anyhow;
 use session_sharing_protocol::common::SessionId;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
@@ -13,15 +15,11 @@ use super::{
     LocalAgentTaskSyncModel, classify_renderable_error, map_cli_session_status,
     map_conversation_status,
 };
-use crate::ai::agent::conversation::{
-    AIConversation, AIConversationId, ConversationStatus, TaskSyncMode,
-};
+use crate::ai::agent::conversation::{AIConversation, ConversationStatus, TaskSyncMode};
 use crate::ai::agent::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutputStatus, FinishedAIAgentOutput,
     RenderableAIError, TransientNetworkErrorKind,
 };
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::llms::LLMId;
 use crate::server::server_api::ai::{AIClient, MockAIClient, TaskStatusUpdate};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::event::parse_event;
@@ -654,6 +652,86 @@ fn emit_cli_status(
             is_prompt_submit: false,
             session_context: Box::default(),
         });
+    });
+}
+
+#[test]
+fn native_wait_resumption_bypasses_cached_progress() {
+    App::test((), |mut app| async move {
+        let history =
+            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
+        let mut conversation = AIConversation::new(false, false);
+        let task_id = fixed_task_id();
+        conversation.set_run_id(task_id.to_string());
+        let conversation_id = conversation.id();
+        let terminal_view_id = EntityId::new();
+        history.update(&mut app, |history, ctx| {
+            history.restore_conversations(terminal_view_id, vec![conversation], ctx);
+        });
+        let (model, counter) = install_model_with_call_counter(&mut app);
+        history.update(&mut app, |_, ctx| {
+            ctx.emit(BlocklistAIHistoryEvent::ConversationServerTokenAssigned {
+                conversation_id,
+                terminal_surface_id: terminal_view_id,
+            });
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::WaitingForEvents,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::InProgress,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+
+        history.update(&mut app, |history, ctx| {
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::TransientError,
+                ctx,
+            );
+            history.update_conversation_status(
+                terminal_view_id,
+                conversation_id,
+                ConversationStatus::InProgress,
+                ctx,
+            );
+        });
+        model
+            .update(&mut app, |model, _| model.wait_for_idle(task_id))
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
     });
 }
 

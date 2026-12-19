@@ -3,6 +3,11 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use chrono::Utc;
+use cloud_object_models::{
+    CloudWorkflow, CloudWorkflowModel, ServerWorkflow, Workflow, WorkflowId,
+};
+use cloud_objects::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
+use cloud_objects::ids::{ServerId, SyncId};
 use futures::prelude::*;
 use itertools::Itertools;
 use markdown_parser::markdown_parser::RUNNABLE_BLOCK_MARKDOWN_LANG;
@@ -12,13 +17,15 @@ use markdown_parser::{
 use pathfinder_geometry::vector::Vector2F;
 use string_offset::CharOffset;
 use vec1::vec1;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::{AutoScrollBehavior, BufferSelectAction, SelectionOffsets};
 use warp_editor::content::text::{BlockType, BufferBlockStyle, CodeBlockType, TextStyles};
 use warp_editor::model::{CoreEditorModel, RichTextEditorModel};
 use warp_editor::render::model::viewport::SizeInfo;
 use warp_editor::render::model::{BlockItem, RenderEvent};
 use warp_editor::selection::{TextDirection, TextUnit};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::{FutureId, Timer, block_on};
 use warpui::elements::ListIndentLevel;
 use warpui::platform::WindowStyle;
@@ -31,10 +38,7 @@ use warpui::{
 
 use super::super::rich_text_styles;
 use super::NotebooksEditorModel;
-use crate::appearance::Appearance;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions, ServerWorkflow};
 use crate::editor::InteractionState;
 use crate::notebooks::editor::keys::NotebookKeybindings;
 use crate::notebooks::editor::model::DEBOUNCED_RESIZE_PERIOD;
@@ -43,15 +47,12 @@ use crate::notebooks::editor::view::{RichTextEditorConfig, RichTextEditorView};
 use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::link::{NotebookLinks, SessionSource};
 use crate::search::files::model::FileSearchModel;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::settings::FontSettings;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::terminal::keys::TerminalKeybindings;
 use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workflows::workflow::Workflow;
-use crate::workflows::{CloudWorkflow, CloudWorkflowModel, WorkflowId};
 use crate::workspace::ActiveSession;
 use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, UserWorkspaces};
 

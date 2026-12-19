@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use warp::cmd_or_ctrl_shift;
-use warp::features::FeatureFlag;
 use warp::integration_testing::pane_group::assert_focused_pane_index;
 use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::terminal::util::ExpectedExitStatus;
@@ -14,6 +13,7 @@ use warp::integration_testing::terminal::{
     wait_until_bootstrapped_single_pane_for_tab,
 };
 use warp::integration_testing::workspace::{assert_tab_count, trigger_undo_close};
+use warp_features::FeatureFlag;
 
 use super::{Builder, new_builder};
 

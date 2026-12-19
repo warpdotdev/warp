@@ -4,6 +4,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow, bail};
 use blocking::unblock;
 use warp_cli::artifact::UploadArtifactArgs;
@@ -11,7 +12,6 @@ use warp_cli::artifact::UploadArtifactArgs;
 use super::common::parse_ambient_task_id;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::ServerAIConversationMetadata;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
     AIClient, CreateFileArtifactUploadRequest, CreateFileArtifactUploadResponse,
@@ -241,7 +241,12 @@ fn normalize_artifact_filepath(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-fn file_size_and_prefix_for_path(path: &Path, max_bytes: usize) -> Result<(u64, Vec<u8>)> {
+/// Returns the file's size and its leading `max_bytes` bytes, enough for MIME sniffing without
+/// buffering the whole file.
+pub(crate) fn file_size_and_prefix_for_path(
+    path: &Path,
+    max_bytes: usize,
+) -> Result<(u64, Vec<u8>)> {
     let mut file = File::open(path)
         .with_context(|| format!("Failed to open artifact file '{}'", path.display()))?;
     let file_size = file

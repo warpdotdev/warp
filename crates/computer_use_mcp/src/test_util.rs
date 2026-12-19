@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,8 +21,31 @@ pub(crate) fn test_config() -> ComputerUseMcpConfig {
         settle_delay: Duration::from_millis(500),
         recording: None,
         recording_end_card: false,
+        screenshots: None,
     }
 }
+
+/// Writes an executable that stands in for the Warp CLI: it records its arguments next to itself
+/// and then runs `body`.
+#[cfg(unix)]
+pub(crate) fn fake_cli(directory: &Path, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let cli = directory.join("oz");
+    std::fs::write(
+        &cli,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$(dirname \"$0\")/args.txt\"\n{body}\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cli
+}
+
+/// A [`fake_cli`] body for `harness-support report-artifact screenshot`: it keeps a copy of the
+/// reported image as `reported-image` next to the CLI and reports it as `artifact-123`.
+#[cfg(unix)]
+pub(crate) const REPORT_SCREENSHOT_CLI_BODY: &str = r#"cp "$7" "$(dirname "$0")/reported-image"
+echo '{"artifact_uid":"artifact-123"}'"#;
 
 /// A recorder whose recordings start but can't be finalized, since that needs real video.
 pub(crate) struct FakeRecorder;
@@ -111,6 +136,9 @@ impl Actor for FakeActor {
     }
 }
 
+pub(crate) const FULL_SCREEN_IMAGE: &[u8] = b"\x89PNG fake";
+pub(crate) const REGION_IMAGE: &[u8] = b"\x89PNG fake region";
+
 /// Builds a screenshot with the dimensions the real actors would produce for `params`.
 pub(crate) fn synthetic_screenshot(params: ScreenshotParams) -> Screenshot {
     let (native_width, native_height) = match params.region {
@@ -127,12 +155,16 @@ pub(crate) fn synthetic_screenshot(params: ScreenshotParams) -> Screenshot {
         params.max_total_px,
     );
     let scaled = |value: u32| (value as f64 * scale).max(1.0).round() as usize;
+    let data = match params.region {
+        Some(_) => REGION_IMAGE,
+        None => FULL_SCREEN_IMAGE,
+    };
     Screenshot {
         width: scaled(native_width),
         height: scaled(native_height),
         original_width: native_width as usize,
         original_height: native_height as usize,
-        data: b"\x89PNG fake".to_vec(),
+        data: data.to_vec(),
         mime_type: "image/png".into(),
     }
 }

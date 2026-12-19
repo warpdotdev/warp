@@ -1,16 +1,18 @@
+use cloud_object_models::CloudEnvVarCollection;
+use cloud_objects::cloud_object::{Owner, Revision};
+use cloud_objects::drive::sharing::SharingAccessLevel;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use super::CloudEnvVarCollectionModel;
 use crate::cloud_object::breadcrumbs::ContainingObject;
 use crate::cloud_object::model::persistence::CloudModelEvent;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{CloudObject, Owner, Revision, Space};
-use crate::drive::sharing::{ContentEditability, SharingAccessLevel};
-use crate::env_vars::CloudEnvVarCollection;
+use crate::cloud_object::{CloudObject, Space};
+use crate::drive::sharing::ContentEditability;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManagerEvent,
 };
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::{AppContext, CloudModel, UpdateManager};
 
 #[derive(Default, Clone)]

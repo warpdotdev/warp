@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
+use cloud_objects::ids::ServerId;
 use warp_errors::report_error;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
-use crate::server::ids::ServerId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::ConnectedSelfHostedWorker;
 use crate::server::team_scope::RequestTeamScope;

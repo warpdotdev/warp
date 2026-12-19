@@ -13,17 +13,16 @@ use session_sharing_protocol::common::{
     InputReplicaId, ParticipantId, ParticipantInfo, ParticipantList, ParticipantPresenceUpdate,
     PresenceUpdate, ProfileData, Role, RoleRequestId, Selection,
 };
+use warp_core::ui::color::coloru_with_opacity;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::{BlockId, BlockIndex};
 use warpui::assets::asset_cache::{AssetCache, AssetState};
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::image_cache::ImageType;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::auth::UserUid;
 use crate::editor::{CursorColors, PeerSelectionData};
-use crate::terminal::model::block::BlockId;
 use crate::terminal::model::blocks::BlockList;
-use crate::terminal::model::terminal_model::BlockIndex;
-use crate::util::color::coloru_with_opacity;
 
 /// Selections have 25% opacity.
 pub fn text_selection_color(participant_color: ColorU) -> ColorU {

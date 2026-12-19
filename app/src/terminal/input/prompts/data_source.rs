@@ -1,6 +1,13 @@
+use cloud_object_models::CloudWorkflow;
+use cloud_objects::ids::SyncId;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
+use warp_search_core::data_source::{DataSourceSearchError, Query, QueryResult};
+use warp_search_core::item::SearchItem;
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use warp_search_core::result_renderer::ItemHighlightState;
 use warpui::elements::{ConstrainedBox, Container, Highlight, Text};
 use warpui::fonts::{Properties, Weight};
 use warpui::text_layout::ClipConfig;
@@ -8,21 +15,14 @@ use warpui::{
     AppContext, Element, Entity, ModelContext, ModelHandle, SingletonEntity as _, WindowId,
 };
 
-use crate::appearance::Appearance;
 use crate::cloud_object::CloudObject;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::search::command_palette::warp_drive;
-use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
-use crate::search::result_renderer::ItemHighlightState;
-use crate::search::{SearchItem, SyncDataSource};
-use crate::server::ids::SyncId;
 use crate::terminal::input::inline_menu::{
     InlineMenuAction, InlineMenuMessageArgs, InlineMenuType, default_navigation_message_items,
     styles as inline_styles,
 };
 use crate::terminal::input::message_bar::Message;
-use crate::workflows::CloudWorkflow;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 #[derive(Clone, Debug)]

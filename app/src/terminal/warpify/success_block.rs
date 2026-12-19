@@ -4,7 +4,11 @@ use std::sync::Arc;
 use channel_versions::overrides::TargetOS;
 use parking_lot::RwLock;
 use warp_core::semantic_selection::SemanticSelection;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon as UiIcon;
 use warp_core::ui::theme::WarpTheme;
+use warp_core::ui::theme::color::internal_colors;
+use warp_terminal::shell::{Shell, ShellType};
 use warpui::elements::{
     Border, Container, CrossAxisAlignment, Flex, Icon, MainAxisAlignment, MainAxisSize,
     MouseStateHandle, ParentElement, SelectableArea, SelectionHandle, Text,
@@ -17,11 +21,7 @@ use super::settings::WarpifySettings;
 use super::{WarpificationSource, render, subshell_bootstrap_success_block_bytes};
 use crate::ai::agent::ProgrammingLanguage;
 use crate::ai::blocklist::code_block::{CodeSnippetButtonHandles, render_runnable_code_snippet};
-use crate::appearance::Appearance;
 use crate::terminal::model::terminal_model::SubshellInitializationInfo;
-use crate::terminal::shell::{Shell, ShellType};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon as UiIcon;
 use crate::workspace::WorkspaceAction;
 
 const VERTICAL_TEXT_MARGIN: f32 = 16.;
@@ -285,7 +285,7 @@ impl WarpifySuccessBlock {
                         appearance.monospace_font_family(),
                         appearance.monospace_font_size(),
                     )
-                    .with_color(blended_colors::text_main(theme, theme.background()))
+                    .with_color(internal_colors::text_main(theme, theme.background()))
                     .finish(),
                 )
                 .with_horizontal_margin(HORIZONTAL_TEXT_MARGIN)

@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{
     Align, ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisSize, MouseStateHandle,
@@ -9,10 +12,7 @@ use warpui::platform::Cursor;
 use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 
-use crate::appearance::Appearance;
 use crate::terminal::view::{InlineBannerId, TerminalAction};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 const SPEEDBUMP_HEADER: &str = "Index Codebase?";
 const SPEEDBUMP_TEXT: &str = "Indexing helps agents quickly understand context and provide targeted solutions. Code is never stored on the server.";
@@ -116,7 +116,7 @@ impl CodebaseIndexSpeedbumpBannerState {
         let body = ui_builder
             .span(SPEEDBUMP_TEXT)
             .with_style(UiComponentStyles {
-                font_color: Some(blended_colors::text_sub(theme, theme.surface_1())),
+                font_color: Some(internal_colors::text_sub(theme, theme.surface_1())),
                 font_size: Some(appearance.ui_font_size()),
                 ..Default::default()
             })
@@ -193,7 +193,7 @@ impl CodebaseIndexSpeedbumpBannerState {
             let checkbox_text = ui_builder
                 .span(ALLOW_SETTINGS_TEXT)
                 .with_style(UiComponentStyles {
-                    font_color: Some(blended_colors::text_disabled(theme, theme.surface_1())),
+                    font_color: Some(internal_colors::text_disabled(theme, theme.surface_1())),
                     font_size: Some(appearance.ui_font_size()),
                     ..Default::default()
                 })

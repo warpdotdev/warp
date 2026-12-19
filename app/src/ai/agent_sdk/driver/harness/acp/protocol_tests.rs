@@ -121,6 +121,99 @@ fn agents_that_announce_no_resume_cannot_resume() {
 }
 
 #[test]
+fn agents_announce_whether_their_sessions_take_a_system_prompt() {
+    let takes_system_prompt = |agent_capabilities| {
+        let response: InitializeResponse = serde_json::from_value(json!({
+            "protocolVersion": 1,
+            "agentCapabilities": agent_capabilities,
+        }))
+        .unwrap();
+        response
+            .agent_capabilities
+            .session_capabilities
+            .supports_system_prompt()
+    };
+
+    // claude-agent-acp, which also takes the `override` mode.
+    assert!(takes_system_prompt(json!({
+        "sessionCapabilities": { "resume": {}, "systemPrompt": { "mode": { "override": {} } } },
+    })));
+    // codex-acp, which takes only the baseline `append` mode.
+    assert!(takes_system_prompt(
+        json!({ "sessionCapabilities": { "systemPrompt": {} } })
+    ));
+    assert!(!takes_system_prompt(json!({})));
+    assert!(!takes_system_prompt(
+        json!({ "sessionCapabilities": { "resume": {} } })
+    ));
+    assert!(!takes_system_prompt(
+        json!({ "sessionCapabilities": { "systemPrompt": null } })
+    ));
+}
+
+#[test]
+fn a_claude_system_prompt_is_appended_for_this_launch_without_being_recorded() {
+    assert_eq!(
+        serde_json::to_value(SessionRequestMeta::claude_system_prompt(
+            "system".to_owned()
+        ))
+        .unwrap(),
+        json!({ "systemPrompt": { "append": "system", "snapshot": false } })
+    );
+}
+
+#[test]
+fn every_request_that_opens_a_session_can_carry_a_system_prompt() {
+    let meta = || {
+        Some(SessionRequestMeta::claude_system_prompt(
+            "system".to_owned(),
+        ))
+    };
+    let requests = [
+        serde_json::to_value(NewSessionParams {
+            cwd: "/workspace".to_owned(),
+            mcp_servers: Vec::new(),
+            meta: meta(),
+        }),
+        serde_json::to_value(ResumeSessionParams {
+            session_id: "prior-session".to_owned(),
+            cwd: "/workspace".to_owned(),
+            mcp_servers: Vec::new(),
+            meta: meta(),
+        }),
+        serde_json::to_value(LoadSessionParams {
+            session_id: "prior-session".to_owned(),
+            cwd: "/workspace".to_owned(),
+            mcp_servers: Vec::new(),
+            meta: meta(),
+        }),
+    ];
+
+    for request in requests {
+        let request = request.unwrap();
+        assert_eq!(
+            request["_meta"],
+            json!({ "systemPrompt": { "append": "system", "snapshot": false } })
+        );
+        // claude-agent-acp drops the `_meta` prompt, and with it `snapshot`, when the
+        // spec-level field is present.
+        assert!(request.get("systemPrompt").is_none());
+    }
+}
+
+#[test]
+fn a_new_session_request_without_a_system_prompt_has_no_field_for_one() {
+    let params = serde_json::to_value(NewSessionParams {
+        cwd: "/workspace".to_owned(),
+        mcp_servers: Vec::new(),
+        meta: None,
+    })
+    .unwrap();
+
+    assert_eq!(params, json!({ "cwd": "/workspace", "mcpServers": [] }));
+}
+
+#[test]
 fn resume_response_becomes_the_session_it_reopened() {
     let response: ResumeSessionResponse = serde_json::from_value(json!({
         "configOptions": [{ "id": "model", "category": "model", "type": "select", "options": [] }],
@@ -144,6 +237,7 @@ fn resume_request_names_the_session_cwd_and_servers() {
         session_id: "prior-session".to_owned(),
         cwd: "/workspace".to_owned(),
         mcp_servers: Vec::new(),
+        meta: None,
     })
     .unwrap();
 
@@ -165,6 +259,7 @@ fn load_request_names_the_session_cwd_and_servers() {
             url: "https://example.com/mcp".to_owned(),
             headers: Vec::new(),
         }],
+        meta: None,
     })
     .unwrap();
 

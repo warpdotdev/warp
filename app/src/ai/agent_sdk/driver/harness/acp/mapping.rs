@@ -421,11 +421,16 @@ impl AcpTurnMapper {
         self.user_query_action(prompt, base)
     }
 
+    pub(super) fn has_unfinished_tool_calls(&self) -> bool {
+        self.tool_calls.values().any(|call| !call.has_result)
+    }
+
     pub(super) fn map_update(&mut self, update: SessionUpdate) -> Vec<TurnEvent> {
         match update {
             SessionUpdate::AgentMessageChunk {
                 content,
                 message_id,
+                ..
             } => actions(self.chunk(StreamKind::Output, content.as_text(), message_id)),
             SessionUpdate::AgentThoughtChunk {
                 content,

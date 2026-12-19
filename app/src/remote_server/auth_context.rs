@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
 use remote_server::auth::RemoteServerAuthContext;
+use warp_server_auth::auth_state::AuthState;
+use warp_server_client::auth::AuthClient;
 use warpui::r#async::BoxFuture;
-
-use crate::auth::auth_state::AuthState;
-use crate::server::server_api::auth::AuthClient;
 
 /// Builds the app-wide auth context used by remote-server connections.
 pub fn server_api_auth_context(

@@ -6,11 +6,10 @@
 
 use std::collections::HashMap;
 
+use warp_core::ui::icons::Icon;
 use warp_graphql::queries::get_runners::{
     Runner, RunnerArch, RunnerConfig, RunnerMacOsVersion, RunnerOs,
 };
-
-use crate::ui_components::icons::Icon;
 
 /// User-visible label for a runner's operating system.
 pub fn os_display(os: RunnerOs) -> &'static str {

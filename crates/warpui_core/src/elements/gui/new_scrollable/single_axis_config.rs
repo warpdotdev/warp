@@ -340,14 +340,10 @@ impl SingleAxisConfig {
         // If the scroll delta is 0, there is no effect.
         // If the scrollable is at the start of travel, and the delta is positive, there is no effect.
         // If the scrollable is at the end of travel, and the delta is negative, there is no effect.
-        if (delta == 0.0)
+        !((delta == 0.0)
             || (delta > 0.0 && scroll_data.scroll_start <= 0.0.into_pixels())
             || (delta < 0.0
-                && scroll_data.scroll_start + scroll_data.visible_px >= scroll_data.total_size)
-        {
-            return false;
-        }
-        true
+                && scroll_data.scroll_start + scroll_data.visible_px >= scroll_data.total_size))
     }
 }
 

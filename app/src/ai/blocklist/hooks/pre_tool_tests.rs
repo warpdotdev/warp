@@ -615,10 +615,12 @@ fn record_run_events(app: &mut App) -> Rc<RefCell<Vec<(AIAgentActionId, String)>
     let log = events.clone();
     app.update(|ctx| {
         ctx.subscribe_to_model(&HookRuntime::handle(ctx), move |_, event, _| {
-            let HookRuntimeEvent::ApprovalUnavailable {
+            if let HookRuntimeEvent::ApprovalUnavailable {
                 action_id, reason, ..
-            } = event;
-            log.borrow_mut().push((action_id.clone(), reason.clone()));
+            } = event
+            {
+                log.borrow_mut().push((action_id.clone(), reason.clone()));
+            }
         });
     });
     events

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 #[cfg(not(target_family = "wasm"))]
 use futures::future::Either;
@@ -9,16 +10,15 @@ use instant::Instant;
 #[cfg(not(target_family = "wasm"))]
 use reqwest::Error as ReqwestError;
 #[cfg(not(target_family = "wasm"))]
+use warp_server_client::HttpStatusError;
+#[cfg(not(target_family = "wasm"))]
 use warpui::r#async::Timer;
 
 use crate::ai::agent::ReceivedMessageInput;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
     AIClient, AgentRunEvent, AgentRunEventKind, ReadAgentMessageResponse,
 };
-#[cfg(not(target_family = "wasm"))]
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 pub(crate) const DEFAULT_AGENT_MESSAGE_FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_AGENT_MESSAGE_RETRY_DELAY: Duration = Duration::from_millis(50);

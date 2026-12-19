@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::Setting as _;
 use instant::Instant;
 use tempfile::TempDir;
 use warp::settings::{
@@ -13,7 +14,6 @@ use warp::settings::{
     TuiZeroStateShowAnimationSetting, TuiZeroStateShowChangelogSetting, TuiZeroStateShowMcpSetting,
     TuiZeroStateShowProjectInfoSetting, TuiZeroStateShowSignedInUserSetting,
 };
-use warp_core::settings::Setting as _;
 use warpui::{EntityIdMap, SingletonEntity as _};
 use warpui_core::elements::animation::AnimationClock;
 use warpui_core::elements::tui::{

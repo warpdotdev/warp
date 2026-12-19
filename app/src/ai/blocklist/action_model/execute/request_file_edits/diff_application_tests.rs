@@ -1,18 +1,19 @@
 use std::io::Write as _;
 use std::sync::Arc;
 
+use ai::agent::action::FileEdit;
 use ai::diff_validation::{DiffDelta, ParsedDiff, V4AHunk};
 use async_io::block_on;
 use serde_json::json;
 use tempfile::NamedTempFile;
 use vec1::vec1;
 use warp_core::telemetry::TelemetryEvent;
+use warp_server_auth::auth_state::AuthState;
 use warpui::App;
 
 use super::*;
-use crate::ai::agent::{AIIdentifiers, FileEdit};
+use crate::ai::agent::AIIdentifiers;
 use crate::ai::blocklist::SessionContext;
-use crate::auth::auth_state::AuthState;
 
 fn update_deltas(diff: &AIRequestedCodeDiff) -> &[DiffDelta] {
     match &diff.diff_type {

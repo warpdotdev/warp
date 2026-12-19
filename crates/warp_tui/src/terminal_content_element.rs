@@ -241,7 +241,7 @@ fn forwarded_pty_input_for_event<'a>(
                 && bytes.as_slice() == chars.as_bytes()
             {
                 Some(Cow::Borrowed(chars.as_str()))
-            } else if keystroke.key == "enter" && bytes.as_slice() == [b'\r'] {
+            } else if keystroke.key == "enter" && bytes.as_slice() == *b"\r" {
                 Some(Cow::Borrowed("\r"))
             } else {
                 None

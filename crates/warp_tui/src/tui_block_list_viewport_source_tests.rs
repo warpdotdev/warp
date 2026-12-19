@@ -4,13 +4,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 use warp::tui_export::{
     AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType,
-    AIAgentText, AIAgentTextSection, AIBlockModel, AIBlockOutputStatus, AIConversationId,
-    AIRequestType, Appearance, BlockHeight, BlockHeightItem, CancellationReason, LLMId, MessageId,
-    OutputStatusUpdateCallback, RichContentItem, RichContentType, ServerOutputId, Shared,
-    TerminalModel, UserQueryMode,
+    AIAgentText, AIAgentTextSection, AIBlockModel, AIBlockOutputStatus, AIRequestType, Appearance,
+    BlockHeight, BlockHeightItem, CancellationReason, LLMId, MessageId, OutputStatusUpdateCallback,
+    RichContentItem, RichContentType, ServerOutputId, Shared, TerminalModel, UserQueryMode,
 };
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, EntityId, EntityIdMap, ViewHandle};

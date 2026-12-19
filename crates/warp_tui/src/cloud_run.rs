@@ -2,9 +2,8 @@
 //!
 //! Ongoing run lifecycle remains authoritative in `BlocklistAIHistoryModel`;
 //! this model covers the pre-run states that exist before history has a run ID.
-use warp::tui_export::{
-    AIConversationId, AmbientAgentTaskId, CloudAgentStartupBlocker, CloudAgentStartupFailure,
-};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
+use warp::tui_export::{CloudAgentStartupBlocker, CloudAgentStartupFailure};
 use warpui_core::{Entity, ModelContext};
 
 /// Startup presentation before shared conversation lifecycle becomes authoritative.

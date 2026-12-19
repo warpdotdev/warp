@@ -5,9 +5,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai::agent::action_result::{AnyFileContent, FileContext};
+use ai::document::AIDocumentId;
 use ai::project_context::model::ProjectContextModel;
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
-use warp_core::features::FeatureFlag;
+use warp_core::execution_mode::AppExecutionMode;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
@@ -17,20 +22,17 @@ use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
 use super::block::DirectoryContext;
 use super::{ConversationSelectionEvent, ConversationSelectionHandle};
 use crate::ai::agent::conversation::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, ConversationStatus,
+    AIConversation, AIConversationAutoexecuteMode, ConversationStatus,
 };
 use crate::ai::agent::todos::AIAgentTodoList;
-use crate::ai::agent::{
-    AIAgentAttachment, AIAgentContext, AnyFileContent, FileContext, ImageContext,
-};
+use crate::ai::agent::{AIAgentAttachment, AIAgentContext, ImageContext};
 use crate::ai::block_context::BlockContext;
-use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::ai::outline::RepoOutlines;
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::TerminalModel;
 use crate::terminal::event::{BlockCompletedEvent, BlockType};
-use crate::terminal::model::block::{BlockId, BlockMetadata};
+use crate::terminal::model::block::BlockMetadata;
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
@@ -149,6 +151,11 @@ pub fn block_context_from_terminal_model(
     })
 }
 
+fn should_auto_attach_commands(mode: &AppExecutionMode) -> bool {
+    // A headless driver's terminal also runs checkout and setup commands on behalf of the platform.
+    FeatureFlag::AgentViewBlockContext.is_enabled() && !mode.is_headless()
+}
+
 impl BlocklistAIContextModel {
     /// Creates pending context state for a terminal surface.
     pub fn new(
@@ -170,7 +177,7 @@ impl BlocklistAIContextModel {
                 }) => {
                     // If AgentViewBlockContext is enabled and we're in agent view, track user-executed
                     // blocks for auto-attachment as context.
-                    if FeatureFlag::AgentViewBlockContext.is_enabled()
+                    if should_auto_attach_commands(AppExecutionMode::as_ref(ctx))
                         && me
                             .conversation_selection
                             .as_ref(ctx)
@@ -733,14 +740,7 @@ impl BlocklistAIContextModel {
     ) -> Option<&'a AIAgentTodoList> {
         self.selected_conversation(ctx)
             .and_then(|c| c.active_todo_list())
-            .and_then(|todo_list| {
-                // Don't show todo list if it's empty or finished
-                if todo_list.is_empty() || todo_list.is_finished() {
-                    None
-                } else {
-                    Some(todo_list)
-                }
-            })
+            .filter(|todo_list| !(todo_list.is_empty() || todo_list.is_finished()))
     }
 
     pub fn pending_query_autoexecute_override(

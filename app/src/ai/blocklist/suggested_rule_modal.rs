@@ -1,5 +1,11 @@
+use cloud_object_models::{AIFact, AIMemory, CloudAIFactModel};
+use cloud_objects::cloud_object::Owner;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
     Align, Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable,
@@ -15,27 +21,19 @@ use warpui::{
 };
 
 use crate::ai::agent::SuggestedRule;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
-use crate::cloud_object::Owner;
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::drive::CloudObjectTypeAndId;
 use crate::editor::{
     EditorOptions, EditorView, EnterAction, EnterSettings, Event as EditorEvent, InteractionState,
     PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
 };
 use crate::modal::{Modal, ModalEvent};
 use crate::network::NetworkStatus;
-use crate::send_telemetry_from_ctx;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::server::ids::SyncId;
 use crate::server::telemetry::TelemetryEvent;
-use crate::ui_components::blended_colors;
 use crate::view_components::action_button::{ActionButton, PrimaryTheme};
 use crate::workspaces::user_workspaces::UserWorkspaces;
-
 const HEADER_TEXT: &str = "Suggested rule";
 const MAX_EDITOR_HEIGHT: f32 = 240.;
 
@@ -85,7 +83,7 @@ pub struct SuggestedRuleModal {
 impl SuggestedRuleModal {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
         let appearance = Appearance::as_ref(ctx);
-        let background = blended_colors::neutral_2(appearance.theme());
+        let background = internal_colors::neutral_2(appearance.theme());
 
         let view = ctx.add_typed_action_view(SuggestedRuleView::new);
         ctx.subscribe_to_view(&view, |me, _, event, ctx| {
@@ -550,9 +548,9 @@ impl SuggestedRuleView {
     }
 
     fn render_rule_form(&self, appearance: &Appearance) -> Box<dyn Element> {
-        let editor_bg = blended_colors::neutral_4(appearance.theme());
+        let editor_bg = internal_colors::neutral_4(appearance.theme());
         let editor_border =
-            Border::all(1.).with_border_fill(blended_colors::neutral_2(appearance.theme()));
+            Border::all(1.).with_border_fill(internal_colors::neutral_2(appearance.theme()));
         let editor_corner_radius = CornerRadius::with_all(Radius::Pixels(4.));
         let editor_horizontal_padding = 16.;
         let editor_vertical_padding = 12.;

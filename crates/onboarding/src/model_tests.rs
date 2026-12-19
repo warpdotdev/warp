@@ -1,6 +1,6 @@
 use ai::LLMId;
-use warp_core::features::FeatureFlag;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
+use warp_features::FeatureFlag;
 use warpui_core::{App, Entity, ModelHandle};
 
 use crate::OnboardingIntention;

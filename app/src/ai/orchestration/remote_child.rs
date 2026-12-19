@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_family = "wasm"))]
 use std::str::FromStr;
 
+use ai::skills::SkillReference;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
 use prost::Message as _;
 use warp_cli::agent::Harness;
 #[cfg(not(target_family = "wasm"))]
@@ -19,24 +21,22 @@ use warpui::{AppContext, SingletonEntity as _};
 
 use crate::ChannelState;
 use crate::ai::agent::UserQueryMode;
-use crate::ai::ambient_agents::task::{
-    HarnessAuthSecretsConfig, HarnessConfig, normalize_orchestrator_agent_name,
-};
+use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 use crate::ai::ambient_agents::{
     OUT_OF_CREDITS_TASK_FAILURE_MESSAGE, SERVER_OVERLOADED_TASK_FAILURE_MESSAGE, github_auth_url,
 };
 use crate::ai::blocklist::StartAgentRequest;
+use crate::ai::skills::SkillManager;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::skills::resolve_skill_spec;
-use crate::ai::skills::{SkillManager, SkillReference};
-use crate::server::server_api::ai::{AgentConfigSnapshot, SpawnAgentRequest};
+use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::server_api::{AIApiError, ClientError, CloudAgentCapacityError};
 use crate::server::team_scope::RequestTeamScope;
 use crate::settings::PrivacySettings;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::AdminEnablementSetting;
 
-/// Remote execution fields carried by [`crate::ai::agent::StartAgentExecutionMode`].
+/// Remote execution fields carried by [`ai::agent::action::StartAgentExecutionMode`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteChildLaunchConfig {
     pub environment_id: String,

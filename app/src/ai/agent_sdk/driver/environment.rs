@@ -9,7 +9,7 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use chrono::Utc;
-use cloud_object_models::CodeForge;
+use cloud_object_models::{AmbientAgentEnvironment, CodeForge, SourceRepo};
 use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
@@ -20,6 +20,8 @@ use warp_cli::agent::{
 use warp_completer::completer::CommandExitStatus;
 use warp_core::command::ExitCode;
 use warp_core::{safe_info, safe_warn};
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::r#async::{FutureExt, Timer};
 use warpui::{ModelContext, ModelSpawner, SingletonEntity};
 
@@ -37,11 +39,7 @@ use crate::ai::agent_sdk::environment_snapshot::{
     EnvironmentSnapshot, EnvironmentSnapshotReporter, RepositoryRevision,
 };
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
-use crate::terminal::model::BlockId;
-use crate::terminal::model::session::command_executor::shell_escape_single_quotes;
-use crate::terminal::shell::ShellType;
 
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
@@ -57,6 +55,144 @@ const SKILL_SOURCE_CHECKOUT_TIMEOUT: Duration = Duration::from_mins(5);
 pub enum SetupCommandPhase {
     Execute,
     ResetWorkingDirectory,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ShellCommandKind {
+    Setup,
+    Assignment,
+}
+
+impl ShellCommandKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Setup => "setup",
+            Self::Assignment => "assignment",
+        }
+    }
+
+    fn classify_error(self, error: PrepareEnvironmentError) -> PrepareEnvironmentError {
+        match (self, error) {
+            (Self::Assignment, PrepareEnvironmentError::SetupCommand { command, output }) => {
+                PrepareEnvironmentError::AssignmentCommand { command, output }
+            }
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::SetupCommandTimedOut {
+                    command_index,
+                    command,
+                    phase,
+                    timeout_seconds,
+                },
+            ) => PrepareEnvironmentError::AssignmentCommandTimedOut {
+                command_index,
+                command,
+                phase,
+                timeout_seconds,
+            },
+            (
+                Self::Assignment,
+                PrepareEnvironmentError::TerminalDriver {
+                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                },
+            ) => {
+                redact_secrets_in_string(&mut command);
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+            }
+            (_, error) => error,
+        }
+    }
+}
+
+pub(super) async fn run_shell_commands(
+    spawner: &ModelSpawner<TerminalDriver>,
+    working_dir: &Path,
+    commands: Vec<String>,
+    kind: ShellCommandKind,
+    setup_events: &SetupClientEventReporter,
+) -> Result<(), PrepareEnvironmentError> {
+    if commands.is_empty() {
+        return Ok(());
+    }
+    let step = match kind {
+        ShellCommandKind::Setup => SetupStep::EnvironmentSetupCommands,
+        ShellCommandKind::Assignment => SetupStep::AssignmentCommands,
+    };
+    setup_events
+        .record_result(step, async {
+            let result = async {
+                let name = kind.name();
+                let working_dir_string = working_dir.to_string_lossy().to_string();
+                let initial_directory = await_setup_phase(
+                    1,
+                    &commands[0],
+                    SetupCommandPhase::ResetWorkingDirectory,
+                    cd_in_terminal(working_dir_string, spawner),
+                    Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                )
+                .await?;
+                if initial_directory != 0.into() {
+                    return Err(PrepareEnvironmentError::ChangeDirectory {
+                        repo_name: working_dir.display().to_string(),
+                    });
+                }
+                // Many installers recognize CI and avoid interactive prompts.
+                let shell_type = active_shell_type(spawner).await;
+                let set_ci = match shell_type {
+                    ShellType::PowerShell => "$env:CI = 'true'",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "export CI=true",
+                };
+                execute_command(set_ci.to_string(), spawner).await?;
+                for (index, command) in commands.into_iter().enumerate() {
+                    let command_index = index + 1;
+                    let mut command_for_error = command.clone();
+                    redact_secrets_in_string(&mut command_for_error);
+                    log::info!("Running {name} command #{command_index}");
+                    let command_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::Execute,
+                        execute_command(command, spawner),
+                        Timer::after(SETUP_COMMAND_TIMEOUT),
+                    )
+                    .await?;
+                    if command_result.exit_code != 0.into() {
+                        let output =
+                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
+                        return Err(setup_command_failure(command_for_error, output));
+                    }
+                    let reset_result = await_setup_phase(
+                        command_index,
+                        &command_for_error,
+                        SetupCommandPhase::ResetWorkingDirectory,
+                        cd_in_terminal(working_dir.to_string_lossy().to_string(), spawner),
+                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
+                    )
+                    .await;
+                    if matches!(
+                        &reset_result,
+                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
+                    ) {
+                        reset_result?;
+                    } else if let Err(error) = reset_result {
+                        log::warn!(
+                            "Failed to reset working directory after {name} command: {error}"
+                        );
+                    }
+                    log::info!("Successfully completed {name} command #{command_index}");
+                }
+                // Keep the harness out of CI mode while retaining other shell exports.
+                let unset_ci = match shell_type {
+                    ShellType::PowerShell => "Remove-Item Env:CI",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+                };
+                execute_command(unset_ci.to_string(), spawner).await?;
+                Ok(())
+            }
+            .await;
+            result.map_err(|error| kind.classify_error(error))
+        })
+        .await
 }
 
 impl SetupCommandPhase {
@@ -117,6 +253,27 @@ pub enum PrepareEnvironmentError {
         phase: SetupCommandPhase,
         timeout_seconds: u64,
     },
+    #[error(
+        "Failed to run assignment command: {command}{}",
+        setup_command_output_suffix(.output.as_deref())
+    )]
+    AssignmentCommand {
+        command: String,
+        output: Option<String>,
+    },
+    #[error(
+        "Assignment command #{command_index} timed out after {timeout_seconds}s while {phase}: `{command}`"
+    )]
+    AssignmentCommandTimedOut {
+        command_index: usize,
+        command: String,
+        phase: SetupCommandPhase,
+        timeout_seconds: u64,
+    },
+    #[error(
+        "The shell exited during assignment command `{command}`, so the run could not continue."
+    )]
+    AssignmentCommandExitedShell { command: String },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -146,7 +303,8 @@ fn setup_command_output_suffix(output: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
-fn setup_command_failure(command: String, output: Option<String>) -> PrepareEnvironmentError {
+fn setup_command_failure(mut command: String, output: Option<String>) -> PrepareEnvironmentError {
+    redact_secrets_in_string(&mut command);
     let output = output
         .map(|output| {
             failure_output::prepare_failure_output(&output, SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER)
@@ -250,6 +408,7 @@ pub(crate) struct WorkspaceConfiguration {
     pub source_repos: Vec<SourceRepo>,
     pub deferred_repos: Vec<ResolvedRepository>,
     pub setup_commands: Vec<String>,
+    pub assignment_commands: Vec<String>,
     /// Overrides `WARP_SKILL_DIRS` when present, including an empty list.
     pub factory_skill_dirs: Option<Vec<PathBuf>>,
     /// The server-provided Factory definition folders within `factory_skill_dirs`, before
@@ -258,6 +417,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
+    pub imported_skill_references: Vec<super::ImportedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -281,6 +441,7 @@ impl WorkspaceConfiguration {
         execution_id: String,
         working_dir: PathBuf,
         supports_deferred_repositories: bool,
+        hooks: &[super::hooks::ConfiguredHookSource],
     ) -> anyhow::Result<()> {
         let records = |repos: &[ResolvedRepository]| -> anyhow::Result<Vec<PreparationRepository>> {
             repos
@@ -306,13 +467,52 @@ impl WorkspaceConfiguration {
                 })
                 .collect()
         };
+        let eager = records(&self.resolved_repos)?;
+        let deferred = records(&self.deferred_repos)?;
+        let eager_identities = eager
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let deferred_identities = deferred
+            .iter()
+            .map(|record| record.source.identity())
+            .collect::<HashSet<_>>();
+        let mut deferred_hooks = Vec::new();
+        for source in hooks {
+            if !source.allow_deferred {
+                continue;
+            }
+            if let super::hooks::ConfiguredHookLocation::Repository { repo, path } =
+                &source.location
+            {
+                let Some(code_forge) = repository_forge_for_repo(repo) else {
+                    continue;
+                };
+                let identity = RepositoryIdentity {
+                    code_forge,
+                    repo_owner: repo.owner.clone(),
+                    repo_name: repo.repo.clone(),
+                };
+                if !eager_identities.contains(&identity.identity())
+                    && deferred_identities.contains(&identity.identity())
+                {
+                    deferred_hooks.push(super::environment_preparation::DeferredHookSpec {
+                        repo: identity,
+                        path: path.clone(),
+                        format: source.format,
+                        strict: source.policy.strict,
+                    });
+                }
+            }
+        }
         let policy = PreparationPolicy {
             task_id,
             execution_id,
             working_dir: working_dir.clone(),
             supports_deferred_repositories,
-            eager: records(&self.resolved_repos)?,
-            deferred: records(&self.deferred_repos)?,
+            eager,
+            deferred,
+            deferred_hooks,
         };
         policy.validate()?;
         self.preparation_policy = Some(policy);
@@ -354,9 +554,11 @@ impl WorkspaceConfiguration {
             source_repos,
             deferred_repos: Vec::new(),
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -378,9 +580,11 @@ impl WorkspaceConfiguration {
                 .collect(),
             deferred_repos,
             setup_commands,
+            assignment_commands: Vec::new(),
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -467,9 +671,11 @@ pub(crate) fn prepare_environment(
         let WorkspaceConfiguration {
             source_repos,
             setup_commands,
+            assignment_commands: _,
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
+            imported_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -734,67 +940,14 @@ async fn prepare_environment_impl(
 
     let has_setup_commands = !setup_commands.is_empty();
     let setup_result = if has_setup_commands {
-        setup_events
-            .record_result(SetupStep::EnvironmentSetupCommands, async {
-                // Set CI=true so setup commands run in a CI-like environment. This should help us run
-                // non-interactive versions of setup commands, as many command line tools recognize the CI
-                // environment variable.
-                execute_command("export CI=true".to_string(), spawner).await?;
-
-                for (index, command) in setup_commands.into_iter().enumerate() {
-                    let command_index = index + 1;
-                    let command_for_error = command.clone();
-                    safe_info!(
-                        safe: ("Running setup command"),
-                        full: ("Running setup command: {command}")
-                    );
-
-                    let command_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::Execute,
-                        execute_command(command, spawner),
-                        Timer::after(SETUP_COMMAND_TIMEOUT),
-                    )
-                    .await?;
-                    if command_result.exit_code != 0.into() {
-                        let output =
-                            fetch_block_output_plaintext(&command_result.block_id, spawner).await;
-                        return Err(setup_command_failure(command_for_error, output));
-                    }
-
-                    let working_dir_string = working_dir.to_string_lossy().to_string();
-                    let reset_result = await_setup_phase(
-                        command_index,
-                        &command_for_error,
-                        SetupCommandPhase::ResetWorkingDirectory,
-                        cd_in_terminal(working_dir_string, spawner),
-                        Timer::after(SETUP_COMMAND_CWD_RESET_TIMEOUT),
-                    )
-                    .await;
-                    if matches!(
-                        &reset_result,
-                        Err(PrepareEnvironmentError::SetupCommandTimedOut { .. })
-                    ) {
-                        reset_result?;
-                    } else if let Err(error) = reset_result {
-                        log::warn!(
-                            "Failed to reset working directory after setup command: {error}"
-                        );
-                    }
-
-                    safe_info!(
-                        safe: ("Successfully completed setup command"),
-                        full: ("Successfully completed setup command: {command_for_error}")
-                    );
-                }
-
-                // Unset CI after setup commands complete so the agent session
-                // does not run with CI=true.
-                execute_command("unset CI".to_string(), spawner).await?;
-                Ok::<(), PrepareEnvironmentError>(())
-            })
-            .await
+        run_shell_commands(
+            spawner,
+            working_dir,
+            setup_commands,
+            ShellCommandKind::Setup,
+            &setup_events,
+        )
+        .await
     } else if should_index_codebase && source_repos.is_empty() {
         let _ = spawner
             .spawn(|_, ctx| {
@@ -898,7 +1051,7 @@ fn record_codebase_indexing(
 // doesn't recognize. Unlike `None`, a future server can assign the latter to
 // a real repository before this client updates, so callers must treat it as
 // an ordinary "can't clone this" outcome rather than an invariant violation.
-fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
+pub(super) fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
     match repo.code_forge {
         Some(CodeForge::GitHub) => Some(RepositoryForge::GitHub),
         Some(CodeForge::GitLab) => Some(RepositoryForge::GitLab),
@@ -1104,6 +1257,7 @@ fn build_checkout_helper_command(
     report_file: &Path,
     remove_origins_only: bool,
     legacy_preparation: bool,
+    managed_azure_devops_credentials: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1130,8 +1284,13 @@ fn build_checkout_helper_command(
     } else {
         ""
     };
+    let credentials = if managed_azure_devops_credentials {
+        " --managed-azure-devops-credentials"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{credentials}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1172,6 +1331,12 @@ fn read_checkout_report(path: &Path, request_count: usize) -> Option<CheckoutRep
                 .username
                 .as_deref()
                 .and_then(sanitize_git_credential_username);
+            if let Some(checkout_name) = &mut credential.checkout_name {
+                *checkout_name = failure_output::prepare_failure_output(
+                    checkout_name,
+                    CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+                );
+            }
         }
     }
     Some(report)
@@ -1245,6 +1410,7 @@ fn checkout_requests_batch(
                     fetch_branch_only: request.fetch_branch_only,
                     expected_sha: request.expected_sha.clone(),
                     remove_origin: false,
+                    reuse_objects_from: None,
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,
@@ -1316,6 +1482,9 @@ async fn execute_checkout_helper(
         &report_file,
         remove_origins_only,
         legacy_preparation,
+        !remove_origins_only
+            && cfg!(windows)
+            && git_credentials::has_managed_azure_devops_credentials(),
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1431,11 +1600,9 @@ fn merge_clone_failure_identity(
     if let Some(previous) = current.take() {
         latest.author = latest.author.or(previous.author);
         for credential in previous.credentials {
-            if let Some(updated) = latest
-                .credentials
-                .iter_mut()
-                .find(|updated| updated.host == credential.host)
-            {
+            if let Some(updated) = latest.credentials.iter_mut().find(|updated| {
+                updated.host == credential.host && updated.checkout_name == credential.checkout_name
+            }) {
                 if updated.username.is_none() {
                     updated.username = credential.username;
                 }

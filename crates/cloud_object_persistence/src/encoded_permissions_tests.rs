@@ -5,6 +5,7 @@ use cloud_objects::drive::sharing::{
 use cloud_objects::ids::ServerId;
 use lazy_static::lazy_static;
 use session_sharing_protocol::common::{InputReplicaId, ProfileData};
+use warp_server_auth::user_uid::UserUid;
 
 use super::{decode_guests, encode_guests};
 
@@ -12,9 +13,7 @@ use super::{decode_guests, encode_guests};
 fn test_roundtrip_guests() {
     let guests = vec![
         CloudObjectGuest {
-            subject: Subject::User(UserKind::Account(cloud_objects::UserUid::new(
-                "firebase_uid",
-            ))),
+            subject: Subject::User(UserKind::Account(UserUid::new("firebase_uid"))),
             access_level: SharingAccessLevel::Edit,
             source: None,
         },

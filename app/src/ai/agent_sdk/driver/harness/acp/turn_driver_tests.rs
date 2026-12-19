@@ -2,7 +2,6 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use event_listener::Event;
-use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::executor::block_on;
 use futures::future::join;
@@ -572,6 +571,7 @@ struct ReportedAction {
 #[derive(Default)]
 struct RecordingTelemetry {
     actions: Mutex<Vec<ReportedAction>>,
+    opening_sends: Mutex<usize>,
 }
 
 impl RecordingTelemetry {
@@ -587,6 +587,10 @@ impl RecordingTelemetry {
 }
 
 impl TurnTelemetry for RecordingTelemetry {
+    fn initial_prompt_sent(&self, _sent: SetupTimestamp) {
+        *self.opening_sends.lock() += 1;
+    }
+
     fn action(
         &self,
         event: AcpActionEvent,
@@ -699,6 +703,7 @@ fn start(
         telemetry: telemetry.clone(),
         state: state.clone(),
         harness: Harness::Unknown,
+        watch_progress: false,
         turn,
         session_id: SESSION.to_owned(),
         suppressed_startup_message: None,
@@ -749,6 +754,131 @@ fn start_manual() -> (TurnDriver, AcpTurnMapper, Fixture, Arc<ManualTimers>) {
     let timers = Arc::new(ManualTimers::default());
     driver.timer_factory = timers.factory();
     (driver, mapper, fixture, timers)
+}
+
+#[test]
+fn silent_claude_code_turn_fails_without_waiting_for_the_agent_to_respond() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Claude;
+    driver.watch_progress = true;
+    let script = async {
+        fixture.agent.next_prompt().await;
+        timers.take(ACP_PROGRESS_TIMEOUT).await.send(()).unwrap();
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "internal_error",
+        settling: false,
+    }));
+}
+
+#[test]
+fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Codex;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "session_info_update",
+                        "_meta": { "codex": { "error": { "willRetry": true } } },
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.send_chunk("working").await;
+        let _next_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        assert!(first_deadline.send(()).is_err());
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert_eq!(
+        timers.requested(),
+        vec![ACP_PROGRESS_TIMEOUT, ACP_PROGRESS_TIMEOUT],
+    );
+    assert!(!state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "done",
+        settling: false,
+    }));
+}
+
+#[test]
+fn progress_deadline_pauses_until_a_tool_finishes() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Pi;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": "command",
+                        "kind": "execute",
+                        "status": "in_progress",
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.read_barrier().await;
+        fixture.agent.send_chunk("tool still running").await;
+        fixture
+            .host
+            .wait_for(|events| {
+                events.iter().any(|event| {
+                    matches!(
+                        event,
+                        HostEvent::Texts { texts, .. } if texts == &["tool still running"]
+                    )
+                })
+            })
+            .await;
+        assert!(first_deadline.send(()).is_err());
+        assert_eq!(timers.requested(), vec![ACP_PROGRESS_TIMEOUT]);
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "command",
+                        "status": "completed",
+                    },
+                },
+            }))
+            .await;
+        let _new_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    let ((_, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(!state.progress_timed_out());
 }
 
 /// A driver talking to an agent that advertised `_session/steering`.
@@ -851,6 +981,36 @@ fn a_follow_up_mid_turn_is_steered_into_the_turn_when_the_agent_supports_it() {
     );
     assert!(host.queued_rows.lock().is_empty());
     assert!(!state.is_settling());
+}
+
+#[test]
+fn pi_extension_notifications_are_not_shown_as_agent_output() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    driver.harness = Harness::Pi;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": { "type": "text", "text": "MCP: 1 servers connected (74 tools)" },
+                        "_meta": { "piAcp": { "notify": { "level": "info" } } },
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.send_chunk("model output").await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, _), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert_eq!(host.texts_on(&host.streams()[0]), vec!["model output"]);
 }
 
 #[test]
@@ -1796,7 +1956,7 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
     let (driver, mut mapper, mut fixture) = start_default();
     let (release, blocked) = oneshot::channel();
     *fixture.flush_gate.lock() = Some(blocked);
-    let (host, state) = block_on(async {
+    let (host, state, telemetry) = block_on(async {
         let run = driver.run(&mut mapper);
         futures::pin_mut!(run);
         assert!(futures::poll!(run.as_mut()).is_pending());
@@ -1805,10 +1965,12 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
         assert!(futures::poll!(run.as_mut()).is_pending());
         assert!(fixture.host.queued_rows.lock().is_empty());
         assert!(!fixture.state.is_settling());
+        assert_eq!(*fixture.telemetry.opening_sends.lock(), 0);
         release.send(()).unwrap();
 
         let script = async {
             fixture.agent.expect_cancel().await;
+            assert_eq!(*fixture.telemetry.opening_sends.lock(), 1);
             fixture.agent.respond(&first, "cancelled").await;
             let second = fixture.agent.next_prompt().await;
             assert_eq!(
@@ -1817,13 +1979,14 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
             );
             fixture.agent.respond(&second, "end_turn").await;
             fixture.host.wait_for_finished(1).await;
-            fixture.unbind()
+            fixture.unbind_with_telemetry()
         };
         let (result, ()) = join(script, run).await;
         result
     });
     assert_eq!(host.streams().len(), 2, "{:?}", host.events());
     assert!(!state.is_settling());
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]
@@ -2250,10 +2413,11 @@ fn opening_inbox_batch_runs_on_the_initial_stream_without_an_idle_boundary() {
         assert_eq!(ended_count(&fixture.host.events()), 0);
         fixture.agent.respond(&prompt, "end_turn").await;
         fixture.host.wait_for_finished(1).await;
-        fixture.unbind()
+        fixture.unbind_with_telemetry()
     };
-    let ((host, _), ()) = block_on(join(script, driver.run(&mut mapper)));
+    let ((host, _, telemetry), ()) = block_on(join(script, driver.run(&mut mapper)));
     assert_eq!(host.streams().len(), 1);
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]

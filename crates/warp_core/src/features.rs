@@ -1,4 +1,4 @@
-pub use warp_features::*;
+use warp_features::{FeatureFlag, RUNTIME_FEATURE_FLAGS};
 use warpui_core::platform::menu::{CustomMenuItem, MenuItem, MenuItemPropertyChanges};
 fn feature_flag_menu_item(flag: FeatureFlag) -> MenuItem {
     MenuItem::Custom(CustomMenuItem::new(

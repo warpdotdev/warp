@@ -29,6 +29,10 @@
       "arguments": ["button", "screenshot"],
       "required": []
     },
+    "report_screenshot": {
+      "arguments": ["description"],
+      "required": ["description"]
+    },
     "screenshot": {
       "arguments": [],
       "required": []

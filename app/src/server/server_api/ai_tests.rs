@@ -1,7 +1,10 @@
+use ai_types::AmbientAgentTaskId;
 use chrono::{TimeZone, Utc};
+use cloud_object_models::NotebookId;
+use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use itertools::Itertools;
-use mockito::{Matcher, Mock, Server};
+use mockito::{Matcher, Mock, Request, Server};
 use serde_json::{Value, json};
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
@@ -13,7 +16,7 @@ use warp_server_client::base_client::{
 use super::super::ServerApi;
 use super::{
     AIClient, AgentMessageHeader, AgentRunEvent, AgentRunEventKind, AgentSource,
-    AmbientAgentTaskId, AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
+    AmbientAgentTaskState, Artifact, ArtifactDownloadResponse, ArtifactType,
     CONNECTED_SELF_HOSTED_WORKERS_PATH, ConnectedSelfHostedWorker, CreateAgentRequest,
     ExecutionLocation, ForkConversationResponse, ListConnectedSelfHostedWorkersResponse,
     ListRunsResponse, PrepareAttachmentUploadsResponse, ReadAgentMessageResponse,
@@ -22,8 +25,6 @@ use super::{
     agent_task_status_message_input, build_fork_conversation_url, build_list_agent_runs_url,
     build_run_followup_url, is_unknown_git_credential_schema_error,
 };
-use crate::notebooks::NotebookId;
-use crate::server::ids::ServerId;
 use crate::server::server_api::presigned_upload::upload_to_target;
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, TeamlessScopeForTest};
@@ -142,6 +143,7 @@ fn execution_bootstrap_response() -> Value {
             },
             "taskSecrets": {
                 "__typename": "TaskSecretsOutput",
+                "gateway": null,
                 "secrets": [{
                     "name": "API_KEY",
                     "value": {"__typename": "ManagedSecretRawValue", "value": "secret"}
@@ -237,6 +239,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
                 .unwrap()
                 .remove("deferredRepositories");
         }
+        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","reasoningEffort":null,"credential":{"type":"api_key","apiKey":"gateway-test-key"}});
         let request =
             mock_execution_bootstrap(response, "token-success", supports_deferred_repositories);
         let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
@@ -280,7 +283,13 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
             assert!(data.config.repositories[0].preserve_origin);
             assert!(data.config.repositories[0].expected_sha.is_none());
         }
-        assert!(data.secrets.unwrap().contains_key("API_KEY"));
+        let startup = data.secrets.unwrap();
+        assert!(startup.secrets.contains_key("API_KEY"));
+        let gateway =
+            crate::server::server_api::gateway::ResolvedGateway::try_from(startup.gateway.unwrap())
+                .unwrap();
+        assert_eq!(gateway.model, "deployment");
+        assert_eq!(gateway.api_key(), "gateway-test-key");
         assert_eq!(data.attachments.unwrap()[0].filename, "file-one_test.txt");
         request.assert();
     }
@@ -288,7 +297,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
 
 #[test]
 fn execution_bootstrap_uses_the_server_selected_message_owner() {
-    let _feature = crate::features::FeatureFlag::SessionAgentMessages.override_enabled(true);
+    let _feature = warp_features::FeatureFlag::SessionAgentMessages.override_enabled(true);
     for selected in [false, true] {
         let mut response = execution_bootstrap_response();
         response["data"]["task"]["task"]["executionConfig"]["sessionAgentMessages"] =
@@ -302,6 +311,275 @@ fn execution_bootstrap_uses_the_server_selected_message_owner() {
         assert!(!api.uses_session_agent_messages("another-task"));
         request.assert();
     }
+}
+
+#[test]
+fn execution_bootstrap_uses_the_server_selected_lifecycle_owner() {
+    let _feature = warp_features::FeatureFlag::SessionLifecycleEvents.override_enabled(true);
+    for selected in [false, true] {
+        let mut response = execution_bootstrap_response();
+        response["data"]["task"]["task"]["executionConfig"]["sessionLifecycleEvents"] =
+            json!(selected);
+        let request = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/graphql/v2")
+                .match_query(Matcher::UrlEncoded(
+                    "op".into(),
+                    "ExecutionBootstrap".into(),
+                ))
+                .match_body(Matcher::PartialJson(json!({
+                    "variables": {
+                        "executionId": "1",
+                        "supportsDeferredRepositories": false,
+                        "supportsSessionLifecycleEvents": true,
+                        "secretsInput": {
+                            "taskId": "task-one",
+                            "workloadToken": "token-lifecycle-owner"
+                        },
+                        "taskInput": {"taskId": "task-one"}
+                    }
+                })))
+                .match_request(|request| {
+                    let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                    let query = body["query"].as_str().unwrap();
+                    query.contains("sessionLifecycleEvents")
+                })
+                .with_status(200)
+                .with_body(response.to_string())
+                .expect(1)
+                .create()
+        };
+        let api = execution_bootstrap_server_api();
+        block_on(api.get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-lifecycle-owner".into(),
+            false,
+        ))
+        .unwrap();
+
+        assert_eq!(api.uses_session_lifecycle_events("task-one"), selected);
+        assert!(!api.uses_session_lifecycle_events("another-task"));
+        request.assert();
+    }
+}
+
+#[test]
+fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batch() {
+    let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440010".parse().unwrap();
+    let api = execution_bootstrap_server_api();
+
+    // Empty batches must not issue a network request.
+    block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &[], &[])).unwrap();
+
+    for status in [200, 204] {
+        let request = {
+            let mut server = warp_core::channel::ChannelState::mock_server();
+            server
+                .mock("POST", "/api/v1/harness-support/inputs/delivered")
+                .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+                .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+                .match_body(Matcher::Json(json!({
+                    "message_ids": ["msg-1"],
+                    "lifecycle_event_ids": ["evt-1", "evt-2"]
+                })))
+                .with_status(status)
+                .expect(1)
+                .create()
+        };
+        block_on(api.mark_agent_inputs_delivered_for_task(
+            &task_id,
+            &["msg-1".to_string()],
+            &["evt-1".to_string(), "evt-2".to_string()],
+        ))
+        .unwrap();
+        request.assert();
+    }
+
+    let failed = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("POST", "/api/v1/harness-support/inputs/delivered")
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(503)
+            .expect(1)
+            .create()
+    };
+    assert!(
+        block_on(api.mark_agent_inputs_delivered_for_task(&task_id, &["msg-1".to_string()], &[]))
+            .is_err()
+    );
+    failed.assert();
+}
+
+#[test]
+fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors() {
+    use super::{PendingAgentInput, PendingLifecycleEventDetail, PendingLifecycleEventType};
+
+    let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440011".parse().unwrap();
+    let api = execution_bootstrap_server_api();
+
+    let mixed_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(
+                json!({
+                    "items": [
+                        {
+                            "type": "message",
+                            "id": "msg-1",
+                            "sender_run_id": "child-1",
+                            "subject": "Status",
+                            "body": "Working",
+                            "sent_at": "2026-12-01T00:00:00Z",
+                            "delegated_github_coauthor_user_uid": "user-1"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-1",
+                            "sender_run_id": "child-1",
+                            "event_type": "run_failed",
+                            "occurred_at": "2026-12-01T00:00:01Z",
+                            "detail": {
+                                "reason": "exit_nonzero",
+                                "error_message": "tests failed"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-2",
+                            "sender_run_id": "child-2",
+                            "event_type": "run_blocked",
+                            "occurred_at": "2026-12-01T00:00:02Z",
+                            "detail": {
+                                "blocked_action": "approve_command"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-3",
+                            "sender_run_id": "child-3",
+                            "event_type": "run_waited_on",
+                            "occurred_at": "2026-12-01T00:00:03Z"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-4",
+                            "sender_run_id": "child-4",
+                            "event_type": "run_future_state",
+                            "occurred_at": "2026-12-01T00:00:04Z",
+                            "detail": {}
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-5",
+                            "sender_run_id": "child-5",
+                            "event_type": "run_idle",
+                            "occurred_at": "2026-12-01T00:00:05Z"
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create()
+    };
+
+    let items = block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).unwrap();
+    assert_eq!(
+        items,
+        vec![
+            PendingAgentInput::Message {
+                id: "msg-1".into(),
+                sender_run_id: "child-1".into(),
+                subject: "Status".into(),
+                body: "Working".into(),
+                sent_at: "2026-12-01T00:00:00Z".into(),
+                delegated_github_coauthor_user_uid: Some("user-1".into()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-1".into(),
+                sender_run_id: "child-1".into(),
+                event_type: PendingLifecycleEventType::Failed,
+                occurred_at: "2026-12-01T00:00:01Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: Some("exit_nonzero".into()),
+                    error_message: Some("tests failed".into()),
+                    blocked_action: None,
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-2".into(),
+                sender_run_id: "child-2".into(),
+                event_type: PendingLifecycleEventType::Blocked,
+                occurred_at: "2026-12-01T00:00:02Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: None,
+                    error_message: None,
+                    blocked_action: Some("approve_command".into()),
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-3".into(),
+                sender_run_id: "child-3".into(),
+                event_type: PendingLifecycleEventType::WaitedOn,
+                occurred_at: "2026-12-01T00:00:03Z".into(),
+                detail: None,
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-4".into(),
+                sender_run_id: "child-4".into(),
+                event_type: PendingLifecycleEventType::Other("run_future_state".into()),
+                occurred_at: "2026-12-01T00:00:04Z".into(),
+                detail: Some(PendingLifecycleEventDetail::default()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-5".into(),
+                sender_run_id: "child-5".into(),
+                event_type: PendingLifecycleEventType::Succeeded,
+                occurred_at: "2026-12-01T00:00:05Z".into(),
+                detail: None,
+            },
+        ]
+    );
+    mixed_request.assert();
+
+    let empty_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "50".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(r#"{"items":[]}"#)
+            .expect(1)
+            .create()
+    };
+    let empty = block_on(api.list_pending_agent_inputs_for_task(&task_id, 50)).unwrap();
+    assert!(empty.is_empty());
+    empty_request.assert();
+
+    let error_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(503)
+            .expect(1)
+            .create()
+    };
+    assert!(block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).is_err());
+    error_request.assert();
 }
 
 #[test]
@@ -365,6 +643,12 @@ fn mock_git_credentials(input: Value, response: Value, operation: &str) -> Mock 
         .create()
 }
 
+fn unknown_refresh_after_response() -> Value {
+    json!({"errors": [{
+        "message": "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+    }]})
+}
+
 #[test]
 fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
     for use_factory_repositories in [false, true] {
@@ -384,7 +668,7 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
                     "credentials": [],
                     "failedHosts": []
                 }}}),
-                "TaskGitCredentials",
+                "TaskGitCredentialsWithRefreshAfter",
             );
             let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
                 "task-one".into(),
@@ -401,14 +685,122 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
 }
 
 #[test]
-fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+fn git_credentials_read_the_refresh_time_of_each_credential() {
     let request = mock_git_credentials(
         json!({
             "taskId": "task-one",
             "workloadToken": "token-request",
-            "acceptsPartialRefresh": false,
-            "useFactoryRepositories": true
+            "acceptsPartialRefresh": true
         }),
+        json!({"data": {"taskGitCredentials": {
+            "__typename": "TaskGitCredentialsOutput",
+            "credentials": [
+                {
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com",
+                    "refreshAfter": "2027-01-01T01:00:00Z"
+                },
+                {
+                    "token": "gitlab-token",
+                    "username": null,
+                    "email": null,
+                    "host": "gitlab.com",
+                    "refreshAfter": null
+                }
+            ],
+            "failedHosts": []
+        }}}),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+
+    let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+        "task-one".into(),
+        "token-request".into(),
+        true,
+        false,
+    ))
+    .unwrap();
+    let refresh_times = response
+        .credentials
+        .iter()
+        .map(|credential| (credential.host.as_str(), credential.refresh_after))
+        .collect_vec();
+    assert_eq!(
+        refresh_times,
+        [
+            (
+                "github.com",
+                Some(Utc.with_ymd_and_hms(2027, 1, 1, 1, 0, 0).unwrap())
+            ),
+            ("gitlab.com", None),
+        ]
+    );
+    request.assert();
+}
+
+#[test]
+fn git_credentials_fall_back_when_the_refresh_time_is_not_deployed() {
+    for use_factory_repositories in [false, true] {
+        let mut input = json!({
+            "taskId": "task-one",
+            "workloadToken": "token-request",
+            "acceptsPartialRefresh": true
+        });
+        if use_factory_repositories {
+            input["useFactoryRepositories"] = json!(true);
+        }
+        let refresh_after_request = mock_git_credentials(
+            input.clone(),
+            unknown_refresh_after_response(),
+            "TaskGitCredentialsWithRefreshAfter",
+        );
+        let fallback = mock_git_credentials(
+            input,
+            json!({"data": {"taskGitCredentials": {
+                "__typename": "TaskGitCredentialsOutput",
+                "credentials": [{
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com"
+                }],
+                "failedHosts": []
+            }}}),
+            "TaskGitCredentials",
+        );
+
+        let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+            "task-one".into(),
+            "token-request".into(),
+            true,
+            use_factory_repositories,
+        ))
+        .unwrap();
+        assert_eq!(response.credentials.len(), 1);
+        assert_eq!(response.credentials[0].host, "github.com");
+        assert_eq!(response.credentials[0].refresh_after, None);
+        refresh_after_request.assert();
+        fallback.assert();
+    }
+}
+
+#[test]
+fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": false,
+        "useFactoryRepositories": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+    let request = mock_git_credentials(
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -436,18 +828,25 @@ fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
         panic!("expected the credential schema request error");
     };
     assert!(error.to_string().contains("failedHosts"));
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
 
 #[test]
 fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
     let request = mock_git_credentials(
-        json!({
-            "taskId": "task-one",
-            "workloadToken": "token-request",
-            "acceptsPartialRefresh": true
-        }),
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -470,6 +869,7 @@ fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
     ))
     .unwrap();
     assert!(response.credentials.is_empty());
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
@@ -2066,7 +2466,60 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
             "Unknown argument \"acceptsPartialRefresh\" on field \"taskGitCredentials\""
         ))
     ));
+    assert!(is_unknown_git_credential_schema_error(
+        &TaskGitCredentialsError::Request(anyhow::anyhow!(
+            "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+        ))
+    ));
     assert!(!is_unknown_git_credential_schema_error(
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
+}
+
+#[test]
+fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
+    let query_selects_references = |request: &Request| {
+        let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("factorySkillReferences")
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let rejected = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
+        .match_request(query_selects_references)
+        .with_status(200)
+        .with_body(
+            json!({"errors": [{
+                "message": "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"."
+            }]})
+            .to_string(),
+        )
+        .expect(1)
+        .create();
+    let accepted = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".into(),
+            "ExecutionBootstrap".into(),
+        ))
+        .match_request(move |request| !query_selects_references(request))
+        .with_status(200)
+        .with_body(execution_bootstrap_response().to_string())
+        .expect(1)
+        .create();
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-success".into(),
+        false,
+    ))
+    .unwrap();
+
+    assert!(data.config.factory_skill_references.is_none());
+    rejected.assert();
+    accepted.assert();
 }

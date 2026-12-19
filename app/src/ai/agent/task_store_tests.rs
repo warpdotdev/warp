@@ -1,17 +1,18 @@
 use std::collections::HashSet;
 use std::iter;
 
+use ai::llm_id::LLMId;
+use ai_types::TaskId;
 use chrono::Local;
 use uuid::Uuid;
 
 use super::TaskStore;
-use crate::ai::agent::task::{Task, TaskId};
+use crate::ai::agent::task::Task;
 use crate::ai::agent::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
     SubagentCall,
 };
-use crate::ai::llms::LLMId;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_subagent_tool_call_message};
 
 fn create_test_exchange() -> AIAgentExchange {
@@ -42,7 +43,7 @@ fn create_test_task_with_exchanges(exchange_count: usize) -> Task {
 }
 
 fn create_test_subtask_with_exchanges(exchange_count: usize) -> Task {
-    use crate::terminal::model::block::BlockId;
+    use warp_terminal::model::BlockId;
     let mut task = Task::new_optimistic_cli_agent_subtask(BlockId::new());
     for _ in 0..exchange_count {
         task.append_exchange(create_test_exchange());
@@ -481,7 +482,7 @@ fn test_linearization_nested_subtasks() {
     let grandchild_exchange_id = grandchild_subtask.exchanges().next().unwrap().id;
 
     // Create child subtask with a call to grandchild
-    use crate::terminal::model::block::BlockId;
+    use warp_terminal::model::BlockId;
     let mut child_subtask = Task::new_optimistic_cli_agent_subtask(BlockId::new());
     let child_id = child_subtask.id().clone();
 

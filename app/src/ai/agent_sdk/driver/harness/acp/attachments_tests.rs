@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use base64::Engine as _;
 use url::Url;
 
 use super::*;

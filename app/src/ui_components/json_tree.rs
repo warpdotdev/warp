@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
@@ -15,8 +16,6 @@ use warpui::elements::{
     MouseStateHandle, ParentElement, SavePosition, Shrinkable, Text,
 };
 use warpui::{Element, EventContext};
-
-use crate::appearance::Appearance;
 
 // ---------------------------------------------------------------------------
 // Callback type aliases

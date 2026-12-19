@@ -1,14 +1,14 @@
 //! Stateful `/api-keys` inline menu backed by the shared TUI input editor.
 
+use ::settings::ToggleableSetting as _;
 use ai::LLMProvider;
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent, CustomEndpointId};
 use ai::grok_subscription::oauth::OauthAttempt;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
 use warp::settings::{AISettings, AISettingsChangedEvent};
 use warp::tui_export::{TeamContextResolver, UserWorkspaces};
-use warp_core::features::FeatureFlag;
-use warp_core::settings::ToggleableSetting as _;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui::SingletonEntity as _;
 use warpui_core::elements::tui::{TuiElement, TuiText};
 use warpui_core::{AppContext, Entity, ModelContext, ModelHandle};

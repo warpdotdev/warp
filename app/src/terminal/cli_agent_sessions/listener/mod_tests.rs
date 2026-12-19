@@ -1,7 +1,7 @@
+use warp_core::cli_agent_protocol::CLI_AGENT_NOTIFICATION_SENTINEL;
+
 use super::*;
-use crate::terminal::cli_agent_sessions::event::{
-    CLI_AGENT_NOTIFICATION_SENTINEL, CLIAgentEventSource, CLIAgentEventType,
-};
+use crate::terminal::cli_agent_sessions::event::{CLIAgentEventSource, CLIAgentEventType};
 
 #[test]
 fn codex_parses_any_text_as_stop() {

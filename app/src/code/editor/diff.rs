@@ -12,6 +12,7 @@ use pathfinder_color::ColorU;
 use rangemap::RangeMap;
 use similar::{ChangeTag, DiffOp, TextDiff};
 use string_offset::CharOffset;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::{AnsiColorIdentifier, Fill};
 use warp_editor::content::edit::TemporaryBlock;
 use warp_editor::content::version::BufferVersion;
@@ -20,7 +21,6 @@ use warp_editor::render::model::{Decoration, LineCount, LineDecoration};
 use warpui::{Entity, ModelContext};
 
 use super::super::DiffResult;
-use crate::appearance::Appearance;
 use crate::code::editor::line::EditorLineLocation;
 use crate::code::editor::line_iterator::LineIterator;
 
@@ -610,7 +610,7 @@ impl DiffModel {
                 move |model, (change_mapping, deletion_mapping), ctx| {
                     model.status.change_mapping = change_mapping;
                     model.status.deletion_mapping = deletion_mapping;
-                    log::debug!("diff status updated: {:#?}", &model.status);
+                    log::debug!("diff status updated: {:#?}", model.status);
                     ctx.emit(DiffModelEvent::DiffUpdated { version });
                 },
             )

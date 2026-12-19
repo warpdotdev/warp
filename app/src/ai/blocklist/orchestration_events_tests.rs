@@ -350,7 +350,7 @@ fn test_lifecycle_event_type_from_proto_includes_cancelled_and_blocked() {
 fn test_server_echo_drops_matching_events_from_pending_and_awaiting_queues() {
     // An echoed message may still be pending if another route delivered it first; it must be
     // dropped there too, or it would later be injected as a duplicate turn.
-    let conversation_id = crate::ai::agent::conversation::AIConversationId::new();
+    let conversation_id = ai_types::AIConversationId::new();
     let mut service = OrchestrationEventService::new_without_subscriptions();
     service.pending_events.insert(
         conversation_id,
@@ -391,7 +391,7 @@ fn test_server_echo_drops_matching_events_from_pending_and_awaiting_queues() {
 
 #[test]
 fn test_has_pending_events_tracks_any_event_kind() {
-    let conversation_id = crate::ai::agent::conversation::AIConversationId::new();
+    let conversation_id = ai_types::AIConversationId::new();
     let mut service = OrchestrationEventService::new_without_subscriptions();
     assert!(!service.has_pending_events(conversation_id));
     service.pending_events.insert(

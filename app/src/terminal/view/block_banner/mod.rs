@@ -8,14 +8,13 @@
 
 mod warpify;
 
+use warp_core::ui::theme::WarpTheme;
 pub use warpify::*;
 use warpui::Element;
 use warpui::elements::{
     ConstrainedBox, Container, CornerRadius, Hoverable, MouseState, MouseStateHandle,
     ParentElement, Radius, Stack,
 };
-
-use crate::themes::theme::WarpTheme;
 
 const CONSTRAINED_BANNER_HEIGHT: f32 = 48.;
 const BANNER_TOP_MARGIN: f32 = 16.;

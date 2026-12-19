@@ -1,5 +1,6 @@
 use ai::api_keys::{ApiKeyManager, GeapCredentialsState};
 use warp_core::ui::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, ConstrainedBox, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize,
     ParentElement, Shrinkable, SizeConstraintCondition, SizeConstraintSwitch, Text,
@@ -11,7 +12,6 @@ use warpui::{
 use super::inline_action_icons::icon_size;
 use crate::Appearance;
 use crate::ai::blocklist::view_util::error_color;
-use crate::ui_components::blended_colors;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, PrimaryTheme};
 
 #[derive(Clone, Debug)]
@@ -168,7 +168,7 @@ impl View for GeminiEnterpriseCredentialsErrorView {
 
         let make_detail = || {
             Text::new(detail.to_string(), appearance.ui_font_family(), 14.)
-                .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                 .with_selectable(false)
                 .finish()
         };

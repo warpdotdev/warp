@@ -1,6 +1,9 @@
 use std::default::Default;
 
+use cloud_objects::ids::ServerId;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warpui::fonts::Weight;
 use warpui::keymap::FixedBinding;
 use warpui::presenter::ChildView;
@@ -15,9 +18,6 @@ use super::shared_objects_creation_denied_body::{
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::modal::{Modal, ModalEvent};
-use crate::server::ids::ServerId;
-use crate::themes::theme::Fill;
-use crate::ui_components::icons::Icon;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::CustomerType;
 

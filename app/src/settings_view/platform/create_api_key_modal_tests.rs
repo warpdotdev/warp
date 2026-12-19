@@ -1,10 +1,10 @@
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::auth::AgentIdentity;
 use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::{ApiKeyType, CreateApiKeyModal};
-use crate::auth::AuthStateProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::test_util::settings::initialize_settings_for_tests;

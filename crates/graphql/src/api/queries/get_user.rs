@@ -1,9 +1,10 @@
+use warp_graphql_schema::schema;
+
 use crate::experiment::Experiment;
 use crate::mutations::create_anonymous_user::AnonymousUserType;
 use crate::object_permissions::OwnerType;
 use crate::request_context::RequestContext;
 use crate::scalars::Time;
-use crate::schema;
 use crate::workspace::FeatureModelChoice;
 
 /*

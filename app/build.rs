@@ -216,16 +216,20 @@ fn generate_channel_config_if_needed(target_family: &str, target_os: &str) {
 }
 
 fn get_build_profile_name() -> String {
-    // The profile name is always the 3rd last part of the path (with 1 based indexing).
-    // e.g. /code/core/target/cli/build/my-build-info-9f91ba6f99d7a061/out
+    if let Ok(profile) = env::var("CARGO_FULL_PROFILE") {
+        return profile;
+    }
+    // Walk up from `OUT_DIR` to the `build` directory and take its parent
+    // (e.g. `.../target/<profile>/build/<pkg>/<hash>/out` -> `<profile>`).
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR must be set"));
-    out_dir
-        .ancestors()
-        .nth(3)
-        .and_then(Path::file_name)
-        .expect("could not get profile name")
-        .to_string_lossy()
-        .into_owned()
+    for ancestor in out_dir.ancestors() {
+        if ancestor.file_name().is_some_and(|name| name == "build")
+            && let Some(profile) = ancestor.parent().and_then(Path::file_name)
+        {
+            return profile.to_string_lossy().into_owned();
+        }
+    }
+    env::var("PROFILE").expect("could not get profile name")
 }
 
 fn add_features(target_family: &str, target_os: &str) {

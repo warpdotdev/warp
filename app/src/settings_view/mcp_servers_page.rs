@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
+use cloud_object_models::TemplatableMCPServer;
 use uuid::Uuid;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
 use warpui::elements::{ChildView, Container};
 use warpui::ui_components::components::{Coords, UiComponentStyles};
@@ -11,10 +13,8 @@ use warpui::{
 use crate::ai::mcp::gallery::MCPGalleryManager;
 use crate::ai::mcp::templatable_installation::VariableValue;
 use crate::ai::mcp::{
-    FileBasedMCPManager, TemplatableMCPServer, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager,
+    FileBasedMCPManager, TemplatableMCPServerInstallation, TemplatableMCPServerManager,
 };
-use crate::appearance::Appearance;
 use crate::cloud_object::Space;
 use crate::modal::{Modal, ModalViewState};
 use crate::server::cloud_objects::update_manager::InitiatedBy;

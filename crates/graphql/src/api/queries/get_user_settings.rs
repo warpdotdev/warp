@@ -1,5 +1,6 @@
+use warp_graphql_schema::schema;
+
 use crate::request_context::RequestContext;
-use crate::schema;
 
 /*
 query GetUserSettings($requestContext: RequestContext!) {

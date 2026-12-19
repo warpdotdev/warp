@@ -1,9 +1,9 @@
 use std::time::Duration;
 
+use warp_terminal::shell::ShellType;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, ModelContext, ModelHandle};
 
-use super::shell::ShellType;
 use super::{ModelEvent, ModelEventDispatcher};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::AnsiHandlerEvent;
