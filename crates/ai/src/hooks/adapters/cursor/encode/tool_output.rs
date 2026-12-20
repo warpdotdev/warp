@@ -489,7 +489,7 @@ pub(super) fn result_view(result: &AIAgentActionResultType) -> Value {
         AIAgentActionResultType::Narrate(result) => {
             use crate::agent::action_result::NarrateResult;
             match result {
-                NarrateResult::Recorded(ms) => json!({"kind":"success", "offset_ms": ms}),
+                NarrateResult::Recorded => json!({"kind":"success"}),
                 NarrateResult::Error(error) => error_view(error),
                 NarrateResult::Cancelled => json!({"kind":"cancelled"}),
             }

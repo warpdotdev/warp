@@ -100,9 +100,9 @@ impl Session {
                     .recording
                     .as_mut()
                     .ok_or("No recording is in progress.")?;
-                let offset_ms = recording.action_log.narrate(&mut recording.handle, &text)?;
+                recording.action_log.narrate(&mut recording.handle, &text)?;
                 Ok(ToolOutput {
-                    text: json!({ "offset_ms": offset_ms }).to_string(),
+                    text: json!({ "status": "recorded" }).to_string(),
                     image: None,
                 })
             }

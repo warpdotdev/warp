@@ -190,7 +190,7 @@ impl Display for AIAgentActionResultType {
             AIAgentActionResultType::StartRecording(result) => result.fmt(f),
             AIAgentActionResultType::StopRecording(result) => result.fmt(f),
             AIAgentActionResultType::Narrate(result) => match result {
-                NarrateResult::Recorded(ms) => write!(f, "Narration cue at {ms} ms"),
+                NarrateResult::Recorded => f.write_str("Narration cue recorded"),
                 NarrateResult::Error(error) => f.write_str(error),
                 NarrateResult::Cancelled => f.write_str("Narration cancelled"),
             },
@@ -953,7 +953,7 @@ impl AIAgentActionResultType {
             | Self::InsertReviewComments(InsertReviewCommentsResult::Success { .. })
             | Self::RequestComputerUse(RequestComputerUseResult::Approved { .. })
             | Self::StartRecording(StartRecordingResult::Success(_))
-            | Self::Narrate(NarrateResult::Recorded(_))
+            | Self::Narrate(NarrateResult::Recorded)
             | Self::StopRecording(
                 StopRecordingResult::Success(_) | StopRecordingResult::Discarded,
             )
@@ -1438,7 +1438,7 @@ impl Display for StartRecordingResult {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NarrateResult {
-    Recorded(u64),
+    Recorded,
     Error(String),
     Cancelled,
 }

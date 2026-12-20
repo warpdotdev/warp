@@ -1663,7 +1663,7 @@ impl TryFrom<NarrateResult> for api::request::input::tool_call_result::Result {
     fn try_from(result: NarrateResult) -> Result<Self, Self::Error> {
         use api::narrate_result::Result as Wire;
         let result = match result {
-            NarrateResult::Recorded(ms) => Wire::OffsetMs(ms),
+            NarrateResult::Recorded => Wire::Success(()),
             NarrateResult::Error(error) => Wire::Error(error),
             NarrateResult::Cancelled => return Err(ConvertToAPITypeError::Ignore),
         };

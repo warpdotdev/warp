@@ -56,7 +56,7 @@ impl RecordingActionLog {
         &mut self,
         handle: &mut crate::RecordingHandle,
         text: &str,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<(), &'static str> {
         if handle.poll_exit().is_some() {
             return Err("Recording has ended.");
         }
@@ -72,7 +72,7 @@ impl RecordingActionLog {
             offset,
             text: text.to_owned(),
         });
-        Ok(offset.as_millis() as u64)
+        Ok(())
     }
 
     pub fn narration(&self) -> &[NarrationCue] {

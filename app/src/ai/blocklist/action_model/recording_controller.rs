@@ -191,7 +191,7 @@ impl RecordingController {
         &mut self,
         conversation_id: AIConversationId,
         text: &str,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<(), &'static str> {
         if let RecordingState::Active(recording) = &mut self.state
             && recording.conversation_id == conversation_id
         {

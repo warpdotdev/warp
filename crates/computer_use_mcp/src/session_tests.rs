@@ -521,7 +521,7 @@ async fn narration_is_scoped_to_one_capture() {
     assert_eq!(actions.narration()[0].text, "Hello");
     assert_eq!(
         result.text,
-        serde_json::json!({"offset_ms": actions.narration()[0].offset.as_millis()}).to_string()
+        serde_json::json!({"status": "recorded"}).to_string()
     );
     s.execute(stop_recording("recording-1", true))
         .await

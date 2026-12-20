@@ -76,7 +76,7 @@ impl StopRecordingExecutor {
                 });
                 return ActionExecution::<()>::Sync(AIAgentActionResultType::Narrate(
                     match result {
-                        Ok(ms) => NarrateResult::Recorded(ms),
+                        Ok(()) => NarrateResult::Recorded,
                         Err(error) => NarrateResult::Error(error.to_owned()),
                     },
                 ))
