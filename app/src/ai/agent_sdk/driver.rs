@@ -2853,46 +2853,55 @@ impl AgentDriver {
                     )
                     .await?;
             }
-            if matches!(&task.harness, HarnessKind::Oz) {
-                let managed_mcp_client = foreground
-                    .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_managed_mcp_client())
-                    .await?;
-                let task_id = foreground.spawn(|me, _| me.task_id).await?;
-                let mcp_startup_result = setup_events
-                    .record_result(
-                        SetupStep::McpServerStartup,
-                        mcp_startup::start_task_and_profile_mcp_servers(
-                            &task.mcp_specs,
-                            managed_mcp_client,
-                            mcp_startup::McpStartupMode::Run,
-                            task_id,
-                            &foreground,
-                            &setup_events,
-                        ),
-                    )
-                    .await;
-                Self::handle_mcp_startup_result(mcp_startup_result, &foreground).await?;
-            }
-
-            if FeatureFlag::FactorySkillReferences.is_enabled()
-                && let Some(discovery) = Self::discover_skill_references(&foreground).await
-            {
-                let report = setup_events
-                    .record_value_with_error_flag(
-                        SetupStep::SkillReferenceResolution,
-                        Self::resolve_skill_references(
-                            discovery,
-                            &cloned_repositories,
-                            &foreground,
-                        ),
-                        |report| report.warning_count() > 0,
-                    )
-                    .await;
-                setup_events.post_timeline_event_with_payload(
-                    OzRunTimelineEvent::SkillSourcesResolved,
-                    report.timeline_payload(),
-                );
-            }
+            let mcp_startup = async {
+                if matches!(&task.harness, HarnessKind::Oz) {
+                    let managed_mcp_client = foreground
+                        .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_managed_mcp_client())
+                        .await?;
+                    let task_id = foreground.spawn(|me, _| me.task_id).await?;
+                    let mcp_startup_result = setup_events
+                        .record_result(
+                            SetupStep::McpServerStartup,
+                            mcp_startup::start_task_and_profile_mcp_servers(
+                                &task.mcp_specs,
+                                managed_mcp_client,
+                                mcp_startup::McpStartupMode::Run,
+                                task_id,
+                                &foreground,
+                                &setup_events,
+                            ),
+                        )
+                        .await;
+                    Self::handle_mcp_startup_result(mcp_startup_result, &foreground).await?;
+                }
+                Ok::<_, AgentDriverError>(())
+            };
+            let skill_references = async {
+                if FeatureFlag::FactorySkillReferences.is_enabled()
+                    && let Some(discovery) = Self::discover_skill_references(&foreground).await
+                {
+                    let report = setup_events
+                        .record_value_with_error_flag(
+                            SetupStep::SkillReferenceResolution,
+                            Self::resolve_skill_references(
+                                discovery,
+                                &cloned_repositories,
+                                &foreground,
+                            ),
+                            |report| report.warning_count() > 0,
+                        )
+                        .await;
+                    Some(report.timeline_payload())
+                } else {
+                    None
+                }
+            };
+            Self::run_mcp_startup_and_skill_references(
+                mcp_startup,
+                skill_references,
+                &setup_events,
+            )
+            .await?;
 
             // Skill and hook loading are Oz-only; third-party harnesses have their own, and a run
             // on one with hooks was refused above.
@@ -3112,6 +3121,30 @@ impl AgentDriver {
                 ),
             }),
         }
+    }
+
+    /// Runs configured MCP server startup and task-scoped skill-reference resolution concurrently
+    /// behind a single pre-Turn-1 barrier. Uses `futures::join!` rather than `try_join!` so an
+    /// active PTY skill checkout finishes cleanly even if MCP startup fails, then propagates MCP
+    /// errors before posting the skill-sources timeline event.
+    async fn run_mcp_startup_and_skill_references<McpFut, SkillFut>(
+        mcp_startup: McpFut,
+        skill_references: SkillFut,
+        setup_events: &SetupClientEventReporter,
+    ) -> Result<(), AgentDriverError>
+    where
+        McpFut: Future<Output = Result<(), AgentDriverError>>,
+        SkillFut: Future<Output = Option<serde_json::Value>>,
+    {
+        let (mcp_result, skill_payload) = futures::join!(mcp_startup, skill_references);
+        mcp_result?;
+        if let Some(payload) = skill_payload {
+            setup_events.post_timeline_event_with_payload(
+                OzRunTimelineEvent::SkillSourcesResolved,
+                payload,
+            );
+        }
+        Ok(())
     }
 
     async fn run_assignment_commands(

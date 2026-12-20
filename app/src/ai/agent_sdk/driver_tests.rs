@@ -4691,3 +4691,145 @@ fn plugin_failure_reason_omits_empty_cli_log() {
         "Install failed: No plugin manager available"
     );
 }
+
+#[test]
+fn run_mcp_startup_and_skill_references_overlaps_phases_and_waits_for_barrier() {
+    let (event_tx, event_rx) = std::sync::mpsc::channel();
+    let mut client = crate::server::server_api::ai::MockAIClient::new();
+    client
+        .expect_post_agent_run_client_event()
+        .times(1)
+        .returning(move |_, request| {
+            event_tx
+                .send(serde_json::to_value(request).unwrap())
+                .unwrap();
+            Ok(())
+        });
+    let reporter = SetupClientEventReporter::new(
+        "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
+        Arc::new(client),
+        Arc::new(warpui::r#async::executor::Background::new(1, |_| {
+            "driver-test".to_string()
+        })),
+    );
+
+    let (mcp_started_tx, mcp_started_rx) = oneshot::channel();
+    let (skill_started_tx, skill_started_rx) = oneshot::channel();
+    let (skill_finish_tx, skill_finish_rx) = oneshot::channel();
+    let mcp_done = Arc::new(AtomicBool::new(false));
+    let skill_done = Arc::new(AtomicBool::new(false));
+    let payload = json!({"references": [{"file": "skills.json"}]});
+
+    let mcp_done_for_fut = mcp_done.clone();
+    let mcp_fut = async move {
+        mcp_started_tx.send(()).unwrap();
+        skill_started_rx.await.unwrap();
+        mcp_done_for_fut.store(true, Ordering::SeqCst);
+        Ok(())
+    };
+
+    let skill_done_for_fut = skill_done.clone();
+    let payload_for_fut = payload.clone();
+    let skill_fut = async move {
+        skill_started_tx.send(()).unwrap();
+        mcp_started_rx.await.unwrap();
+        skill_finish_rx.await.unwrap();
+        skill_done_for_fut.store(true, Ordering::SeqCst);
+        Some(payload_for_fut)
+    };
+
+    block_on(async {
+        let mut barrier = std::pin::pin!(AgentDriver::run_mcp_startup_and_skill_references(
+            mcp_fut, skill_fut, &reporter,
+        ));
+        assert!(
+            poll!(barrier.as_mut()).is_pending(),
+            "first poll starts both futures concurrently and yields while waiting on skill completion"
+        );
+        assert!(
+            poll!(barrier.as_mut()).is_pending(),
+            "barrier must wait until skill-reference resolution finishes even after MCP startup completes"
+        );
+        assert!(
+            mcp_done.load(Ordering::SeqCst),
+            "MCP startup should overlap with skill-reference resolution and finish while skills are pending"
+        );
+        assert!(!skill_done.load(Ordering::SeqCst));
+
+        skill_finish_tx.send(()).unwrap();
+        barrier.await.unwrap();
+    });
+
+    assert!(skill_done.load(Ordering::SeqCst));
+    let posted = event_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(posted["event_name"], "skill_sources_resolved");
+    assert_eq!(posted["payload"], payload);
+}
+
+#[test]
+fn run_mcp_startup_and_skill_references_propagates_mcp_error_after_skill_completion() {
+    let mut client = crate::server::server_api::ai::MockAIClient::new();
+    client.expect_post_agent_run_client_event().times(0);
+    let reporter = SetupClientEventReporter::new(
+        "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
+        Arc::new(client),
+        Arc::new(warpui::r#async::executor::Background::new(1, |_| {
+            "driver-test".to_string()
+        })),
+    );
+
+    let (skill_finish_tx, skill_finish_rx) = oneshot::channel();
+    let skill_done = Arc::new(AtomicBool::new(false));
+    let skill_done_for_fut = skill_done.clone();
+
+    let mcp_fut = async {
+        Err(AgentDriverError::MCPStartupFailed {
+            details: vec!["server timed out".to_owned()],
+        })
+    };
+    let skill_fut = async move {
+        skill_finish_rx.await.unwrap();
+        skill_done_for_fut.store(true, Ordering::SeqCst);
+        Some(json!({"references": []}))
+    };
+
+    let err = block_on(async {
+        let mut barrier = std::pin::pin!(AgentDriver::run_mcp_startup_and_skill_references(
+            mcp_fut, skill_fut, &reporter,
+        ));
+        assert!(
+            poll!(barrier.as_mut()).is_pending(),
+            "active skill checkout must finish cleanly instead of being dropped on MCP failure"
+        );
+        skill_finish_tx.send(()).unwrap();
+        barrier.await.unwrap_err()
+    });
+
+    assert!(skill_done.load(Ordering::SeqCst));
+    match err {
+        AgentDriverError::MCPStartupFailed { details } => {
+            assert_eq!(details, vec!["server timed out"]);
+        }
+        other => panic!("expected MCPStartupFailed, got {other:?}"),
+    }
+}
+
+#[test]
+fn run_mcp_startup_and_skill_references_skips_timeline_event_when_no_skill_references() {
+    let mut client = crate::server::server_api::ai::MockAIClient::new();
+    client.expect_post_agent_run_client_event().times(0);
+    let reporter = SetupClientEventReporter::new(
+        "550e8400-e29b-41d4-a716-446655440000".parse().unwrap(),
+        Arc::new(client),
+        Arc::new(warpui::r#async::executor::Background::new(1, |_| {
+            "driver-test".to_string()
+        })),
+    );
+
+    block_on(AgentDriver::run_mcp_startup_and_skill_references(
+        async { Ok(()) },
+        async { None },
+        &reporter,
+    ))
+    .unwrap();
+}
