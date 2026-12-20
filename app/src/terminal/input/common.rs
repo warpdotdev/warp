@@ -9,8 +9,8 @@ use warp_features::FeatureFlag;
 use warpui::elements::{
     AnchorPair, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, Element, EventHandler, Flex, OffsetPositioning, OffsetType, ParentAnchor,
-    ParentElement, ParentOffsetBounds, PositionedElementOffsetBounds, PositioningAxis, Radius,
-    Shrinkable, Stack, Text, XAxisAnchor,
+    ParentElement, ParentOffsetBounds, PositionedElementAnchor, PositionedElementOffsetBounds,
+    PositioningAxis, Radius, Shrinkable, Stack, Text, XAxisAnchor,
 };
 use warpui::fonts::Weight;
 use warpui::presenter::ChildView;
@@ -42,9 +42,7 @@ pub(super) fn should_show_terminal_input_message_bar(
         && !model.is_shared_ambient_agent_session()
 }
 
-/// Renders vim status bar
-/// Used by: agent.rs, terminal.rs, universal.rs, legacy.rs
-pub(super) fn render_vim_status(vim_state: &VimState, appearance: &Appearance) -> Container {
+fn render_vim_status(vim_state: &VimState, appearance: &Appearance) -> Container {
     let theme = appearance.theme();
     let ansi_colors = theme.terminal_colors().bright;
     let icon = match vim_state.mode {
@@ -84,7 +82,25 @@ pub(super) fn render_vim_status(vim_state: &VimState, appearance: &Appearance) -
             .finish(),
     )
     .with_margin_right(8.)
-    .with_margin_bottom(4.)
+}
+
+pub(super) fn add_terminal_vim_status(
+    input: &Input,
+    stack: &mut Stack,
+    vim_state: &VimState,
+    appearance: &Appearance,
+) {
+    // The message bar and pinned input banners can occupy the bottom of the stack.
+    stack.add_positioned_child(
+        render_vim_status(vim_state, appearance).finish(),
+        OffsetPositioning::offset_from_save_position_element(
+            input.editor_save_position_id(),
+            vec2f(0., 0.),
+            PositionedElementOffsetBounds::Unbounded,
+            PositionedElementAnchor::BottomRight,
+            ChildAnchor::BottomRight,
+        ),
+    );
 }
 
 /// Renders the vim status indicator in the bottom right corner of the given stack.
