@@ -293,6 +293,18 @@ impl AcpSettingChoice {
             Self::Unsupported {} => false,
         }
     }
+
+    pub(super) fn collect_values<'a>(&'a self, values: &mut Vec<&'a str>) {
+        match self {
+            Self::Value { value } => values.push(value.as_str()),
+            Self::Group { choices } => {
+                for choice in choices {
+                    choice.collect_values(values);
+                }
+            }
+            Self::Unsupported {} => {}
+        }
+    }
 }
 
 #[derive(Serialize)]

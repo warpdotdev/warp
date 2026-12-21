@@ -120,15 +120,93 @@ fn native_config_is_validated_without_an_acp_request() {
 }
 
 #[test]
-fn unavailable_values_are_rejected() {
+fn unavailable_value_error_lists_offered_values_and_guidance() {
+    let settings: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([
+        {
+            "id": "model",
+            "category": "model",
+            "type": "select",
+            "options": [
+                {"value": "gpt-5.4", "name": "GPT-5.4"},
+                {"value": "", "name": "Empty"},
+                {"unknown": true},
+                {
+                    "group": "More",
+                    "options": [
+                        {"value": "gpt-5.4", "name": "Duplicate"},
+                        {"value": "gpt-5.3-codex", "name": "GPT-5.3 Codex"}
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "model-text",
+            "category": "model",
+            "type": "text",
+            "options": [{"value": "ignored-non-select", "name": "Ignored"}]
+        },
+        {
+            "id": "thinking",
+            "category": "thought_level",
+            "type": "select",
+            "options": [{"value": "off", "name": "Off"}]
+        }
+    ]))
+    .unwrap();
+
+    let err = find_supported_setting_id(&settings, "model", "gpt-6.2-sol")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err,
+        "ACP session does not offer model value 'gpt-6.2-sol' (offered: 'gpt-5.4', 'gpt-5.3-codex'). Choose an offered value or update the harness CLI/image."
+    );
+}
+
+#[test]
+fn unavailable_value_error_bounds_long_offered_lists() {
+    let options: Vec<_> = (1..=12)
+        .map(|i| json!({"value": format!("model-{i}"), "name": format!("Model {i}")}))
+        .collect();
+    let settings: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([{
+        "id": "model",
+        "category": "model",
+        "type": "select",
+        "options": options
+    }]))
+    .unwrap();
+
+    let err = find_supported_setting_id(&settings, "model", "missing")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err,
+        "ACP session does not offer model value 'missing' (offered: 'model-1', 'model-2', 'model-3', 'model-4', 'model-5', 'model-6', 'model-7', 'model-8', 'model-9', 'model-10', and 2 more). Choose an offered value or update the harness CLI/image."
+    );
+}
+
+#[test]
+fn unavailable_value_error_handles_empty_offered_choices() {
+    let err_missing = find_supported_setting_id(&[], "model", "openai/gpt-model")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err_missing,
+        "ACP session does not offer model value 'openai/gpt-model' (no values advertised for 'model'). Choose a supported value or update the harness CLI/image."
+    );
+
     let settings: Vec<AcpAdvertisedSetting> = serde_json::from_value(json!([{
         "id": "thinking",
         "category": "thought_level",
         "type": "select",
-        "options": [{"value": "off", "name": "Off"}]
+        "options": [{"value": "", "name": "Empty"}, {"unknown": true}]
     }]))
     .unwrap();
-
-    assert!(find_supported_setting_id(&settings, "thought_level", "high").is_err());
-    assert!(find_supported_setting_id(&[], "model", "openai/gpt-model").is_err());
+    let err_empty = find_supported_setting_id(&settings, "thought_level", "high")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err_empty,
+        "ACP session does not offer thought_level value 'high' (no values advertised for 'thought_level'). Choose a supported value or update the harness CLI/image."
+    );
 }

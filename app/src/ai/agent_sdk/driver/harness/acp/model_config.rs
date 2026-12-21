@@ -1,6 +1,8 @@
 //! Configures model and thinking settings through the ACP bridge.
 //!
 //! Model and reasoning settings use each harness's declared configuration method.
+use std::collections::HashSet;
+
 use anyhow::{Context as _, Result, anyhow};
 use cloud_object_models::HarnessModelConfig;
 use warp_cli::agent::Harness;
@@ -108,6 +110,8 @@ pub(super) async fn configure_model_and_thinking_through_acp(
     Ok(())
 }
 
+const MAX_OFFERED_VALUES_IN_ERROR: usize = 10;
+
 /// Finds the adapter's selectable setting ID for a supported category/value pair.
 fn find_supported_setting_id<'a>(
     settings: &'a [AcpAdvertisedSetting],
@@ -125,7 +129,53 @@ fn find_supported_setting_id<'a>(
                     .any(|choice| choice.supports_value(value))
         })
         .map(|setting| setting.id.as_str())
-        .ok_or_else(|| anyhow!("ACP session does not offer {category} value '{value}'"))
+        .ok_or_else(|| unsupported_setting_error(settings, category, value))
+}
+
+fn offered_values_for_category<'a>(
+    settings: &'a [AcpAdvertisedSetting],
+    category: &str,
+) -> Vec<&'a str> {
+    let mut values = Vec::new();
+    for setting in settings.iter().filter(|setting| {
+        setting.category.as_deref() == Some(category) && setting.input_type == "select"
+    }) {
+        for choice in &setting.choices {
+            choice.collect_values(&mut values);
+        }
+    }
+    let mut seen = HashSet::new();
+    values.retain(|value| !value.is_empty() && seen.insert(*value));
+    values
+}
+
+fn unsupported_setting_error(
+    settings: &[AcpAdvertisedSetting],
+    category: &str,
+    value: &str,
+) -> anyhow::Error {
+    let offered = offered_values_for_category(settings, category);
+    if offered.is_empty() {
+        return anyhow!(
+            "ACP session does not offer {category} value '{value}' (no values advertised for '{category}'). Choose a supported value or update the harness CLI/image."
+        );
+    }
+
+    let listed = offered
+        .iter()
+        .take(MAX_OFFERED_VALUES_IN_ERROR)
+        .map(|candidate| format!("'{candidate}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let remaining = offered.len().saturating_sub(MAX_OFFERED_VALUES_IN_ERROR);
+    let overflow = if remaining > 0 {
+        format!(", and {remaining} more")
+    } else {
+        String::new()
+    };
+    anyhow!(
+        "ACP session does not offer {category} value '{value}' (offered: {listed}{overflow}). Choose an offered value or update the harness CLI/image."
+    )
 }
 
 #[cfg(test)]
