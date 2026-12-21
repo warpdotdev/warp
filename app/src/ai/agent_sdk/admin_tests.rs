@@ -1,7 +1,7 @@
+use cloud_objects::ids::ServerId;
 use serde_json::json;
 
 use super::*;
-use crate::server::ids::ServerId;
 use crate::workspaces::team::{MembershipRole, Team, TeamMember};
 
 fn output() -> WhoamiOutput {

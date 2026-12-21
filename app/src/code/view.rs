@@ -4,12 +4,16 @@ use std::path::{Path, PathBuf};
 use lsp::LspManagerModel;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
-use pathfinder_geometry::vector::vec2f;
+use pathfinder_geometry::vector::{Vector2F, vec2f};
 use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::ICON_DIMENSIONS;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::render::element::VerticalExpansionBehavior;
+use warp_features::FeatureFlag;
+use warp_search_core::result_renderer::ItemHighlightState;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 #[cfg(feature = "local_fs")]
 use warpui::clipboard::ClipboardContent;
@@ -31,11 +35,11 @@ use warpui::{
     ViewHandle, WindowId, id,
 };
 
-use super::buffer_location::LocalOrRemotePath;
 use super::diff_viewer::DiffViewer;
 use super::editor::view::{CodeEditorEvent, CodeEditorView};
 use super::editor_management::{CodeManager, CodeSource};
 use super::local_code_editor::{LocalCodeEditorEvent, LocalCodeEditorView};
+use crate::TelemetryEvent;
 use crate::code::editor::scroll::ScrollPosition;
 use crate::code::editor::view::CodeEditorRenderOptions;
 use crate::code::editor_management::CodeEditorStatus;
@@ -43,7 +47,6 @@ use crate::code::global_buffer_model::GlobalBufferModel;
 use crate::code::local_code_editor::ShowFindReferencesCard;
 use crate::code::{EditorTabBarDropTargetData, ImmediateSaveError, SaveOutcome, SaveStatus};
 use crate::editor::InteractionState;
-use crate::input::Vector2F;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::notebooks::file::{
     MARKDOWN_DISPLAY_MODE_TOGGLE_CONTEXT, MarkdownDisplayMode,
@@ -62,7 +65,6 @@ use crate::pane_group::{
     PaneEvent, TabBarAxis,
 };
 use crate::quit_warning::UnsavedStateSummary;
-use crate::search::ItemHighlightState;
 use crate::search::files::icon::icon_from_file_path;
 use crate::server::telemetry::CodeContextDestination;
 use crate::settings::CodeSettings;
@@ -71,13 +73,11 @@ use crate::terminal::cli_agent::{
     build_selection_line_range_prompt, build_selection_substring_prompt,
 };
 use crate::terminal::view::CliAgentRouting;
-use crate::ui_components::blended_colors;
 use crate::ui_components::buttons::icon_button;
 use crate::util::path::{display_name_with_host, display_path_with_host};
 use crate::view_components::{DismissibleToast, MarkdownToggleEvent, MarkdownToggleView};
 use crate::workspace::util::get_context_target_terminal_view;
 use crate::workspace::{ActiveSession, TabBarDropTargetData, ToastStack, WorkspaceAction};
-use crate::{TelemetryEvent, send_telemetry_from_ctx};
 
 type SaveCallback =
     Box<dyn FnOnce(SaveOutcome, &mut CodeView, &mut ViewContext<CodeView>) + Send + Sync + 'static>;
@@ -139,7 +139,6 @@ pub fn init(app: &mut AppContext) {
 
 const PADDING: f32 = 4.;
 
-pub use crate::util::openable_file_type::is_binary_file;
 /// Determines the `SavePosition` ID for a draggable tab based on its index.
 pub fn tab_position_id(index: usize) -> String {
     format!("file_tab_position_{index}")
@@ -1530,7 +1529,7 @@ impl CodeView {
     ) -> Box<dyn Element> {
         icon_button(
             appearance,
-            crate::ui_components::icons::Icon::X,
+            warp_core::ui::icons::Icon::X,
             false,
             close_handle,
         )
@@ -1613,9 +1612,9 @@ impl CodeView {
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         let text_color = if is_active {
-            blended_colors::text_main(theme, theme.surface_1())
+            internal_colors::text_main(theme, theme.surface_1())
         } else {
-            blended_colors::text_sub(theme, theme.surface_1())
+            internal_colors::text_sub(theme, theme.surface_1())
         };
 
         let mut row = Flex::row()

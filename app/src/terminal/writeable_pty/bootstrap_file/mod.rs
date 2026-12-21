@@ -3,9 +3,9 @@
 mod imp;
 
 pub use imp::TempBootstrapFile;
+use warp_terminal::shell::ShellType;
 
 use crate::terminal::model::session::{BootstrapSessionType, SessionInfo};
-use crate::terminal::shell::ShellType;
 
 /// Creates a `NamedTempFile` with the given bootstrap contents
 ///

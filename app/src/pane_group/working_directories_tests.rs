@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{App, EntityId};
 
 use super::PaneGroupRepositoryRoots;
-use crate::code::buffer_location::LocalOrRemotePath;
 use crate::pane_group::WorkingDirectoriesModel;
 
 fn local(path: &std::path::Path) -> LocalOrRemotePath {

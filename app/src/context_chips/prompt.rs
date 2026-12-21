@@ -327,7 +327,7 @@ impl PromptConfiguration {
     }
 
     pub fn default_prompt_with_pr_chip_suppressed(suppress_pr_chip: bool) -> Self {
-        use crate::features::FeatureFlag;
+        use warp_features::FeatureFlag;
 
         let mut chips = vec![
             ContextChipKind::CondaEnvironment,

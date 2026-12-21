@@ -1,6 +1,9 @@
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
+use ai::agent::action::AIAgentActionType;
+use ai::agent::action_result::{AIAgentActionResultType, SendMessageToAgentResult};
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::anyhow;
 use futures::FutureExt;
@@ -13,11 +16,7 @@ use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, SendMessageToAgentResult,
-};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, TeamAgentCommunicationFailedEvent,
@@ -147,6 +146,7 @@ impl SendMessageToAgentExecutor {
                     addresses,
                     subject,
                     message,
+                    delegated_github_coauthor_user_uid,
                 },
             ..
         } = input.action
@@ -172,6 +172,7 @@ impl SendMessageToAgentExecutor {
             "Sending orchestration message: conversation_id={conversation_id:?} resolution={task_resolution:?} sender_run_id={log_sender_run_id:?} task_id={log_task_id:?} target_agent_ids={log_addresses:?} subject={log_subject:?} body_len={log_body_len}"
         );
         let request = SendAgentMessageRequest {
+            delegated_github_coauthor_user_uid: delegated_github_coauthor_user_uid.clone(),
             to: addresses,
             subject,
             body: message_body,

@@ -5,9 +5,11 @@ use std::sync::Arc;
 use lazy_static::lazy_static;
 use parking_lot::RwLock;
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Border, Clipped, Container, CornerRadius, CrossAxisAlignment, Flex, FormattedTextElement,
     MouseStateHandle, ParentElement, Radius, SavePosition, SelectableArea, SelectionHandle,
@@ -27,12 +29,10 @@ use crate::ai::blocklist::inline_action::inline_action_header::{
     ExpandedConfig, HeaderConfig, INLINE_ACTION_HORIZONTAL_PADDING, InteractionMode,
 };
 use crate::ai::blocklist::inline_action::inline_action_icons::{self};
-use crate::appearance::Appearance;
 use crate::settings::InputModeSettings;
 use crate::terminal::block_list_element::BlockListMenuSource;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::view::TerminalAction;
-use crate::ui_components::blended_colors;
 use crate::view_components::action_button::{
     ButtonSize, KeystrokeSource, NakedTheme, PrimaryTheme,
 };
@@ -352,7 +352,7 @@ impl View for EnvVarCollectionBlock {
                     appearance.monospace_font_family(),
                     appearance.monospace_font_size(),
                 )
-                .with_color(blended_colors::text_main(theme, theme.background()))
+                .with_color(internal_colors::text_main(theme, theme.background()))
                 .with_line_height_ratio(1.3)
                 .set_selectable(true)
                 .finish(),

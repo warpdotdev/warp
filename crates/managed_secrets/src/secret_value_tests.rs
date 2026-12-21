@@ -433,3 +433,30 @@ fn test_aws_ecr_credential_field_sizes_never_rejected() {
     );
     assert!(secret.validate_field_sizes("my-secret").is_ok());
 }
+
+/// Test to ensure that `integration_app_credential` secrets are serialized in the format that
+/// the server expects.
+#[test]
+fn test_serialize_integration_app_credential() {
+    let secret =
+        ManagedSecretValue::integration_app_credential("linear", "client-secret", "webhook-secret");
+    let serialized = serde_json::to_string(&secret).expect("failed to serialize");
+    assert_eq!(
+        serialized,
+        "{\"integration_type\":\"linear\",\"client_secret\":\"client-secret\",\"webhook_secret\":\"webhook-secret\"}"
+    );
+}
+
+/// Test to ensure that the [`ManagedSecretValue::IntegrationAppCredential`] debug representation
+/// does not leak either secret.
+#[test]
+fn test_debug_representation_no_secrets_integration_app_credential() {
+    let secret =
+        ManagedSecretValue::integration_app_credential("linear", "client-secret", "webhook-secret");
+    let debug_representation = format!("{secret:?}");
+    assert!(
+        !debug_representation.contains("client-secret")
+            && !debug_representation.contains("webhook-secret"),
+        "debug representation contains a secret: {debug_representation}"
+    );
+}

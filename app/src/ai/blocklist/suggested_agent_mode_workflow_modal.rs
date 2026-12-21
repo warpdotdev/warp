@@ -2,9 +2,11 @@ use std::collections::HashMap;
 use std::default::Default;
 use std::sync::Arc;
 
+use cloud_objects::ids::SyncId;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildAnchor, Empty, OffsetPositioning, PositionedElementAnchor, PositionedElementOffsetBounds,
 };
@@ -20,8 +22,6 @@ use crate::TelemetryEvent;
 use crate::ai::agent::SuggestedAgentModeWorkflow;
 use crate::modal::{Modal, ModalEvent};
 use crate::pane_group::PaneEvent;
-use crate::server::ids::SyncId;
-use crate::ui_components::blended_colors;
 use crate::workflows::workflow_view::{WorkflowView, WorkflowViewEvent};
 use crate::workflows::{WorkflowSelectionSource, WorkflowSource, WorkflowType};
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -109,7 +109,7 @@ impl SuggestedAgentModeWorkflowModal {
         });
 
         let appearance = Appearance::as_ref(ctx);
-        let background = blended_colors::neutral_2(appearance.theme());
+        let background = internal_colors::neutral_2(appearance.theme());
 
         let modal = ctx.add_typed_action_view(|ctx| {
             let mut modal = Modal::new(

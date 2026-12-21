@@ -23,11 +23,26 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{AskUserQuestionItem, InsertReviewComment, RunAgentsRequest};
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use ::secret_redaction::redact_secrets;
+use ai::agent::AIAgentCitation;
+use ai::agent::action::{
+    AIAgentActionType, AskUserQuestionItem, CreateDocumentsRequest, DocumentToCreate, FileEdit,
+    InsertReviewComment, RunAgentsRequest, SuggestPromptRequest,
+};
+use ai::agent::action_result::{
+    AIAgentActionResultType, CreateDocumentsResult, EditDocumentsResult,
+    RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource, SearchCodebaseResult,
+    SuggestPromptResult, UseComputerResult,
+};
+use ai::document::{AIDocumentId, AIDocumentVersion, DEFAULT_PLANNING_DOCUMENT_TITLE};
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 use base64::Engine as _;
 use chrono::{DateTime, Duration, Local};
 use cli_controller::{CLISubagentController, CLISubagentEvent};
+use cloud_object_models::{
+    AIFact, AIMemory, CloudAIFactModel, SuggestedLoggingId, UserProfileWithUID,
+};
+use cloud_objects::ids::{GenericStringObjectId, SyncId};
 use find::FindState;
 use indexmap::IndexMap;
 use itertools::Itertools;
@@ -43,7 +58,8 @@ use serde::Serialize;
 use settings::Setting as _;
 use string_offset::StringRange;
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::content::buffer::InitialBufferState;
@@ -51,6 +67,11 @@ use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::content::edit::resolve_asset_source_relative_to_directory;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::ShellFamily;
 use warpui::assets::asset_cache::{AssetCache, AssetSource};
@@ -90,21 +111,15 @@ use super::{
     BlocklistAIActionModel, BlocklistAIController, BlocklistAIHistoryModel, BlocklistAIPermissions,
     ResponseStreamId,
 };
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
 use crate::ai::agent::telemetry::ForTelemetry as _;
 use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResultType, AIAgentActionType, AIAgentAttachment,
-    AIAgentCitation, AIAgentContext, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
-    AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection, AIIdentifiers,
-    CancellationReason, CreateDocumentsRequest, CreateDocumentsResult, DocumentToCreate,
-    EditDocumentsResult, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage,
-    RenderableAIError, RequestCommandOutputResult, RequestFileEditsResult, ScreenshotSource,
-    SearchCodebaseResult, ServerOutputId, SubagentCall, SubagentType, SuggestPromptRequest,
-    SuggestPromptResult, SuggestedLoggingId, SummarizationType, TodoOperation,
+    AIAgentAction, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, AIAgentTextSection,
+    AIIdentifiers, CancellationReason, MessageId, PassiveSuggestionTrigger, ProgrammingLanguage,
+    RenderableAIError, ServerOutputId, SubagentCall, SubagentType, SummarizationType,
+    TodoOperation,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::NewConversationDecision;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewEntryOrigin};
 use crate::ai::blocklist::block::keyboard_navigable_buttons::{
@@ -146,9 +161,8 @@ use crate::ai::blocklist::suggestion_chip_view::{SuggestedChipViewEvent, Suggest
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, SuggestionDismissButtonTheme,
 };
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
+use crate::ai::document::ai_document_model::AIDocumentModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent,
 };
@@ -157,8 +171,6 @@ use crate::ai::skills::SkillOpenOrigin;
 use crate::ai::skills::{SkillManager, SkillTelemetryEvent};
 use crate::ai::stored_screenshots::stored_screenshot_asset_source;
 use crate::ai::{AIRequestUsageModel, AIRequestUsageModelEvent};
-use crate::auth::{AuthStateProvider, UserUid};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::code::editor::comment_editor::create_readonly_comment_markdown_editor;
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -173,7 +185,6 @@ use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::editor::InteractionState;
 use crate::notebooks::editor::model::FileLinkResolutionContext;
 use crate::notebooks::editor::view::{EditorViewEvent, RichTextEditorView};
-use crate::server::ids::SyncId;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::{
     AgentModeRewindEntrypoint, AutonomySettingToggleSource, InteractionSource, TelemetryEvent,
@@ -185,7 +196,6 @@ use crate::settings::{
 };
 use crate::settings_view::SettingsSection;
 use crate::terminal::find::TerminalFindModel;
-use crate::terminal::model::BlockId;
 use crate::terminal::model::secrets::RichContentSecretTooltipInfo;
 use crate::terminal::model::session::active_session::{ActiveSession, ActiveSessionEvent};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
@@ -196,8 +206,7 @@ use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentVi
 use crate::terminal::view::{
     CodeDiffAction, RichContentLink, RichContentLinkTooltipInfo, TerminalAction,
 };
-use crate::terminal::{ShellLaunchData, TerminalModel, TerminalView};
-use crate::ui_components::icons::Icon;
+use crate::terminal::{TerminalModel, TerminalView};
 use crate::util::link_detection::*;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file};
@@ -210,12 +219,9 @@ use crate::view_components::action_button::{
 use crate::view_components::compactible_action_button::CompactibleActionButton;
 use crate::view_components::find::FindEvent;
 use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, WorkspaceAction};
-use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{
-    AIAgentTodoList, Appearance, FileEdit, LLMPreferences, PrivacySettings, ToastStack,
-    send_telemetry_from_ctx,
-};
+use crate::{AIAgentTodoList, Appearance, LLMPreferences, PrivacySettings, ToastStack};
 
 /// The default display name used for the user if they have no associated display name.
 const DEFAULT_USER_DISPLAY_NAME: &str = "User";
@@ -2711,16 +2717,14 @@ impl AIBlock {
                             base_branch,
                         },
                     ..
-                } => {
-                    if self.model.is_restored() && FeatureFlag::PRCommentsV2.is_enabled() {
-                        self.handle_insert_code_review_comments(
-                            id.clone(),
-                            repo_path,
-                            comments,
-                            base_branch.as_deref(),
-                            ctx,
-                        );
-                    }
+                } if self.model.is_restored() && FeatureFlag::PRCommentsV2.is_enabled() => {
+                    self.handle_insert_code_review_comments(
+                        id.clone(),
+                        repo_path,
+                        comments,
+                        base_branch.as_deref(),
+                        ctx,
+                    );
                 }
                 _ => (),
             }
@@ -3454,7 +3458,7 @@ impl AIBlock {
     pub fn set_restored_file_edits(
         &mut self,
         action_id: &AIAgentActionId,
-        file_edits: Vec<crate::ai::agent::FileEdit>,
+        file_edits: Vec<FileEdit>,
         ctx: &mut ViewContext<Self>,
     ) {
         let current_working_directory = self
@@ -7209,9 +7213,10 @@ impl TypedActionView for AIBlock {
                     else {
                         continue;
                     };
-                    let AIAgentActionResultType::UseComputer(
-                        crate::ai::agent::UseComputerResult::Success { screenshot, .. },
-                    ) = &result.result
+                    let AIAgentActionResultType::UseComputer(UseComputerResult::Success {
+                        screenshot,
+                        ..
+                    }) = &result.result
                     else {
                         continue;
                     };

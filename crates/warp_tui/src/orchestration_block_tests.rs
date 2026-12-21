@@ -4,15 +4,16 @@ use std::rc::Rc;
 use ai::agent::orchestration_config::{
     OrchestrationConfig, OrchestrationConfigStatus, OrchestrationExecutionMode,
 };
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId,
-    Appearance, AuthSecretSelection, Harness, OptionRow, OptionSnapshot, OptionSourceStatus,
-    OrchestrationConfigState, OrchestrationEditState, ResolvedTeamScope, RunAgentsAgentRunConfig,
-    RunAgentsExecutionMode, RunAgentsRequest, ServerApiProvider, TaskId, TeamContext,
-    UserWorkspaces, register_tui_session_view_test_singletons,
-    set_tui_auth_secret_preference_for_test, set_tui_workspace_teams_for_test,
+    AIActionStatus, AIAgentAction, AIAgentActionType, Appearance, AuthSecretSelection, Harness,
+    OptionRow, OptionSnapshot, OptionSourceStatus, OrchestrationConfigState,
+    OrchestrationEditState, ResolvedTeamScope, RunAgentsAgentRunConfig, RunAgentsExecutionMode,
+    RunAgentsRequest, ServerApiProvider, TeamContext, UserWorkspaces,
+    register_tui_session_view_test_singletons, set_tui_auth_secret_preference_for_test,
+    set_tui_workspace_teams_for_test,
 };
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, App, SingletonEntity as _, ViewHandle};
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect};
@@ -30,6 +31,7 @@ use crate::test_fixtures::{TestHostView, add_test_action_model};
 /// Builds a request with the given harness and execution mode.
 fn request(harness: &str, execution_mode: RunAgentsExecutionMode) -> RunAgentsRequest {
     RunAgentsRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         summary: "Parallelize the task.".to_string(),
         base_prompt: "base".to_string(),
@@ -338,7 +340,8 @@ fn local_request_with_implicit_oz_harness_preserves_explicit_model() {
 
 #[test]
 fn build_request_carries_card_fields_and_edited_run_wide_state() {
-    let original = request("oz", remote("env-1", "warp"));
+    let mut original = request("oz", remote("env-1", "warp"));
+    original.delegated_github_coauthor_user_uid = Some("delegating-human".to_string());
     let mut state = TuiOrchestrationBlock::config_state_from_request(&original, None);
     state.model_id = "gpt-5".to_string();
     state.harness_type = "codex".to_string();
@@ -352,6 +355,10 @@ fn build_request_carries_card_fields_and_edited_run_wide_state() {
     assert_eq!(built.base_prompt, original.base_prompt);
     assert_eq!(built.agent_run_configs, original.agent_run_configs);
     assert_eq!(built.plan_id, original.plan_id);
+    assert_eq!(
+        built.delegated_github_coauthor_user_uid,
+        original.delegated_github_coauthor_user_uid
+    );
     // Run-wide fields come from the edited state; the per-call
     // computer-use flag is preserved through the round trip.
     assert_eq!(built.model_id, "gpt-5");

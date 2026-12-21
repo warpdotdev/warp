@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -28,9 +29,8 @@ use crate::ai::agent_events::{
     AgentMessageEventMetadata, MessageHydrator, ServerApiAgentEventSource, run_agent_event_driver,
 };
 use crate::ai::agent_sdk::driver::{AgentDriver, OZ_MESSAGE_LISTENER_STATE_ROOT_ENV};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
-use crate::server::server_api::ai::{AIClient, AgentRunEvent};
+use crate::server::server_api::ai::{AIClient, AgentRunEvent, AgentRunEventKind};
 
 const LEGACY_MESSAGE_LISTENER_STATE_ROOT_ENV: &str = "OZ_PARENT_STATE_ROOT";
 const PARENT_BRIDGE_DEFAULT_STATE_ROOT: &str = ".claude-code/oz-parent-bridge";
@@ -77,7 +77,7 @@ impl AgentEventConsumer for MessageBridgeEventConsumer {
         &mut self,
         event: AgentRunEvent,
     ) -> anyhow::Result<AgentEventConsumerControlFlow> {
-        if event.event_type != "new_message" || event.run_id != self.run_id {
+        if event.kind != AgentRunEventKind::NewMessage || event.run_id != self.run_id {
             return Ok(AgentEventConsumerControlFlow::Continue);
         }
 

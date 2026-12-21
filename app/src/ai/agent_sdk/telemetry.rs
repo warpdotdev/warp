@@ -1,8 +1,7 @@
 use serde_json::{Value, json};
 use strum_macros::{EnumDiscriminants, EnumIter};
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
-
-use crate::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 #[derive(Debug, EnumDiscriminants)]
 #[strum_discriminants(derive(EnumIter))]
@@ -16,6 +15,9 @@ pub(super) enum CliTelemetryEvent {
         task_id: Option<String>,
         /// Which execution harness was selected (e.g. "oz", "claude").
         harness: String,
+        /// The `--harness-transport` the run asked for (`"acp"` or `"pty"`), when given. The
+        /// transport the run actually got is reported to the server separately.
+        requested_transport: Option<&'static str>,
     },
     /// Executing `warp agent run-ambient`
     AgentRunAmbient,
@@ -160,12 +162,18 @@ pub(super) enum CliTelemetryEvent {
     },
     /// Executing `warp harness-support notify-user`
     HarnessSupportNotifyUser,
+    /// Executing `warp harness-support wait-for-events`
+    HarnessSupportWaitForEvents,
     /// Executing `warp harness-support finish-task`
     HarnessSupportFinishTask {
         success: bool,
     },
     /// Executing `warp harness-support report-shutdown`
     HarnessSupportReportShutdown,
+    /// Executing `warp harness-support pr-media-markdown`
+    HarnessSupportPrMediaMarkdown,
+    /// Executing `warp harness-support media-artifact-links`
+    HarnessSupportMediaArtifactLinks,
     /// Executing `warp runner list`
     RunnerList,
     /// Executing `warp runner create`
@@ -189,12 +197,14 @@ impl TelemetryEvent for CliTelemetryEvent {
                 has_environment,
                 task_id,
                 harness,
+                requested_transport,
             } => Some(json!({
                 "gui": gui,
                 "requested_mcp_servers": requested_mcp_servers,
                 "has_environment": has_environment,
                 "task_id": task_id,
                 "harness": harness,
+                "requested_transport": requested_transport,
             })),
             CliTelemetryEvent::AgentRunAmbient => None,
             CliTelemetryEvent::AgentRunCloudStandby => None,
@@ -266,10 +276,13 @@ impl TelemetryEvent for CliTelemetryEvent {
                 Some(json!({ "artifact_type": artifact_type }))
             }
             CliTelemetryEvent::HarnessSupportNotifyUser => None,
+            CliTelemetryEvent::HarnessSupportWaitForEvents => None,
             CliTelemetryEvent::HarnessSupportFinishTask { success } => {
                 Some(json!({ "success": success }))
             }
             CliTelemetryEvent::HarnessSupportReportShutdown => None,
+            CliTelemetryEvent::HarnessSupportPrMediaMarkdown => None,
+            CliTelemetryEvent::HarnessSupportMediaArtifactLinks => None,
             CliTelemetryEvent::RunnerList => None,
             CliTelemetryEvent::RunnerCreate => None,
             CliTelemetryEvent::RunnerUpdate => None,
@@ -396,11 +409,20 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             CliTelemetryEventDiscriminants::HarnessSupportNotifyUser => {
                 "CLI.Execute.HarnessSupport.NotifyUser"
             }
+            CliTelemetryEventDiscriminants::HarnessSupportWaitForEvents => {
+                "CLI.Execute.HarnessSupport.WaitForEvents"
+            }
             CliTelemetryEventDiscriminants::HarnessSupportFinishTask => {
                 "CLI.Execute.HarnessSupport.FinishTask"
             }
             CliTelemetryEventDiscriminants::HarnessSupportReportShutdown => {
                 "CLI.Execute.HarnessSupport.ReportShutdown"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportPrMediaMarkdown => {
+                "CLI.Execute.HarnessSupport.PrMediaMarkdown"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportMediaArtifactLinks => {
+                "CLI.Execute.HarnessSupport.MediaArtifactLinks"
             }
             CliTelemetryEventDiscriminants::RunnerList => "CLI.Execute.Runner.List",
             CliTelemetryEventDiscriminants::RunnerCreate => "CLI.Execute.Runner.Create",
@@ -566,11 +588,20 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             CliTelemetryEventDiscriminants::HarnessSupportNotifyUser => {
                 "Sent a user notification via harness-support from the Warp CLI"
             }
+            CliTelemetryEventDiscriminants::HarnessSupportWaitForEvents => {
+                "Registered an event wait via harness-support from the Warp CLI"
+            }
             CliTelemetryEventDiscriminants::HarnessSupportFinishTask => {
                 "Reported task completion via harness-support from the Warp CLI"
             }
             CliTelemetryEventDiscriminants::HarnessSupportReportShutdown => {
                 "Reported agent shutdown via harness-support from the Warp CLI"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportPrMediaMarkdown => {
+                "Rendered pull request media markdown via harness-support from the Warp CLI"
+            }
+            CliTelemetryEventDiscriminants::HarnessSupportMediaArtifactLinks => {
+                "Fetched media artifact links via harness-support from the Warp CLI"
             }
             CliTelemetryEventDiscriminants::RunnerList => "Listed runners from the Warp CLI",
             CliTelemetryEventDiscriminants::RunnerCreate => "Created a runner from the Warp CLI",
@@ -587,7 +618,12 @@ impl TelemetryEventDesc for CliTelemetryEventDiscriminants {
             Self::HarnessSupportPing
             | Self::HarnessSupportReportArtifact
             | Self::HarnessSupportNotifyUser
-            | Self::HarnessSupportFinishTask => EnablementState::Flag(FeatureFlag::AgentHarness),
+            | Self::HarnessSupportWaitForEvents
+            | Self::HarnessSupportFinishTask
+            | Self::HarnessSupportPrMediaMarkdown
+            | Self::HarnessSupportMediaArtifactLinks => {
+                EnablementState::Flag(FeatureFlag::AgentHarness)
+            }
             Self::ArtifactUpload | Self::ArtifactGet | Self::ArtifactDownload => {
                 EnablementState::Flag(FeatureFlag::ArtifactCommand)
             }

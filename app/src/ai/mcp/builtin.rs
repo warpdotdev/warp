@@ -8,7 +8,7 @@
 //!
 //! Lifecycle is owned by [`TemplatableMCPServerManager::sync_builtin_servers`]
 //! (attach on login, re-attach on token rotation, detach on logout), gated by
-//! [`warp_core::features::FeatureFlag::FactoryMcp`].
+//! [`warp_features::FeatureFlag::FactoryMcp`].
 //!
 //! CLI agent runs (`oz agent run`, including the cloud workers behind
 //! `oz agent run-cloud`) bypass that manager path; the agent driver attaches
@@ -17,18 +17,18 @@
 //! duration of the run.
 //!
 //! The preview URLs server is only useful inside a cloud run, so only the agent
-//! driver attaches it, gated by [`warp_core::features::FeatureFlag::PreviewUrlsMcp`].
+//! driver attaches it, gated by [`warp_features::FeatureFlag::PreviewUrlsMcp`].
 //!
 //! [`TemplatableMCPServerManager::sync_builtin_servers`]: super::TemplatableMCPServerManager::sync_builtin_servers
 
 use std::collections::HashMap;
 
+use cloud_object_models::{JsonTemplate, TemplatableMCPServer};
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
+use warp_server_auth::credentials::Credentials;
 
-use super::templatable::{JsonTemplate, TemplatableMCPServer};
 use super::templatable_installation::TemplatableMCPServerInstallation;
-use crate::auth::credentials::Credentials;
 
 /// Stable installation UUID for the built-in Factory MCP server, so lifecycle
 /// state, request grouping, and respawns are keyed consistently.
@@ -40,6 +40,15 @@ pub const FACTORY_MCP_SERVER_NAME: &str = "warp-factory";
 
 /// The server name under which the preview URLs MCP's tools are grouped.
 pub const PREVIEW_URLS_MCP_SERVER_NAME: &str = "warp-preview-urls";
+
+/// The server name under which the computer use MCP's tools are given to third-party harnesses.
+/// Transcript viewers identify the server's tool calls by this name, so it is the server's own.
+pub const COMPUTER_USE_MCP_SERVER_NAME: &str = computer_use_mcp::SERVER_NAME;
+
+/// Stable installation UUID for the built-in computer use MCP server, which its tool calls
+/// carry as their server id.
+pub const COMPUTER_USE_MCP_INSTALLATION_UUID: Uuid =
+    Uuid::from_u128(0x19384842_354f_46f9_a666_c372292d61e8);
 
 /// Code-owned definition of a streamable-HTTP MCP server hosted by warp-server.
 struct BuiltinMcpServer {

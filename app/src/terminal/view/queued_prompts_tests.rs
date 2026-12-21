@@ -8,8 +8,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::str::FromStr;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
+use warp_features::FeatureFlag;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, TypedActionView, ViewContext, ViewHandle};
 
@@ -17,9 +19,8 @@ use super::TerminalView;
 use super::queued_prompts_panel::{
     QueuedPromptsPanelAction, QueuedPromptsPanelEvent, QueuedPromptsPanelView,
 };
-use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::{ImageContext, UserQueryMode};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::block::FinishReason;
 use crate::ai::blocklist::{
@@ -27,7 +28,6 @@ use crate::ai::blocklist::{
     ConversationStatusUpdate, PendingAttachment, QueuedQuery, QueuedQueryId, QueuedQueryModel,
     QueuedQueryOrigin, ResponseStreamId,
 };
-use crate::features::FeatureFlag;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::server::server_api::ai::SpawnAgentRequest;
 use crate::server::team_scope::RequestTeamScope;
@@ -100,6 +100,7 @@ fn add_window_with_cloud_mode_terminal(app: &mut App) -> ViewHandle<TerminalView
 
 fn cloud_spawn_request(prompt: &str) -> SpawnAgentRequest {
     SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         prompt: Some(prompt.to_owned()),
         mode: UserQueryMode::Normal,
@@ -124,6 +125,7 @@ fn cloud_spawn_request(prompt: &str) -> SpawnAgentRequest {
 /// local-to-cloud handoff where the agent skips its initial turn.
 fn promptless_cloud_spawn_request() -> SpawnAgentRequest {
     SpawnAgentRequest {
+        delegated_github_coauthor_user_uid: None,
         metadata: Default::default(),
         prompt: None,
         mode: UserQueryMode::Normal,

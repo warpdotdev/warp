@@ -1,6 +1,8 @@
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Dismiss, DropShadow, Flex, MainAxisAlignment, MainAxisSize,
@@ -15,7 +17,6 @@ use warpui::{
 
 use crate::menu::{self, Event as MenuEvent, Menu, MenuItemFields};
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
-use crate::ui_components::{blended_colors, icons};
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 
 const MENU_WIDTH: f32 = 300.0;
@@ -135,8 +136,8 @@ impl NodeVersionPopupView {
     fn styles(&self, appearance: &Appearance) -> Styles {
         let theme = appearance.theme();
         let background = theme.surface_2();
-        let main_text_color = blended_colors::text_main(theme, background);
-        let secondary_text_color = blended_colors::text_sub(theme, background);
+        let main_text_color = internal_colors::text_main(theme, background);
+        let secondary_text_color = internal_colors::text_sub(theme, background);
         let tertiary_text_color = theme.hint_text_color(background).into_solid();
         let detail_font_size = appearance.ui_font_size();
         let ui_font_family = appearance.ui_font_family();
@@ -504,11 +505,7 @@ fn detect_nvm_installed() -> bool {
         }
 
         // If an `nvm` shim exists on PATH (rare on unix because it's a function), still check
-        if in_path("nvm") {
-            return true;
-        }
-
-        false
+        in_path("nvm")
     }
 }
 

@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::super::setup;
+use ::remote_server::setup;
 
 /// Path to the daemon's Unix domain socket, versioned on release channels.
 pub(super) fn socket_path(identity_key: &str) -> PathBuf {

@@ -1,10 +1,10 @@
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use serde::Serialize;
 use warpui::{AppContext, SingletonEntity};
 
-use super::conversation::AIConversationId;
 use super::{AIAgentCitation, AIAgentExchangeId, ServerOutputId};
 use crate::CloudModel;
-use crate::ai::llms::LLMId;
 use crate::server::telemetry::AgentModeCitation as CitationForTelemetry;
 
 pub trait ForTelemetry {

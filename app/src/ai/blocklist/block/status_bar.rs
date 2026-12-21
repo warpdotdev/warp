@@ -2,15 +2,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AIConversationId;
 use instant::Instant;
 use markdown_parser::FormattedTextFragment;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
-use warp_core::channel::{Channel, ChannelState};
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_app_ctx;
 use warp_core::ui::Icon as CoreIcon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::shimmering_text::ShimmeringTextStateHandle;
 use warpui::elements::{Border, Container, Empty, Flex, MouseStateHandle, ParentElement, Text};
@@ -29,8 +30,8 @@ use super::view_impl::common::{
     WarpingIndicatorProps, WarpingProps, render_switch_control_to_user_button,
     render_warping_indicator, render_warping_indicator_base, status_message_naming_model,
 };
+use crate::BlocklistAIHistoryModel;
 use crate::ai::AgentTip;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
     AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessageType, CancellationReason,
     OutputModelInfo, SummarizationType, icons,
@@ -50,9 +51,8 @@ use crate::ai::blocklist::{
     BlocklistAIInputModel, QueuedQueryEvent, QueuedQueryModel, ResponseStreamId, ai_brand_color,
 };
 use crate::ai::llms::LLMPreferences;
-use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::TelemetryEvent;
-use crate::settings::{InputModeSettings, InputSettings, PrivacySettings};
+use crate::settings::{InputModeSettings, InputSettings};
 use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::terminal::input::buffer_model::{InputBufferModel, InputBufferUpdateEvent};
 use crate::terminal::input::message_bar::common::render_wrapping_standard_message_bar;
@@ -70,7 +70,6 @@ use crate::terminal::{
     TOGGLE_HIDE_CLI_RESPONSES_KEYBINDING, TOGGLE_QUEUE_NEXT_PROMPT_KEYBINDING, TerminalModel,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
-use crate::{BlocklistAIHistoryModel, send_telemetry_from_app_ctx};
 
 pub fn init(app: &mut AppContext) {
     summarization_cancel_dialog::init(app);
@@ -767,7 +766,6 @@ impl BlocklistAIStatusBar {
                     },
                     ctx
                 );
-                send_agent_tip_shown_analytics_event(tip.description.clone(), ctx);
             }
         } else {
             self.current_tip = None;
@@ -1270,40 +1268,6 @@ fn resolve_warping_model_message<V: View>(
     })
 }
 
-fn should_send_agent_tip_shown_analytics_event(app: &AppContext) -> bool {
-    let privacy_settings_snapshot = PrivacySettings::handle(app).as_ref(app).get_snapshot(app);
-    if privacy_settings_snapshot.should_disable_telemetry() {
-        return false;
-    }
-    if !FeatureFlag::AgentModeAnalytics.is_enabled() || ChannelState::is_release_bundle() {
-        return false;
-    }
-
-    if matches!(
-        ChannelState::channel(),
-        Channel::Dev | Channel::Local | Channel::Integration
-    ) {
-        return true;
-    }
-
-    ChannelState::server_root_url().contains("staging")
-}
-
-fn send_agent_tip_shown_analytics_event(tip: String, app: &AppContext) {
-    if !should_send_agent_tip_shown_analytics_event(app) {
-        return;
-    }
-
-    let server_api = ServerApiProvider::handle(app).as_ref(app).get();
-    app.background_executor()
-        .spawn(async move {
-            if let Err(error) = server_api.send_agent_tip_shown_analytics_event(tip).await {
-                log::warn!("Error occurred with sending AgentTipShown analytics event: {error}");
-            }
-        })
-        .detach();
-}
-
 impl View for BlocklistAIStatusBar {
     fn ui_name() -> &'static str {
         "BlocklistAIStatusBar"
@@ -1498,7 +1462,7 @@ pub enum BlocklistAIStatusBarAction {
     /// immediately with a fresh snapshot, bypassing its agent-set timer. Dispatched
     /// by the inline `Check now` affordance in the warping indicator.
     ForceRefreshAgentView {
-        block_id: crate::terminal::model::block::BlockId,
+        block_id: warp_terminal::model::BlockId,
     },
 }
 

@@ -6,7 +6,8 @@
 //! Separated into its own module so the two codepaths are easy to distinguish.
 
 use pathfinder_geometry::vector::vec2f;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     ChildAnchor, ChildView, Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex,
     MainAxisAlignment, MainAxisSize, OffsetPositioning, ParentAnchor, ParentElement,
@@ -15,7 +16,6 @@ use warpui::elements::{
 use warpui::{Element, ViewHandle};
 
 use super::CodeReviewHeader;
-use crate::appearance::Appearance;
 use crate::code_review::code_review_view::{
     CodeReviewAction, CodeReviewHeaderFields, PrimaryGitActionMode,
 };

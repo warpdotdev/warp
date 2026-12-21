@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use ::remote_server::proto;
 use warp_util::standardized_path::StandardizedPath;
 
-use super::super::proto;
 use crate::code_review::diff_size_limits::{DiffSize, MAX_DIFF_SIZE, UnrenderableReason};
 use crate::code_review::diff_state::{
     DiffMetadata, DiffMetadataAgainstBase, DiffMode, DiffState, FileDiff, FileDiffAndContent,

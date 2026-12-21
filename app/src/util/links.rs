@@ -1,4 +1,4 @@
-use crate::channel::ChannelState;
+use warp_core::channel::ChannelState;
 
 pub const USER_DOCS_URL: &str = "https://docs.warp.dev/";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

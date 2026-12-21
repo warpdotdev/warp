@@ -1,5 +1,7 @@
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
+use warp_graphql::billing::{AiCreditsUsageBucket, AiCreditsUsageSource};
 use warpui::Element;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
@@ -11,13 +13,11 @@ use warpui::fonts::{Properties, Weight};
 
 use crate::settings_view::billing_and_usage::billing_cycle_usage_common::{
     BarSegment, BillingUsageMouseStates, ROW_BORDER_RADIUS, ROW_BORDER_WIDTH, TOOLTIP_GAP,
-    aggregate_segments, cost_type_color, format_cost_cents, format_credits,
+    aggregate_segments, cost_type_color, format_cost_cents, format_credits, format_usage_cost,
     render_breakdown_tooltip, render_section_subheader,
 };
-use crate::ui_components::blended_colors;
 use crate::workspaces::workspace::{
-    AiCreditsUsageBucket, AiCreditsUsageSource, BillingCycleUsageEntry, UsageVisibility,
-    UsageVisibilityGranularity,
+    BillingCycleUsageEntry, ChargeUnit, UsageVisibility, UsageVisibilityGranularity,
 };
 
 fn collapse_segments_to_cost_type(segments: Vec<BarSegment>) -> Vec<BarSegment> {
@@ -203,12 +203,13 @@ fn render_card_pill_bar(
 ///   [pill stacked bar]
 fn build_team_total_card(
     summary: &TeamTotalCardSummary,
+    charge_unit: ChargeUnit,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let card_bg = theme.background().into_solid();
-    let main = blended_colors::text_main(theme, card_bg);
-    let sub = blended_colors::text_sub(theme, card_bg);
+    let main = internal_colors::text_main(theme, card_bg);
+    let sub = internal_colors::text_sub(theme, card_bg);
 
     let title_text = Text::new_inline(summary.title.to_string(), appearance.ui_font_family(), 13.)
         .with_color(sub)
@@ -216,7 +217,7 @@ fn build_team_total_card(
         .finish();
 
     let cost_text = Text::new_inline(
-        format_cost_cents(summary.total_cost_cents),
+        format_usage_cost(summary.total_credits, summary.total_cost_cents, charge_unit),
         appearance.ui_font_family(),
         24.,
     )
@@ -290,23 +291,24 @@ fn build_team_total_card(
 
 fn render_team_total_card(
     summary: &TeamTotalCardSummary,
+    charge_unit: ChargeUnit,
     tooltip_mouse_state: MouseStateHandle,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     if summary.segments.is_empty() {
-        return build_team_total_card(summary, appearance);
+        return build_team_total_card(summary, charge_unit, appearance);
     }
 
     Hoverable::new(tooltip_mouse_state, move |state| {
         let mut stack = Stack::new();
-        stack.add_child(build_team_total_card(summary, appearance));
+        stack.add_child(build_team_total_card(summary, charge_unit, appearance));
 
         if state.is_hovered() {
             stack.add_positioned_overlay_child(
                 render_breakdown_tooltip(
                     &summary.segments,
                     summary.total_credits,
-                    summary.total_cost_cents,
+                    charge_unit,
                     appearance,
                 ),
                 OffsetPositioning::offset_from_parent(
@@ -327,6 +329,7 @@ fn render_team_total_card(
 fn render_team_totals_section(
     entries: &[BillingCycleUsageEntry],
     visibility: &UsageVisibility,
+    charge_unit: ChargeUnit,
     mouse_states: &BillingUsageMouseStates,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
@@ -340,7 +343,7 @@ fn render_team_totals_section(
         row.add_child(
             Expanded::new(
                 1.,
-                render_team_total_card(summary, tooltip_state, appearance),
+                render_team_total_card(summary, charge_unit, tooltip_state, appearance),
             )
             .finish(),
         );
@@ -352,6 +355,7 @@ fn render_team_totals_section(
 pub fn render_team_totals_block(
     entries: &[BillingCycleUsageEntry],
     visibility: &UsageVisibility,
+    charge_unit: ChargeUnit,
     mouse_states: &BillingUsageMouseStates,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
@@ -364,6 +368,7 @@ pub fn render_team_totals_block(
     column.add_child(render_team_totals_section(
         entries,
         visibility,
+        charge_unit,
         mouse_states,
         appearance,
     ));

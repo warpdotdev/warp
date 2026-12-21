@@ -1,3 +1,5 @@
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, Container, CornerRadius, CrossAxisAlignment, Expanded, Flex, Hoverable,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius,
@@ -9,9 +11,6 @@ use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::keyboard_shortcut::KeyboardShortcut;
 use warpui::ui_components::text::Span;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
-
-use crate::appearance::Appearance;
-use crate::ui_components::blended_colors;
 
 type ItemLabelFn<T> = Box<dyn Fn(&T, &AppContext) -> Span>;
 
@@ -132,7 +131,7 @@ impl<T: 'static> View for ToggleableItemsView<T> {
     fn render(&self, ctx: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(ctx);
         let theme = appearance.theme();
-        let border_color = blended_colors::neutral_4(theme);
+        let border_color = internal_colors::neutral_4(theme);
 
         let mut outer_container =
             Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -165,7 +164,7 @@ impl<T: 'static> View for ToggleableItemsView<T> {
                 let hint_styles = UiComponentStyles {
                     font_family_id: Some(appearance.ui_font_family()),
                     font_size: Some(appearance.monospace_font_size() - 2.),
-                    font_color: Some(blended_colors::text_sub(theme, theme.surface_1())),
+                    font_color: Some(internal_colors::text_sub(theme, theme.surface_1())),
                     ..Default::default()
                 };
 

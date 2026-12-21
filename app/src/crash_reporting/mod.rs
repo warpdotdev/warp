@@ -17,8 +17,11 @@ use regex::Regex;
 use sentry::{ClientInitGuard, IntoDsn, SessionMode};
 #[cfg(linux_or_windows)]
 pub use sentry_minidump::run_server as run_minidump_server;
-use warp_core::channel::Channel;
+use warp_core::channel::{Channel, ChannelState};
+use warp_features::FeatureFlag;
 use warp_server_auth::anonymous_id::get_or_create_anonymous_id;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user_uid::UserUid;
 use warpui::r#async::block_on;
 use warpui::rendering::GPUDeviceInfo;
 use warpui::windowing::state::ApplicationStage;
@@ -26,9 +29,6 @@ use warpui::windowing::{self, StateEvent, WindowManager};
 use warpui::{AppContext, SingletonEntity};
 
 use crate::antivirus::{AntivirusInfo, AntivirusInfoEvent};
-use crate::auth::{AuthStateProvider, UserUid};
-use crate::channel::ChannelState;
-use crate::features::FeatureFlag;
 use crate::settings::{PrivacySettings, PrivacySettingsChangedEvent};
 
 lazy_static! {

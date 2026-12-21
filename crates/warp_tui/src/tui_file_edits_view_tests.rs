@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
 use ai::diff_validation::{DiffDelta, DiffType};
+use ai_types::{AIAgentActionId, AIConversationId, TaskId};
 use futures::channel::oneshot;
-use warp::appearance::Appearance;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
 use warp::tui_export::{
-    AIAgentAction, AIAgentActionId, AIAgentActionType, AIConversationId, DiffSessionType, FileDiff,
-    RegisteredDiffStorage, TaskId, queue_tui_permission_action,
+    AIAgentAction, AIAgentActionType, DiffSessionType, FileDiff, RegisteredDiffStorage,
+    queue_tui_permission_action,
 };
+use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::model::CoreEditorModel;
 use warpui::platform::WindowStyle;

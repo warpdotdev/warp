@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use pathfinder_geometry::vector::Vector2F;
 use warp::tui_export::{
-    AIConversation, AIConversationAutoexecuteMode, AIConversationId, AmbientAgentTaskId,
-    BannerState, BlocklistAIHistoryModel, GlobalResourceHandlesProvider, IsSharedSessionCreator,
-    LocalTtyTerminalManager, PersistenceWriter, ServerConversationToken,
-    TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR, TerminalManagerTrait, TerminalSurfaceResult,
-    UserWorkspaces, oz_run_url,
+    AIConversation, AIConversationAutoexecuteMode, BannerState, BlocklistAIHistoryModel,
+    GlobalResourceHandlesProvider, IsSharedSessionCreator, LocalTtyTerminalManager,
+    PersistenceWriter, ServerConversationToken, TEAM_CHANGED_DURING_CHILD_LAUNCH_ERROR,
+    TerminalManagerTrait, TerminalSurfaceResult, UserWorkspaces, oz_run_url,
 };
 use warpui::SingletonEntity;
 use warpui_core::runtime::TuiDriverHandle;

@@ -6,9 +6,15 @@ use parking_lot::FairMutex;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use serde::Serialize;
-use warp_core::features::FeatureFlag;
-use warp_core::ui::theme::Fill;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::{Fill, WarpTheme};
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::RespectDisplayedOutput;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::browser::escape_html_attribute;
 use warpui::clipboard::ClipboardContent;
@@ -34,13 +40,10 @@ use warpui::{
 };
 
 use super::grid_renderer::CellGlyphCache;
-use super::model::grid::RespectDisplayedOutput;
 use crate::ai::generate_block_title::api::GenerateBlockTitleRequest;
-use crate::appearance::Appearance;
 use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, SingleLineEditorOptions, TextOptions,
 };
-use crate::send_telemetry_from_ctx;
 use crate::server::block::{Block as ServerBlock, DisplaySetting};
 use crate::server::server_api::block::BlockClient;
 use crate::server::telemetry::TelemetryEvent;
@@ -51,11 +54,7 @@ use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalModel;
 use crate::terminal::grid_renderer::{self};
 use crate::terminal::ligature_settings::{LigatureSettings, should_use_ligature_rendering};
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
-use crate::themes::theme::WarpTheme;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::CustomAction;
 use crate::view_components::ToastFlavor;
 use crate::workspace::WorkspaceAction;
@@ -1377,7 +1376,7 @@ impl SingleBlock {
                 255,
                 None, /* highlighted url */
                 None,
-                None::<std::iter::Empty<&RangeInclusive<super::model::index::Point>>>,
+                None::<std::iter::Empty<&RangeInclusive<warp_terminal::model::index::Point>>>,
                 None, /* focused match */
                 self.enforce_minimum_contrast,
                 self.obfuscate_secrets,
@@ -1434,7 +1433,7 @@ impl SingleBlock {
                 255,
                 None, /* highlighted url */
                 None,
-                None::<std::iter::Empty<&RangeInclusive<super::model::index::Point>>>,
+                None::<std::iter::Empty<&RangeInclusive<warp_terminal::model::index::Point>>>,
                 None, /* focused match */
                 self.enforce_minimum_contrast,
                 self.obfuscate_secrets,

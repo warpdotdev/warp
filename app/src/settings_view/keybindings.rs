@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -23,7 +25,7 @@ use super::settings_page::{
     LocalOnlyIconState, MatchData, PageType, SettingsPageMeta, SettingsPageViewHandle,
     SettingsWidget, render_sub_header,
 };
-use crate::appearance::Appearance;
+use crate::TelemetryEvent;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
     TextOptions,
@@ -35,7 +37,6 @@ use crate::util::bindings::{
     CommandBinding, filter_bindings_including_keystroke, reset_keybinding_to_default,
     set_custom_keybinding,
 };
-use crate::{TelemetryEvent, send_telemetry_from_ctx, themes};
 
 const FONT_DELTA: f32 = 2.;
 const CANCEL_SAVE_BUTTONS_SPACING: f32 = 4.0;
@@ -271,7 +272,7 @@ impl KeybindingRow {
                 if has_conflicting_binding {
                     keyshortcut = keyshortcut.with_style(UiComponentStyles {
                         border_width: Some(2.),
-                        border_color: Some(themes::theme::Fill::warn().into()),
+                        border_color: Some(warp_core::ui::theme::Fill::warn().into()),
                         ..Default::default()
                     });
                 }
@@ -378,8 +379,8 @@ impl KeybindingRow {
         &self,
         appearance: &Appearance,
         state: &MouseState,
-    ) -> themes::theme::Fill {
-        let main_text_color: themes::theme::Fill = appearance
+    ) -> warp_core::ui::theme::Fill {
+        let main_text_color: warp_core::ui::theme::Fill = appearance
             .theme()
             .main_text_color(appearance.theme().surface_2());
 
@@ -897,7 +898,7 @@ fn render_columns(
 fn render_button(
     text: &'static str,
     appearance: &Appearance,
-    line_color: themes::theme::Fill,
+    line_color: warp_core::ui::theme::Fill,
 ) -> Box<dyn Element> {
     Container::new(
         Text::new_inline(text, appearance.ui_font_family(), appearance.ui_font_size())

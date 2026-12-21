@@ -3,6 +3,7 @@ use pathfinder_color::ColorU;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, CacheOption, Clipped, Container, CornerRadius, DEFAULT_UI_LINE_HEIGHT_RATIO, Element,
     FormattedTextElement, Hoverable, Image, ParentElement, Radius, Wrap, WrapFill,
@@ -15,7 +16,6 @@ use warpui::{AppContext, SingletonEntity};
 use crate::ai::blocklist::agent_view::shortcuts::render_keystroke_with_color_overrides;
 use crate::terminal;
 use crate::terminal::input::message_bar::{ChipHorizontalAlignment, Message, MessageItem};
-use crate::ui_components::blended_colors;
 
 pub fn standard_message_bar_height(app: &AppContext) -> f32 {
     let appearance = Appearance::as_ref(app);
@@ -473,16 +473,16 @@ fn render_message_chip_container(
 ) -> Box<dyn Element> {
     let theme = Appearance::as_ref(app).theme();
     let background = if is_hovered {
-        blended_colors::fg_overlay_2(theme)
+        internal_colors::fg_overlay_2(theme)
     } else {
-        blended_colors::fg_overlay_1(theme)
+        internal_colors::fg_overlay_1(theme)
     };
 
     Container::new(content)
         .with_background(background)
         .with_border(
             Border::all(styles::CHIP_BORDER_WIDTH)
-                .with_border_color(blended_colors::neutral_3(theme)),
+                .with_border_color(internal_colors::neutral_3(theme)),
         )
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
             styles::CHIP_CORNER_RADIUS,
@@ -510,16 +510,15 @@ pub fn disableable_message_item_color_overrides(
                 .disabled_text_color(appearance.theme().background())
                 .into_solid(),
         ),
-        Some(blended_colors::neutral_2(appearance.theme())),
+        Some(internal_colors::neutral_2(appearance.theme())),
     )
 }
 
 pub mod styles {
     use pathfinder_color::ColorU;
     use warp_core::ui::appearance::Appearance;
+    use warp_core::ui::theme::color::internal_colors;
     use warpui::{AppContext, SingletonEntity};
-
-    use crate::ui_components::blended_colors;
 
     pub fn font_size(app: &AppContext) -> f32 {
         let appearance = Appearance::as_ref(app);
@@ -529,7 +528,7 @@ pub mod styles {
     pub fn default_font_color(app: &AppContext) -> ColorU {
         let theme = Appearance::as_ref(app).theme();
         theme
-            .sub_text_color(blended_colors::neutral_1(theme).into())
+            .sub_text_color(internal_colors::neutral_1(theme).into())
             .into_solid()
     }
 

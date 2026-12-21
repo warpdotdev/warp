@@ -1,13 +1,15 @@
+use cloud_objects::cloud_object::CloudObjectMetadata;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warpui::elements::MouseStateHandle;
 use warpui::{AppContext, Element};
 
+use super::DriveObjectType;
 use super::cloud_object_styling::warp_drive_icon_color;
 use super::index::{DriveIndexAction, DriveIndexSection, warp_drive_section_header_position_id};
-use super::{CloudObjectTypeAndId, DriveObjectType};
-use crate::appearance::Appearance;
-use crate::cloud_object::{CloudObjectMetadata, Space};
-use crate::themes::theme::Fill;
-use crate::ui_components::icons::Icon;
+use crate::cloud_object::Space;
 
 pub mod ai_fact;
 pub mod ai_fact_collection;

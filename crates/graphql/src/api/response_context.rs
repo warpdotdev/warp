@@ -1,4 +1,4 @@
-use crate::schema;
+use warp_graphql_schema::schema;
 
 #[derive(cynic::QueryFragment, Debug)]
 pub struct ResponseContext {

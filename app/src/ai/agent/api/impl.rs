@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::convert::ConvertToAPITypeError;
 use futures_util::StreamExt;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_multi_agent_api as api;
 
 use super::convert_to::convert_input;
-use super::{ConvertToAPITypeError, RequestParams, ResponseStream};
+use super::{RequestParams, ResponseStream};
 use crate::ai::agent::redaction;
 use crate::ai::blocklist::video_recording_enabled;
 use crate::server::server_api::{AIApiError, ServerApi};
@@ -149,12 +150,21 @@ pub async fn generate_multi_agent_output(
         mcp_context: params.mcp_context.map(Into::into),
     };
 
-    let response_stream = warp_multi_agent_client::generate_multi_agent_output(
-        server_api.as_ref(),
-        &request,
-        team_scope.team_uid().map(|uid| uid.uid()),
-    )
-    .await;
+    #[cfg(not(target_family = "wasm"))]
+    let on_dispatch = params
+        .native_first_turn_send
+        .map(|observer| move || observer.record());
+    #[cfg(target_family = "wasm")]
+    let on_dispatch = None::<fn()>;
+
+    let response_stream =
+        warp_multi_agent_client::generate_multi_agent_output_with_dispatch_observer(
+            server_api.as_ref(),
+            &request,
+            team_scope.team_uid().map(|uid| uid.uid()),
+            on_dispatch,
+        )
+        .await;
     match response_stream {
         Ok(stream) => {
             let output_stream = stream

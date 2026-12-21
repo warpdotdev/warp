@@ -1,12 +1,13 @@
 use std::str::FromStr;
 
+use warp_graphql_schema::schema;
+
 use crate::object::ObjectMetadata;
 use crate::object_permissions::ObjectPermissions;
 use crate::queries::get_conversation_usage::{
     TokenUsage, ToolUsageMetadata, convert_token_usage, total_billed_cost_in_cents,
 };
 use crate::scalars::Time;
-use crate::schema;
 use crate::user::PublicUserProfile;
 
 #[derive(cynic::Enum, Clone, Copy, Debug)]
@@ -116,6 +117,8 @@ pub enum PlatformErrorCode {
     InvalidRequest,
     #[cynic(rename = "NOT_AUTHORIZED")]
     NotAuthorized,
+    #[cynic(rename = "OPERATION_NOT_SUPPORTED")]
+    OperationNotSupported,
     #[cynic(rename = "RESOURCE_UNAVAILABLE")]
     ResourceUnavailable,
     #[cynic(rename = "RESOURCE_NOT_FOUND")]
@@ -139,6 +142,7 @@ impl FromStr for PlatformErrorCode {
             "internal_error" => Ok(Self::InternalError),
             "invalid_request" => Ok(Self::InvalidRequest),
             "not_authorized" => Ok(Self::NotAuthorized),
+            "operation_not_supported" => Ok(Self::OperationNotSupported),
             "resource_unavailable" => Ok(Self::ResourceUnavailable),
             "resource_not_found" => Ok(Self::ResourceNotFound),
             _ => Err(()),

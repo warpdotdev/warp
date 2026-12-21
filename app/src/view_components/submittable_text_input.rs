@@ -1,4 +1,6 @@
 use pathfinder_color::ColorU;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::Fill;
 use warpui::elements::{
     Border, Container, CornerRadius, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize,
     MouseStateHandle, ParentElement, Radius, Shrinkable,
@@ -9,11 +11,9 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, InteractionState, TextOptions,
 };
-use crate::themes::theme::Fill;
 
 const ENTER_BUTTON_SIZE: f32 = 22.;
 

@@ -5,10 +5,14 @@ use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
 use tempfile::{NamedTempFile, TempDir};
+use uuid::Uuid;
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_cli::{
     OZ_CLI_ENV, OZ_HARNESS_ENV, OZ_PARENT_RUN_ID_ENV, OZ_RUN_ID_ENV, SERVER_ROOT_URL_OVERRIDE_ENV,
@@ -17,40 +21,44 @@ use warp_cli::{
 };
 use warp_core::channel::ChannelState;
 use warp_managed_secrets::ManagedSecretValue;
+use warp_terminal::model::BlockId;
+use warp_terminal::shell::ShellType;
+use warp_util::path::resolve_executable;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
+use super::gateway::{GatewayLaunchConfig, ResolvedGateway};
 use super::terminal::{CommandHandle, TerminalDriver};
 use super::{
-    AgentDriver, AgentDriverError, LEGACY_OZ_PARENT_LISTENER_MANAGED_EXTERNALLY_ENV,
-    LEGACY_OZ_PARENT_STATE_ROOT_ENV, OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV,
-    OZ_MESSAGE_LISTENER_STATE_ROOT_ENV, WARP_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV,
-    WARP_MESSAGE_LISTENER_STATE_ROOT_ENV,
+    AgentDriver, AgentDriverError, HarnessSetupStage,
+    LEGACY_OZ_PARENT_LISTENER_MANAGED_EXTERNALLY_ENV, LEGACY_OZ_PARENT_STATE_ROOT_ENV,
+    OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV, OZ_MESSAGE_LISTENER_STATE_ROOT_ENV,
+    WARP_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV, WARP_MESSAGE_LISTENER_STATE_ROOT_ENV,
 };
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::task::HarnessModelConfig;
 use crate::ai::attachment_utils::DownloadedAttachment;
-use crate::ai::mcp::JSONMCPServer;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
-use crate::terminal::model::block::{BlockId, SerializedBlock};
-use crate::util::path::resolve_executable;
+use crate::terminal::model::block::SerializedBlock;
 
 pub(crate) mod acp;
 pub(crate) mod claude_code;
 pub(crate) mod claude_transcript;
+mod claude_usage;
 mod codex;
 pub(crate) mod codex_transcript;
+mod codex_usage;
 pub(crate) mod exit_escalation;
 mod gemini;
 mod harness_persistence;
 mod json_utils;
+pub(crate) mod launch_warmup;
 mod pi;
 mod pi_transcript;
+mod pi_usage;
 pub(crate) mod process_control;
 mod save_coordinator;
 mod skill_dirs_publish;
@@ -121,7 +129,20 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
     conversation_id: &ServerConversationToken,
     client: Arc<dyn HarnessSupportClient>,
 ) -> Result<E, AgentDriverError> {
-    let bytes = client.fetch_transcript().await.map_err(|err| {
+    let bytes = fetch_transcript_bytes(harness_label, conversation_id, client).await?;
+    serde_json::from_slice(&bytes).map_err(|err| {
+        AgentDriverError::ConversationLoadFailed(format!(
+            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
+        ))
+    })
+}
+
+pub(super) async fn fetch_transcript_bytes(
+    harness_label: &str,
+    conversation_id: &ServerConversationToken,
+    client: Arc<dyn HarnessSupportClient>,
+) -> Result<bytes::Bytes, AgentDriverError> {
+    client.fetch_transcript().await.map_err(|err| {
         // A 404 from the server maps to "no stored transcript" so the CLI can tell
         // the user the prior run never saved state.
         let message = format!("{err:#}").to_lowercase();
@@ -133,11 +154,6 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
         } else {
             AgentDriverError::ConversationLoadFailed(format!("{err:#}"))
         }
-    })?;
-    serde_json::from_slice(&bytes).map_err(|err| {
-        AgentDriverError::ConversationLoadFailed(format!(
-            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
-        ))
     })
 }
 
@@ -149,6 +165,35 @@ pub(crate) struct ResolvedMCPServers {
     /// The `warp_id` of each server resolved from a managed MCP server or a well-known
     /// integration, with the semantics of `MCPServerConfig.warp_id`.
     pub(crate) warp_ids: HashMap<String, String>,
+    /// The installation id of each server, which the native conversation records as
+    /// `CallMCPTool.server_id`.
+    pub(crate) installation_ids: HashMap<String, Uuid>,
+    /// Settings that only matter to some harnesses, keyed by server name.
+    pub(crate) harness_settings: HashMap<String, HarnessMcpSettings>,
+}
+
+impl ResolvedMCPServers {
+    pub(crate) fn is_run_scoped(&self, name: &str) -> bool {
+        self.harness_settings
+            .get(name)
+            .is_some_and(|settings| settings.run_scoped)
+    }
+}
+
+/// MCP server settings that only matter to some harnesses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct HarnessMcpSettings {
+    /// Variables to forward from the harness's environment, for harnesses that don't give MCP
+    /// servers their whole environment.
+    pub(crate) forwarded_env_vars: Vec<String>,
+    /// How long the harness waits for one of the server's tool calls to finish.
+    pub(crate) tool_timeout: Option<Duration>,
+    /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
+    /// runs pass it per invocation instead.
+    pub(crate) run_scoped: bool,
+    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
+    /// servers on demand hold one connection to it for the whole run instead.
+    pub(crate) stateful: bool,
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.
@@ -157,6 +202,16 @@ pub(crate) struct ResolvedMCPServers {
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 pub(crate) trait ThirdPartyHarness: Send + Sync {
+    /// Translates a gateway into this harness's model and environment.
+    fn gateway_config(
+        &self,
+        _gateway: &ResolvedGateway,
+    ) -> Result<GatewayLaunchConfig, AgentDriverError> {
+        Err(AgentDriverError::ConfigBuildFailed(anyhow::anyhow!(
+            "Harness does not support gateway configuration"
+        )))
+    }
+
     /// Returns the [`Harness`] variant this implementation corresponds to.
     fn harness(&self) -> Harness;
 
@@ -172,7 +227,11 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
     /// Validate that the harness is ready to run. Default impl checks that the
     /// CLI is installed on `PATH`; override for additional checks.
     fn validate(&self) -> Result<(), AgentDriverError> {
-        validate_cli_installed(self.cli_agent().command_prefix(), self.install_docs_url())
+        validate_cli_installed(
+            self.cli_agent().command_prefix(),
+            self.install_docs_url(),
+            None,
+        )
     }
 
     /// Shell command to verify authentication credentials are valid.
@@ -210,6 +269,12 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
     /// harness that is not driven over ACP, which never falls back.
     fn acp_adapter(&self) -> Option<AcpAdapter> {
         None
+    }
+
+    /// Directories holding the files this harness loads when it launches, for reading ahead of
+    /// the launch. Empty when they are not known.
+    fn launch_file_roots(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     /// Whether the harness runs as an interactive CLI agent in the terminal whose progress is
@@ -276,6 +341,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         task_id: Option<AmbientAgentTaskId>,
         server_api: Arc<ServerApi>,
         terminal_driver: ModelHandle<TerminalDriver>,
+        shell_type: ShellType,
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
@@ -283,6 +349,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
+        gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError>;
 }
 
@@ -518,6 +585,7 @@ fn acp_harness_kind(harness: Harness) -> Result<HarnessKind, AgentDriverError> {
         Harness::Oz | Harness::OpenCode | Harness::Unknown => {
             Err(AgentDriverError::HarnessSetupFailed {
                 harness: harness.to_string(),
+                stage: Some(HarnessSetupStage::Manifest),
                 reason: format!("The {harness} harness cannot be driven over ACP."),
             })
         }
@@ -554,10 +622,12 @@ pub(crate) fn auth_check_command_for(harness: Harness) -> Option<String> {
 }
 
 /// Check that `cli` is installed and on PATH, returning a `HarnessSetupFailed`
-/// error with an optional install-docs link when it isn't.
+/// error with an optional install-docs link when it isn't. `stage` is the ACP setup stage the
+/// check belongs to, or `None` for a harness driven in the terminal.
 pub(crate) fn validate_cli_installed(
     cli: &str,
     install_docs_url: Option<&str>,
+    stage: Option<HarnessSetupStage>,
 ) -> Result<(), AgentDriverError> {
     if resolve_executable(cli).is_none() {
         let mut reason = format!("'{cli}' CLI not found on your machine.");
@@ -566,6 +636,7 @@ pub(crate) fn validate_cli_installed(
         }
         return Err(AgentDriverError::HarnessSetupFailed {
             harness: cli.into(),
+            stage,
             reason,
         });
     }
@@ -757,6 +828,13 @@ pub(crate) fn harness_env_vars(
                 }
             }
         }
+        (Harness::Codex, HarnessTransport::Acp) => {
+            // The runner already provides isolation; nested bwrap cannot start in its sandbox.
+            env_vars.insert(
+                OsString::from("INITIAL_AGENT_MODE"),
+                OsString::from("agent-full-access"),
+            );
+        }
         (Harness::Pi, _) => {
             let (env_vars, dir) = pi_env_vars()?;
             return Ok((env_vars, Some(dir)));
@@ -864,11 +942,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// Gracefully ask the harness to exit.
     async fn exit(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()>;
 
-    /// Sends a follow-up input shortly after [`Self::exit`], without waiting
-    /// to see whether it's needed, to retry a dropped write or dismiss a
-    /// confirmation the harness may have opened (e.g. Claude Code's
-    /// background-task exit confirmation). No-op by default; override for
-    /// harnesses with a known follow-up worth sending blind.
+    fn graceful_exit_strategy(&self) -> exit_escalation::GracefulExitStrategy {
+        exit_escalation::GracefulExitStrategy::FollowupThenForceKill
+    }
+
+    /// Sends fallback input if the command has not completed after [`Self::exit`].
     async fn exit_followup(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         Ok(())
     }
@@ -883,6 +961,11 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     /// settling, so the driver must not schedule its exit on it.
     fn is_settling_turn(&self) -> bool {
         false
+    }
+
+    /// A terminal error detected by the runner, independent of the harness process exit code.
+    fn run_failure(&self) -> Option<AgentDriverError> {
+        None
     }
 
     /// Clean up any harness-owned background state after the harness exits.

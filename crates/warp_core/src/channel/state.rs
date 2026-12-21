@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use lazy_static::lazy_static;
 use parking_lot::Mutex;
 use url::{Origin, ParseError, Url};
+use warp_features::FeatureFlag;
 
 use super::Channel;
 use crate::AppId;
@@ -11,7 +12,6 @@ use crate::channel::config::{
     ChannelConfig, IapConfig, McpOAuthProviderConfig, OzConfig, RudderStackDestination,
     WarpServerConfig,
 };
-use crate::features::FeatureFlag;
 
 lazy_static! {
     static ref CHANNEL_STATE: Mutex<ChannelState> = Mutex::new(ChannelState::init());

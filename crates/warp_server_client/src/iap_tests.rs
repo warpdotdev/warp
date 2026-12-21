@@ -4,7 +4,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use futures::executor::block_on;
-use instant::Instant;
 use warp_core::channel::{ChannelState, IapConfig};
 use warpui_core::App;
 use warpui_core::r#async::BoxFuture;
@@ -41,10 +40,9 @@ fn fresh_token_rejection_waits_without_restarting_on_more_challenges() {
         manager.update(&mut app, |manager, ctx| {
             manager
                 .apply_refresh_result(Ok(cached("rejected", Some(Duration::from_secs(3600)))), ctx);
-            let now = manager.last_loaded_at.unwrap();
-            manager.handle_challenge_at(now, ctx);
+            manager.handle_challenge(ctx);
             let retry = manager.refresh_timer.as_ref().unwrap().future_id();
-            manager.handle_challenge_at(now + Duration::from_secs(1), ctx);
+            manager.handle_challenge(ctx);
 
             assert!(matches!(
                 manager.state(),
@@ -63,12 +61,12 @@ fn mint_success_does_not_reset_backoff_after_iap_rejects_the_token() {
         let manager = app.add_model(|_| test_manager());
         manager.update(&mut app, |manager, ctx| {
             manager.apply_refresh_result(Ok(cached("first", Some(Duration::from_secs(3600)))), ctx);
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
             manager.apply_refresh_result(
                 Ok(cached("replacement", Some(Duration::from_secs(3600)))),
                 ctx,
             );
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
 
             assert_eq!(manager.consecutive_failures, 2);
             assert!(matches!(
@@ -90,8 +88,8 @@ fn repeated_rejections_exhaust_automatic_retries() {
                 Ok(cached("still-rejected", Some(Duration::from_secs(3600)))),
                 ctx,
             );
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
-            manager.handle_challenge_at(manager.last_loaded_at.unwrap(), ctx);
+            manager.handle_challenge(ctx);
+            manager.handle_challenge(ctx);
 
             assert_eq!(manager.consecutive_failures, MAX_FAILURE_RETRIES);
             assert!(manager.refresh_timer.is_none());
@@ -99,6 +97,62 @@ fn repeated_rejections_exhaust_automatic_retries() {
                 manager.state(),
                 Some(IapCredentialsState::Failed { .. })
             ));
+        });
+    });
+}
+
+#[test]
+fn system_wake_reschedules_refresh_for_loaded_token() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| test_manager());
+        manager.update(&mut app, |manager, ctx| {
+            manager.apply_refresh_result(Ok(cached("token", Some(Duration::from_secs(3600)))), ctx);
+            let generation = manager.refresh_generation;
+            manager.handle_system_wake(ctx);
+
+            assert!(manager.refresh_generation > generation);
+            assert!(manager.refresh_timer.is_some());
+            assert!(matches!(
+                manager.state(),
+                Some(IapCredentialsState::Loaded(_))
+            ));
+        });
+    });
+}
+
+#[test]
+fn system_wake_with_expired_token_refreshes_immediately() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| IapManager {
+            managed_mint: Some(ManagedIapMint::new(fake_minter("unused").0)),
+            ..test_manager()
+        });
+        manager.update(&mut app, |manager, ctx| {
+            manager
+                .state
+                .as_ref()
+                .unwrap()
+                .set_loaded(cached("expired", None));
+            manager.handle_system_wake(ctx);
+
+            assert!(matches!(
+                manager.state(),
+                Some(IapCredentialsState::Refreshing { .. })
+            ));
+        });
+    });
+}
+
+#[test]
+fn system_wake_while_refreshing_is_noop() {
+    App::test((), |mut app| async move {
+        let manager = app.add_model(|_| test_manager());
+        manager.update(&mut app, |manager, ctx| {
+            manager.state.as_ref().unwrap().set_refreshing();
+            let generation = manager.refresh_generation;
+            manager.handle_system_wake(ctx);
+
+            assert_eq!(manager.refresh_generation, generation);
         });
     });
 }
@@ -134,9 +188,10 @@ fn test_state() -> IapState {
 }
 
 fn cached(token: &str, ttl: Option<Duration>) -> CachedToken {
-    // `None` produces an already-at-boundary instant, which `valid_token` treats
-    // as expired once the comparison reads a slightly later `Instant::now()`.
-    let expires_at = ttl.map_or_else(Instant::now, |d| Instant::now() + d);
+    let expires_at = ttl.map_or_else(
+        || SystemTime::now() - Duration::from_secs(1),
+        |d| SystemTime::now() + d,
+    );
     CachedToken {
         token: token.to_string(),
         expires_at,
@@ -190,7 +245,7 @@ fn parse_exp_from_jwt_invalid_base64_is_none() {
 fn get_expires_at_future_exp_is_ok() {
     let token = jwt_with_payload(&format!(r#"{{"exp": {}}}"#, now_unix() + 3600));
     let expires_at = get_expires_at(&token).expect("future exp should parse");
-    assert!(expires_at > Instant::now());
+    assert!(expires_at > SystemTime::now());
 }
 
 #[test]
@@ -378,7 +433,7 @@ fn fetch_iap_token_via_wif_returns_token_on_success() {
     .unwrap();
 
     assert_eq!(cached.token, id_token);
-    assert!(cached.expires_at > Instant::now());
+    assert!(cached.expires_at > SystemTime::now());
     assert_eq!(
         calls.load(Ordering::SeqCst),
         0,

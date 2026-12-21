@@ -1,6 +1,9 @@
 use std::marker::PhantomData;
 
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
 use warpui::elements::{
     Border, ChildAnchor, ConstrainedBox, CornerRadius, CrossAxisAlignment, Flex,
     Icon as WarpUiIcon, MainAxisAlignment, MouseStateHandle, OffsetPositioning, ParentElement,
@@ -15,10 +18,7 @@ use warpui::{
 };
 
 use super::dropdown::{DropdownAction, DropdownItemAction};
-use crate::appearance::Appearance;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields, MenuVariant};
-use crate::themes::theme::Fill;
-use crate::ui_components::icons::Icon;
 
 #[cfg(test)]
 #[path = "compact_dropdown_tests.rs"]

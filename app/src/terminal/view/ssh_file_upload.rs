@@ -8,6 +8,7 @@ use markdown_parser::{
 use warp_core::command::ExitCode;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::blend::Blend as _;
+use warp_core::ui::icons::Icon;
 use warpui::elements::{
     Border, Container, CornerRadius, CrossAxisAlignment, Flex, FormattedTextElement,
     HighlightedHyperlink, MainAxisSize, MouseStateHandle, ParentElement, Radius,
@@ -18,7 +19,6 @@ use warpui::{Element, Entity, SingletonEntity, TypedActionView, View, ViewContex
 
 use crate::terminal::ssh::util::InteractiveSshCommand;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 
 pub type FileUploadId = usize;
 
@@ -242,7 +242,7 @@ impl FileUpload {
         //"put -r path/to/local/file pwd/on/remote"
         if let Some(pwd) = remote_dest_path {
             command += " ";
-            command += &format!("\\\"{}\\\"", &pwd);
+            command += &format!("\\\"{}\\\"", pwd);
         }
 
         command

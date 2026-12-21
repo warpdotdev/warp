@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::action_result::{AIAgentActionResultType, TransferShellCommandControlToUserResult};
+use ai_types::TaskId;
 use chrono::{DateTime, Utc};
 use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
+use warp_terminal::model::BlockId;
 
 use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
-    AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    BaseUserQuery, RunningCommand, TransferShellCommandControlToUserResult, UserQueryMode,
+    AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
+    RunningCommand, UserQueryMode,
 };
-use crate::terminal::model::block::BlockId;
 
 #[test]
 fn git_context_converts_repository_and_pull_request_metadata() {
@@ -536,17 +537,18 @@ fn mcp_context_servers_carry_their_identity_alongside_the_installation_id() {
                 "Team Sentry",
                 "db4d553f-8172-4cad-8f48-bc53ba6f736a",
             ),
-            server("7c9e2d4a-0000-4000-8000-000000000002", "local server", ""),
+            server("7c9e2d4a-0000-4000-8000-000000000002", "github", ""),
             server(
                 "7c9e2d4a-0000-4000-8000-000000000003",
                 "future integration",
                 "not_yet_in_this_build",
             ),
+            server("7c9e2d4a-0000-4000-8000-000000000004", "GitHub", "github"),
         ],
     };
 
     let proto: api::request::McpContext = context.into();
-    assert_eq!(proto.servers.len(), 4);
+    assert_eq!(proto.servers.len(), 5);
 
     // A well-known id becomes the enum; the installation id stays the key and
     // the display name is left to `name`.
@@ -565,7 +567,13 @@ fn mcp_context_servers_carry_their_identity_alongside_the_installation_id() {
     );
 
     // Local servers and ids this build does not know send no identity.
-    for server in &proto.servers[2..] {
+    for server in &proto.servers[2..4] {
         assert!(server.identity.is_none(), "{}", server.name);
     }
+
+    let github = proto.servers[4].identity.as_ref().expect("identity");
+    assert_eq!(github.integration(), api::McpIntegration::Github);
+    assert_eq!(github.managed_server_uid, "");
+    assert_eq!(proto.servers[4].id, "7c9e2d4a-0000-4000-8000-000000000004");
+    assert_eq!(github.display_name, "");
 }

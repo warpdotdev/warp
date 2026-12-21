@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::Vector2F;
+use warp_terminal::event_listener::ChannelEventListener;
 use warpui::{AppContext, ModelHandle, SingletonEntity, ViewHandle, WindowId};
 
-use super::event_listener::ChannelEventListener;
 use super::model::session::Sessions;
 use super::model_events::ModelEventDispatcher;
 use super::terminal_manager::BlockSpacing;
@@ -139,13 +139,13 @@ impl TerminalManager for MockTerminalManager {
 
 #[cfg(test)]
 mod testing {
+    use warp_terminal::shell::{ShellName, ShellType};
     use warpui::platform::WindowStyle;
     use warpui::{App, Element, SingletonEntity};
 
     use super::*;
     use crate::server::server_api::ServerApiProvider;
     use crate::terminal::ShellLaunchState;
-    use crate::terminal::shell::{ShellName, ShellType};
 
     struct TerminalRootView {
         terminal_view: ViewHandle<TerminalView>,

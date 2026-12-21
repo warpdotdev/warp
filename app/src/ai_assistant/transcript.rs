@@ -2,7 +2,10 @@ use markdown_parser::CodeBlockText;
 use markdown_parser::markdown_parser::RUNNABLE_BLOCK_MARKDOWN_LANG;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::builder::AnimatedButtonOptions;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, Border, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
@@ -29,10 +32,7 @@ use super::utils::{
     render_prepared_response_button, render_request_limit_info, save_as_workflow_position_id,
 };
 use crate::ai::AIRequestUsageModel;
-use crate::appearance::Appearance;
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::{SaveAsWorkflowModalSource, TelemetryEvent, WarpAIActionType};
-use crate::ui_components::blended_colors;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const TRANSCRIPT_POSITION_ID: &str = "ai_assistant::transcript";
@@ -797,7 +797,7 @@ impl Transcript {
                     appearance.ui_font_family(),
                     WARNING_MESSAGE_FONT_SIZE,
                 )
-                .with_color(blended_colors::text_sub(
+                .with_color(internal_colors::text_sub(
                     appearance.theme(),
                     appearance.theme().background(),
                 ))

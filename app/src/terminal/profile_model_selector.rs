@@ -24,11 +24,14 @@ use warpui::{
 const SIDECAR_HORIZONTAL_GAP: f32 = 8.;
 const SIDECAR_POSITION_ID: &str = "model_sidecar_panel";
 
+use ai::llm_id::LLMId;
 use warp_cli::agent::Harness;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::{Opacity, coloru_with_opacity};
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 
 use crate::ai::blocklist::prompt::PromptIconButtonTheme;
 use crate::ai::blocklist::{
@@ -48,11 +51,10 @@ use crate::ai::harness_availability::{
     HarnessAvailabilityEvent, HarnessAvailabilityModel, HarnessModelInfo,
 };
 use crate::ai::llms::{
-    ByoKeySource, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, LLMSpec,
-    byo_key_source_for_model, dedupe_model_display_names, is_model_allowed_for_scope,
+    ByoKeySource, LLMInfo, LLMPreferences, LLMPreferencesEvent, LLMSpec, byo_key_source_for_model,
+    dedupe_model_display_names, is_model_allowed_for_scope,
     is_using_chatgpt_subscription_for_model, should_show_key_icon_for_model,
 };
-use crate::appearance::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::context_chips::display_chip::{udi_font_size, udi_icon_size};
 use crate::context_chips::spacing;
@@ -61,7 +63,6 @@ use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalModel;
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
 use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentViewModelEvent};
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, SecondaryTheme,
 };
@@ -1348,7 +1349,7 @@ impl ProfileModelSelector {
         if let Some(llm) = self.get_selected_llm_info(MenuType::Sidecar, index, ctx) {
             log::info!(
                 "Selecting base agent model {} (from model selector)",
-                &llm.id
+                llm.id
             );
             let scope = ResolvedTeamScope::from_scope(
                 &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),

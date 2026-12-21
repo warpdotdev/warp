@@ -1,15 +1,15 @@
 use std::collections::HashMap;
 
+#[cfg(feature = "local_fs")]
+use cloud_object_models::{JSONMCPServer, JSONTransportType};
+use cloud_object_models::{JsonTemplate, TemplatableMCPServer, TemplateVariable};
 use handlebars::{get_arguments, render_template};
 #[cfg(feature = "local_fs")]
 use serde::Deserialize;
 
-use crate::ai::mcp::templatable::{JsonTemplate, TemplatableMCPServer, TemplateVariable};
 use crate::ai::mcp::templatable_installation::{
     TemplatableMCPServerInstallation, VariableType, VariableValue,
 };
-#[cfg(feature = "local_fs")]
-use crate::ai::mcp::{JSONMCPServer, JSONTransportType};
 
 /// Normalize MCP JSON input to ensure it has a server name wrapper.
 ///

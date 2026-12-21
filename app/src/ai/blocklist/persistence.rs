@@ -4,25 +4,29 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ai::agent::FileLocations;
+use ai::agent::action::{
+    AIAgentActionType, AIAgentPtyWriteMode, AskUserQuestionItem, ReadFilesRequest,
+    RequestComputerUseRequest, SearchCodebaseRequest, UseComputerRequest,
+};
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
+use warp_terminal::model::BlockId;
 use warpui::{AppContext, EntityId, SingletonEntity};
 
 use super::history_model::{
     AIQueryHistoryOutputStatus, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
 };
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
-    AIAgentActionType, AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
-    AIAgentPtyWriteMode, AskUserQuestionItem, FileLocations, PassiveSuggestionResultType,
-    ReadFilesRequest, RequestComputerUseRequest, SearchCodebaseRequest, UseComputerRequest,
-    UserQueryMode,
+    AIAgentAttachment, AIAgentContext, AIAgentExchangeId, AIAgentInput,
+    PassiveSuggestionResultType, UserQueryMode,
 };
-use crate::ai::llms::LLMId;
 use crate::persistence::ModelEvent;
-use crate::terminal::model::block::{BlockId, SerializedBlock};
+use crate::terminal::model::block::SerializedBlock;
 
 /// Data we persist for each [`AIAgentExchange`] for use in history. Does not contain output data.
 #[derive(Debug, Deserialize, Clone)]
@@ -598,8 +602,8 @@ impl SerializedBlockListItem {
     }
 }
 
-impl From<crate::persistence::model::Block> for SerializedBlockListItem {
-    fn from(value: crate::persistence::model::Block) -> Self {
+impl From<persistence::model::Block> for SerializedBlockListItem {
+    fn from(value: persistence::model::Block) -> Self {
         Self::Command {
             block: Box::new(SerializedBlock::from(value)),
         }

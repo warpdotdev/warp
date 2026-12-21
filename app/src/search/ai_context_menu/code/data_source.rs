@@ -16,12 +16,18 @@ use itertools::Itertools;
 #[cfg(not(target_family = "wasm"))]
 use repo_metadata::repositories::DetectedRepositories;
 #[cfg(not(target_family = "wasm"))]
+use warp_search_core::data_source::{Query, QueryResult};
+#[cfg(not(target_family = "wasm"))]
+use warp_search_core::mixer::{AsyncDataSource, DataSourceRunError, DataSourceRunErrorWrapper};
+#[cfg(not(target_family = "wasm"))]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::AppContext;
 #[cfg(not(target_family = "wasm"))]
 use warpui::ModelSpawner;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;
+#[cfg(not(target_family = "wasm"))]
+use warpui_core::r#async::BoxFuture;
 
 #[cfg(not(target_family = "wasm"))]
 use super::search_item::CodeSearchItem;
@@ -30,13 +36,7 @@ use crate::ai::outline::{OutlineStatus, RepoOutlines, RepoOutlinesEvent};
 #[cfg(not(target_family = "wasm"))]
 use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
 #[cfg(not(target_family = "wasm"))]
-use crate::search::data_source::{Query, QueryResult};
-#[cfg(not(target_family = "wasm"))]
 use crate::search::files::model::FileSearchModel;
-#[cfg(not(target_family = "wasm"))]
-use crate::search::mixer::{
-    AsyncDataSource, BoxFuture, DataSourceRunError, DataSourceRunErrorWrapper,
-};
 #[cfg(not(target_family = "wasm"))]
 use crate::workspace::ActiveSession;
 

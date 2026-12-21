@@ -1,4 +1,5 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warp_errors::report_error;
 use warpui::elements::{
@@ -14,7 +15,6 @@ use warpui::{
     AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::appearance::Appearance;
 use crate::pane_group::PaneId;
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 use crate::workspace::TabMovement;

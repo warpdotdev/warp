@@ -28,7 +28,7 @@ pub(super) enum WindowsTrafficLightIcon {
 
 /// The golden ratio. Windows uses this ratio as the line height--using it ensures that each symbol
 /// icon is perfectly centered within its bounding box.
-const GOLDEN_RATIO: f32 = 1.618_034;
+const GOLDEN_RATIO: f32 = std::f32::consts::GOLDEN_RATIO;
 
 /// The width of each icon. Though not well documented, this matches the exact width of the window
 /// controls when rendered natively by the OS.

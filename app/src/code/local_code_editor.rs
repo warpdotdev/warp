@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use ::remote_server::manager::RemoteServerManager;
 use ai::diff_validation::DiffType;
 use futures::stream::AbortHandle;
 use lsp::types::FileLocation;
@@ -23,23 +24,23 @@ use num_traits::SaturatingSub;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use remote_server::manager::RemoteServerManager;
 #[cfg(feature = "local_fs")]
 use repo_metadata::repositories::DetectedRepositories;
 use string_offset::CharOffset;
 use vec1::Vec1;
 use vim::vim::{MotionType, VimMode};
 use warp_core::r#async::debounce;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::content::text::IndentUnit;
 use warp_editor::render::model::{Decoration, LineCount};
+use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
 use warp_util::file::{FileId, FileLoadError, FileSaveError};
 #[cfg(feature = "local_fs")]
 use warp_util::local_or_remote_path::LocalOrRemotePath;
+use warp_util::local_or_remote_path::LocalOrRemotePath as BufferFileLocation;
 use warp_util::path::to_relative_path;
 use warp_util::sync::Condition;
 use warpui::elements::{
@@ -60,7 +61,6 @@ use warpui::{
 };
 
 use crate::ai::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
-use crate::code::buffer_location::LocalOrRemotePath as BufferFileLocation;
 use crate::code::editor::EditorReviewComment;
 use crate::code::editor::model::HoverableLink;
 use crate::code::footer::{CodeFooterView, CodeFooterViewEvent};
@@ -1121,7 +1121,7 @@ impl LocalCodeEditorView {
                         }
 
                         // Sort edits by start position in reverse order to avoid offset shifting issues
-                        edits.sort_by(|a, b| b.1.start.cmp(&a.1.start));
+                        edits.sort_by_key(|edit| std::cmp::Reverse(edit.1.start));
 
                         if let Ok(edits) = Vec1::try_from_vec(edits) {
                             editor.apply_edits(edits, ctx);

@@ -9,6 +9,7 @@ use markdown_parser::{
 };
 use mermaid_to_svg::is_mermaid_diagram;
 use regex::Regex;
+use warp_features::FeatureFlag;
 use warp_util::path::LineAndColumnArg;
 
 use super::{
@@ -16,7 +17,6 @@ use super::{
     AgentOutputTable, ProgrammingLanguage,
 };
 use crate::code::editor_management::CodeSource;
-use crate::features::FeatureFlag;
 
 lazy_static! {
     /// Markdown prefix for code blocks. Matches on triple backticks followed by a language.

@@ -6,8 +6,8 @@ use warp::tui_export::{
     InputType, InputTypeAutoDetectionSource, LLMPreferences, MAX_IMAGE_COUNT_FOR_QUERY,
     PendingAttachmentSummary, TeamContextResolver,
 };
-use warp_core::features::FeatureFlag;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui_core::r#async::SpawnedFutureHandle;
 use warpui_core::clipboard::ClipboardContent;
 use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};

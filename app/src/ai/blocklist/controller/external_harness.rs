@@ -2,6 +2,7 @@
 // conversation: the harness translates its own protocol into MAA response events, which flow
 // through the same controller path as events from the MAA server. The conversation stays owned
 // by this client (so task status syncing keeps working); only the turn itself is the harness's.
+use ai_types::AIConversationId;
 use session_sharing_protocol::common::{AgentAttachment, ParticipantId};
 use uuid::Uuid;
 use warp_errors::report_error;
@@ -11,7 +12,7 @@ use warpui::{ModelContext, SingletonEntity};
 
 use super::response_stream::ResponseStreamId;
 use super::{BlocklistAIController, RequestInput};
-use crate::ai::agent::conversation::{AIConversationId, ConversationDriver, ConversationStatus};
+use crate::ai::agent::conversation::{ConversationDriver, ConversationStatus};
 use crate::ai::agent::{BaseUserQuery, CancellationReason};
 use crate::ai::blocklist::history_model::{BlocklistAIHistoryModel, UpdateHistoryError};
 use crate::ai::blocklist::{QueuedQuery, QueuedQueryId, QueuedQueryModel};
@@ -37,6 +38,34 @@ pub(in crate::ai) struct ExternalHarnessPrompt {
     /// The `Request.Input.UserQuery` warp-server injected with the prompt, when it sent one.
     /// Its attribution is copied onto the user query echoed into the conversation.
     pub base: Option<BaseUserQuery>,
+    /// Signalled only after ACP accepts the prompt, not when the conversation queues it.
+    pub accepted: Option<async_channel::Sender<()>>,
+}
+
+impl ExternalHarnessPrompt {
+    pub(super) fn new(
+        text: String,
+        attachments: Vec<AgentAttachment>,
+        participant_id: ParticipantId,
+        base: Option<BaseUserQuery>,
+        commit_attribution: bool,
+    ) -> Self {
+        let mut query = base
+            .unwrap_or_else(|| BaseUserQuery::unattributed("shared_session_author_unavailable"))
+            .to_proto();
+        // The base retains raw text when a displayed queue row is relayed again.
+        if query.query.is_empty() {
+            query.query = text;
+        }
+        let base = BaseUserQuery::from_proto(query);
+        Self {
+            text: base.format_third_party_prompt("", commit_attribution),
+            attachments,
+            participant_id,
+            base: Some(base),
+            accepted: None,
+        }
+    }
 }
 
 /// A request to interrupt the turn an external harness is running, relayed to that harness.
@@ -44,6 +73,15 @@ pub(in crate::ai) struct ExternalHarnessPrompt {
 pub(crate) struct ExternalHarnessCancel;
 
 impl BlocklistAIController {
+    pub(crate) fn set_harness_commit_attribution(&mut self, enabled: bool) {
+        self.harness_commit_attribution = enabled;
+    }
+
+    #[cfg(feature = "local_tty")]
+    pub(crate) fn harness_commit_attribution(&self) -> bool {
+        self.harness_commit_attribution
+    }
+
     /// Diverts prompts injected into the bound native conversation to an external harness.
     /// Shared-session prompts that were queued for the conversation before the sink existed
     /// (the conversation is bound at driver construction, long before the harness is up) are
@@ -221,12 +259,13 @@ impl BlocklistAIController {
                 let (participant_id, attachments) = row.shared_session_prompt()?;
                 Some((
                     row.id(),
-                    ExternalHarnessPrompt {
-                        text: row.text().to_owned(),
-                        attachments: attachments.to_vec(),
-                        participant_id: participant_id.clone(),
-                        base: row.base_user_query().cloned(),
-                    },
+                    ExternalHarnessPrompt::new(
+                        row.text().to_owned(),
+                        attachments.to_vec(),
+                        participant_id.clone(),
+                        row.base_user_query().cloned(),
+                        self.harness_commit_attribution,
+                    ),
                 ))
             })
             .collect();

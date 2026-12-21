@@ -1,15 +1,19 @@
 use std::cell::RefCell;
+use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
-use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::executor::block_on;
 use futures::future::{self, AbortHandle};
+use tempfile::NamedTempFile;
+use uuid::Uuid;
 use warp_harness_usage::{CaptureDiagnostics, JsonlDiagnostics, JsonlReadStatus, extract_claude};
 use warpui::r#async::executor::Background;
 
+use super::super::pi_usage::capture_transcript_with_usage;
+use super::super::transcript_persistence::JSONL_LIMITS;
 use super::*;
 use crate::server::server_api::ServerApiProvider;
 
@@ -27,10 +31,37 @@ fn reporter(client: Arc<ServerApi>) -> UsageReporter {
     reporter
 }
 
+#[test]
+fn pi_parser_limits_do_not_block_raw_capture() {
+    for body in [
+        vec![b' '; JSONL_LIMITS.max_line_bytes + 1],
+        vec![b' '; JSONL_LIMITS.max_total_bytes + 1],
+        b"{}\n".repeat(JSONL_LIMITS.max_records + 1),
+    ] {
+        let file = NamedTempFile::new().unwrap();
+        fs::write(file.path(), &body).unwrap();
+        for identity in [
+            None,
+            Some(CaptureIdentity {
+                execution_id: 41,
+                sequence: 1,
+                session_origin: None,
+            }),
+        ] {
+            let capture =
+                capture_transcript_with_usage(Uuid::new_v4(), file.path(), true, identity).unwrap();
+            assert_eq!(capture.transcript_body, body);
+            assert!(capture.usage_request.is_none());
+            assert_eq!(capture.needs_retry, identity.is_some());
+        }
+    }
+}
+
 fn request(sequence: i64) -> HarnessUsageRequest {
     CaptureIdentity {
         execution_id: 41,
         sequence,
+        session_origin: None,
     }
     .build_usage_request(
         Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 0).unwrap(),
@@ -184,4 +215,21 @@ fn interrupted_drain_cancels_active_and_pending_publication() {
     let state = reporter.state.lock();
     assert!(state.active.is_none());
     assert!(state.pending.is_none());
+}
+
+#[test]
+fn session_origin_is_sent_and_stays_fixed_after_first_capture() {
+    let server = ServerApiProvider::new_for_test().get();
+    let reporter = UsageReporter::default();
+    reporter.initialize(
+        server,
+        Some(task_id()),
+        Some(HarnessUsageCapability { execution_id: 41 }),
+    );
+    reporter.set_session_origin(HarnessSessionOrigin::Resumed);
+    let first = reporter.begin_capture().unwrap();
+    assert_eq!(first.session_origin, Some(HarnessSessionOrigin::Resumed));
+    reporter.set_session_origin(HarnessSessionOrigin::Fresh);
+    let second = reporter.begin_capture().unwrap();
+    assert_eq!(second.session_origin, first.session_origin);
 }

@@ -2,22 +2,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use cloud_object_models::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel, GithubRepo};
+use cloud_objects::cloud_object::{CloudObjectMetadata, CloudObjectPermissions};
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use instant::Instant;
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::Empty;
 use warpui::platform::WindowStyle;
 use warpui::{App, AppContext, Element, Entity, TypedActionView, View, WindowId};
 
 use super::*;
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
-use crate::ai::cloud_environments::{
-    AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel, GithubRepo,
-};
-use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::root_view::CreateEnvironmentArg;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
 use crate::settings::PrivacySettings;
@@ -658,8 +657,8 @@ fn test_render_list_page_with_environments_shows_list() {
             let object = CloudAmbientAgentEnvironment::new(
                 sync_id,
                 CloudAmbientAgentEnvironmentModel::new(environment),
-                crate::cloud_object::CloudObjectMetadata::mock(),
-                crate::cloud_object::CloudObjectPermissions::mock_personal(),
+                CloudObjectMetadata::mock(),
+                CloudObjectPermissions::mock_personal(),
             );
 
             CloudModel::handle(ctx).update(ctx, |model, ctx| {
@@ -726,19 +725,19 @@ fn test_render_list_page_with_personal_and_team_environments_shows_section_heade
             let personal_object = CloudAmbientAgentEnvironment::new(
                 personal_id,
                 CloudAmbientAgentEnvironmentModel::new(personal_env),
-                crate::cloud_object::CloudObjectMetadata::mock(),
-                crate::cloud_object::CloudObjectPermissions::mock_personal(),
+                cloud_objects::cloud_object::CloudObjectMetadata::mock(),
+                cloud_objects::cloud_object::CloudObjectPermissions::mock_personal(),
             );
 
             let team_id = SyncId::ClientId(ClientId::new());
-            let mut team_permissions = crate::cloud_object::CloudObjectPermissions::mock_personal();
+            let mut team_permissions = CloudObjectPermissions::mock_personal();
             team_permissions.owner = Owner::Team {
                 team_uid: ServerId::from(789),
             };
             let team_object = CloudAmbientAgentEnvironment::new(
                 team_id,
                 CloudAmbientAgentEnvironmentModel::new(team_env),
-                crate::cloud_object::CloudObjectMetadata::mock(),
+                cloud_objects::cloud_object::CloudObjectMetadata::mock(),
                 team_permissions,
             );
 
@@ -785,8 +784,8 @@ fn test_render_list_page_with_only_personal_environments_shows_personal_header()
             let personal_object = CloudAmbientAgentEnvironment::new(
                 personal_id,
                 CloudAmbientAgentEnvironmentModel::new(personal_env),
-                crate::cloud_object::CloudObjectMetadata::mock(),
-                crate::cloud_object::CloudObjectPermissions::mock_personal(),
+                cloud_objects::cloud_object::CloudObjectMetadata::mock(),
+                cloud_objects::cloud_object::CloudObjectPermissions::mock_personal(),
             );
 
             CloudModel::handle(ctx).update(ctx, |model, ctx| {
@@ -1288,8 +1287,8 @@ fn test_toolbar_renders_search_editor_view() {
             let object = CloudAmbientAgentEnvironment::new(
                 sync_id,
                 CloudAmbientAgentEnvironmentModel::new(environment),
-                crate::cloud_object::CloudObjectMetadata::mock(),
-                crate::cloud_object::CloudObjectPermissions::mock_personal(),
+                cloud_objects::cloud_object::CloudObjectMetadata::mock(),
+                cloud_objects::cloud_object::CloudObjectPermissions::mock_personal(),
             );
 
             CloudModel::handle(ctx).update(ctx, |model, ctx| {

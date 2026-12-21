@@ -27,6 +27,7 @@ sha2.workspace = true
 string-offset.workspace = true
 strum.workspace = true
 strum_macros.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
 warpui_core.workspace = true

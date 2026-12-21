@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use warp_core::features::FeatureFlag;
+use virtual_fs::{Stub, VirtualFS};
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellType;
 
 use super::*;
-use crate::terminal::shell::ShellType;
-use crate::test_util::{Stub, VirtualFS};
 
 fn make_available_shells(shells: Vec<AvailableShell>) -> AvailableShells {
     AvailableShells {

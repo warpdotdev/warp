@@ -1,4 +1,6 @@
 use chrono::{DateTime, Utc};
+use cloud_object_models::{AgentConfigSnapshot, CloudScheduledAmbientAgent, ScheduledAmbientAgent};
+use cloud_objects::ids::{ServerId, SyncId};
 use comfy_table::Cell;
 use futures::future;
 use serde::Serialize;
@@ -14,12 +16,8 @@ use warpui::{AppContext, SingletonEntity};
 
 use super::common::{EnvironmentChoice, ResolveConfigurationError};
 use super::output::{self, TableFormat};
-use crate::ai::ambient_agents::AgentConfigSnapshot;
-use crate::ai::ambient_agents::scheduled::{
-    CloudScheduledAmbientAgent, ScheduledAgentManager, ScheduledAmbientAgent, UpdateScheduleParams,
-};
+use crate::ai::ambient_agents::scheduled::{ScheduledAgentManager, UpdateScheduleParams};
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _};
-use crate::server::ids::{ServerId, SyncId};
 use crate::util::time_format::format_approx_duration_from_now_utc;
 
 /// Run a scheduled agent command.
@@ -116,7 +114,7 @@ fn create(ctx: &mut AppContext, args: CreateScheduleArgs) -> anyhow::Result<()> 
 
             let merged_config = super::config_file::merge_with_precedence(
                 loaded_file.as_ref(),
-                crate::ai::ambient_agents::AgentConfigSnapshot {
+                cloud_object_models::AgentConfigSnapshot {
                     experimental: None,
                     name: None,
                     environment_id,

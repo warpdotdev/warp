@@ -2,6 +2,8 @@ use std::iter;
 
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -16,10 +18,8 @@ use warpui::{
 use crate::ai::blocklist::code_block::{
     CodeBlockOptions, CodeSnippetButtonHandles, render_code_block_plain,
 };
-use crate::appearance::Appearance;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::plugin_manager::PluginInstructions;
-use crate::ui_components::icons::Icon;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
 use crate::workspace::{ToastStack, WorkspaceAction};
@@ -314,10 +314,7 @@ pub(crate) enum PluginInstructionsBlockEvent {
     Close,
 }
 
-fn render_step_number(
-    number: usize,
-    appearance: &crate::appearance::Appearance,
-) -> Box<dyn Element> {
+fn render_step_number(number: usize, appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
 
     let number_text = Text::new(

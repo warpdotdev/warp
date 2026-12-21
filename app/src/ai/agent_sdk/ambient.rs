@@ -3,8 +3,11 @@ use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context as _, anyhow};
 use bytes::Bytes;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
+use cloud_objects::ids::{ServerId, SyncId};
 use comfy_table::Cell;
 use futures::{StreamExt, future};
 use serde::{Deserialize, Serialize};
@@ -18,7 +21,8 @@ use warp_cli::task::{
 };
 use warp_cli::{GlobalOptions, SortOrderArg};
 use warp_core::channel::ChannelState;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_client::HttpStatusError;
 use warpui::r#async::{Spawnable, Timer};
 use warpui::platform::TerminationMode;
@@ -33,18 +37,13 @@ use crate::ai::agent_sdk::driver::attachments::{
 use crate::ai::ambient_agents::spawn::{
     AmbientAgentEvent, SessionJoinInfo, TASK_STATUS_POLLING_DURATION, spawn_task,
 };
-use crate::ai::ambient_agents::task::HarnessConfig;
-use crate::ai::ambient_agents::{
-    AgentConfigSnapshot, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-};
+use crate::ai::ambient_agents::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::artifacts::Artifact;
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::ai::{
-    AIClient, AgentMessageHeader, AgentRunEvent, AgentSource, ArtifactType, ExecutionLocation,
-    ListAgentMessagesRequest, ReadAgentMessageResponse, RunSortBy, RunSortOrder,
+    AIClient, AgentMessageHeader, AgentRunEvent, AgentRunEventKind, AgentSource, ArtifactType,
+    ExecutionLocation, ListAgentMessagesRequest, ReadAgentMessageResponse, RunSortBy, RunSortOrder,
     SendAgentMessageRequest, SendAgentMessageResponse, SpawnAgentRequest, TaskListFilter,
 };
 use crate::server::team_scope::RequestTeamScope;
@@ -485,7 +484,7 @@ impl AmbientAgentRunner {
             });
             let harness_auth_secrets = (args.claude_auth_secret.is_some()
                 || args.codex_auth_secret.is_some())
-            .then(|| crate::ai::ambient_agents::task::HarnessAuthSecretsConfig {
+            .then(|| cloud_object_models::HarnessAuthSecretsConfig {
                 claude_auth_secret_name: args.claude_auth_secret.clone(),
                 codex_auth_secret_name: args.codex_auth_secret.clone(),
                 pi_auth_secret_name: None,
@@ -569,6 +568,7 @@ impl AmbientAgentRunner {
                 None => (None, UserQueryMode::Normal),
             };
             let request = SpawnAgentRequest {
+                delegated_github_coauthor_user_uid: None,
                 metadata: Default::default(),
                 prompt,
                 mode,
@@ -799,6 +799,7 @@ impl AmbientAgentRunner {
 
         let future = async move {
             let request = SendAgentMessageRequest {
+                delegated_github_coauthor_user_uid: None,
                 to: args.to,
                 subject: args.subject,
                 body: args.body,
@@ -1306,7 +1307,7 @@ async fn watch_messages_forever(
                         continue;
                     }
 
-                    if event.event_type != "new_message" || event.run_id != run_id {
+                    if event.kind != AgentRunEventKind::NewMessage || event.run_id != run_id {
                         last_seen_sequence = event.sequence;
                         continue;
                     }
@@ -1631,7 +1632,7 @@ fn is_normalized_conversation_unsupported(err: &anyhow::Error) -> bool {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn is_http_status(err: &anyhow::Error, status: u16) -> bool {
+pub(super) fn is_http_status(err: &anyhow::Error, status: u16) -> bool {
     err.chain().any(|cause| {
         cause
             .downcast_ref::<HttpStatusError>()

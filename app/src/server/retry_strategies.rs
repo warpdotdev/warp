@@ -3,11 +3,10 @@ use std::future::Future;
 use std::time::Duration;
 
 use anyhow::Result;
+use warp_graphql::client::GraphQLError;
+use warp_server_client::HttpStatusError;
 use warpui::r#async::Timer;
 use warpui::{RetryOption, duration_with_jitter};
-
-use crate::server::graphql::GraphQLError;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 
 /// Common duration for a periodic poll. In our app, we generally have the following to update the same data:
 /// - RTC messages
@@ -76,6 +75,7 @@ pub(crate) fn is_transient_graphql_or_http_error(e: &anyhow::Error) -> bool {
                 GraphQLError::HttpError { status, .. } => is_transient_status(status.as_u16()),
                 GraphQLError::StagingAccessBlocked
                 | GraphQLError::IapChallengeBlocked
+                | GraphQLError::AnonymousSessionRejected
                 | GraphQLError::ResponseError(_) => false,
             };
         }

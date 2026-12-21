@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
+use ai_types::TaskId;
+
 use super::Task;
-use crate::ai::agent::task::TaskId;
 
 /// Keeps track of the state of tasks before they are modified.
 /// Messages are assumed to be only updated during the same transaction

@@ -17,7 +17,6 @@ instant.workspace = true
 is_executable = "1.0.1"
 itertools.workspace = true
 log.workspace = true
-nix = { workspace = true, features = ["user"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -29,6 +28,11 @@ warp_core.workspace = true
 warp_errors.workspace = true
 walkdir.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
 [dev-dependencies]
-nix = { workspace = true, features = ["fs"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true, features = ["fs"] }

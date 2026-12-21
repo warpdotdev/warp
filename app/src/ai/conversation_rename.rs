@@ -1,6 +1,6 @@
+use ai_types::AIConversationId;
 use warpui::{SingletonEntity, View, ViewContext};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::{BeginConversationRenameError, BlocklistAIHistoryModel};
 use crate::server::server_api::ServerApiProvider;
 use crate::view_components::DismissibleToast;

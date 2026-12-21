@@ -1,7 +1,13 @@
 use std::collections::HashSet;
 
 use itertools::{Either, Itertools};
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
+use warp_search_core::data_source::{Query, QueryFilter, QueryResult};
+use warp_search_core::mixer::{SearchMixer, SearchMixerEvent};
+use warp_search_core::result_renderer::{QueryResultIndex, QueryResultRenderer};
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Clipped, ConstrainedBox, Container, CrossAxisAlignment, Flex, ParentElement, Shrinkable, Text,
@@ -13,19 +19,11 @@ use warpui::{
     TypedActionView, View, ViewContext, ViewHandle,
 };
 
-use super::mixer::SearchMixerEvent;
-use crate::appearance::Appearance;
 use crate::editor::{
     AutosuggestionLocation, AutosuggestionType, EditorView, Event as EditorEvent,
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
 };
-use crate::search::QueryFilter;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::SearchMixer;
-use crate::search::result_renderer::{QueryResultIndex, QueryResultRenderer};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 /// Function to create a [`QueryResultRenderer`] from a [`QueryResult`]. Used to specify the styles
 /// and click-action of a a rendered query result.
@@ -909,7 +907,7 @@ impl<T: Action + Clone> View for SearchBar<T> {
             let magnifying_glass = Container::new(
                 ConstrainedBox::new(
                     Icon::Search
-                        .to_warpui_icon(blended_colors::text_sub(theme, theme.surface_2()).into())
+                        .to_warpui_icon(internal_colors::text_sub(theme, theme.surface_2()).into())
                         .finish(),
                 )
                 .with_height(size)

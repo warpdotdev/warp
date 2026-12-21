@@ -1,9 +1,8 @@
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter, Result};
 
+use cloud_objects::ids::ObjectUid;
 use uuid::Uuid;
-
-use crate::server::ids::ObjectUid;
 
 pub mod destructive_mcp_confirmation_dialog;
 pub mod edit_page;

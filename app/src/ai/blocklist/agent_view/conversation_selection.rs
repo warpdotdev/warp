@@ -1,3 +1,4 @@
+use ai_types::AIConversationId;
 use warp_errors::report_error;
 use warpui::{AppContext, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
@@ -5,7 +6,7 @@ use super::{
     AgentViewController, AgentViewControllerEvent, AgentViewEntryOrigin, EnterAgentViewError,
 };
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::{AIConversationAutoexecuteMode, AIConversationId};
+use crate::ai::agent::conversation::AIConversationAutoexecuteMode;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationEntryId, AgentConversationListEntryState,
     AgentConversationListPolicy,

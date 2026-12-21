@@ -6,6 +6,8 @@ use warp_core::send_telemetry_from_ctx;
 use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DropShadow, Flex, FormattedTextElement, MainAxisAlignment, MainAxisSize, MouseStateHandle,
@@ -18,9 +20,7 @@ use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::auth::AuthStateProvider;
 use crate::settings_view::SettingsSection;
-use crate::ui_components::blended_colors;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -214,15 +214,15 @@ impl View for FreeAiRemovalModal {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
-        let bg = blended_colors::neutral_1(theme);
+        let bg = internal_colors::neutral_1(theme);
         let font_family = appearance.ui_font_family();
 
         let title = FormattedTextElement::from_str(self.variant.title(), font_family, 18.)
-            .with_color(blended_colors::text_main(theme, bg))
+            .with_color(internal_colors::text_main(theme, bg))
             .with_weight(Weight::Bold)
             .finish();
 
-        let body_color = blended_colors::text_sub(theme, bg);
+        let body_color = internal_colors::text_sub(theme, bg);
         let body = FormattedTextElement::from_str(self.variant.body(), font_family, 14.)
             .with_color(body_color)
             .finish();

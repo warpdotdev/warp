@@ -3,13 +3,13 @@ use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
 use ai::skills::SkillReference;
+use ai_types::AIAgentActionId;
 use serde::{Deserialize, Serialize};
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::path::LineAndColumnArg;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle, WindowId};
 
-use super::buffer_location::LocalOrRemotePath;
 use super::view::CodeView;
-use crate::ai::agent::AIAgentActionId;
 use crate::ai::skills::SkillOpenOrigin;
 use crate::code_review::code_review_view::CodeReviewView;
 use crate::pane_group::{PaneGroup, PaneId};

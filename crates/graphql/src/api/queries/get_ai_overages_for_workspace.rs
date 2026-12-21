@@ -1,6 +1,7 @@
+use warp_graphql_schema::schema;
+
 use crate::billing::BillingMetadata;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 /*
 query GetAiOveragesForWorkspace($requestContext: RequestContext!) {

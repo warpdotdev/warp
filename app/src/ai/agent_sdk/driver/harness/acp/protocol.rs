@@ -8,6 +8,7 @@ pub(super) const PROTOCOL_VERSION: u16 = 1;
 pub(super) const METHOD_INITIALIZE: &str = "initialize";
 pub(super) const METHOD_SESSION_NEW: &str = "session/new";
 pub(super) const METHOD_SESSION_RESUME: &str = "session/resume";
+pub(super) const METHOD_SESSION_LOAD: &str = "session/load";
 pub(super) const METHOD_SESSION_SET_CONFIG_OPTION: &str = "session/set_config_option";
 pub(super) const METHOD_SESSION_PROMPT: &str = "session/prompt";
 pub(super) const METHOD_SESSION_CANCEL: &str = "session/cancel";
@@ -76,6 +77,8 @@ impl InitializeResponse {
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct AgentCapabilities {
+    /// Whether the agent takes `session/load`, which reopens a session it persisted and replays
+    /// that session's whole history as `session/update`s before answering.
     pub load_session: bool,
     pub prompt_capabilities: PromptCapabilities,
     pub session_capabilities: SessionCapabilities,
@@ -84,19 +87,25 @@ pub(super) struct AgentCapabilities {
     pub extra: serde_json::Map<String, Value>,
 }
 
-/// The session methods beyond `session/new` that the agent supports. Each is announced by an
-/// object (currently always empty) under its name; this client only uses `resume`.
+/// The session features beyond `session/new` and `session/load` that the agent supports. Each is
+/// announced by an object under its name; this client only uses `resume` and `systemPrompt`.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct SessionCapabilities {
     resume: Option<Value>,
+    system_prompt: Option<Value>,
 }
 
 impl SessionCapabilities {
     /// Whether the agent takes `session/resume`, which reopens a session it persisted without
-    /// replaying its history the way `session/load` does.
+    /// replaying its history the way `session/load` does, and so is preferred to it.
     pub(super) fn supports_resume(&self) -> bool {
         self.resume.is_some()
+    }
+
+    /// Whether the agent takes a system prompt on the requests that open a session.
+    pub(super) fn supports_system_prompt(&self) -> bool {
+        self.system_prompt.is_some()
     }
 }
 
@@ -122,6 +131,8 @@ pub(super) struct AgentInfo {
 pub(super) struct NewSessionParams {
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
 }
 
 /// Reopens a session the agent persisted, in place of `session/new`.
@@ -131,6 +142,52 @@ pub(super) struct ResumeSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
+}
+
+/// Reopens a session the agent persisted, in place of `session/new`, with the agent replaying
+/// the session's history before it answers.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LoadSessionParams {
+    pub session_id: String,
+    pub cwd: String,
+    pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
+}
+
+/// Adapter-specific extension data on a request that opens a session.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SessionRequestMeta {
+    system_prompt: LaunchSystemPrompt,
+}
+
+/// claude-agent-acp's system prompt options for one launch of a session.
+#[derive(Serialize, Clone)]
+struct LaunchSystemPrompt {
+    /// Text added after Claude Code's own system prompt.
+    append: String,
+    /// Whether Claude Code records the prompt with the session and reuses that record on every
+    /// later launch, ignoring the prompt that launch was given.
+    snapshot: bool,
+}
+
+impl SessionRequestMeta {
+    /// Has claude-agent-acp add `text` after Claude Code's own system prompt for this launch
+    /// only, so a reopened session takes the prompt it is reopened with. The adapter's
+    /// spec-level `systemPrompt` field cannot ask for that, and wins over this one when both
+    /// are sent.
+    pub(super) fn claude_system_prompt(text: String) -> Self {
+        Self {
+            system_prompt: LaunchSystemPrompt {
+                append: text,
+                snapshot: false,
+            },
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -195,6 +252,9 @@ impl ResumeSessionResponse {
         }
     }
 }
+
+/// `session/load`'s answer, which has the shape of `session/resume`'s.
+pub(super) type LoadSessionResponse = ResumeSessionResponse;
 
 /// An adapter-advertised ACP setting. Model and thinking settings share this wire representation.
 #[derive(Deserialize, Debug)]
@@ -394,6 +454,9 @@ pub(super) enum SessionUpdate {
         content: ContentBlock,
         #[serde(default)]
         message_id: Option<String>,
+        /// Adapter-specific extension data.
+        #[serde(rename = "_meta", default)]
+        meta: Value,
     },
     #[serde(rename_all = "camelCase")]
     AgentThoughtChunk {
@@ -423,6 +486,8 @@ pub(super) enum SessionUpdate {
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct ToolCallFields {
     pub tool_call_id: String,
+    /// The agent's own name for the tool, when it reports one apart from the title.
+    pub name: Option<String>,
     pub title: Option<String>,
     pub kind: Option<ToolKind>,
     pub status: Option<ToolCallStatus>,
@@ -430,6 +495,9 @@ pub(super) struct ToolCallFields {
     pub locations: Option<Vec<ToolCallLocation>>,
     pub raw_input: Option<Value>,
     pub raw_output: Option<Value>,
+    /// Adapter-specific extension data.
+    #[serde(rename = "_meta")]
+    pub meta: Option<Value>,
 }
 
 /// A file the tool call touches, as reported by the agent for "follow along" UIs.

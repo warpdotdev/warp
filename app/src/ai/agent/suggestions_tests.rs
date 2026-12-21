@@ -1,6 +1,6 @@
-use crate::ai::agent::{
-    SuggestedAgentModeWorkflow, SuggestedLoggingId, SuggestedRule, Suggestions,
-};
+use cloud_object_models::SuggestedLoggingId;
+
+use crate::ai::agent::{SuggestedAgentModeWorkflow, SuggestedRule, Suggestions};
 
 #[test]
 fn test_extend_suggestions() {

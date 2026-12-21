@@ -1,11 +1,11 @@
+use cloud_objects::ids::ApiKeyUid;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::elements::MouseStateHandle;
 use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::server::ids::ApiKeyUid;
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 
 #[derive(PartialEq, Eq)]
 enum RequestState {

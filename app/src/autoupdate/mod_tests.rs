@@ -1,9 +1,10 @@
 use chrono::{Local, TimeZone};
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{App, ModelHandle, ReadModel, UpdateModel};
 
 use super::*;
-use crate::auth::{AuthManager, AuthStateProvider};
+use crate::auth::AuthManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
 

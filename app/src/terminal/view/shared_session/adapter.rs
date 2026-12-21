@@ -7,13 +7,14 @@ use chrono::{DateTime, Local};
 use markdown_parser::FormattedTextFragment;
 use session_sharing_protocol::common::{ParticipantId, ParticipantList, Role, SessionId};
 use session_sharing_protocol::sharer::SessionSourceType;
-use warp_core::features::FeatureFlag;
+use warp_core::ui::icons::Icon;
+use warp_features::FeatureFlag;
+use warp_server_auth::user_uid::UserUid;
 use warpui::elements::MouseStateHandle;
 use warpui::{AppContext, Element, ModelHandle, ViewContext, ViewHandle};
 
 use super::sharer::Sharer;
 use super::viewer::Viewer;
-use crate::auth::UserUid;
 use crate::banner::{Banner, BannerTextContent};
 use crate::terminal::shared_session::participant_avatar_view::ParticipantAvatarView;
 use crate::terminal::shared_session::presence_manager::PresenceManager;
@@ -21,7 +22,6 @@ use crate::terminal::shared_session::render_util::{
     ParticipantAvatarParams, participant_avatar_for_selected_block,
 };
 use crate::terminal::view::{TerminalAction, TerminalView, throttle};
-use crate::ui_components::icons::Icon;
 
 /// The kind of shared session this is.
 pub enum Kind {

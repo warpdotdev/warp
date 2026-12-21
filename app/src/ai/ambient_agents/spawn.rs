@@ -5,11 +5,12 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::anyhow;
 use futures::{FutureExt, Stream, StreamExt, select};
 use session_sharing_protocol::common::SessionId;
 
-use super::{AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState};
+use super::{AmbientAgentTask, AmbientAgentTaskState};
 use crate::server::retry_strategies::with_bounded_retry;
 use crate::server::server_api::ai::{
     AIClient, RunFollowupRequest, SpawnAgentRequest, TaskStatusMessage,

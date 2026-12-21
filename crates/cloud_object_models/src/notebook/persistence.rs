@@ -47,18 +47,20 @@ pub fn upsert_notebooks(
                         .first(conn)?;
                     Ok(notebook_id)
                 }),
-                Box::new(move |conn, notebook_id| {
-                    diesel::update(notebooks.filter(schema::notebooks::dsl::id.eq(notebook_id)))
-                        .set((
-                            title.eq(notebook_clone.model().title.clone()),
-                            data.eq(notebook_clone.model().data.clone()),
-                            ai_document_id.eq(notebook_clone
-                                .model()
-                                .ai_document_id
-                                .as_ref()
-                                .map(|doc_id| doc_id.to_string())),
-                        ))
-                        .execute(conn)?;
+                Box::new(move |conn, notebook_ids| {
+                    diesel::update(
+                        notebooks.filter(schema::notebooks::dsl::id.eq_any(notebook_ids)),
+                    )
+                    .set((
+                        title.eq(notebook_clone.model().title.clone()),
+                        data.eq(notebook_clone.model().data.clone()),
+                        ai_document_id.eq(notebook_clone
+                            .model()
+                            .ai_document_id
+                            .as_ref()
+                            .map(|doc_id| doc_id.to_string())),
+                    ))
+                    .execute(conn)?;
                     Ok(())
                 }),
             )?

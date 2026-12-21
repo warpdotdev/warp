@@ -8,10 +8,10 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use command::r#async::Command;
 use parking_lot::Mutex;
+use warp_core::safe_warn;
+use warp_terminal::shell::{Shell, ShellType};
 
 use super::{CommandExecutor, CommandOutput, ExecuteCommandOptions};
-use crate::safe_warn;
-use crate::terminal::shell::{Shell, ShellType};
 
 #[cfg(unix)]
 fn kill_all_processes_in_process_group(pid: u32) -> Result<(), nix::Error> {

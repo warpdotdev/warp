@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-pub use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
+use ai_types::{WarpAiExecutionContext, WarpAiOsContext};
 
 use crate::terminal::model::session::Session;
 

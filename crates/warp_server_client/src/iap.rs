@@ -72,12 +72,23 @@ impl ManagedIapMint {
 #[derive(Debug, Clone)]
 pub struct CachedToken {
     pub token: String,
-    pub expires_at: Instant,
+    /// Wall-clock expiry from the JWT `exp` claim.
+    pub expires_at: SystemTime,
 }
 
 impl CachedToken {
+    pub fn remaining(&self) -> Duration {
+        self.expires_at
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+    }
+
+    fn is_valid(&self) -> bool {
+        self.expires_at > SystemTime::now()
+    }
+
     fn valid_token(&self) -> Option<String> {
-        (self.expires_at > Instant::now()).then(|| self.token.clone())
+        self.is_valid().then(|| self.token.clone())
     }
 }
 
@@ -198,7 +209,7 @@ pub struct IapManager {
     /// self-mint via WIF instead of shelling out to gcloud.
     managed_mint: Option<ManagedIapMint>,
     consecutive_failures: u32,
-    last_loaded_at: Option<Instant>,
+    last_loaded_at: Option<SystemTime>,
     fresh_token_rejected: bool,
     refresh_timer: Option<SpawnedFutureHandle>,
     refresh_generation: u64,
@@ -288,22 +299,22 @@ impl IapManager {
         self.refresh_generation += 1;
     }
 
-    pub fn handle_challenge(&mut self, ctx: &mut ModelContext<Self>) {
-        self.handle_challenge_at(Instant::now(), ctx);
+    /// A backward wall-clock jump since the last load counts as not recent.
+    fn loaded_recently(&self) -> bool {
+        self.last_loaded_at.is_some_and(|loaded_at| {
+            loaded_at
+                .elapsed()
+                .is_ok_and(|elapsed| elapsed < BASE_FAILURE_RETRY_DELAY)
+        })
     }
 
-    fn handle_challenge_at(&mut self, now: Instant, ctx: &mut ModelContext<Self>) {
+    pub fn handle_challenge(&mut self, ctx: &mut ModelContext<Self>) {
         let Some(state) = self.state() else {
             return;
         };
         match state {
             IapCredentialsState::Refreshing { .. } | IapCredentialsState::Failed { .. } => {}
-            IapCredentialsState::Loaded(cached)
-                if cached.expires_at > now
-                    && self.last_loaded_at.is_some_and(|loaded_at| {
-                        now.saturating_duration_since(loaded_at) < BASE_FAILURE_RETRY_DELAY
-                    }) =>
-            {
+            IapCredentialsState::Loaded(cached) if cached.is_valid() && self.loaded_recently() => {
                 self.fresh_token_rejected = true;
                 self.apply_refresh_result(
                     Err(anyhow::anyhow!(
@@ -326,6 +337,22 @@ impl IapManager {
         self.refresh(ctx);
     }
 
+    /// Re-arms refresh after the system wakes. Refresh timers do not advance while the system
+    /// sleeps, so a pending refresh can be late by the full sleep duration.
+    pub fn handle_system_wake(&mut self, ctx: &mut ModelContext<Self>) {
+        let Some(state) = self.state() else {
+            return;
+        };
+        match state {
+            IapCredentialsState::Loaded(cached) if !cached.is_valid() => self.refresh(ctx),
+            IapCredentialsState::Loaded(cached) => {
+                self.schedule_next_refresh(cached.expires_at, ctx)
+            }
+            IapCredentialsState::Missing | IapCredentialsState::Failed { .. } => self.refresh(ctx),
+            IapCredentialsState::Refreshing { .. } => {}
+        }
+    }
+
     fn refresh(&mut self, ctx: &mut ModelContext<Self>) {
         let Some(state) = self.state.clone() else {
             return;
@@ -336,9 +363,8 @@ impl IapManager {
         }
         self.cancel_scheduled_refresh();
         if matches!(state.state(), IapCredentialsState::Loaded(_))
-            && self
-                .last_loaded_at
-                .is_some_and(|loaded_at| loaded_at.elapsed() >= BASE_FAILURE_RETRY_DELAY)
+            && self.last_loaded_at.is_some()
+            && !self.loaded_recently()
         {
             self.fresh_token_rejected = false;
             self.consecutive_failures = 0;
@@ -411,7 +437,7 @@ impl IapManager {
         {
             let expires_at = cached.expires_at;
             state.set_loaded(cached);
-            self.last_loaded_at = Some(Instant::now());
+            self.last_loaded_at = Some(SystemTime::now());
             ctx.emit(IapManagerEvent::StateChanged);
             ctx.notify();
             self.schedule_next_refresh(expires_at, ctx);
@@ -471,7 +497,7 @@ impl IapManager {
                     cache::write(&cached.token);
                 }
                 state.set_loaded(cached);
-                self.last_loaded_at = Some(Instant::now());
+                self.last_loaded_at = Some(SystemTime::now());
                 // A successful mint does not prove that IAP accepts the token.
                 if !self.fresh_token_rejected {
                     self.consecutive_failures = 0;
@@ -497,9 +523,10 @@ impl IapManager {
         }
     }
 
-    fn schedule_next_refresh(&mut self, expires_at: Instant, ctx: &mut ModelContext<Self>) {
+    fn schedule_next_refresh(&mut self, expires_at: SystemTime, ctx: &mut ModelContext<Self>) {
         let sleep_duration = expires_at
-            .saturating_duration_since(Instant::now())
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
             .saturating_sub(PROACTIVE_REFRESH_BUFFER);
         self.schedule_retry(sleep_duration, ctx);
     }
@@ -771,21 +798,18 @@ fn fetch_iap_token(
     Ok(CachedToken { token, expires_at })
 }
 
-fn get_expires_at(token: &str) -> Result<Instant> {
+fn get_expires_at(token: &str) -> Result<SystemTime> {
     let exp = parse_exp_from_jwt(token).ok_or_else(|| {
         anyhow::anyhow!("IAP token missing or unparseable `exp` claim; refusing to cache")
     })?;
-    // `exp` is Unix wall-clock seconds; `Instant` is monotonic and
-    // has no Unix-time API, so bridge via `SystemTime::now()` to
-    // compute a delta, then add that to `Instant::now()`.
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|err| anyhow::anyhow!("system clock is before unix epoch: {err}"))?
-        .as_secs();
-    let secs_remaining = exp
-        .checked_sub(now)
-        .ok_or_else(|| anyhow::anyhow!("IAP token is already expired (exp={exp}, now={now})"))?;
-    Ok(Instant::now() + Duration::from_secs(secs_remaining))
+    let expires_at = UNIX_EPOCH + Duration::from_secs(exp);
+    let now = SystemTime::now();
+    anyhow::ensure!(
+        expires_at > now,
+        "IAP token is already expired (exp={exp}, now={})",
+        now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    );
+    Ok(expires_at)
 }
 
 fn decode_jwt_payload(token: &str) -> Option<serde_json::Value> {
@@ -819,9 +843,7 @@ fn parse_aud_from_jwt(token: &str) -> Option<String> {
 /// child processes can read it directly.
 #[cfg(not(target_family = "wasm"))]
 mod cache {
-    use std::time::Duration;
-
-    use instant::Instant;
+    use std::time::{Duration, SystemTime};
 
     use super::{CachedToken, get_expires_at, parse_aud_from_jwt};
 
@@ -843,7 +865,7 @@ mod cache {
             return None;
         }
         let expires_at = get_expires_at(&token).ok()?;
-        if expires_at <= Instant::now() + CACHE_SKEW {
+        if expires_at <= SystemTime::now() + CACHE_SKEW {
             return None;
         }
         Some(CachedToken { token, expires_at })

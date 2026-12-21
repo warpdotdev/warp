@@ -1,7 +1,8 @@
 //! Permission-capable view for tool calls without bespoke TUI bodies.
 
+use ai_types::AIConversationId;
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionType, AIConversationId, BlocklistAIActionEvent,
+    AIActionStatus, AIAgentAction, AIAgentActionType, BlocklistAIActionEvent,
     BlocklistAIActionModel, CancellationReason, NewConversationDecision, mcp_server_name_for_id,
 };
 use warpui_core::elements::tui::{TuiElement, TuiText};

@@ -1,42 +1,47 @@
+use ai::llm_id::LLMId;
+use ai_types::AIConversationId;
 use chrono::{DateTime, Utc};
+use cloud_object_client::InitialLoadResponse;
+use cloud_object_models::{
+    AIExecutionProfile, ActionPermission, AgentModeCommandExecutionPredicate,
+    CloudAIExecutionProfileModel, CloudPreferenceModel, ServerAIExecutionProfile, ServerPreference,
+    WriteToPtyPermission,
+};
+use cloud_objects::cloud_object::{
+    ObjectIdType, Owner, Revision, ServerCreationInfo, ServerGuestSubject, ServerMetadata,
+    ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::{GenericStringObjectId, ServerId, ServerIdAndType, SyncId};
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warp_graphql::object_permissions::AccessLevel;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::{TEST_USER_UID, User};
+use warp_server_auth::user_uid::UserUid;
 use warp_util::path::EscapeChar;
 use warpui::{App, EntityId, SingletonEntity};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
-    AIExecutionProfile, ActionPermission, CloudAIExecutionProfileModel, ExecutionProfileId,
-    WriteToPtyPermission, create_default_for_tui_from_legacy_settings,
+    ExecutionProfileId, create_default_for_tui_from_legacy_settings,
     create_default_from_legacy_settings,
 };
-use crate::ai::llms::LLMId;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
-use crate::auth::user::{TEST_USER_UID, User};
-use crate::auth::{AuthStateProvider, UserUid};
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{
-    ObjectIdType, Owner, Revision, ServerAIExecutionProfile, ServerCreationInfo,
-    ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions, ServerPreference,
-};
 use crate::network::NetworkStatus;
-use crate::server::cloud_objects::update_manager::{InitialLoadResponse, UpdateManager};
-use crate::server::ids::{ServerId, ServerIdAndType, SyncId};
+use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::sync_queue::SyncQueue;
-use crate::settings::cloud_preferences::{CloudPreferenceModel, CloudPreferencesSettings};
-use crate::settings::{AISettings, AgentModeCommandExecutionPredicate, PrivacySettings};
+use crate::settings::cloud_preferences::CloudPreferencesSettings;
+use crate::settings::{AISettings, PrivacySettings};
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::{TeamContextForOperation, UserWorkspaces};
 use crate::{LaunchMode, TuiEntryPoint};
-
 /// These tests mock `UserWorkspaces` with no teams, so no team policy can apply and the scope
 /// only has to exist. Scoped reads themselves are covered in `user_workspaces_tests`.
 fn test_scope() -> TeamContextForOperation {
@@ -412,7 +417,7 @@ fn migration_retries_after_pending_legacy_profile_receives_server_id() {
 
     App::test((), |mut app| async move {
         install_singletons(&mut app, AuthStateProvider::new_for_test());
-        let client_id = crate::server::ids::ClientId::new();
+        let client_id = cloud_objects::ids::ClientId::new();
         let server_id = ServerId::from(503);
         let pending_profile = owned_legacy_profile(
             SyncId::ClientId(client_id),
@@ -498,7 +503,7 @@ fn materialized_pending_profile_is_rekeyed_after_server_id_arrives() {
 
     App::test((), |mut app| async move {
         install_singletons(&mut app, AuthStateProvider::new_for_test());
-        let client_id = crate::server::ids::ClientId::new();
+        let client_id = cloud_objects::ids::ClientId::new();
         let server_id = ServerId::from(517);
         let pending_profile = owned_legacy_profile(
             SyncId::ClientId(client_id),
@@ -797,10 +802,8 @@ fn migration_imports_owned_legacy_profiles_with_deterministic_keys() {
             );
             assert_eq!(
                 CloudModel::as_ref(ctx)
-                    .get_all_objects_of_type::<
-                        crate::cloud_object::model::generic_string_model::GenericStringObjectId,
-                        CloudAIExecutionProfileModel,
-                    >()
+                    .get_all_objects_of_type::<GenericStringObjectId, CloudAIExecutionProfileModel>(
+                    )
                     .count(),
                 2
             );

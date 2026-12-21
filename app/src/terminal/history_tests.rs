@@ -2,26 +2,27 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use chrono::Local;
 use futures::Future;
 use futures::future::join_all;
 use futures_lite::StreamExt;
 use itertools::Itertools;
+use virtual_fs::{Stub, VirtualFS};
+use warp_core::SessionId;
 use warp_core::command::ExitCode;
+use warp_terminal::shell::ShellType;
 use warpui::{App, ModelHandle};
 
 use super::{HistoryEntry, HistoryEvent, PersistedCommand, ShellHost};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::terminal::History;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, SerializedAIMetadata, SerializedBlock,
 };
 use crate::terminal::model::bootstrap::BootstrapStage;
 use crate::terminal::model::session::command_executor::testing::TestCommandExecutor;
-use crate::terminal::model::session::{BootstrapSessionType, Session, SessionId, SessionInfo};
+use crate::terminal::model::session::{BootstrapSessionType, Session, SessionInfo};
 use crate::terminal::model::test_utils::TestBlockBuilder;
-use crate::terminal::shell::ShellType;
-use crate::test_util::{Stub, VirtualFS};
 
 impl History {
     /// Returns a Future that completes when `History` is initialized for all sessions with IDs in

@@ -3,20 +3,19 @@ use std::mem;
 
 use pathfinder_color::ColorU;
 use string_offset::CharOffset;
+use warp_core::safe_debug;
 use warp_errors::report_error;
-use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior};
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::image_map::StoredImageMetadata;
+use warp_terminal::model::iterm_image::ITermImage;
+use warp_terminal::model::kitty::{KittyAction, KittyResponse};
+use warp_terminal::model::selection::ScrollDelta;
+use warp_terminal::model::{KeyboardModes, KeyboardModesApplyBehavior, ansi};
 
-use super::ansi;
 use super::block::Block;
 use super::blocks::BlockList;
-use super::image_map::StoredImageMetadata;
-use super::iterm_image::ITermImage;
-use super::kitty::{KittyAction, KittyResponse};
-use super::selection::ScrollDelta;
 use super::session::SessionInfo;
-use crate::safe_debug;
 use crate::terminal::event::Event as TerminalEvent;
-use crate::terminal::event_listener::ChannelEventListener;
 use crate::terminal::view::CONTROL_MASTER_ERROR_REGEX;
 
 #[cfg(test)]
@@ -452,11 +451,11 @@ impl ansi::Handler for EarlyOutputHandler<'_> {
         delegate!(self.set_cursor_shape(shape));
     }
 
-    fn goto(&mut self, row: super::index::VisibleRow, col: usize) {
+    fn goto(&mut self, row: warp_terminal::model::index::VisibleRow, col: usize) {
         delegate!(self.goto(row, col));
     }
 
-    fn goto_line(&mut self, row: super::index::VisibleRow) {
+    fn goto_line(&mut self, row: warp_terminal::model::index::VisibleRow) {
         delegate!(self.goto_line(row));
     }
 

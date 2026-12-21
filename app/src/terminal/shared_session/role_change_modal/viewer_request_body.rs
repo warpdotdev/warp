@@ -1,4 +1,6 @@
 use session_sharing_protocol::common::Role;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Container, CrossAxisAlignment, Flex, MainAxisAlignment, MouseStateHandle, ParentElement, Text,
 };
@@ -9,8 +11,6 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use super::{BODY_PADDING, HEADER_FONT_SIZE, MODAL_PADDING, TEXT_FONT_SIZE};
-use crate::appearance::Appearance;
-use crate::ui_components::blended_colors;
 
 pub const BUTTON_HEIGHT: f32 = 40.;
 pub const BUTTON_WIDTH: f32 = 352.;
@@ -88,7 +88,7 @@ impl View for ViewerRequestBody {
                 .with_child(
                     Container::new(
                         Text::new_inline(header, appearance.ui_font_family(), HEADER_FONT_SIZE)
-                            .with_color(blended_colors::text_main(
+                            .with_color(internal_colors::text_main(
                                 appearance.theme(),
                                 appearance.theme().background(),
                             ))
@@ -99,7 +99,7 @@ impl View for ViewerRequestBody {
                 )
                 .with_child(
                     Text::new_inline(text, appearance.ui_font_family(), TEXT_FONT_SIZE)
-                        .with_color(blended_colors::text_sub(
+                        .with_color(internal_colors::text_sub(
                             appearance.theme(),
                             appearance.theme().background(),
                         ))

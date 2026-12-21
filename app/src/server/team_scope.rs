@@ -1,4 +1,5 @@
-use crate::server::ids::ServerId;
+use cloud_objects::ids::ServerId;
+
 use crate::workspaces::user_workspaces::TeamScope;
 
 /// The team an outbound request is scoped to, as sent in `X-Warp-Team-Uid`.

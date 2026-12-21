@@ -90,7 +90,6 @@ pub use settings_file_hot_reload::*;
 pub use settings_file_migration::*;
 pub use settings_navigation::*;
 pub use settings_private::*;
-use shell::ShellType;
 pub use ssh::*;
 pub use subshell::*;
 use sum_tree::SeekBias;
@@ -99,8 +98,6 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 pub use typeahead::*;
 use version_compare::Cmp;
 pub use video_recording::*;
-use warp::appearance::Appearance;
-use warp::features::FeatureFlag;
 use warp::integration_testing::assertions::{
     assert_binding_display_string, go_offline, go_online, join_a_workspace,
 };
@@ -172,6 +169,7 @@ use warp::settings::{
 };
 use warp::settings_view::keybindings::KeybindingsView;
 use warp::settings_view::{FeaturesPageAction, SettingsAction, SettingsSection, SettingsView};
+use warp::terminal::TerminalView;
 use warp::terminal::alt_screen_reporting::MouseReportingEnabled;
 use warp::terminal::available_shells::AvailableShells;
 use warp::terminal::block_list_viewport::{InputMode, ScrollLines, ScrollPosition};
@@ -179,22 +177,24 @@ use warp::terminal::find::TerminalFindModel;
 use warp::terminal::input::{Input, InputSuggestionsMode};
 use warp::terminal::keys_settings::KeysSettings;
 use warp::terminal::local_tty::TerminalManager as LocalTtyTerminalManager;
-use warp::terminal::model::ansi::{Handler, InitShellValue};
 use warp::terminal::model::blocks::{BlockHeightItem, BlockHeightSummary, TotalIndex};
-use warp::terminal::model::grid::Dimensions;
-use warp::terminal::model::grid::grid_handler::TermMode;
-use warp::terminal::model::terminal_model::BlockIndex;
 use warp::terminal::session_settings::{HonorPS1, SessionSettings, StartupShellOverride};
 use warp::terminal::view::{
     ALIAS_EXPANSION_BANNER_SEEN_KEY, BlockVisibilityMode, TerminalAction, TerminalViewState,
 };
-use warp::terminal::{TerminalView, shell};
 use warp::util::bindings::CustomAction;
 use warp::workflows::categories::CategoriesView;
 use warp::workspace::{
     NEW_SESSION_MENU_BUTTON_POSITION_ID, NEW_TAB_BUTTON_POSITION_ID, Workspace, WorkspaceAction,
 };
 use warp::{AgentModeEntrypoint, cmd_or_ctrl_shift};
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::ansi::{Handler, InitShellValue};
+use warp_terminal::model::grid::Dimensions;
+use warp_terminal::model::grid::grid_handler::TermMode;
+use warp_terminal::shell::{self, ShellType};
 use warpui_core::event::KeyState;
 use warpui_core::integration::{AssertionOutcome, StepData, TestStep};
 use warpui_core::keymap::{Keystroke, PerPlatformKeystroke, Trigger};
@@ -3843,9 +3843,8 @@ pub fn test_open_new_tab_with_specific_shell_from_new_session_menu() -> Builder 
     let mut builder = new_builder()
         .set_should_run_test(|| cfg!(windows))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
-    let mut tab_index = 1;
-
-    for (shell, test_command) in test_cases {
+    for (case_index, (shell, test_command)) in test_cases.into_iter().enumerate() {
+        let tab_index = case_index + 1;
         let expected =
             regex::Regex::new(format!("{}$", shell.name()).as_str()).expect("regex should compile");
         builder = builder
@@ -3864,7 +3863,6 @@ pub fn test_open_new_tab_with_specific_shell_from_new_session_menu() -> Builder 
                 ExpectedExitStatus::Success,
                 expected,
             ));
-        tab_index += 1;
     }
     builder
 }
