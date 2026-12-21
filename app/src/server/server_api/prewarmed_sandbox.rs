@@ -124,6 +124,10 @@ fn control_request(
             .headers_mut()
             .insert(http::HeaderName::from_bytes(name.as_bytes())?, value);
     }
+    request.headers_mut().insert(
+        "x-warp-supports-hosted-skill-references",
+        HeaderValue::from_static("true"),
+    );
     Ok(request)
 }
 

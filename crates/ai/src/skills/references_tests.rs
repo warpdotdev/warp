@@ -22,10 +22,60 @@ fn entries_json(entries: &[SkillReferenceEntry]) -> Value {
         .collect()
 }
 
+#[test]
+fn warp_references_keep_the_authored_selector() {
+    for selector in ["latest", "v1.2.3", "^1.2"] {
+        let reference = format!("warp/code-review@{selector}");
+        assert_eq!(
+            parse_skill_reference_file(&format!("source: {{warp: '{reference}'}}")),
+            Ok(SkillReferenceFile::Warp(reference)),
+        );
+    }
+}
+
+#[test]
+fn warp_references_reject_git_fields_even_when_empty() {
+    for fields in [
+        ", owner: acme",
+        ", repo: tools",
+        ", codeForge: GITHUB",
+        ", ref: null",
+        "}\ninclude: []\n#",
+        "}\nexclude: null\n#",
+    ] {
+        assert_eq!(
+            parse_skill_reference_file(&format!("source: {{warp: 'warp/review@latest'{fields}}}")),
+            Err(SkillReferenceParseError::UnknownKey),
+            "{fields}",
+        );
+    }
+}
+
+#[test]
+fn warp_references_reject_unsafe_shapes() {
+    for reference in [
+        "acme/review@latest",
+        "warp/review",
+        "warp/@latest",
+        "warp/review@",
+        "warp/../review@latest",
+        "warp/review@refs/main",
+        "warp/review@latest@other",
+        "warp/review@ latest",
+    ] {
+        assert_eq!(
+            parse_skill_reference_file(&format!("source: {{warp: '{reference}'}}")),
+            Err(SkillReferenceParseError::MalformedSource),
+            "{reference}",
+        );
+    }
+}
+
 /// The shared cases' normalized form of a parse result.
 fn result_json(result: Result<SkillReferenceFile, SkillReferenceParseError>) -> Value {
     let file = match result {
-        Ok(file) => file,
+        Ok(SkillReferenceFile::Git(file)) => file,
+        Ok(SkillReferenceFile::Warp(reference)) => return json!({"warp": reference}),
         Err(error) => return json!({"error": <&str>::from(error)}),
     };
     let reference = file.source.reference.as_ref().map(|reference| {

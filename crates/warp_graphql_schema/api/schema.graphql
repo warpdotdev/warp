@@ -5464,12 +5464,11 @@ type InferenceProviderClientConfigs {
 }
 
 """
-Skills that one Factory import selects from its shared source, at the commit
-the Factory applied.
+Skills selected from a shared source at the commit the Factory applied.
 """
 type FactoryImportedSkillReference {
   """
-  The import file's path in the Factory definition.
+  The path of the import or skill reference file in the Factory definition.
   """
   importFile: String!
   forge: CodeForge!
@@ -5477,11 +5476,16 @@ type FactoryImportedSkillReference {
   repo: String!
   commitSha: String!
   """
-  The ref the import names, or null for the source's default branch.
+  The ref the file names, or null for the source's default branch.
   """
   requestedRef: String
   include: [FactorySkillSelector!]!
   exclude: [FactorySkillSelector!]!
+  worker: String
+  referenceFile: String
+  anonymousPublic: Boolean
+  catalogRef: String
+  catalogVersion: String
 }
 
 enum FactorySkillSelectorKind {
@@ -5519,8 +5523,7 @@ type ExecutionConfiguration {
   skills: [ExecutionSkillSpec!]!
   factorySkillDirs: [String!]!
   """
-  Skills the Factory's imports select, in import file order. They load at the
-  Factory level after the Factory's own skills and skill reference files.
+  Skills the Factory's imports select, plus pinned catalog skill references.
   """
   factorySkillReferences: [FactoryImportedSkillReference!]!
   factoryBranch: FactoryBranchExecutionConfig

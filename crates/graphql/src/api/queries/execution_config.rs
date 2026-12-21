@@ -28,11 +28,11 @@ pub struct ExecutionBootstrap {
 }
 
 impl ExecutionBootstrap {
-    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it reject.
+    /// Older servers may reject the catalog fields or the entire reference list.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
         supports_factory_skill_references: bool,
+        supports_catalog_fields: bool,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -54,6 +54,9 @@ impl ExecutionBootstrap {
         }
         if supports_factory_skill_references {
             builder = builder.with_feature_enabled("factory_skill_references");
+        }
+        if supports_catalog_fields {
+            builder = builder.with_feature_enabled("catalog_skill_fields");
         }
         builder.build()
     }
@@ -191,6 +194,16 @@ pub struct FactoryImportedSkillReference {
     pub requested_ref: Option<String>,
     pub include: Vec<FactorySkillSelector>,
     pub exclude: Vec<FactorySkillSelector>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub worker: Option<String>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub reference_file: Option<String>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub anonymous_public: Option<bool>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub catalog_ref: Option<String>,
+    #[cynic(feature = "catalog_skill_fields")]
+    pub catalog_version: Option<String>,
 }
 
 #[derive(cynic::QueryFragment, Clone, Debug)]

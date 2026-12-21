@@ -19,9 +19,9 @@ pub use read_skills::{
     read_skills_for_skills_dirs, resolve_skills_dirs,
 };
 pub use references::{
-    SkillGlobMatcher, SkillReferenceEntry, SkillReferenceFile, SkillReferenceParseError,
-    SkillSource, SkillSourceRef, is_skill_reference_file_name, parse_code_forge,
-    parse_skill_reference_file,
+    GitSkillReference, SkillGlobMatcher, SkillReferenceEntry, SkillReferenceFile,
+    SkillReferenceParseError, SkillSource, SkillSourceRef, is_skill_reference_file_name,
+    parse_code_forge, parse_skill_reference_file,
 };
 pub use skill_provider::{
     SKILL_PROVIDER_DEFINITIONS, SkillProvider, SkillProviderDefinition, SkillScope,

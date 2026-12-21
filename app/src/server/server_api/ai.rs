@@ -27,6 +27,8 @@ use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
+#[cfg(not(target_family = "wasm"))]
+use warp_graphql::client::GraphQLError;
 use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
 use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
@@ -2216,8 +2218,9 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let mut response = None;
-        for factory_skill_references in [true, false] {
+        let mut supports_imports = true;
+        let mut supports_catalog_fields = true;
+        let response = loop {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
@@ -2236,21 +2239,25 @@ impl ServerApi {
                     },
                     request_context: get_request_context(),
                 },
-                factory_skill_references,
+                supports_imports,
+                supports_catalog_fields,
             )?;
             match self.send_graphql_request(operation, None).await {
-                // A server released before imported skill references rejects the field, and the
-                // run then loads none.
-                Err(error)
-                    if factory_skill_references
-                        && unknown_factory_skill_references_schema(&error) => {}
-                result => {
-                    response = Some(result?);
-                    break;
+                Ok(response) => break response,
+                Err(error) => {
+                    let (unknown_imports, unknown_catalog_fields) =
+                        unknown_skill_reference_fields(&error);
+                    if supports_imports && unknown_imports {
+                        supports_imports = false;
+                        supports_catalog_fields = false;
+                    } else if supports_catalog_fields && unknown_catalog_fields {
+                        supports_catalog_fields = false;
+                    } else {
+                        return Err(error);
+                    }
                 }
             }
-        }
-        let response = response.context("Execution bootstrap returned no response")?;
+        };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
                 output.task.execution_config,
@@ -2559,10 +2566,38 @@ fn into_git_credential_with_refresh_after(
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn unknown_factory_skill_references_schema(error: &anyhow::Error) -> bool {
-    error.to_string().contains(
-        "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
-    )
+fn unknown_skill_reference_fields(error: &anyhow::Error) -> (bool, bool) {
+    let classify =
+        |message: &str| {
+            (
+            message.contains(
+                "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
+            ),
+            ["worker", "referenceFile", "anonymousPublic", "catalogRef", "catalogVersion"]
+                .iter()
+                .any(|field| {
+                    message.contains(&format!(
+                        "Cannot query field \"{field}\" on type \"FactoryImportedSkillReference\""
+                    ))
+                }),
+        )
+        };
+    match error.downcast_ref::<GraphQLError>() {
+        Some(GraphQLError::HttpError {
+            status: http::StatusCode::UNPROCESSABLE_ENTITY,
+            body,
+        }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
+            .ok()
+            .and_then(|response| response.errors)
+            .into_iter()
+            .flatten()
+            .fold((false, false), |(imports, catalog), error| {
+                let (unknown_imports, unknown_catalog) = classify(&error.message);
+                (imports || unknown_imports, catalog || unknown_catalog)
+            }),
+        Some(_) => (false, false),
+        None => classify(&error.to_string()),
+    }
 }
 
 fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {

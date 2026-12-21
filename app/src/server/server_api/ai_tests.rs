@@ -4,7 +4,7 @@ use cloud_object_models::NotebookId;
 use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use itertools::Itertools;
-use mockito::{Matcher, Mock, Request, Server};
+use mockito::{Matcher, Mock, Server};
 use serde_json::{Value, json};
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
@@ -310,6 +310,84 @@ fn execution_bootstrap_uses_the_server_selected_message_owner() {
         assert_eq!(api.uses_session_agent_messages("task-one"), selected);
         assert!(!api.uses_session_agent_messages("another-task"));
         request.assert();
+    }
+}
+
+#[test]
+fn execution_bootstrap_preserves_legacy_imports_when_catalog_fields_are_unsupported() {
+    let mock = |supports_imports, supports_catalog_fields, status, response: Value| {
+        warp_core::channel::ChannelState::mock_server()
+            .mock("POST", "/graphql/v2")
+            .match_query(Matcher::UrlEncoded(
+                "op".into(),
+                "ExecutionBootstrap".into(),
+            ))
+            .match_request(move |request| {
+                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                query.contains("anonymousPublic") == supports_catalog_fields
+                    && query.contains("factorySkillReferences") == supports_imports
+            })
+            .with_status(status)
+            .with_body(response.to_string())
+            .expect(1)
+            .create()
+    };
+    for (status, field, parent, supports_imports) in [
+        (
+            200,
+            "anonymousPublic",
+            "FactoryImportedSkillReference",
+            true,
+        ),
+        (422, "referenceFile", "FactoryImportedSkillReference", true),
+        (
+            200,
+            "factorySkillReferences",
+            "ExecutionConfiguration",
+            false,
+        ),
+        (
+            422,
+            "factorySkillReferences",
+            "ExecutionConfiguration",
+            false,
+        ),
+    ] {
+        let first = mock(
+            true,
+            true,
+            status,
+            json!({"errors": [{
+                "message": format!("Cannot query field \"{field}\" on type \"{parent}\"."),
+                "extensions": {"code": "GRAPHQL_VALIDATION_FAILED"},
+            }]}),
+        );
+        let mut response = execution_bootstrap_response();
+        if supports_imports {
+            response["data"]["task"]["task"]["executionConfig"]["factorySkillReferences"] = json!([{
+                "importFile": "imports/shared.yaml", "forge": "GITHUB", "owner": "acme",
+                "repo": "shared", "commitSha": "0123456789abcdef0123456789abcdef01234567",
+                "requestedRef": null,
+                "include": [{"kind": "PATH", "value": "skills/shared", "label": "shared"}],
+                "exclude": [],
+            }]);
+        }
+        let fallback = mock(supports_imports, false, 200, response);
+
+        let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+            "task-one",
+            "1",
+            "token-hosted-fallback".into(),
+            false,
+        ))
+        .unwrap();
+        assert_eq!(
+            data.config.factory_skill_references.as_ref().map(Vec::len),
+            supports_imports.then_some(1)
+        );
+        first.assert();
+        fallback.assert();
     }
 }
 
@@ -2474,52 +2552,4 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
     assert!(!is_unknown_git_credential_schema_error(
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
-}
-
-#[test]
-fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
-    let query_selects_references = |request: &Request| {
-        let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-        body["query"]
-            .as_str()
-            .unwrap()
-            .contains("factorySkillReferences")
-    };
-    let mut server = warp_core::channel::ChannelState::mock_server();
-    let rejected = server
-        .mock("POST", "/graphql/v2")
-        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
-        .match_request(query_selects_references)
-        .with_status(200)
-        .with_body(
-            json!({"errors": [{
-                "message": "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"."
-            }]})
-            .to_string(),
-        )
-        .expect(1)
-        .create();
-    let accepted = server
-        .mock("POST", "/graphql/v2")
-        .match_query(Matcher::UrlEncoded(
-            "op".into(),
-            "ExecutionBootstrap".into(),
-        ))
-        .match_request(move |request| !query_selects_references(request))
-        .with_status(200)
-        .with_body(execution_bootstrap_response().to_string())
-        .expect(1)
-        .create();
-
-    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
-        "task-one",
-        "1",
-        "token-success".into(),
-        false,
-    ))
-    .unwrap();
-
-    assert!(data.config.factory_skill_references.is_none());
-    rejected.assert();
-    accepted.assert();
 }
