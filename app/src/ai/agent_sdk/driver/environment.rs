@@ -366,7 +366,7 @@ fn missing_credentials_guidance_suffix(
     if !output.is_some_and(is_clone_auth_or_not_found_error) {
         return String::new();
     }
-    let mut missing_hosts: Vec<&str> = Vec::new();
+    let mut missing_hosts = Vec::new();
     for credential in &identity_diagnostics.credentials {
         if credential.username.is_some() {
             continue;
@@ -375,7 +375,7 @@ fn missing_credentials_guidance_suffix(
         if !host.is_empty()
             && !missing_hosts
                 .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(host))
+                .any(|&existing| host.eq_ignore_ascii_case(existing))
         {
             missing_hosts.push(host);
         }
@@ -415,8 +415,6 @@ fn is_clone_auth_or_not_found_error(output: &str) -> bool {
         "returned error: 401",
         "returned error: 403",
         "could not be found or you don't have permission",
-        "permission denied",
-        "access denied",
         "401 unauthorized",
         "403 forbidden",
     ];

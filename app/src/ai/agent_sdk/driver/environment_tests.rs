@@ -924,8 +924,8 @@ fn clone_error_without_credentials_deduplicates_hosts_and_handles_non_github_for
 }
 
 #[test]
-fn clone_error_omits_missing_credentials_guidance_when_credentials_present_or_error_not_auth() {
-    let with_credentials = PrepareEnvironmentError::CloneRepo {
+fn clone_error_omits_missing_credentials_guidance_when_credentials_present() {
+    let error = PrepareEnvironmentError::CloneRepo {
         repo_name: "org/private-repo".to_string(),
         output: Some("remote: Repository not found.".to_string()),
         identity_diagnostics: CloneFailureIdentityDiagnostics {
@@ -938,31 +938,37 @@ fn clone_error_omits_missing_credentials_guidance_when_credentials_present_or_er
         },
     };
     assert!(
-        !with_credentials
+        !error
             .to_string()
             .contains("No Git credentials are configured")
     );
+}
 
-    let network_failure = PrepareEnvironmentError::CloneRepo {
-        repo_name: "org/private-repo".to_string(),
-        output: Some(
-            "fatal: unable to access 'https://github.com/org/private-repo.git/': Could not resolve host: github.com"
-                .to_string(),
-        ),
-        identity_diagnostics: CloneFailureIdentityDiagnostics {
-            author: None,
-            credentials: vec![CloneFailureCredentialIdentity {
-                host: "github.com".to_string(),
-                checkout_name: Some("private-repo".to_string()),
-                username: None,
-            }],
-        },
-    };
-    assert!(
-        !network_failure
-            .to_string()
-            .contains("No Git credentials are configured")
-    );
+#[test]
+fn clone_error_omits_missing_credentials_guidance_for_non_auth_failures() {
+    for output in [
+        "fatal: unable to access 'https://github.com/org/private-repo.git/': Could not resolve host: github.com",
+        "fatal: could not create work tree dir 'repo': Permission denied",
+    ] {
+        let error = PrepareEnvironmentError::CloneRepo {
+            repo_name: "org/private-repo".to_string(),
+            output: Some(output.to_string()),
+            identity_diagnostics: CloneFailureIdentityDiagnostics {
+                author: None,
+                credentials: vec![CloneFailureCredentialIdentity {
+                    host: "github.com".to_string(),
+                    checkout_name: Some("private-repo".to_string()),
+                    username: None,
+                }],
+            },
+        };
+        assert!(
+            !error
+                .to_string()
+                .contains("No Git credentials are configured"),
+            "unexpected missing-credentials guidance for output: {output}"
+        );
+    }
 }
 
 #[test]
