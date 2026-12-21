@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::platform::keyboard::KeyCode;
 
 use super::{
@@ -7,7 +8,6 @@ use super::{
     TAB_ACTIVATE_LAST_BINDING_NAME, TabShortcutModifierState, next_tab_color,
     tab_activate_binding_name, tab_group_menu_entry_flags,
 };
-use crate::themes::theme::AnsiColorIdentifier;
 use crate::ui_components::color_dot::TAB_COLOR_OPTIONS;
 use crate::workspace::tab_group::{TabGroup, TabGroupId};
 

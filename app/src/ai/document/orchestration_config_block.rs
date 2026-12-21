@@ -4,9 +4,12 @@
 
 use ai::agent::action::RunAgentsExecutionMode;
 use ai::agent::orchestration_config::OrchestrationConfigStatus;
+use ai_types::AIConversationId;
 use pathfinder_geometry::vector::vec2f;
 use warp_cli::agent::Harness;
 use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warp_graphql::queries::get_runners::RunnerSortBy;
 use warpui::elements::{
     ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
@@ -22,7 +25,6 @@ use warpui::{
 };
 
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::ai::blocklist::inline_action::create_environment_modal::{
     CreateEnvironmentModal, CreateEnvironmentModalEvent,
@@ -44,11 +46,9 @@ use crate::ai::harness_availability::{
     AuthSecretFetchState, HarnessAvailabilityEvent, HarnessAvailabilityModel,
 };
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
-use crate::appearance::Appearance;
 use crate::server::experiments::{ServerExperiments, ServerExperimentsEvent};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::team_scope::RequestTeamScope;
-use crate::ui_components::blended_colors;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{
     TeamContextResolver, UserWorkspaces, UserWorkspacesEvent,
@@ -826,7 +826,7 @@ impl View for OrchestrationConfigBlockView {
             appearance.ui_font_family(),
             16.,
         )
-        .with_color(blended_colors::text_main(theme, theme.background()))
+        .with_color(internal_colors::text_main(theme, theme.background()))
         .with_style(Properties::default().weight(Weight::Bold))
         .finish();
 
@@ -855,7 +855,7 @@ impl View for OrchestrationConfigBlockView {
             appearance.ui_font_family(),
             appearance.monospace_font_size(),
         )
-        .with_color(blended_colors::text_main(theme, theme.background()))
+        .with_color(internal_colors::text_main(theme, theme.background()))
         .finish();
         column.add_child(Container::new(description).with_margin_top(8.).finish());
 
@@ -877,7 +877,7 @@ impl View for OrchestrationConfigBlockView {
             } else {
                 warp_core::ui::Icon::ChevronRight
             };
-            let disabled_text_color = blended_colors::text_disabled(theme, theme.background());
+            let disabled_text_color = internal_colors::text_disabled(theme, theme.background());
             let details_text = Text::new(
                 "View details".to_string(),
                 appearance.ui_font_family(),
@@ -947,7 +947,7 @@ impl View for OrchestrationConfigBlockView {
                     appearance.ui_font_family(),
                     appearance.monospace_font_size() - 1.,
                 )
-                .with_color(blended_colors::text_disabled(theme, theme.background()))
+                .with_color(internal_colors::text_disabled(theme, theme.background()))
                 .finish();
                 column.add_child(Container::new(helper).with_margin_top(4.).finish());
 

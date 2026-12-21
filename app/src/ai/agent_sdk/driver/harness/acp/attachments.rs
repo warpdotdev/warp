@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use ai_types::AmbientAgentTaskId;
 use base64::Engine as _;
 use futures::io::AsyncReadExt as _;
 use mime_guess::mime;
@@ -19,7 +20,6 @@ use url::Url;
 use warp_core::safe_warn;
 
 use super::protocol::{ContentBlock, EmbeddedResource, PromptCapabilities};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::{
     DownloadedAttachment, download_task_file_attachments, resolve_agent_attachments,
 };

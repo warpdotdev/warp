@@ -2,8 +2,10 @@ use std::future::Future;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Error, Result, anyhow};
 use warp_errors::report_if_error;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warpui::ModelSpawner;
 use warpui::r#async::executor::Background;
 
@@ -11,7 +13,6 @@ use super::save_coordinator::{SaveCoordinator, SaveOperation, final_save_budget}
 use super::transcript_persistence::UploadedTranscriptUsage;
 use super::usage_reporting::{CaptureIdentity, UsageReporter};
 use super::{AgentDriver, HarnessRunner, SavePoint};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::server::server_api::ServerApi;
 use crate::server::server_api::harness_support::HarnessUsageCapability;
 
@@ -80,6 +81,10 @@ impl HarnessPersistence {
         // Usage reporting is enabled only when startup supplied both a task and an
         // execution-bound server capability. Transcript and block persistence remain enabled.
         self.usage.initialize(client, task_id, capability);
+    }
+
+    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+        self.usage.set_session_origin(origin);
     }
 
     pub(super) fn is_reporting_enabled(&self) -> bool {

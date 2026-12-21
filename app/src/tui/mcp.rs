@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 
+use cloud_object_models::{MCPServer, MCPServerState, TemplatableMCPServer, TransportType};
 use uuid::Uuid;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
@@ -10,9 +11,8 @@ use crate::ai::mcp::gallery::MCPGalleryManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::ai::mcp::{
-    FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServer, MCPServerExt,
-    MCPServerState, TemplatableMCPServer, TemplatableMCPServerInstallation,
-    TemplatableMCPServerManager, TransportType, VariableType, VariableValue,
+    FileBasedMCPManager, FileMCPWatcher, MCPGalleryManager, MCPServerExt,
+    TemplatableMCPServerInstallation, TemplatableMCPServerManager, VariableType, VariableValue,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

@@ -1,15 +1,14 @@
 use std::collections::HashMap;
 
-pub use cloud_object_models::UserProfileWithUID;
+use cloud_object_models::UserProfileWithUID;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{Entity, SingletonEntity};
-
-use crate::auth::UserUid;
 
 pub enum UserProfilesEvent {}
 
 #[cfg(not(target_family = "wasm"))]
 pub fn user_profile_from_persistence(
-    user_profile: crate::persistence::model::UserProfile,
+    user_profile: persistence::model::UserProfile,
 ) -> UserProfileWithUID {
     UserProfileWithUID {
         firebase_uid: UserUid::new(&user_profile.firebase_uid),

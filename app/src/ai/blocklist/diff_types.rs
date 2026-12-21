@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use ai::diff_validation::{DiffDelta, DiffType};
-use warp_core::HostId;
+use warp_util::host_id::HostId;
 
 /// The base content and file path for a diff.
 #[derive(Clone)]

@@ -1,17 +1,27 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::document::AIDocumentId;
 use anyhow::Context;
 use async_channel::Sender;
+use cloud_object_models::CloudNotebook;
+use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, ObjectType, Owner};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 use futures_util::stream::AbortHandle;
 use lazy_static::lazy_static;
 use regex::Regex;
+use secret_redaction::find_secrets_in_text;
 use settings::Setting as _;
 use url::Url;
 use warp_core::context_flag::ContextFlag;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::{self, Icon};
+use warp_core::{safe_info, send_telemetry_from_ctx};
 use warp_editor::editor::NavigationKey;
 use warp_editor::model::{CoreEditorModel, RichTextEditorModel};
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::clipboard::ClipboardContent;
@@ -43,33 +53,28 @@ use super::link::{NotebookLinks, SessionSource};
 use super::manager::NotebookManager;
 use super::telemetry::NotebookTelemetryAction;
 use super::{CloudNotebookModel, NotebookId, NotebookLocation, styles};
-use crate::ai::blocklist::secret_redaction::find_secrets_in_text;
-use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::appearance::Appearance;
 use crate::cloud_object::grab_edit_access_modal::{GrabEditAccessModal, GrabEditAccessModalEvent};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{Editor, EditorState};
-use crate::cloud_object::{CloudObject, CloudObjectEventEntrypoint, ObjectType, Owner, Space};
+use crate::cloud_object::{CloudObject, Space};
+use crate::cmd_or_ctrl_shift;
+use crate::drive::OpenWarpDriveObjectSettings;
 use crate::drive::drive_helpers::has_feature_gated_anonymous_user_reached_notebook_limit;
 use crate::drive::export::ExportManager;
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::ShareableObject;
-use crate::drive::{CloudObjectTypeAndId, OpenWarpDriveObjectSettings};
 use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, InteractionState, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextColors, TextOptions,
 };
-use crate::features::FeatureFlag;
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::network::{NetworkStatus, NetworkStatusEvent};
-use crate::notebooks::CloudNotebook;
 use crate::notebooks::editor::model::NotebooksEditorModel;
 use crate::notebooks::editor::rich_text_styles;
 use crate::pane_group::focus_state::{PaneFocusHandle, PaneGroupFocusEvent};
 use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 use crate::server::cloud_objects::update_manager::{FetchSingleObjectOption, UpdateManager};
-use crate::server::ids::{ClientId, ServerId, SyncId};
 use crate::server::telemetry::{
     CloudObjectTelemetryMetadata, NotebookActionEvent, NotebookTelemetryMetadata,
     SharingDialogSource, TelemetryCloudObjectType, TelemetryEvent,
@@ -83,7 +88,6 @@ use crate::settings::{
 };
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::throttle::throttle;
-use crate::ui_components::icons::{self, Icon};
 #[cfg(target_family = "wasm")]
 use crate::uri::web_intent_parser::open_url_on_desktop;
 use crate::util::bindings::{self, CustomAction};
@@ -91,7 +95,6 @@ use crate::view_components::{DismissibleToast, ToastType};
 use crate::workflows::{WorkflowSource, WorkflowType};
 use crate::workspace::ToastStack;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{cmd_or_ctrl_shift, safe_info, send_telemetry_from_ctx};
 
 mod details_bar;
 
@@ -767,11 +770,11 @@ impl NotebookView {
                         .update(ctx, |editor, ctx| editor.set_space(space, ctx));
                 }
             }
-            CloudModelEvent::ObjectCreated { type_and_id, .. } => {
-                if self.as_active_notebook_id(type_and_id, ctx).is_some() {
-                    // Re-render to update the status bar.
-                    ctx.notify();
-                }
+            CloudModelEvent::ObjectCreated { type_and_id, .. }
+                if self.as_active_notebook_id(type_and_id, ctx).is_some() =>
+            {
+                // Re-render to update the status bar.
+                ctx.notify();
             }
             _ => (),
         }

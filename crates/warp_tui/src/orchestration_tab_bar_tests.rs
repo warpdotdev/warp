@@ -1,5 +1,6 @@
-use warp::appearance::Appearance;
-use warp::tui_export::{AIConversationId, ConversationStatus, LoadedSubtreeRollup};
+use ai_types::AIConversationId;
+use warp::tui_export::{ConversationStatus, LoadedSubtreeRollup};
+use warp_core::ui::appearance::Appearance;
 use warpui_core::elements::tui::{TuiBufferExt, TuiRect};
 use warpui_core::presenter::tui::TuiPresenter;
 use warpui_core::{App, AppContext, TuiView};

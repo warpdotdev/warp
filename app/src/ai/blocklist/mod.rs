@@ -5,7 +5,7 @@ pub mod block;
 mod child_agent_launch;
 pub mod code_block;
 mod context_model;
-mod controller;
+pub(crate) mod controller;
 pub(crate) mod conversation_selection;
 pub(crate) mod diff_storage;
 pub(crate) mod diff_types;
@@ -44,9 +44,7 @@ pub(crate) mod view_util;
 pub use action_model::AIActionStatus;
 pub(crate) use action_model::recording_controller::{RecordingController, video_recording_enabled};
 #[cfg(not(target_family = "wasm"))]
-pub(crate) use action_model::recording_finalize::{
-    FinalizeReason, finalize_recording_for_conversation,
-};
+pub(crate) use action_model::recording_finalize::finalize_recording_for_conversation;
 // Consumed by `tui_export` for the `warp_tui` frontend.
 #[cfg(feature = "tui")]
 pub use action_model::{
@@ -123,9 +121,7 @@ pub(crate) use history_model::{
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use input_mode_policy::{InputModePolicy, InputModePolicyHandle, PolicyConfigUpdate};
 pub(crate) use input_model::BlocklistAIInputEvent;
-pub use input_model::{
-    BlocklistAIInputModel, InputConfig, InputType, InputTypeAutoDetectionSource,
-};
+pub use input_model::{BlocklistAIInputModel, InputConfig, InputTypeAutoDetectionSource};
 pub(crate) use passive_suggestions::{
     LegacyPassiveSuggestionsEvent, LegacyPassiveSuggestionsModel, MaaPassiveSuggestionsEvent,
     MaaPassiveSuggestionsModel, PassiveSuggestionsModels,

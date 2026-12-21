@@ -6,6 +6,8 @@
 //! - StaticWorkflowEnumSuggestions
 //! - DynamicWorkflowEnumSuggestions
 
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::WarpTheme;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DragBarSide,
     DropShadow, Element, Empty, Flex, ParentElement, Radius, Resizable, Shrinkable,
@@ -22,12 +24,10 @@ use super::{
     Input, InputAction, MenuPositioning, RUN_DYNAMIC_ENUM_COMMAND_KEYSTROKE,
     TERMINAL_VIEW_PADDING_LEFT,
 };
-use crate::appearance::Appearance;
 use crate::input_suggestions::{
     DETAILS_PANEL_MARGIN, DETAILS_PANEL_PADDING, HISTORY_DETAILS_PANEL_WIDTH,
     LABEL_PADDING as InputSuggestionsLabelPadding,
 };
-use crate::themes::theme::WarpTheme;
 
 enum SuggestionsResizeConfig {
     WidthAndHeight,

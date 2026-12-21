@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-pub use virtual_fs::{Dirs, Stub, VirtualFS};
+use virtual_fs::Dirs;
 
 pub trait WarpDirs {
     #[allow(dead_code)]
@@ -26,7 +26,7 @@ impl Warp {
             std::env::var("CARGO_TARGET_DIR")
                 .ok()
                 .map(|directory| PathBuf::from(directory).join(build))
-                .unwrap_or_else(|| Self::root().join(format!("target/{}", &build)))
+                .unwrap_or_else(|| Self::root().join(format!("target/{}", build)))
         };
 
         path.push("warp");

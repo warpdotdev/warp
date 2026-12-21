@@ -24,12 +24,12 @@
 
 use std::collections::HashMap;
 
+use persistence::model::{ModelTokenUsage, PRIMARY_AGENT_CATEGORY};
 use warp_core::ui::appearance::Appearance;
 use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::*;
-use crate::persistence::model::{ModelTokenUsage, PRIMARY_AGENT_CATEGORY};
 use crate::settings::UsageDisplayUnit;
 use crate::test_util::billing_unit::{set_charge_unit, set_usage_display_unit};
 use crate::test_util::settings::initialize_settings_for_tests;

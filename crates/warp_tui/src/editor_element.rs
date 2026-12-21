@@ -783,8 +783,9 @@ impl TuiElement for TuiEditorElement {
                 && self.cursor_col < size.width
                 && self.cursor_row_in_view < size.height
             {
-                let mut col = self.cursor_col.saturating_add(cursor_gap);
-                for char in text.chars() {
+                let start_col = self.cursor_col.saturating_add(cursor_gap);
+                for (offset, char) in text.chars().enumerate() {
+                    let col = start_col.saturating_add(offset as u16);
                     if col >= size.width {
                         break;
                     }
@@ -794,7 +795,6 @@ impl TuiElement for TuiEditorElement {
                         cell.set_char(char);
                         cell.set_style(style);
                     }
-                    col += 1;
                 }
             }
         }

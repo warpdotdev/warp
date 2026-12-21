@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use string_offset::CharOffset;
 use vim::vim::VimMode;
-use warp::appearance::Appearance;
 use warp::editor::CodeEditorModel;
 use warp::settings::AISettingsChangedEvent;
 #[cfg(feature = "voice_input")]
@@ -22,8 +21,9 @@ use warp::tui_export::{
     add_tui_history_test_models, blocklist_ai_history_model_with_queries,
     register_tui_input_mode_test_settings, register_tui_session_view_test_singletons,
 };
-use warp_core::features::FeatureFlag;
+use warp_core::ui::appearance::Appearance;
 use warp_editor::model::CoreEditorModel;
+use warp_features::FeatureFlag;
 use warpui::EntityIdMap;
 use warpui_core::elements::tui::{
     TuiBuffer, TuiBufferExt, TuiConstraint, TuiElement, TuiEvent, TuiEventContext,
@@ -4374,8 +4374,8 @@ fn submit_accepts_highlighted_command_history_entry() {
 // original implementation and were fixed in this rework.
 
 fn enable_vim_mode(app: &mut warpui::App) {
+    use ::settings::Setting as _;
     use warp::settings::AppEditorSettings;
-    use warp_core::settings::Setting as _;
     use warpui::SingletonEntity as _;
     register_tui_session_view_test_singletons(app);
     // `register_tui_session_view_test_singletons` does not register

@@ -2,38 +2,36 @@
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
 use pathfinder_color::ColorU;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_editor::search::{SearchEvent, Searcher};
-pub use warpui::AppContext;
-pub use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
+use warp_features::FeatureFlag;
+use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
     Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, DropShadow, Element, Flex, Hoverable, MainAxisAlignment, MouseStateHandle,
-    OffsetPositioning, ParentAnchor, ParentOffsetBounds, Radius, Rect, SavePosition, Shrinkable,
-    Text,
+    OffsetPositioning, ParentAnchor, ParentElement as _, ParentOffsetBounds, Radius, Rect,
+    SavePosition, Shrinkable, Stack, Text,
 };
-pub use warpui::elements::{ParentElement as _, Stack};
-pub use warpui::geometry::vector::vec2f;
+use warpui::geometry::vector::vec2f;
 use warpui::keymap::EditableBinding;
 use warpui::presenter::ChildView;
 use warpui::ui_components::components::UiComponent;
 use warpui::{
-    Entity, FocusContext, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
-    ViewHandle,
+    AppContext, Entity, FocusContext, ModelHandle, SingletonEntity, TypedActionView, View,
+    ViewContext, ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, InteractionState, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextOptions,
 };
-use crate::features::FeatureFlag;
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::{FindOption, TelemetryEvent};
 use crate::settings::AppEditorSettings;
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, DisabledSecondaryTheme, SecondaryTheme};
 use crate::view_components::find::FindDirection;
 
@@ -474,7 +472,7 @@ impl CodeEditorFind {
             self.searcher.as_ref(app).match_count()
         );
         Text::new_inline(label, appearance.ui_font_family(), FIND_EDITOR_FONT_SIZE)
-            .with_color(blended_colors::text_sub(
+            .with_color(internal_colors::text_sub(
                 appearance.theme(),
                 appearance.theme().surface_1(),
             ))

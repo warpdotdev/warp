@@ -1,6 +1,7 @@
 //! Task-authenticated publication of native harness usage.
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use http::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -10,7 +11,6 @@ use serde_json::Value;
 use warp_harness_usage::api::HarnessUsageRequest;
 
 use super::super::ServerApi;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 mod wire;
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;

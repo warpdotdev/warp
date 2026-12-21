@@ -6,12 +6,17 @@ use std::time::Duration;
 
 use pathfinder_geometry::vector::vec2f;
 use regex::Regex;
+use secret_redaction::{RegexDisplayInfo, regexes};
 use settings::Setting as _;
+use warp_core::channel::ChannelState;
 use warp_core::context_flag::ContextFlag;
-use warp_core::features::FeatureFlag;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::WarpTheme;
 use warp_core::ui::theme::color::internal_colors;
 use warp_errors::{report_error, report_if_error};
+use warp_features::FeatureFlag;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::{
     Align, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
@@ -37,13 +42,10 @@ use super::settings_page::{
     render_body_item, render_sub_header,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
-use crate::appearance::Appearance;
 use crate::auth::auth_manager::AuthManager;
-use crate::channel::ChannelState;
 use crate::modal::{Modal, ModalEvent, ModalViewState};
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
-use crate::settings::{AISettings, CustomSecretRegex, PrivacySettings, RegexDisplayInfo};
+use crate::settings::{AISettings, CustomSecretRegex, PrivacySettings};
 use crate::settings_view::privacy::AddRegexModalViewState;
 use crate::settings_view::render_body_item_label;
 use crate::settings_view::settings_page::CONTENT_FONT_SIZE;
@@ -52,7 +54,6 @@ use crate::terminal::safe_mode_settings::{
     get_effective_secret_display_mode,
 };
 use crate::ui_components::buttons::icon_button;
-use crate::ui_components::icons::Icon;
 use crate::util::links::PRIVACY_POLICY_URL;
 use crate::view_components::{Dropdown, DropdownItem};
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -539,11 +540,10 @@ impl TypedActionView for PrivacyPageView {
                         )
                         .collect();
 
-                    let recommended_regexes: Vec<_> =
-                        crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES
-                            .iter()
-                            .filter(|r| !current_patterns.contains(&r.pattern))
-                            .collect();
+                    let recommended_regexes: Vec<_> = regexes::DEFAULT_REGEXES_WITH_NAMES
+                        .iter()
+                        .filter(|r| !current_patterns.contains(&r.pattern))
+                        .collect();
 
                     if let Some(regex) = recommended_regexes.get(*idx)
                         && let Ok(pattern) = Regex::new(regex.pattern)
@@ -994,11 +994,10 @@ impl SecretRedactionWidget {
             )
             .collect();
 
-        let recommended_regexes: Vec<_> =
-            crate::terminal::model::secrets::regexes::DEFAULT_REGEXES_WITH_NAMES
-                .iter()
-                .filter(|r| !current_patterns.contains(&r.pattern))
-                .collect();
+        let recommended_regexes: Vec<_> = regexes::DEFAULT_REGEXES_WITH_NAMES
+            .iter()
+            .filter(|r| !current_patterns.contains(&r.pattern))
+            .collect();
 
         if !recommended_regexes.is_empty() {
             column.add_child(self.horizontal_divider(appearance));

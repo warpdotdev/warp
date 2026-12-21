@@ -3,9 +3,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use ::settings::ToggleableSetting as _;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
-use warp_core::features::FeatureFlag;
-use warp_core::settings::ToggleableSetting as _;
+use warp_core::ui::appearance::Appearance;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Container, Element, Flex, FormattedTextElement, HighlightedHyperlink, HyperlinkUrl,
     MouseStateHandle, ParentElement,
@@ -22,7 +23,6 @@ use super::settings_page::{
     SettingsWidget, render_full_pane_width_ai_button,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
-use crate::appearance::Appearance;
 use crate::settings::{AISettings, MemoryEnabled, RuleSuggestionsEnabled, WarpDriveContextEnabled};
 use crate::util::bindings;
 

@@ -11,19 +11,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIAgentActionId, AIConversationId};
 use chrono::TimeDelta;
 use itertools::Itertools;
 use markdown_parser::{FormattedTable, FormattedText};
 use parking_lot::FairMutex;
 use warp::tui_export::{
-    AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentExchangeId,
-    AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AIAgentTodo, AIBlockModel,
-    AIBlockModelHelper, AIBlockOutputStatus, AIConversationId, AuthStateProvider, BlockId,
-    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryModel,
-    CHATGPT_CONTINUED_WITH_WARP_CREDITS_TEXT, CancellationReason, FAILED_OUTPUT_USAGE_NOTICE_TEXT,
-    FailedOutputPresentation, MessageId, ModelEvent, ModelEventDispatcher, ReceivedMessageDisplay,
-    RenderableAIError, SummarizationType, TelemetryEvent, TerminalModel, TodoOperation, TodoStatus,
-    TuiOnboardingMarker, TuiOnboardingMarkers, TuiOnboardingMarkersEvent, UserWorkspaces,
+    AIActionStatus, AIAgentAction, AIAgentActionType, AIAgentExchangeId, AIAgentOutputMessageType,
+    AIAgentText, AIAgentTextSection, AIAgentTodo, AIBlockModel, AIBlockModelHelper,
+    AIBlockOutputStatus, AuthStateProvider, BlockId, BlocklistAIActionEvent,
+    BlocklistAIActionModel, BlocklistAIHistoryModel, CHATGPT_CONTINUED_WITH_WARP_CREDITS_TEXT,
+    CancellationReason, FAILED_OUTPUT_USAGE_NOTICE_TEXT, FailedOutputPresentation, MessageId,
+    ModelEvent, ModelEventDispatcher, ReceivedMessageDisplay, RenderableAIError, SummarizationType,
+    TelemetryEvent, TerminalModel, TodoOperation, TodoStatus, TuiOnboardingMarker,
+    TuiOnboardingMarkers, TuiOnboardingMarkersEvent, UserWorkspaces,
     chatgpt_subscription_message_with_links, failed_output_presentation,
     should_show_failed_output_usage_notice,
 };
@@ -654,7 +655,7 @@ impl TuiAIBlock {
             AIBlockOutputStatus::Failed { .. } => (true, false),
         };
         self.terminal_telemetry_emitted = true;
-        warp::send_telemetry_from_ctx!(
+        warp_core::send_telemetry_from_ctx!(
             TelemetryEvent::AgentModeCreatedAIBlock {
                 client_exchange_id: self.exchange_id.to_string(),
                 server_output_id: self.block_model.server_output_id(ctx),

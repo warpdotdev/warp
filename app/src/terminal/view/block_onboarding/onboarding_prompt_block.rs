@@ -1,6 +1,11 @@
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use settings::Setting as _;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_if_error;
+use warp_terminal::SizeInfo;
+use warp_terminal::model::blockgrid::BlockGrid;
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warpui::elements::{
     Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, Flex, FormattedTextElement,
     HighlightedHyperlink, Hoverable, HyperlinkUrl, MainAxisAlignment, MainAxisSize,
@@ -11,15 +16,10 @@ use warpui::platform::Cursor;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
-use crate::appearance::Appearance;
 use crate::context_chips::prompt::Prompt;
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::{PromptChoice, TelemetryEvent};
 use crate::settings::EnforceMinimumContrast;
-use crate::terminal::SizeInfo;
 use crate::terminal::blockgrid_element::BlockGridElement;
-use crate::terminal::model::ObfuscateSecrets;
-use crate::terminal::model::blockgrid::BlockGrid;
 use crate::terminal::session_settings::SessionSettings;
 use crate::terminal::view::block_onboarding::util;
 

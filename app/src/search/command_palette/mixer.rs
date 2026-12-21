@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::SyncId;
 use strum_macros::IntoStaticStr;
+use warp_search_core::mixer::SearchMixer;
 use warp_util::path::LineAndColumnArg;
 use warpui::keymap::BindingId;
 use warpui::{EntityId, WindowId};
 
-use crate::ai::agent::conversation::AIConversationId;
-use crate::drive::CloudObjectTypeAndId;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::search::command_palette::new_session::{NewSessionOption, NewSessionOptionId};
-use crate::search::mixer::SearchMixer;
-use crate::server::ids::SyncId;
 use crate::util::bindings::CommandBinding;
 use crate::workspace::PaneViewLocator;
 

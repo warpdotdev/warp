@@ -1,15 +1,14 @@
 //! Data source for the user query menu.
 
+use ai_types::AIConversationId;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
+use warp_search_core::data_source::{Query, QueryResult};
+use warp_search_core::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use warpui::{AppContext, Entity, SingletonEntity};
 
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::search::SyncDataSource;
-use crate::search::data_source::{Query, QueryResult};
-use crate::search::mixer::DataSourceRunErrorWrapper;
 use crate::terminal::input::user_query::search_item::UserQuerySearchItem;
 
 /// Action emitted when a query is selected in the user query menu.

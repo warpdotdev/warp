@@ -11,6 +11,7 @@ chrono.workspace = true
 cfg-if.workspace = true
 env_logger.workspace = true
 log.workspace = true
+warp_features.workspace = true
 warp_core.workspace = true
 warp_errors.workspace = true
 

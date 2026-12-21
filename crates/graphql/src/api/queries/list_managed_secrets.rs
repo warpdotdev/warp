@@ -1,7 +1,8 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::managed_secrets::ManagedSecret;
 use crate::request_context::RequestContext;
-use crate::schema;
 
 /// A GraphQL query to list all managed secrets for the current user.
 #[derive(cynic::QueryFragment, Debug)]

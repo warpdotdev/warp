@@ -1,7 +1,13 @@
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
+use warp_core::send_telemetry_from_ctx;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
-pub use warp_terminal::model::block_filter::{
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::block_filter::{
     BlockFilterQuery, ContextLines, DEFAULT_CONTEXT_LINES_VALUE,
 };
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
@@ -18,17 +24,11 @@ use warpui::{
     ViewHandle,
 };
 
-use crate::appearance::Appearance;
 use crate::editor::{
     EditOrigin, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions, TextOptions, ValidInputType,
 };
-use crate::send_telemetry_from_ctx;
 use crate::server::telemetry::TelemetryEvent;
-use crate::terminal::model::terminal_model::BlockIndex;
-use crate::themes::theme::Fill;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 
 const FILTER_BLOCK_PLACEHOLDER_TEXT: &str = "Filter block output";
 
@@ -595,7 +595,7 @@ impl View for BlockFilterEditor {
                 let context_line_icon = ConstrainedBox::new(
                     Icon::DistributeSpacingVertical
                         .to_warpui_icon(
-                            blended_colors::text_main(
+                            internal_colors::text_main(
                                 appearance.theme(),
                                 appearance.theme().background(),
                             )

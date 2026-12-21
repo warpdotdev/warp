@@ -1,7 +1,7 @@
 //! Tests for the Grid.
 
 use grid_handler::GridHandler;
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 
 use super::*;
 use crate::SizeInfo;

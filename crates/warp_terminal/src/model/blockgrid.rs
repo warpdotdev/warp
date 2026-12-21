@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use instant::Instant;
 use pathfinder_color::ColorU;
+use regex_dfas::RegexDFAs;
 
-use super::find::RegexDFAs;
 use super::grid::RespectDisplayedOutput;
 use super::image_map::StoredImageMetadata;
 use super::kitty::{KittyAction, KittyResponse};

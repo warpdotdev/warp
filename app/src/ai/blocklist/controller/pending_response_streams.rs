@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use itertools::Itertools;
 use warpui::{AppContext, ModelContext, ModelHandle, SingletonEntity};
 
@@ -7,7 +8,6 @@ use super::BlocklistAIController;
 use super::response_stream::{ResponseStream, ResponseStreamId};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::CancellationReason;
-use crate::ai::agent::conversation::AIConversationId;
 
 pub(super) struct PendingResponseStreams {
     streams: HashMap<ResponseStreamId, ModelHandle<ResponseStream>>,

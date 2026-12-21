@@ -5,16 +5,16 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use cloud_object_models::GcpProviderConfig;
 use command::r#async::Command;
 use warp_core::{safe_info, safe_warn};
 use warp_managed_secrets::{GcpCredentials, GcpFederationConfig};
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::r#async::FutureExt as _;
 use warpui::{ModelSpawner, SingletonEntity as _};
 
 use super::super::terminal::TerminalDriver;
 use super::{CloudProvider, CloudProviderSetupError, Result};
-use crate::ai::cloud_environments::GcpProviderConfig;
-use crate::auth::AuthStateProvider;
 
 /// Token lifetime for GCP executable-sourced credentials. The GCP client
 /// libraries handle refreshing automatically, so we keep this short.

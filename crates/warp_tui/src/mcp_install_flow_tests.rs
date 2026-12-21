@@ -1,7 +1,7 @@
 use uuid::Uuid;
-use warp::appearance::Appearance;
 use warp::editor::CodeEditorModel;
 use warp::tui_export::{TuiMcpInstallRequest, TuiMcpServerId, TuiMcpTemplateVariable};
+use warp_core::ui::appearance::Appearance;
 use warpui_core::App;
 
 use super::{TuiMcpInstallFlowAction, TuiMcpInstallFlowModel, TuiMcpInstallStep};

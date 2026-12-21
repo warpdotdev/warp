@@ -70,10 +70,7 @@ pub fn auth_secret_selection_required(state: &OrchestrationConfigState, _ctx: &A
     let Some(harness) = Harness::parse_orchestration_harness(&state.harness_type) else {
         return false;
     };
-    if harness == Harness::Oz || auth_secret_types_for_harness(harness).is_empty() {
-        return false;
-    }
-    true
+    !(harness == Harness::Oz || auth_secret_types_for_harness(harness).is_empty())
 }
 
 /// [`OrchestrationConfigState::accept_disabled_reason`] plus the

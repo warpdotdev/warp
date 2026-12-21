@@ -1,6 +1,10 @@
 //! Renders the AI block "header", which includes a version of the AI "prompt" as it was rendered
 //! when the query was submitted.
-use warp_core::features::FeatureFlag;
+use ai_types::AIConversationId;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
+use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
     ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Flex, Hoverable,
@@ -11,16 +15,12 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, Element, EntityId, SingletonEntity, ViewHandle};
 
 use crate::ai::agent::AIAgentExchangeId;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::block::DirectoryContext;
 use crate::ai::blocklist::{
     get_ai_block_overflow_menu_element_position_id, get_attached_blocks_chip_element_position_id,
 };
-use crate::appearance::Appearance;
 use crate::terminal::block_list_element::render_hoverable_block_button;
 use crate::terminal::view::{TerminalAction, WARP_PROMPT_HEIGHT_LINES};
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::ActionButton;
 
 /// Data required to render the AI block header.
@@ -60,7 +60,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Option<Box<dyn Element>>
                     appearance.monospace_font_family(),
                     font_size,
                 )
-                .with_color(blended_colors::text_sub(theme, theme.surface_1()))
+                .with_color(internal_colors::text_sub(theme, theme.surface_1()))
                 .with_selection_color(if props.is_selected_text_attached_as_context {
                     theme.text_selection_as_context_color().into_solid()
                 } else {
@@ -147,7 +147,7 @@ fn render_attached_context_chip(
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
     let font_size = prompt_font_size(appearance);
-    let block_count_color = blended_colors::text_sub(theme, theme.background());
+    let block_count_color = internal_colors::text_sub(theme, theme.background());
 
     SavePosition::new(
         Hoverable::new(attached_context_chip_mouse_state, |_state| {

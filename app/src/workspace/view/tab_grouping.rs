@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use itertools::{Either, Itertools};
-use warp_core::features::FeatureFlag;
+use warp_features::FeatureFlag;
 use warpui::{EntityId, UpdateView, ViewContext};
 
 use super::{Workspace, group_member_indices};

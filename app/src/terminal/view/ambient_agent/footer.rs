@@ -1,13 +1,12 @@
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::Element;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize,
     ParentElement, Text,
 };
 use warpui::fonts::{Properties, Weight};
-
-use crate::ui_components::blended_colors;
 
 const CONTENT_SPACING: f32 = 4.;
 const HORIZONTAL_PADDING: f32 = 12.;
@@ -75,10 +74,10 @@ fn build_centered_footer(
 pub fn render_loading_footer(appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
 
-    let header_color = blended_colors::text_main(theme, theme.background());
-    let body_color = blended_colors::text_disabled(theme, theme.background());
+    let header_color = internal_colors::text_main(theme, theme.background());
+    let body_color = internal_colors::text_disabled(theme, theme.background());
     let background = theme.surface_2().into();
-    let border_color = blended_colors::neutral_4(theme);
+    let border_color = internal_colors::neutral_4(theme);
 
     build_centered_footer(
         "Cloud agent starting up…".to_string(),
@@ -96,7 +95,7 @@ pub fn render_error_footer(error_message: &str, appearance: &Appearance) -> Box<
     let theme = appearance.theme();
 
     let header_color = theme.ui_error_color();
-    let body_color = blended_colors::text_main(theme, theme.background());
+    let body_color = internal_colors::text_main(theme, theme.background());
     let background: ColorU = {
         let red: warp_core::ui::theme::Fill = theme.ui_error_color().into();
         red.with_opacity(50).into()

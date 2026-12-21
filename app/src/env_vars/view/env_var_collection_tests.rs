@@ -1,8 +1,8 @@
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::platform::WindowStyle;
 use warpui::{App, ViewHandle};
 
-use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::actions::ObjectActions;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
@@ -61,7 +61,7 @@ fn test_variable_row_addition_and_removal() {
 
         env_var_collection_view.update(&mut app, |view, ctx| {
             view.open_new_env_var_collection(
-                crate::cloud_object::Owner::mock_current_user(),
+                cloud_objects::cloud_object::Owner::mock_current_user(),
                 None,
                 ctx,
             );

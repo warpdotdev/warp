@@ -11,7 +11,7 @@ use remote_server::transport::{Error, InstallOutcome, InstallSource};
 /// remote host to download directly, then falls back to uploading a cached
 /// client-side tarball over SCP when the remote download path fails.
 pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
-    let binary_path = remote_server::setup::remote_server_binary();
+    let binary_path = ::remote_server::setup::remote_server_binary();
     log::info!("Installing remote server binary to {binary_path}");
     let mut outcome = match install_on_server(socket_path).await {
         Ok(()) => InstallOutcome {
@@ -45,11 +45,11 @@ pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
     // that would otherwise surface as a cryptic IPC handshake error.
     if outcome.result.is_ok() {
         log::info!("Running post-install verification for {binary_path}");
-        let check_cmd = remote_server::setup::binary_check_command();
+        let check_cmd = ::remote_server::setup::binary_check_command();
         let verify = remote_server::ssh::run_ssh_command(
             socket_path,
             &check_cmd,
-            remote_server::setup::CHECK_TIMEOUT,
+            ::remote_server::setup::CHECK_TIMEOUT,
         )
         .await;
         match verify {
@@ -76,11 +76,11 @@ pub(super) async fn install_binary(socket_path: &Path) -> InstallOutcome {
 /// Runs the install script on the remote host to download and install the
 /// binary directly from the CDN.
 async fn install_on_server(socket_path: &Path) -> Result<(), Error> {
-    let script = remote_server::setup::install_script(None);
+    let script = ::remote_server::setup::install_script(None);
     match remote_server::ssh::run_ssh_script(
         socket_path,
         &script,
-        remote_server::setup::INSTALL_TIMEOUT,
+        ::remote_server::setup::INSTALL_TIMEOUT,
     )
     .await
     {

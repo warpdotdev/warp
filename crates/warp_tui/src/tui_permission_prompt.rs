@@ -1,8 +1,9 @@
 //! Reusable interaction for TUI tool-call permission requests.
 
+use ai_types::AIAgentActionId;
 use warp::tui_export::{
-    AIAgentActionId, BlocklistAIActionEvent, BlocklistAIActionModel, OptionFooter, OptionRow,
-    OptionSnapshot, OptionSourceStatus,
+    BlocklistAIActionEvent, BlocklistAIActionModel, OptionFooter, OptionRow, OptionSnapshot,
+    OptionSourceStatus,
 };
 use warpui_core::elements::CrossAxisAlignment;
 use warpui_core::elements::tui::{

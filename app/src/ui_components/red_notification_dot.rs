@@ -1,4 +1,5 @@
 use pathfinder_geometry::vector::vec2f;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warpui::Element;
 use warpui::elements::{
@@ -6,8 +7,6 @@ use warpui::elements::{
     ParentAnchor, ParentElement as _, ParentOffsetBounds, Radius, Stack,
 };
 use warpui::ui_components::components::UiComponentStyles;
-
-use crate::appearance::Appearance;
 
 pub struct RedNotificationDot {}
 

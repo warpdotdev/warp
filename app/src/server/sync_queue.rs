@@ -4,47 +4,38 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-// Re-exported from cloud_objects.
-pub use cloud_objects::cloud_object::SerializedModel;
+use cloud_object_client::{
+    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType, ObjectClient,
+};
+use cloud_object_models::{
+    CloudAIExecutionProfileModel, CloudAIFactModel, CloudAgentConfigModel,
+    CloudAmbientAgentEnvironmentModel, CloudEnvVarCollectionModel, CloudFolderModel,
+    CloudMCPServerModel, CloudNotebookModel, CloudPreferenceModel, CloudScheduledAmbientAgentModel,
+    CloudTemplatableMCPServerModel, CloudWorkflowEnumModel, CloudWorkflowModel, ServerCloudObject,
+};
+use cloud_objects::cloud_object::{
+    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudObjectEventEntrypoint,
+    CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject, GenericStringObjectFormat,
+    GenericStringObjectUniqueKey, JsonObjectType, ObjectType, Owner, Revision,
+    RevisionAndLastEditor, SerializedModel, ServerCreationInfo, UpdateCloudObjectResult,
+};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{
+    ClientId, GenericStringObjectId, HashableId, ObjectUid, ServerId, SyncId, ToServerId,
+};
 use derivative::Derivative;
 use http::StatusCode;
 use lazy_static::lazy_static;
 use uuid::Uuid;
 use warp_errors::report_error;
+use warp_graphql::client::GraphQLError;
 use warp_graphql::scalars::time::ServerTimestamp;
+use warp_server_client::auth::UserAuthenticationError;
 use warpui::r#async::FutureId;
 use warpui::{Entity, ModelContext, RequestState, RetryOption, SingletonEntity};
 
-use super::graphql::GraphQLError;
-use super::ids::{ClientId, HashableId, ObjectUid, ServerId, SyncId, ToServerId};
-use super::server_api::auth::UserAuthenticationError;
-use super::server_api::object::ObjectClient;
-use crate::ai::ambient_agents::scheduled::CloudScheduledAmbientAgentModel;
-use crate::ai::cloud_agent_config::CloudAgentConfigModel;
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironmentModel;
-use crate::ai::execution_profiles::CloudAIExecutionProfileModel;
-use crate::ai::facts::CloudAIFactModel;
-use crate::ai::mcp::CloudMCPServerModel;
-use crate::ai::mcp::templatable::CloudTemplatableMCPServerModel;
-use crate::cloud_object::model::actions::{
-    ObjectAction, ObjectActionHistory, ObjectActionSubtype, ObjectActionType,
-};
-use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
-use crate::cloud_object::{
-    BulkCreateCloudObjectResult, BulkCreateGenericStringObjectsRequest, CloudModelType,
-    CloudObject, CloudObjectEventEntrypoint, CreateCloudObjectResult, CreateObjectRequest,
-    GenericCloudObject, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
-    ObjectType, Owner, Revision, RevisionAndLastEditor, ServerCloudObject, ServerCreationInfo,
-    UpdateCloudObjectResult,
-};
-use crate::drive::CloudObjectTypeAndId;
-use crate::drive::folders::CloudFolderModel;
-use crate::env_vars::CloudEnvVarCollectionModel;
-use crate::notebooks::CloudNotebookModel;
+use crate::cloud_object::{CloudModelType, CloudObject};
 use crate::server::cloud_objects::update_manager::InitiatedBy;
-use crate::settings::cloud_preferences::CloudPreferenceModel;
-use crate::workflows::CloudWorkflowModel;
-use crate::workflows::workflow_enum::CloudWorkflowEnumModel;
 
 lazy_static! {
     static ref DEFAULT_RETRY_OPTION: RetryOption =
@@ -1831,7 +1822,7 @@ impl SyncQueue {
 
     /// If a request succeeds, update the dependency map by removing it from all dependency sets
     fn handle_dependency_success(&mut self, dependency: &QueueDependency) {
-        for (_, dependencies) in self.queue_dependencies.iter_mut() {
+        for dependencies in self.queue_dependencies.values_mut() {
             dependencies.remove(dependency);
         }
     }

@@ -1,13 +1,13 @@
 use anyhow::anyhow;
 use serde_json::json;
 use warp_core::telemetry::TelemetryEvent as _;
+use warp_server_client::auth::UserAuthenticationError;
 
 use super::{
     AbandonmentPhase, AuthenticationAttempt, AuthenticationEntrypoint, AuthenticationFailureReason,
     AuthenticationFailureStage, BrowserLaunchTrigger, Journey, Outcome, TuiOnboardingTelemetry,
     TuiOnboardingTelemetryEvent,
 };
-use crate::server::server_api::auth::UserAuthenticationError;
 
 #[test]
 fn event_names_and_payloads_are_stable() {

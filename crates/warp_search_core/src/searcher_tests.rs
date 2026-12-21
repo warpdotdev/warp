@@ -263,6 +263,24 @@ fn test_searcher_scores() {
 
 #[test]
 fn test_searcher_async() {
+    fn assert_eventually_eq<T: std::fmt::Debug + PartialEq>(
+        mut actual: impl FnMut() -> T,
+        expected: T,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let actual = actual();
+            if actual == expected {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected {expected:?}, got {actual:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     define_search_schema!(
         schema_name: TEST_SCHEMA,
         config_name: SchemaConfig,
@@ -294,14 +312,7 @@ fn test_searcher_async() {
                 }),
         )
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-
-    let result = searcher_async.get_all_doc_ids().unwrap();
-    assert_eq!(
-        result.len(),
-        6,
-        "the index should be populated with all documents"
-    );
+    assert_eventually_eq(|| searcher_async.get_all_doc_ids().unwrap().len(), 6);
 
     let result = searcher_async.search_full_doc("unlimited").unwrap();
     assert_eq!(
@@ -333,7 +344,18 @@ fn test_searcher_async() {
             id: 10,
         })
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eventually_eq(
+        || {
+            searcher_async
+                .get_all_doc_ids()
+                .unwrap()
+                .into_iter()
+                .map(|doc| doc.id)
+                .sorted()
+                .collect_vec()
+        },
+        vec![2, 3, 4, 5, 10],
+    );
 
     let result = searcher_async.search_id("Fix clippy formatting").unwrap();
     assert!(result.is_empty(), "the document should be deleted");
@@ -372,29 +394,21 @@ fn test_searcher_async() {
             id: 4,
         })
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-
-    let result = searcher_async
-        .get_all_documents()
-        .unwrap()
-        .into_iter()
-        .filter(|doc| doc.id == 4)
-        .collect_vec();
-    assert_eq!(result.len(), 1, "there should be exactly 1 match for id 4");
-    assert_eq!(
-        result[0].name, "Updated name",
-        "the document with id 4 should be updated on insert"
+    assert_eventually_eq(
+        || {
+            searcher_async
+                .get_all_documents()
+                .unwrap()
+                .into_iter()
+                .filter(|doc| doc.id == 4)
+                .map(|doc| doc.name)
+                .collect_vec()
+        },
+        vec!["Updated name".to_owned()],
     );
 
     searcher_async.clear_search_index_async().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-
-    let result = searcher_async.get_all_doc_ids().unwrap();
-    assert_eq!(
-        result.len(),
-        0,
-        "the index should be cleared and contain no documents"
-    );
+    assert_eventually_eq(|| searcher_async.get_all_doc_ids().unwrap().len(), 0);
 }
 
 /// Regression test for a memory leak where a burst of full-index rebuild requests (e.g. from a

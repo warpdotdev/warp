@@ -4,10 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::ToggleableSetting;
+use ai::agent::action::FileEdit;
+use ai::agent::action_result::RequestFileEditsResult;
 use ai::diff_validation::{
     DiffDelta, DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs,
     fuzzy_match_v4a_preview, parse_line_numbers,
 };
+use ai::paths::host_native_absolute_path;
+use ai::skills::SkillReference;
+use ai_types::AIAgentActionId;
 use anyhow::Result;
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -17,16 +23,19 @@ use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_geometry::vector::vec2f;
 use rand::distributions::Alphanumeric;
 use rand::{Rng as _, thread_rng};
-use warp_core::features::FeatureFlag;
 use warp_core::platform::SessionPlatform;
-use warp_core::settings::ToggleableSetting;
+use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::CLAUDE_ORANGE;
+use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::color::internal_colors::{fg_overlay_6, neutral_1, neutral_4};
 use warp_editor::content::buffer::InitialBufferState;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_errors::report_error;
+use warp_features::FeatureFlag;
+use warp_terminal::shell::ShellLaunchData;
 use warp_util::file::FileSaveError;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
@@ -51,9 +60,7 @@ use warpui::{
 
 use super::malformed_line_heuristics::has_malformed_terminal_correction_signal;
 use crate::ai::agent::icons::{self, yellow_stop_icon};
-use crate::ai::agent::{
-    AIAgentActionId, AIIdentifiers, FileEdit, RequestFileEditsResult, ServerOutputId,
-};
+use crate::ai::agent::{AIIdentifiers, ServerOutputId};
 use crate::ai::blocklist::RequestedEditResolution;
 use crate::ai::blocklist::action_model::{
     AIActionStatus, BlocklistAIActionEvent, BlocklistAIActionModel,
@@ -73,11 +80,10 @@ use crate::ai::blocklist::inline_action::inline_action_icons::{
 use crate::ai::blocklist::model::{AIBlockModel, AIBlockModelHelper};
 use crate::ai::blocklist::view_util::render_provider_icon_button;
 use crate::ai::mcp::{MCPProvider, mcp_provider_from_file_path};
-use crate::ai::paths::host_native_absolute_path;
 use crate::ai::predict::prompt_suggestions::ACCEPT_PROMPT_SUGGESTION_KEYBINDING;
 use crate::ai::skills::{
-    SkillManager, SkillOpenOrigin, SkillReference, SkillTelemetryEvent,
-    icon_override_for_skill_name, render_skill_button, skill_path_from_location,
+    SkillManager, SkillOpenOrigin, SkillTelemetryEvent, icon_override_for_skill_name,
+    render_skill_button, skill_path_from_location,
 };
 use crate::code::diff_viewer::{DiffViewer, DisplayMode};
 use crate::code::editor::view::{CodeEditorEvent, CodeEditorRenderOptions, CodeEditorView};
@@ -92,10 +98,7 @@ use crate::server::telemetry::{
     AgentModeCodeFileNavigationSource, ToggleCodeSuggestionsSettingSource,
 };
 use crate::settings::AISettings;
-use crate::terminal::ShellLaunchData;
 use crate::terminal::input::SET_INPUT_MODE_AGENT_ACTION_NAME;
-use crate::ui_components::blended_colors;
-use crate::ui_components::icons::Icon;
 use crate::util::bindings::keybinding_name_to_keystroke;
 use crate::view_components::DismissibleToast;
 use crate::view_components::action_button::{
@@ -107,7 +110,7 @@ use crate::view_components::compactible_action_button::{
 };
 use crate::view_components::compactible_split_action_button::CompactibleSplitActionButton;
 use crate::workspace::ToastStack;
-use crate::{TelemetryEvent, cmd_or_ctrl_shift, send_telemetry_from_ctx};
+use crate::{TelemetryEvent, cmd_or_ctrl_shift};
 
 const REQUESTED_EDIT_CANCEL_LABEL: &str = "Cancel";
 const REQUESTED_EDIT_REFINE_LABEL: &str = "Refine";
@@ -553,7 +556,7 @@ impl CodeDiffView {
                 if me.revert_in_progress {
                     return;
                 }
-                crate::safe_error!(
+                warp_core::safe_error!(
                     safe: ("Failed to save file for accepted AgentMode diffs"),
                     full: ("Failed to save file for accepted AgentMode diffs for {}: {}", file_path_clone, error)
                 );
@@ -1206,9 +1209,9 @@ impl CodeDiffView {
             self.button_mouse_states.scroll_icon_button.clone(),
             move |mouse_state| {
                 let background = if mouse_state.is_clicked() {
-                    blended_colors::fg_overlay_3(appearance.theme())
+                    internal_colors::fg_overlay_3(appearance.theme())
                 } else if mouse_state.is_mouse_over_element() {
-                    blended_colors::fg_overlay_2(appearance.theme())
+                    internal_colors::fg_overlay_2(appearance.theme())
                 } else {
                     background
                 };
@@ -1854,7 +1857,7 @@ impl CodeDiffView {
                                     appearance.ui_font_family(),
                                     FILE_TAB_FONT_SIZE,
                                 )
-                                .with_color(blended_colors::text_sub(theme, background))
+                                .with_color(internal_colors::text_sub(theme, background))
                                 .with_selectable(false)
                                 .finish(),
                             )
@@ -1927,7 +1930,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(true, true, false, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish()
         } else {
@@ -1963,7 +1966,7 @@ impl CodeDiffView {
                     .with_border(
                         Border::new(1.)
                             .with_sides(false, true, true, true)
-                            .with_border_fill(blended_colors::neutral_4(theme)),
+                            .with_border_fill(internal_colors::neutral_4(theme)),
                     )
                     .finish(),
                 DisplayMode::FullPane => {
@@ -1995,7 +1998,7 @@ impl CodeDiffView {
                 .with_border(
                     Border::new(1.)
                         .with_sides(false, true, true, true)
-                        .with_border_fill(blended_colors::neutral_4(theme)),
+                        .with_border_fill(internal_colors::neutral_4(theme)),
                 )
                 .finish();
 
@@ -2024,15 +2027,15 @@ impl CodeDiffView {
     }
 
     fn position_id_for_file(&self, i: usize) -> String {
-        format!("CodeDiffView-{}-tab-{i}", &self.position_id_prefix)
+        format!("CodeDiffView-{}-tab-{i}", self.position_id_prefix)
     }
 
     fn position_id_for_inline_editor(&self) -> String {
-        format!("CodeDiffView-inline-editor-{}", &self.position_id_prefix)
+        format!("CodeDiffView-inline-editor-{}", self.position_id_prefix)
     }
 
     fn position_id_for_inline_speedbump(&self) -> String {
-        format!("CodeDiffView-inline-speedbump-{}", &self.position_id_prefix)
+        format!("CodeDiffView-inline-speedbump-{}", self.position_id_prefix)
     }
 
     fn position_id_for_accept_split_button(&self) -> String {
@@ -2397,7 +2400,7 @@ impl CodeDiffView {
                 .ai_settings_link_highlight_index
                 .clone(),
         )
-        .with_hyperlink_font_color(blended_colors::accent_fg_strong(theme).into())
+        .with_hyperlink_font_color(internal_colors::accent_fg_strong(theme).into())
         .register_default_click_handlers(|_, ctx, _| {
             ctx.dispatch_typed_action(CodeDiffViewAction::OpenSettings);
         })
@@ -2422,7 +2425,7 @@ impl CodeDiffView {
         .with_border(
             Border::new(1.)
                 .with_sides(false, true, true, true)
-                .with_border_fill(blended_colors::neutral_4(theme)),
+                .with_border_fill(internal_colors::neutral_4(theme)),
         );
 
         if self.is_inline_banner_expanded() {

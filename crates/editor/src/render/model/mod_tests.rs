@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use markdown_parser::{FormattedTextStyles, Hyperlink};
+use markdown_parser::{FormattedTable, FormattedTextFragment, FormattedTextStyles, Hyperlink};
 use rangemap::RangeSet;
 use string_offset::CharOffset;
 use sum_tree::SumTree;
@@ -23,9 +23,7 @@ use super::{
     TableBlockConfig, TableStyle, table_offset_map,
 };
 use crate::content::edit::ParsedUrl;
-use crate::content::text::{
-    BufferBlockStyle, CodeBlockType, FormattedTable, FormattedTextFragment, table_cell_offset_maps,
-};
+use crate::content::text::{BufferBlockStyle, CodeBlockType, table_cell_offset_maps};
 use crate::render::model::test_utils::{TEST_STYLES, laid_out_paragraph, mock_paragraph};
 use crate::render::model::{
     ColumnUnit, Height, LayoutSummary, LineCount, RenderedSelection, SoftWrapPoint, TEXT_SPACING,

@@ -1,7 +1,8 @@
-//! Resolves the skill reference files in a Factory definition's skill folders. Sources are checked
-//! out outside the working directory, and the selected skills are linked into a generated skill
-//! folder placed right after the folder that owns the reference files. Resolution never fails a
-//! run: each problem is recorded as an unresolved entry and the rest still loads.
+//! Resolves the skill reference files in a Factory definition's skill folders, and the references
+//! the server resolved from the Factory's imports. Sources are checked out outside the working
+//! directory, and the selected skills are linked into a generated skill folder placed right after
+//! the folder that owns the references. Resolution never fails a run: each problem is recorded as
+//! an unresolved entry and the rest still loads.
 
 use std::collections::{HashMap, HashSet, hash_map};
 use std::ffi::OsStr;
@@ -13,6 +14,7 @@ use ai::skills::{
     SkillReferenceParseError, SkillSource, SkillSourceRef, is_skill_reference_file_name,
     parse_code_forge, parse_skill, parse_skill_reference_file, read_skills, resolve_skills_dirs,
 };
+use cloud_object_models::SourceRepo;
 use serde::Serialize;
 use serde_json::{Value, json};
 use walkdir::WalkDir;
@@ -149,6 +151,9 @@ pub(crate) struct ReferencedSource {
     pub repo: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_ref: Option<String>,
+    /// The commit an imported reference checks out instead of `requested_ref`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_sha: Option<String>,
     /// Absent when the checkout failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_sha: Option<String>,
@@ -168,21 +173,76 @@ pub(crate) struct UnresolvedEntry {
     pub reason: UnresolvedReason,
 }
 
+/// The skills one Factory import selects from its shared source, as the server resolved them at
+/// the commit the Factory applied.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ImportedSkillReference {
+    /// The import file's path in the Factory definition.
+    pub import_file: String,
+    /// Pinned to the applied commit. An error when the server's description is unusable.
+    pub reference: Result<SkillReferenceFile, SkillReferenceParseError>,
+    /// The ref the import names; `None` for the source's default branch.
+    pub requested_ref: Option<String>,
+    /// The selector the import or its bundle wrote for each include entry, in the same order.
+    pub labels: Vec<String>,
+}
+
 /// Reference files found in a run's skill folders.
 pub(super) struct SkillReferenceDiscovery {
     /// Holds the source checkouts and generated skill folders.
     root: PathBuf,
+    workspace_root: PathBuf,
     configured_dirs: Vec<PathBuf>,
     resolved_dirs: Vec<PathBuf>,
     levels: Vec<Level>,
 }
 
-/// The reference files directly in one skill folder, in file-name order.
+impl SkillReferenceDiscovery {
+    fn plan_sources(&self, workspace_repositories: &[SourceRepo]) -> (CheckoutBatch, Planned) {
+        let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join("sources"));
+        if self.workspace_root.is_absolute() {
+            let workspace_paths: HashMap<_, _> = workspace_repositories
+                .iter()
+                .filter_map(|repo| {
+                    let forge = environment::repository_forge_for_repo(repo)?;
+                    let name = OsStr::new(&repo.repo);
+                    (Path::new(name).file_name() == Some(name)).then(|| {
+                        (
+                            (forge, repo.owner.to_lowercase(), repo.repo.to_lowercase()),
+                            self.workspace_root.join(name),
+                        )
+                    })
+                })
+                .collect();
+            for request in &mut batch.repositories {
+                request.reuse_objects_from =
+                    workspace_paths.get(&request.source.identity()).cloned();
+            }
+        }
+        (batch, sources)
+    }
+}
+
+/// The references of one skill folder: the reference files directly in it, in file-name order,
+/// then, at the Factory level, the imports' references in import file order.
 struct Level {
     /// The owning folder's index in the run's skill folders.
     index: usize,
     agent: Option<String>,
-    files: Vec<(String, Result<SkillReferenceFile, SkillReferenceParseError>)>,
+    files: Vec<LevelFile>,
+}
+
+struct LevelFile {
+    /// Relative to the definition root.
+    reference_file: String,
+    parsed: Result<SkillReferenceFile, SkillReferenceParseError>,
+    /// Set for an import's references, which rank below the level's reference files.
+    import: Option<ImportProvenance>,
+}
+
+struct ImportProvenance {
+    requested_ref: Option<String>,
+    labels: Vec<String>,
 }
 
 /// Case-insensitive repository identity plus the requested ref.
@@ -205,36 +265,39 @@ impl AgentDriver {
     pub(super) async fn discover_skill_references(
         foreground: &ModelSpawner<Self>,
     ) -> Option<SkillReferenceDiscovery> {
-        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge) = foreground
-            .spawn(|me, _| {
-                let factory_forge = me
-                    .resolved_env_vars
-                    .get(OsStr::new(FACTORY_CODE_FORGE_ENV))
-                    .cloned()
-                    .or_else(|| std::env::var_os(FACTORY_CODE_FORGE_ENV))
-                    .and_then(|value| {
-                        value
-                            .to_str()
-                            .and_then(|value| parse_code_forge(value.trim()))
-                    });
-                (
-                    me.task_id,
-                    me.working_dir.clone(),
-                    me.skill_dirs.clone(),
-                    me.skill_reference_dirs.clone(),
-                    factory_forge,
-                )
-            })
-            .await
-            .ok()?;
+        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, imports) =
+            foreground
+                .spawn(|me, _| {
+                    let factory_forge = me
+                        .resolved_env_vars
+                        .get(OsStr::new(FACTORY_CODE_FORGE_ENV))
+                        .cloned()
+                        .or_else(|| std::env::var_os(FACTORY_CODE_FORGE_ENV))
+                        .and_then(|value| {
+                            value
+                                .to_str()
+                                .and_then(|value| parse_code_forge(value.trim()))
+                        });
+                    (
+                        me.task_id,
+                        me.working_dir.clone(),
+                        me.skill_dirs.clone(),
+                        me.skill_reference_dirs.clone(),
+                        factory_forge,
+                        me.imported_skill_references.clone(),
+                    )
+                })
+                .await
+                .ok()?;
         let task_id = task_id?;
         let resolved_dirs = resolve_skills_dirs(&working_dir, configured_dirs.clone());
         let reference_dirs = resolve_skills_dirs(&working_dir, reference_dirs);
-        let levels = discover(&resolved_dirs, &reference_dirs, factory_forge);
+        let levels = discover(&resolved_dirs, &reference_dirs, factory_forge, imports);
         (!levels.is_empty()).then(|| SkillReferenceDiscovery {
             root: std::env::temp_dir()
                 .join("oz-skill-sources")
                 .join(task_id.to_string()),
+            workspace_root: working_dir,
             configured_dirs,
             resolved_dirs,
             levels,
@@ -245,11 +308,12 @@ impl AgentDriver {
     /// folders to this run's skill folders.
     pub(super) async fn resolve_skill_references(
         discovery: SkillReferenceDiscovery,
+        workspace_repositories: &[SourceRepo],
         foreground: &ModelSpawner<Self>,
     ) -> SkillSourcesReport {
         // Starts empty so nothing from an earlier attempt in the same sandbox is reused.
         let _ = fs::remove_dir_all(&discovery.root);
-        let (batch, sources) = plan_checkouts(&discovery.levels, &discovery.root.join("sources"));
+        let (batch, sources) = discovery.plan_sources(workspace_repositories);
         let report = match fs::create_dir_all(&batch.working_dir) {
             Ok(()) if !batch.repositories.is_empty() => {
                 let request = batch.clone();
@@ -283,12 +347,15 @@ impl AgentDriver {
 }
 
 /// Reads the reference files directly in each of `skill_dirs` that is one of `reference_dirs` and
-/// a definition level. `factory_forge` fills in the forge of sources that don't name one.
+/// a definition level, and adds `imports` to the Factory level. `factory_forge` fills in the forge
+/// of reference files that don't name one.
 fn discover(
     skill_dirs: &[PathBuf],
     reference_dirs: &[PathBuf],
     factory_forge: Option<RepositoryForge>,
+    imports: Vec<ImportedSkillReference>,
 ) -> Vec<Level> {
+    let mut imports = Some(imports);
     let mut seen = HashSet::new();
     let mut levels = Vec::new();
     for (index, skills_dir) in skill_dirs.iter().enumerate() {
@@ -307,23 +374,20 @@ fn discover(
         let Some(reference_dir) = relative(root, skills_dir) else {
             continue;
         };
-        let Ok(entries) = fs::read_dir(skills_dir) else {
-            continue;
-        };
         if !seen.insert(skills_dir) {
             continue;
         }
-        let mut file_names = entries
+        // The Factory's own skills folder need not exist for its imports to load.
+        let mut file_names = fs::read_dir(skills_dir)
+            .into_iter()
+            .flatten()
             .flatten()
             .filter(|entry| entry.path().is_file())
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| is_skill_reference_file_name(name))
             .collect::<Vec<_>>();
-        if file_names.is_empty() {
-            continue;
-        }
         file_names.sort();
-        let files = file_names
+        let mut files = file_names
             .into_iter()
             .map(|name| {
                 let parsed = fs::read_to_string(skills_dir.join(&name))
@@ -333,10 +397,32 @@ fn discover(
                         file.source.code_forge = file.source.code_forge.or(factory_forge);
                         file
                     });
-                let reference_file = format!("{reference_dir}/{name}");
-                (reference_file, parsed)
+                LevelFile {
+                    reference_file: format!("{reference_dir}/{name}"),
+                    parsed,
+                    import: None,
+                }
             })
-            .collect();
+            .collect::<Vec<_>>();
+        if agent.is_none() {
+            files.extend(
+                imports
+                    .take()
+                    .into_iter()
+                    .flatten()
+                    .map(|import| LevelFile {
+                        reference_file: import.import_file,
+                        parsed: import.reference,
+                        import: Some(ImportProvenance {
+                            requested_ref: import.requested_ref,
+                            labels: import.labels,
+                        }),
+                    }),
+            );
+        }
+        if files.is_empty() {
+            continue;
+        }
         levels.push(Level {
             index,
             agent,
@@ -384,7 +470,7 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
     let sources = levels
         .iter()
         .flat_map(|level| &level.files)
-        .filter_map(|(_, parsed)| parsed.as_ref().ok());
+        .filter_map(|file| file.parsed.as_ref().ok());
     for SkillReferenceFile { source, .. } in sources {
         let hash_map::Entry::Vacant(slot) = planned.entry(identity(source)) else {
             continue;
@@ -411,6 +497,7 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
             fetch_branch_only: false,
             expected_sha: None,
             remove_origin: false,
+            reuse_objects_from: None,
         };
         // An invalid request would fail the helper's whole batch, so it's rejected here alone.
         slot.insert(match request.validate() {
@@ -466,7 +553,8 @@ fn checkouts(
                 | CheckoutFailureKind::Checkout
                 | CheckoutFailureKind::RemoveOrigin
                 | CheckoutFailureKind::RemoveTarget
-                | CheckoutFailureKind::VerifyHead,
+                | CheckoutFailureKind::VerifyHead
+                | CheckoutFailureKind::HookValidation,
             ) => Err(UnresolvedReason::CloneFailed),
         }
     };
@@ -501,9 +589,10 @@ fn finished_head(dir: &Path, head: Option<&RepositoryHeadRef>) -> Option<String>
     finished.then_some(sha)
 }
 
-/// Selects each reference file's skills, links them into a generated folder per level, and returns
-/// the run's skill folders with each generated folder after the folder that owns it. A skill
-/// whose name an earlier folder or level already provides is skipped.
+/// Selects each reference's skills, links them into a generated folder per level, and returns the
+/// run's skill folders with each generated folder after the folder that owns it. A skill whose name
+/// an earlier folder or level already provides is skipped, as is an imported skill whose name a
+/// reference file at the same level provides.
 fn materialize(
     discovery: &SkillReferenceDiscovery,
     checkouts: &HashMap<SourceIdentity, Checkout>,
@@ -523,8 +612,14 @@ fn materialize(
             continue;
         };
         let generated = discovery.root.join("skills").join(index.to_string());
-        let mut level_names = HashSet::new();
-        for (reference_file, parsed) in &level.files {
+        let mut referenced_names = HashSet::new();
+        let mut imported_names = HashSet::new();
+        for LevelFile {
+            reference_file,
+            parsed,
+            import,
+        } in &level.files
+        {
             let mut report = ReferenceFileReport {
                 reference_file: reference_file.clone(),
                 level: match level.agent {
@@ -536,6 +631,7 @@ fn materialize(
                 loaded: Vec::new(),
                 unresolved: Vec::new(),
             };
+            let labels = import.as_ref().map_or(&[][..], |import| &import.labels[..]);
             let unresolve = |entry: &str, reason| UnresolvedEntry {
                 entry: entry.to_owned(),
                 reason,
@@ -551,14 +647,22 @@ fn materialize(
                 .get(&identity(&file.source))
                 .cloned()
                 .unwrap_or(Err(UnresolvedReason::CloneFailed));
+            let requested_ref = match import {
+                Some(import) => import.requested_ref.clone(),
+                None => file
+                    .source
+                    .reference
+                    .as_ref()
+                    .map(|reference| reference.value().to_owned()),
+            };
             report.source = Some(ReferencedSource {
                 code_forge: file.source.code_forge,
                 owner: file.source.owner.clone(),
                 repo: file.source.repo.clone(),
-                requested_ref: file
-                    .source
-                    .reference
+                requested_ref,
+                pinned_sha: import
                     .as_ref()
+                    .and(file.source.reference.as_ref())
                     .map(|reference| reference.value().to_owned()),
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
             });
@@ -568,19 +672,26 @@ fn materialize(
                     report.unresolved = file
                         .include
                         .iter()
-                        .map(|entry| unresolve(entry.value(), reason))
+                        .enumerate()
+                        .map(|(index, entry)| unresolve(&entry_label(labels, index, entry), reason))
                         .collect();
                     references.push(report);
                     continue;
                 }
             };
-            let (candidates, unresolved) = select_skills(file, &checkout_dir);
+            let (candidates, unresolved) = select_skills(file, labels, &checkout_dir);
             report.unresolved = unresolved;
+            let (tier_names, outranked) = match import {
+                Some(_) => (&mut imported_names, Some(&referenced_names)),
+                None => (&mut referenced_names, None),
+            };
             for candidate in candidates {
                 let skill_dir = checkout_dir.join(&candidate.rel_dir);
-                let reason = if level_names.contains(&candidate.name) {
+                let reason = if tier_names.contains(&candidate.name) {
                     Some(UnresolvedReason::Collision)
-                } else if claimed.contains(&candidate.name) {
+                } else if claimed.contains(&candidate.name)
+                    || outranked.is_some_and(|names| names.contains(&candidate.name))
+                {
                     continue;
                 } else if !is_valid_link_name(&candidate.name)
                     || fs::create_dir_all(&generated)
@@ -594,7 +705,7 @@ fn materialize(
                 match reason {
                     Some(reason) => report.unresolved.push(unresolve(&candidate.entry, reason)),
                     None => {
-                        level_names.insert(candidate.name.clone());
+                        tier_names.insert(candidate.name.clone());
                         report.loaded.push(LoadedSkill {
                             name: candidate.name,
                             path: candidate.rel_dir,
@@ -604,6 +715,10 @@ fn materialize(
             }
             references.push(report);
         }
+        let level_names = referenced_names
+            .into_iter()
+            .chain(imported_names)
+            .collect::<Vec<_>>();
         if !level_names.is_empty() {
             skill_dirs.push(generated);
         }
@@ -627,12 +742,19 @@ struct Candidate {
 
 /// Resolves `file`'s includes in the checkout at `root`, then applies its excludes. Candidates are
 /// in `include` order, without repeats of the same folder.
-fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec<UnresolvedEntry>) {
+/// `labels` names each include entry in diagnostics, by position; an entry without one is named by
+/// its value.
+fn select_skills(
+    file: &SkillReferenceFile,
+    labels: &[String],
+    root: &Path,
+) -> (Vec<Candidate>, Vec<UnresolvedEntry>) {
     let standard = standard_skills(root);
     let mut walked = None;
     let mut candidates = Vec::new();
     let mut unresolved = Vec::new();
-    for entry in &file.include {
+    for (index, entry) in file.include.iter().enumerate() {
+        let label = entry_label(labels, index, entry);
         let matcher = entry.glob_matcher();
         let results: Vec<_> = match entry {
             SkillReferenceEntry::Name(_) | SkillReferenceEntry::NameGlob(_) => standard
@@ -657,10 +779,10 @@ fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec
                 Ok((name, rel_dir)) => candidates.push(Candidate {
                     name,
                     rel_dir,
-                    entry: entry.value().to_owned(),
+                    entry: label.clone(),
                 }),
                 Err(reason) => unresolved.push(UnresolvedEntry {
-                    entry: entry.value().to_owned(),
+                    entry: label.clone(),
                     reason,
                 }),
             }
@@ -679,6 +801,12 @@ fn select_skills(file: &SkillReferenceFile, root: &Path) -> (Vec<Candidate>, Vec
             })
     });
     (candidates, unresolved)
+}
+
+fn entry_label(labels: &[String], index: usize, entry: &SkillReferenceEntry) -> String {
+    labels
+        .get(index)
+        .map_or_else(|| entry.value().to_owned(), Clone::clone)
 }
 
 /// Valid skills in the standard skill folders as `(name, folder)`, keeping the first of each name

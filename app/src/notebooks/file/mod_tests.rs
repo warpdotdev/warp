@@ -7,11 +7,13 @@ use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::watcher::DirectoryWatcher;
 use string_offset::CharOffset;
-use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::render::model::BlockItem;
+use warp_features::FeatureFlag;
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_util::file_type::is_markdown_file;
 use warpui::keymap::Keystroke;
 use warpui::platform::WindowStyle;
 use warpui::{App, SingletonEntity, View};
@@ -20,12 +22,10 @@ use super::{
     FileNotebookAction, FileNotebookView, FileState, MarkdownDisplayMode, SourceFile,
     TOGGLE_MARKDOWN_DISPLAY_MODE_KEY_BINDING,
 };
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::notebooks::context_menu::MenuSource;
 use crate::notebooks::editor::keys::NotebookKeybindings;
-use crate::notebooks::file::is_markdown_file;
 use crate::search::files::model::FileSearchModel;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::team::MockTeamClient;

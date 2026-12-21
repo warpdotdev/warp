@@ -5,13 +5,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai_types::{AIConversationId, TaskId};
 use parking_lot::FairMutex;
 use warp::tui_export::{
     AIAgentAction, AIAgentActionType, AIAgentInput, AIAgentPtyWriteMode, AIBlockModel,
-    AIBlockModelHelper, AIBlockModelImpl, AIConversationId, BlockId, BlocklistAIActionModel,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CLISubagentController, CLISubagentTarget,
-    CancellationReason, LongRunningCommandControlState, ShellCommandDelay, ShellCommandExecutor,
-    TaskId, TerminalModel, UserTakeOverReason,
+    AIBlockModelHelper, AIBlockModelImpl, BlockId, BlocklistAIActionModel, BlocklistAIHistoryEvent,
+    BlocklistAIHistoryModel, CLISubagentController, CLISubagentTarget, CancellationReason,
+    LongRunningCommandControlState, ShellCommandDelay, ShellCommandExecutor, TerminalModel,
+    UserTakeOverReason,
 };
 use warpui::SingletonEntity;
 use warpui_core::r#async::Timer;

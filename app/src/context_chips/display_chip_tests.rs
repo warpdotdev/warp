@@ -1,3 +1,5 @@
+use warp_core::ui::icons::Icon;
+
 use super::{
     CreateGitBranch, GitBranch, GitBranchTrackingStatus, GitLineChanges, truncate_from_beginning,
 };
@@ -5,7 +7,6 @@ use crate::context_chips::display_chip::PromptChipShellCommand;
 use crate::context_chips::display_menu::GenericMenuItem;
 use crate::context_chips::git_branch_on_click::GitBranchOnClickValue;
 use crate::context_chips::{ContextChipKind, github_pr_display_text_from_url};
-use crate::ui_components::icons::Icon;
 
 #[test]
 fn test_github_pr_display_text_from_url() {

@@ -358,7 +358,7 @@ fn an_update_to_an_earlier_tool_call_does_not_end_the_streaming_text() {
             },
         ];
         let observations =
-            app.read(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
+            app.update(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
         assert_eq!(
             observations,
             vec![
@@ -442,7 +442,7 @@ fn a_server_tool_call_does_not_end_the_text_streaming_beside_it() {
             },
         ];
         let observations =
-            app.read(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
+            app.update(|ctx| collect_observations(&actions, harness.conversation_id, ctx));
         assert_eq!(
             observations,
             vec![
@@ -512,7 +512,7 @@ fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
         ];
 
         let conversation_id = harness.conversation_id;
-        let observations = app.read(|ctx| collect_observations(&actions, conversation_id, ctx));
+        let observations = app.update(|ctx| collect_observations(&actions, conversation_id, ctx));
         assert!(
             observations.is_empty(),
             "an empty registry means nothing is collected"
@@ -529,11 +529,11 @@ fn collect_observations_reads_text_reasoning_and_splits_from_client_actions() {
             )
         });
         assert!(
-            app.read(|ctx| collect_observations(&actions, AIConversationId::new(), ctx))
+            app.update(|ctx| collect_observations(&actions, AIConversationId::new(), ctx))
                 .is_empty(),
             "a conversation this client does not drive is not observed"
         );
-        let observations = app.read(|ctx| collect_observations(&actions, conversation_id, ctx));
+        let observations = app.update(|ctx| collect_observations(&actions, conversation_id, ctx));
         assert_eq!(
             observations,
             vec![

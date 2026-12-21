@@ -54,7 +54,6 @@ parking_lot.workspace = true
 pathfinder_color.workspace = true
 pathfinder_geometry.workspace = true
 sum_tree.workspace = true
-takecell = "0.1.1"
 thiserror.workspace = true
 url.workspace = true
 vec1.workspace = true
@@ -167,6 +166,7 @@ wgpu.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_family = "wasm")))'.dependencies]
 global-hotkey = "0.7.0"
+takecell = "0.1.1"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 gloo.workspace = true

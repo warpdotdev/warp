@@ -1,23 +1,23 @@
 use std::borrow::Cow;
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local};
+use cloud_object_client::GuestIdentifier;
+use cloud_objects::ids::ServerId;
 use session_sharing_protocol::common::SessionId;
 use warp_core::channel::ChannelState;
 use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons::Icon;
 use warpui::color::ColorU;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, SingletonEntity, WeakViewHandle};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::server::ids::ServerId;
-use crate::server::server_api::object::GuestIdentifier;
 use crate::terminal::TerminalView;
 use crate::terminal::shared_session::join_link;
 use crate::terminal::shared_session::manager::Manager;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::icons::Icon;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -25,8 +25,7 @@ pub mod dialog;
 mod qr_code;
 mod style;
 
-// Re-export types from cloud_objects.
-pub use cloud_objects::drive::sharing::{
+use cloud_objects::drive::sharing::{
     LinkSharingSubjectType, SharingAccessLevel, Subject, TeamKind, UserKind,
 };
 

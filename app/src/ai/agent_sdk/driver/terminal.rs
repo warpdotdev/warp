@@ -7,42 +7,43 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::Context as _;
+use chrono::{DateTime, Utc};
 use futures::channel::oneshot;
 use instant::Instant;
+use regex_dfas::RegexDFAs;
+use secret_redaction::redact_secrets;
 use session_sharing_protocol::common::{Role, SessionId};
 use session_sharing_protocol::sharer::SessionRetentionReason;
 use uuid::Uuid;
 use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_completer::completer::CommandOutput;
 use warp_core::command::ExitCode;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_if_error;
-use warp_terminal::model::grid::Dimensions;
+use warp_features::FeatureFlag;
+use warp_terminal::model::BlockId;
+use warp_terminal::model::grid::{Dimensions, RespectDisplayedOutput};
+use warp_terminal::model::index::Point;
+use warp_terminal::model::secrets::RespectObfuscatedSecrets;
+use warp_terminal::shell::{ShellLaunchData, ShellType};
 use warp_util::path::ShellFamily;
 use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
 
+use super::super::setup_observability::SetupTimestamp;
 use super::AgentDriverError;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::redaction::redact_secrets;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-use crate::terminal::model::RespectObfuscatedSecrets;
-use crate::terminal::model::block::{BlockId, BlockState, SerializedBlock};
-use crate::terminal::model::find::RegexDFAs;
-use crate::terminal::model::grid::RespectDisplayedOutput;
-use crate::terminal::model::index::Point;
+use crate::terminal::TerminalView;
+use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::model::session::ExecuteCommandOptions;
 use crate::terminal::model::terminal_model::ShellProcessInfo;
 use crate::terminal::shared_session::{
     self, IsSharedSessionCreator, SharedSessionScrollbackType, SharedSessionSource,
 };
-use crate::terminal::shell::ShellType;
 use crate::terminal::view::{ConversationRestorationInNewPaneType, Event};
-use crate::terminal::{ShellLaunchData, TerminalView};
 use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorkspaces};
 
 /// Describes why a terminal session bootstrap failed.
@@ -145,6 +146,7 @@ pub(crate) enum TerminalDriverEvent {
     EstablishedSharedSession {
         session_id: session_sharing_protocol::common::SessionId,
         join_url: String,
+        established_at: DateTime<Utc>,
     },
     /// A shared-session viewer sent input into this session: a command run in it, raw PTY bytes,
     /// or an edit to the shared input. Emitted regardless of whether anything is listening.
@@ -176,6 +178,7 @@ pub(crate) struct TerminalDriver {
     bootstrap_rx: Option<oneshot::Receiver<Result<(), BootstrapError>>>,
     /// The session ID once sharing has been established.
     shared_session_id: Option<SessionId>,
+    shared_session_start: Option<SetupTimestamp>,
     /// Receiver for the session sharing result. Present when sharing is expected
     /// and `wait_for_session_shared` has not yet been called.
     session_share_rx: Option<oneshot::Receiver<Result<(), ShareSessionError>>>,
@@ -383,6 +386,7 @@ impl TerminalDriver {
             bootstrap_tx,
             bootstrap_rx: Some(bootstrap_rx),
             shared_session_id: None,
+            shared_session_start: None,
             session_share_rx,
             session_share_tx,
             session_share_failure_rx: Some(session_share_failure_rx),
@@ -398,6 +402,10 @@ impl TerminalDriver {
     /// Get a handle to the backing terminal view.
     pub fn terminal_view(&self) -> &ViewHandle<TerminalView> {
         &self.terminal_view
+    }
+
+    pub(super) fn shared_session_start(&self) -> Option<SetupTimestamp> {
+        self.shared_session_start
     }
 
     pub(crate) fn pane_group(&self) -> Option<&ViewHandle<PaneGroup>> {
@@ -441,6 +449,7 @@ impl TerminalDriver {
                 )));
         });
         self.pending_share_requests = share_requests;
+        self.shared_session_start = None;
         let (failure_tx, failure_rx) = oneshot::channel();
         self.session_share_failure_tx = Some(failure_tx);
         self.session_share_failure_rx = Some(failure_rx);
@@ -1076,6 +1085,8 @@ impl TerminalDriver {
                 ctx.emit(TerminalDriverEvent::SlowBootstrap);
             }
             crate::terminal::view::Event::EstablishedSharedSession { session_id } => {
+                let established = SetupTimestamp::now();
+                self.shared_session_start.get_or_insert(established);
                 self.shared_session_id = Some(*session_id);
                 if let Some(tx) = self.session_share_tx.take() {
                     let _ = tx.send(Ok(()));
@@ -1087,6 +1098,7 @@ impl TerminalDriver {
                 ctx.emit(TerminalDriverEvent::EstablishedSharedSession {
                     session_id: *session_id,
                     join_url: shared_session::join_link(session_id),
+                    established_at: established.wall,
                 });
             }
             crate::terminal::view::Event::FailedToShareSession { reason, cause } => {
@@ -1140,3 +1152,11 @@ impl TerminalDriver {
 #[cfg(test)]
 #[path = "terminal_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "assignment_commands_tests.rs"]
+mod assignment_commands_tests;
+
+#[cfg(test)]
+#[path = "powershell_setup_tests.rs"]
+mod powershell_setup_tests;

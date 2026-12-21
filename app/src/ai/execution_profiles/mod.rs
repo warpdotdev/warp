@@ -1,18 +1,19 @@
-pub use cloud_object_models::{
+use ai::llm_provider::LLMProvider;
+use cloud_object_models::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, CloudAIExecutionProfile,
     CloudAIExecutionProfileModel, ComputerUsePermission, PROFILE_NAME_MAX_LENGTH,
     RunAgentsPermission, WriteToPtyPermission,
 };
-use markdown_parser::{FormattedTextFragment, FormattedTextInline};
-use warp_core::features::FeatureFlag;
-use warpui::{AppContext, SingletonEntity};
-
-use super::llms::{LLMContextWindow, LLMInfo, LLMPreferences, LLMProvider};
-use crate::cloud_object::model::generic_string_model::StringModel;
-use crate::cloud_object::model::json_model::JsonModel;
-use crate::cloud_object::{
+use cloud_objects::cloud_object::{
     GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision, UniquePer,
 };
+use markdown_parser::{FormattedTextFragment, FormattedTextInline};
+use warp_features::FeatureFlag;
+use warpui::{AppContext, SingletonEntity};
+
+use super::llms::{LLMContextWindow, LLMInfo, LLMPreferences};
+use crate::cloud_object::model::generic_string_model::StringModel;
+use crate::cloud_object::model::json_model::JsonModel;
 use crate::server::sync_queue::QueueItem;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
@@ -129,7 +130,7 @@ fn create_default_from_legacy_settings_with_profile(
         command_allowlist: ai_settings
             .agent_mode_command_execution_allowlist
             .iter()
-            .filter(|cmd| !crate::settings::DEFAULT_COMMAND_EXECUTION_ALLOWLIST.contains(cmd))
+            .filter(|cmd| !cloud_object_models::DEFAULT_COMMAND_EXECUTION_ALLOWLIST.contains(cmd))
             .cloned()
             .collect(),
         directory_allowlist: ai_settings.agent_mode_coding_file_read_allowlist.clone(),

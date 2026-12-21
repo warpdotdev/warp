@@ -271,13 +271,11 @@ fn view_from_legacy_breakdown_has_one_models_row() {
     breakdown.model_charges[0].model_id = "Models".to_string();
     let data = TurnPanelData::Legacy {
         records: vec![breakdown],
-        charges: LegacyCharges::Breakdown(Box::new(
-            crate::persistence::model::ChargedUsageTotals {
-                input_tokens: 10,
-                input_cost_in_cents: 120.0,
-                ..Default::default()
-            },
-        )),
+        charges: LegacyCharges::Breakdown(Box::new(persistence::model::ChargedUsageTotals {
+            input_tokens: 10,
+            input_cost_in_cents: 120.0,
+            ..Default::default()
+        })),
     };
     let view = RequestMetadataTurnView::new_for_test(data);
     assert_eq!(view.model_rows.len(), 1);

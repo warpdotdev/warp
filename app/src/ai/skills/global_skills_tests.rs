@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use ai::skills::{ParsedSkill, SkillProvider, SkillScope, get_provider_for_path};
+use cloud_object_models::GithubRepo;
 use warp_cli::skill::SkillSpec;
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -9,7 +10,6 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 
 use super::{filter_skills_by_spec, resolve_skill_repos};
-use crate::ai::cloud_environments::GithubRepo;
 
 #[test]
 fn resolve_skill_repos_returns_empty_for_empty_input() {

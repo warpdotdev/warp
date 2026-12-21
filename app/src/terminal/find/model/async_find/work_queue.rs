@@ -10,12 +10,12 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 
 use event_listener::Event;
+use warp_terminal::model::BlockIndex;
 use warpui::EntityId;
 
 use super::BlockInfo;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::model::blocks::TotalIndex;
-use crate::terminal::model::terminal_model::BlockIndex;
 
 /// A unit of work for the background find task.
 #[derive(Debug, Clone)]

@@ -1,6 +1,9 @@
+use ::settings::Setting;
+use input_classifier::InputType;
 use warp_cli::agent::Harness;
-use warp_core::settings::Setting;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
+use warp_features::FeatureFlag;
 use warpui::elements::{
     Align, AnchorPair, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
     DispatchEventResult, DropTarget, Element, Empty, EventHandler, Expanded, Flex, Hoverable,
@@ -17,17 +20,14 @@ use super::common::{
 };
 use super::{Input, InputAction, InputDropTargetData};
 use crate::BlocklistAIHistoryModel;
-use crate::ai::blocklist::InputType;
 use crate::ai::blocklist::agent_view::AgentViewState;
 use crate::ai::blocklist::agent_view::shortcuts::{
     AgentShortcutsViewContext, render_agent_shortcuts_view,
 };
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
 use crate::ai::harness_availability::HarnessAvailabilityModel;
-use crate::appearance::Appearance;
 use crate::context_chips::spacing::{self};
 use crate::editor::position_id_for_cursor;
-use crate::features::FeatureFlag;
 use crate::settings::InputModeSettings;
 use crate::terminal::settings::TerminalSettings;
 use crate::terminal::view::TerminalAction;
@@ -727,10 +727,9 @@ impl Input {
 pub mod styles {
     use pathfinder_color::ColorU;
     use warp_core::ui::theme::WarpTheme;
-
-    use crate::ui_components::blended_colors;
+    use warp_core::ui::theme::color::internal_colors;
 
     pub fn default_border_color(theme: &WarpTheme) -> ColorU {
-        blended_colors::neutral_2(theme)
+        internal_colors::neutral_2(theme)
     }
 }

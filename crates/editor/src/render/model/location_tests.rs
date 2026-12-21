@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use markdown_parser::FormattedTable;
 use pathfinder_color::ColorU;
 use string_offset::CharOffset;
 use sum_tree::SumTree;
@@ -9,9 +10,7 @@ use warpui_core::fonts::FamilyId;
 use warpui_core::text_layout::{CaretPosition, TextFrame};
 use warpui_core::units::IntoPixels;
 
-use crate::content::text::{
-    BufferBlockStyle, CodeBlockType, FormattedTable, table_cell_offset_maps,
-};
+use crate::content::text::{BufferBlockStyle, CodeBlockType, table_cell_offset_maps};
 use crate::render::model::location::{HitTestBlockType, HitTestOptions, WrapDirection};
 use crate::render::model::test_utils::{
     TEST_STYLES, laid_out_paragraph, laid_out_unordered_lists, layout_paragraphs,

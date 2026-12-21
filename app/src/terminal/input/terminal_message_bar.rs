@@ -3,6 +3,7 @@ use std::sync::Arc;
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
 use warp_core::ui::Icon;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::WarpTheme;
 use warpui::elements::{Container, Element, MouseStateHandle};
 use warpui::keymap::Keystroke;
@@ -19,7 +20,6 @@ use crate::ai::blocklist::{
 use crate::ai::pricing_promotion::{
     PricingPromotionState, PricingPromotionStateEvent, PricingPromotionSurface,
 };
-use crate::appearance::Appearance;
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::terminal::input::SET_INPUT_MODE_TERMINAL_ACTION_NAME;
 use crate::terminal::input::inline_history::{AcceptHistoryItem, HistoryTab};

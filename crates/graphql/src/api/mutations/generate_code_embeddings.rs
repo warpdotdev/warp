@@ -1,10 +1,11 @@
+use warp_graphql_schema::schema;
+
 use crate::error::UserFacingError;
 use crate::full_source_code_embedding::{
     ContentHash, EmbeddingConfig, Fragment, NodeHash, RepoMetadata,
 };
 use crate::request_context::RequestContext;
 use crate::response_context::ResponseContext;
-use crate::schema;
 
 #[derive(cynic::QueryVariables, Debug)]
 pub struct GenerateCodeEmbeddingsVariables {
@@ -41,7 +42,8 @@ crate::client::define_operation! {
 
 #[derive(cynic::QueryFragment, Debug)]
 pub struct GenerateCodeEmbeddingsError {
-    pub error: String,
+    #[cynic(rename = "error", alias)]
+    pub message: String,
 }
 
 #[derive(cynic::QueryFragment, Debug)]

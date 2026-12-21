@@ -7,10 +7,11 @@ use anyhow::{Context, Result};
 use html5ever::serialize::{Serialize, Serializer, TraversalScope};
 use html5ever::{QualName, serialize};
 use itertools::Itertools;
+use markdown_parser::markdown_parser::TABLE_BLOCK_MARKDOWN_LANG;
 use markdown_parser::{
-    CodeBlockText, FormattedIndentTextInline, FormattedTableAlignment, FormattedTaskList,
-    FormattedText, FormattedTextFragment, FormattedTextHeader, FormattedTextInline,
-    FormattedTextLine, OrderedFormattedIndentTextInline,
+    CodeBlockText, FormattedIndentTextInline, FormattedTable, FormattedTableAlignment,
+    FormattedTaskList, FormattedText, FormattedTextFragment, FormattedTextHeader,
+    FormattedTextInline, FormattedTextLine, OrderedFormattedIndentTextInline,
 };
 use markup5ever::ns;
 use string_offset::CharOffset;
@@ -24,8 +25,7 @@ use super::buffer::{
 };
 use super::core::{CoreEditorAction, CoreEditorActionType};
 use super::text::{
-    BlockHeaderSize, BlockType, BufferBlockItem, BufferBlockStyle, FormattedTable,
-    TABLE_BLOCK_MARKDOWN_LANG, TextStylesWithMetadata,
+    BlockHeaderSize, BlockType, BufferBlockItem, BufferBlockStyle, TextStylesWithMetadata,
 };
 use crate::content::anchor::AnchorSide;
 use crate::content::selection_model::BufferSelectionModel;
@@ -106,7 +106,7 @@ impl<'a> BufferMarkdownParser<'a> {
                         }
                         BufferBlockStyle::CodeBlock { code_block_type } => res.push_str(&format!(
                             "```{}\n",
-                            &code_block_type.to_markdown_representation(self.style)
+                            code_block_type.to_markdown_representation(self.style)
                         )),
                         BufferBlockStyle::TaskList {
                             indent_level,

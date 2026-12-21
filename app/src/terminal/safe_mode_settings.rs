@@ -1,8 +1,8 @@
 use settings::macros::define_settings_group;
 use settings::{RespectUserSyncSetting, Setting, SupportedPlatforms, SyncToCloud};
+use warp_terminal::model::secrets::ObfuscateSecrets;
 use warpui::{AppContext, SingletonEntity};
 
-use crate::terminal::model::ObfuscateSecrets;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 /// How secrets should be displayed in the block list

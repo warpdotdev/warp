@@ -1,10 +1,10 @@
 use warp_core::ui::appearance::Appearance;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::App;
 use warpui::platform::WindowStyle;
 
 use super::DrivePanel;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::Space;
 use crate::cloud_object::model::persistence::CloudModel;

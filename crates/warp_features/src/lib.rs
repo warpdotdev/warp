@@ -506,6 +506,9 @@ pub enum FeatureFlag {
     /// Enables editable Mermaid diagrams to behave atomically in notebook and plan editors.
     EditableMarkdownMermaid,
 
+    /// Enables zoom and two-axis scrolling in the full-screen image viewer.
+    LightboxZoom,
+
     /// Enables rendering markdown tables in notebooks.
     MarkdownTables,
 
@@ -596,6 +599,9 @@ pub enum FeatureFlag {
 
     /// Enables video recording of computer-use sessions for cloud agents.
     VideoRecording,
+
+    /// Appends a branded end card to computer-use recordings.
+    VideoRecordingEndCard,
 
     /// Gates the Windows `gdigrab` recorder behind its own switch, on top of
     /// [`FeatureFlag::VideoRecording`]. Windows capture is newer and less proven than the
@@ -875,6 +881,10 @@ pub enum FeatureFlag {
     NamedAgents,
     /// Loads server-owned execution settings for paired cloud agent launches.
     CloudAgentExecutionConfig,
+    /// Delivers cloud agent messages through typed shared-session wakes.
+    SessionAgentMessages,
+    /// Delivers cloud agent lifecycle events through typed shared-session wakes.
+    SessionLifecycleEvents,
     /// Enables on-demand Factory repository checkouts and their credential scope.
     FactoryDeferredRepositories,
     /// Gates the driver behavior that writes GitHub credentials to disk
@@ -1067,8 +1077,8 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::FileGlobV2Warnings,
     FeatureFlag::SummarizationViaMessageReplacement,
     FeatureFlag::LocalComputerUse,
-    FeatureFlag::ComputerUseMcp,
     FeatureFlag::VideoRecording,
+    FeatureFlag::VideoRecordingEndCard,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::OzLaunchModal,
     // These are enabled via 100% experiment on prod warp-server,
@@ -1079,6 +1089,7 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::CodebaseIndexSpeedbump,
     // End manually enabled Code features.
     FeatureFlag::EditableMarkdownMermaid,
+    FeatureFlag::LightboxZoom,
     FeatureFlag::CodeReviewScrollPreservation,
     FeatureFlag::RememberFastForwardState,
     FeatureFlag::GeminiNotifications,
@@ -1100,12 +1111,13 @@ pub const DOGFOOD_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::StoredScreenshots,
     FeatureFlag::GitMirrorCache,
     FeatureFlag::AgentPromptSteering,
-    FeatureFlag::CwdScopedCloudSkills,
+    FeatureFlag::SessionAgentMessages,
+    FeatureFlag::SessionLifecycleEvents,
 ];
 
 /// Features enabled for feature preview build users (e.g.: Friends of Warp).
 /// All PREVIEW_FLAGS are also automatically added to dogfood builds (WarpDev).
-pub const PREVIEW_FLAGS: &[FeatureFlag] = &[FeatureFlag::LrcActivitySignal];
+pub const PREVIEW_FLAGS: &[FeatureFlag] = &[];
 
 /// Features enabled for all release builds (i.e.: everything but WarpLocal).
 /// NOTE: if you are promoting a feature from Preview to launch, you'll likely
@@ -1117,6 +1129,7 @@ pub const RELEASE_FLAGS: &[FeatureFlag] = &[
     FeatureFlag::CrashReporting,
     FeatureFlag::PeriodicHandoffCheckpoints,
     FeatureFlag::FactorySkillReferences,
+    FeatureFlag::GitMirrorCache,
     FeatureFlag::VideoRecording,
     FeatureFlag::WindowsVideoRecording,
     FeatureFlag::ImeMarkedText,

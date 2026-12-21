@@ -31,10 +31,18 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ai::agent::FileLocations;
+use ai::agent::action::{AIAgentActionType, AIAgentActionTypeDiscriminants};
+#[cfg(feature = "local_fs")]
+use ai::agent::action_result::AnyFileContent;
 use ai::agent::action_result::{
-    InsertReviewCommentsResult, RequestCommandOutputResult, RunAgentsResult,
+    AIAgentActionResultType, FileContext, InsertReviewCommentsResult, ReadFilesFailedFile,
+    RequestCommandOutputResult, RunAgentsResult,
 };
 use ai::hooks::{PermissionDecision, PermissionFloors, WarpPermissionResult};
+#[cfg(feature = "local_fs")]
+use ai::paths::host_native_absolute_path;
+use ai_types::{AIAgentActionId, AIConversationId, AmbientAgentTaskId};
 pub use ask_user_question::AskUserQuestionExecutor;
 use call_mcp_tool::CallMCPToolExecutor;
 pub(crate) use call_mcp_tool::coerce_integer_args;
@@ -82,8 +90,11 @@ use wait_for_events::WaitForEventsExecutor;
 use warp_core::execution_mode::AppExecutionMode;
 #[cfg(feature = "local_fs")]
 use warp_files::{FileModel, TextFileReadResult};
+use warp_terminal::shell::{ShellLaunchData, ShellType, shell_quote_arg};
 #[cfg(feature = "local_fs")]
 use warp_util::file::FileLoadError;
+#[cfg(feature = "local_fs")]
+use warp_util::file_type::is_binary_file;
 #[cfg(feature = "local_fs")]
 use warp_util::file_type::is_buffer_binary;
 use warpui::r#async::{Spawnable, SpawnableOutput};
@@ -91,33 +102,21 @@ use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonE
 
 use self::search_codebase::SearchCodebaseExecutor;
 use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
-    AIAgentActionType, AIAgentActionTypeDiscriminants, CancellationReason, FileContext,
-    FileLocations, ReadFilesFailedFile, ServerOutputId,
-};
-use crate::ai::ambient_agents::AmbientAgentTaskId;
+use crate::ai::agent::{AIAgentAction, AIAgentActionResult, CancellationReason, ServerOutputId};
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::hooks::pre_tool::{self, PendingDispatch, PreToolLookup};
 use crate::ai::blocklist::hooks::tool_result;
 use crate::ai::blocklist::telemetry::send_run_agents_completed_telemetry;
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
-#[cfg(feature = "local_fs")]
-use crate::ai::{agent::AnyFileContent, paths::host_native_absolute_path};
 use crate::server::team_scope::RequestTeamScope;
+use crate::terminal::TerminalModel;
 use crate::terminal::model::session::active_session::ActiveSession;
-use crate::terminal::model::session::command_executor::shell_quote_arg;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::terminal::model_events::ModelEventDispatcher;
-use crate::terminal::shell::ShellType;
-use crate::terminal::{ShellLaunchData, TerminalModel};
 #[cfg(feature = "local_fs")]
 use crate::util::image::{
     ProcessImageResult, is_supported_image_mime_type, process_image_for_agent,
 };
-#[cfg(feature = "local_fs")]
-use crate::util::openable_file_type::is_binary_file;
 use crate::workspaces::user_workspaces::TeamContextResolver;
 
 /// Types of actions that can be executed in parallel.

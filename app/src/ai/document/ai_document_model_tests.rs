@@ -1,20 +1,19 @@
 use std::ops::Range;
 
 use ai::diff_validation::DiffDelta;
+use ai_types::AIConversationId;
 use chrono::Local;
+use cloud_object_models::{CloudNotebook, CloudNotebookModel};
+use cloud_objects::cloud_object::{
+    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
+};
+use cloud_objects::ids::SyncId;
+use warp_core::ui::appearance::Appearance;
 use warpui::{App, SingletonEntity};
 
 use super::*;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::appearance::Appearance;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::cloud_object::{
-    CloudObjectMetadata, CloudObjectPermissions, CloudObjectStatuses, CloudObjectSyncStatus, Owner,
-};
-use crate::notebooks::{CloudNotebook, CloudNotebookModel};
-use crate::server::ids::SyncId;
 use crate::test_util::settings::initialize_settings_for_tests;
-
 fn initialize_app_for_ai_document_tests(app: &mut App) {
     initialize_settings_for_tests(app);
     app.add_singleton_model(|_| Appearance::mock());
@@ -119,7 +118,9 @@ fn cloud_model_sync_event_reconciles_stale_document_client_id() {
         model_handle.update(&mut app, |model, ctx| {
             model.handle_cloud_model_event(
                 &CloudModelEvent::ObjectSynced {
-                    type_and_id: crate::drive::CloudObjectTypeAndId::Notebook(server_sync_id),
+                    type_and_id: cloud_objects::drive::CloudObjectTypeAndId::Notebook(
+                        server_sync_id,
+                    ),
                     client_id: stale_client_id,
                     server_id,
                 },

@@ -10,18 +10,16 @@ use async_trait::async_trait;
 use parking_lot::{Mutex, MutexGuard};
 use warp_completer::completer::{CommandExitStatus, CommandOutput};
 use warp_core::command::ExitCode;
+use warp_core::safe_info;
+use warp_terminal::SizeInfo;
+use warp_terminal::event::ExecutedExecutorCommandEvent;
 use warp_terminal::model::Point;
+use warp_terminal::shell::{Shell, ShellType, shell_escape_single_quotes};
 use warp_util::on_cancel::OnCancelFutureExt;
 use warpui::r#async::block_on;
 
 use super::ExecuteCommandOptions;
-use crate::safe_info;
-use crate::terminal::SizeInfo;
-use crate::terminal::event::ExecutedExecutorCommandEvent;
-use crate::terminal::model::session::command_executor::{
-    CommandExecutor, ExecutorCommandEvent, shared,
-};
-use crate::terminal::shell::{Shell, ShellType};
+use crate::terminal::model::session::command_executor::{CommandExecutor, ExecutorCommandEvent};
 
 #[derive(Clone, Debug)]
 pub struct InBandCommand {
@@ -235,7 +233,7 @@ impl InBandCommandExecutor {
                     log::warn!(
                         "Cached in-band command ID {} does not match ID of executed in-band command output {}",
                         cmd.id,
-                        &event.command_id
+                        event.command_id
                     );
                     // If the command event that we received is not for the current running command,
                     // we need to restore the command as the currently running command.
@@ -324,8 +322,7 @@ impl InBandCommandExecutor {
 
                 // Because we wrap the command in single quotes in the string sent to the pty,
                 // escape the single quotes in a valid way given the session's shell type.
-                let escaped_command =
-                    shared::shell_escape_single_quotes(command, shell.shell_type());
+                let escaped_command = shell_escape_single_quotes(command, shell.shell_type());
 
                 let in_band_command = match shell.shell_type() {
                     ShellType::PowerShell => {

@@ -1,9 +1,18 @@
 use std::sync::Arc;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::Utc;
+use cloud_object_models::{AgentConfigSnapshot, HarnessConfig};
+use cloud_objects::cloud_object::{
+    Owner, Revision, ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions,
+};
+use cloud_objects::ids::ServerId;
 use persistence::model::ConversationUsageMetadata;
 use warp_cli::agent::Harness;
 use warp_graphql::object_permissions::AccessLevel;
+use warp_server_auth::auth_state::AuthStateProvider;
+use warp_server_auth::user::TEST_USER_UID;
+use warp_server_auth::user_uid::UserUid;
 use warpui::{App, EntityId, SingletonEntity};
 
 use super::*;
@@ -12,19 +21,10 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::{AIAgentHarness, ServerAIConversationMetadata};
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::task::{
-    AgentConfigSnapshot, HarnessConfig, TaskPrincipalInfo, TaskScope, TaskStatusErrorCode,
-    TaskStatusMessage,
+    TaskPrincipalInfo, TaskScope, TaskStatusErrorCode, TaskStatusMessage,
 };
-use crate::ai::ambient_agents::{
-    AgentSource, AmbientAgentTask, AmbientAgentTaskId, AmbientAgentTaskState,
-};
+use crate::ai::ambient_agents::{AgentSource, AmbientAgentTask, AmbientAgentTaskState};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::auth::user::TEST_USER_UID;
-use crate::auth::{AuthStateProvider, UserUid};
-use crate::cloud_object::{
-    Owner, Revision, ServerGuestSubject, ServerMetadata, ServerObjectGuest, ServerPermissions,
-};
-use crate::server::ids::ServerId;
 use crate::server::server_api::team::MockTeamClient;
 use crate::server::server_api::workspace::MockWorkspaceClient;
 use crate::terminal::TerminalModel;

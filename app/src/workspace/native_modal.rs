@@ -1,4 +1,5 @@
 use settings::Setting as _;
+use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{Align, Container, Empty, Flex, MouseStateHandle, ParentElement};
 use warpui::fonts::Weight;
@@ -12,7 +13,6 @@ use warpui::{
     AppContext, Element, Entity, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
 };
 
-use crate::appearance::Appearance;
 use crate::terminal::general_settings::{GeneralSettings, GeneralSettingsChangedEvent};
 use crate::ui_components::dialog::{Dialog, dialog_styles};
 

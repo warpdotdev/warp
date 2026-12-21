@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use warp::appearance::Appearance;
+use warp_core::ui::appearance::Appearance;
 use warpui::event::ModifiersState;
 use warpui_core::elements::MouseStateHandle;
 use warpui_core::elements::tui::{

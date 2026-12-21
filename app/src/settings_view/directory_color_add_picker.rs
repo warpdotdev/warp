@@ -5,6 +5,8 @@ use ai::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
 use settings::Setting;
+use warp_core::ui::appearance::Appearance;
+use warp_core::ui::icons;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
     Border, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Flex, Hoverable,
@@ -16,8 +18,6 @@ use warpui::{
 };
 
 use crate::ai::persisted_workspace::{PersistedWorkspace, PersistedWorkspaceEvent};
-use crate::appearance::Appearance;
-use crate::ui_components::icons;
 use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use crate::view_components::{DropdownItem, FilterableDropdown};
 use crate::workspace::tab_settings::{
@@ -306,7 +306,7 @@ fn compute_candidate_paths(
     let mut seen_keys = HashSet::new();
     let mut candidates: Vec<(String, PathBuf)> = Vec::new();
 
-    for path in indexed_paths.into_iter().chain(persisted_paths.into_iter()) {
+    for path in indexed_paths.into_iter().chain(persisted_paths) {
         if !path_exists(&path) {
             continue;
         }

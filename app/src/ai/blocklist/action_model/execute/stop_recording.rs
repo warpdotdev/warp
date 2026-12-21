@@ -1,28 +1,30 @@
+use ai::agent::action::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use ai::agent::action_result::AIAgentActionResultType;
 #[cfg(not(target_family = "wasm"))]
 use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+#[cfg(not(target_family = "wasm"))]
+use computer_use::RecordingFinalizeReason as FinalizeReason;
 use futures::FutureExt;
 use futures::future::BoxFuture;
+#[cfg(not(target_family = "wasm"))]
+use warp_core::send_telemetry_from_ctx;
 #[cfg(not(target_family = "wasm"))]
 use warpui::SingletonEntity;
 use warpui::{Entity, ModelContext};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-use crate::ai::agent::AIAgentActionType;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::action_model::recording_controller::video_recording_enabled;
 #[cfg(not(target_family = "wasm"))]
-use crate::ai::{
-    agent::AIAgentActionResultType,
-    blocklist::{
-        BlocklistAIHistoryModel,
-        action_model::{
-            RecordingTelemetryEvent,
-            recording_controller::{RecordingController, StopRecordingControllerError},
-            recording_finalize::{FinalizeReason, finalize_recording_by_id},
-        },
-    },
+use crate::ai::blocklist::action_model::recording_controller::{
+    RecordingController, StopRecordingControllerError,
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::send_telemetry_from_ctx;
+use crate::ai::blocklist::action_model::recording_finalize::finalize_recording_by_id;
+#[cfg(not(target_family = "wasm"))]
+use crate::ai::blocklist::action_model::recording_telemetry::RecordingTelemetryEvent;
 
 pub struct StopRecordingExecutor;
 

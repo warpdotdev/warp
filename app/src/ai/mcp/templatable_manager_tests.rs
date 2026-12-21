@@ -14,7 +14,9 @@ use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider};
 
 #[test]
 fn prewarmed_mcp_spawn_uses_current_key_without_persisting_it() {
-    use crate::ai::mcp::{MCPServer, MCPServerExt as _, TransportType};
+    use cloud_object_models::{MCPServer, TransportType};
+
+    use crate::ai::mcp::MCPServerExt as _;
     let json = r#"{"local":{"command":"test-mcp","env":{"WARP_API_KEY":"standby-key","CUSTOM":"configured"}}}"#;
     let mut server = MCPServer::from_user_json(json).unwrap().pop().unwrap();
     let mut manager = TemplatableMCPServerManager::default();

@@ -15,8 +15,8 @@ use warp::integration_testing::{self};
 use warp::search::command_search::settings::ShowGlobalWorkflowsInUniversalSearch;
 use warp::sqlite_testing::set_user_and_hostname_for_commands;
 use warp::terminal::input::Input;
-use warp::terminal::model::session::get_local_hostname;
-use warp::terminal::shell::ShellType;
+use warp_terminal::model::session::get_local_hostname;
+use warp_terminal::shell::ShellType;
 use warpui_core::{ViewHandle, async_assert};
 
 use super::{TEST_ONLY_ASSETS, new_builder};

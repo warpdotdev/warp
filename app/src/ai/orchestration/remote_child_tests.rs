@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use ai::skills::parse_skill;
+use ai::agent::action::StartAgentExecutionMode;
+use ai::skills::{SkillReference, parse_skill};
 use anyhow::anyhow;
 use tempfile::TempDir;
 use warpui::{App, SingletonEntity as _};
@@ -10,9 +11,9 @@ use super::{
     CloudAgentStartupIssue, CloudAgentStartupPresentation, RemoteChildLaunchConfig,
     classify_cloud_agent_startup_error, prepare_remote_child_launch,
 };
-use crate::ai::agent::{StartAgentExecutionMode, UserQueryMode};
+use crate::ai::agent::UserQueryMode;
 use crate::ai::blocklist::StartAgentRequest;
-use crate::ai::skills::{BundledSkillActivation, SkillManager, SkillReference};
+use crate::ai::skills::{BundledSkillActivation, SkillManager};
 use crate::server::server_api::{AIApiError, ClientError, CloudAgentCapacityError};
 use crate::server::team_scope::RequestTeamScope;
 use crate::workspaces::user_workspaces::TeamContextForOperation;
@@ -36,7 +37,7 @@ fn pi_remote_child_forwards_auth_and_model_without_computer_use() {
                 model_id: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -121,7 +122,7 @@ fn prepared_remote_request_matches_gui_wire_semantics() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -234,7 +235,7 @@ fn repo_qualified_skill_spec_resolves_into_runtime_skills() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };
@@ -288,7 +289,7 @@ fn missing_repo_qualified_skill_reports_repository_and_reason() {
                 agent_identity_uid: None,
             },
             lifecycle_subscription: None,
-            parent_conversation_id: crate::ai::agent::conversation::AIConversationId::new(),
+            parent_conversation_id: ai_types::AIConversationId::new(),
             parent_run_id: Some("parent-run".to_string()),
             request_team_scope: request_team_scope(),
         };

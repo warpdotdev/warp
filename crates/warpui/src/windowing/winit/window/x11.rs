@@ -138,7 +138,7 @@ impl X11Manager {
         let active_window_id = self.get_active_window()?;
         let mut monitors = self.get_monitors(active_window_id)?;
         // Ensure the primary display is first. This is not
-        monitors.sort_by(|a, b| b.primary.cmp(&a.primary));
+        monitors.sort_by_key(|monitor| std::cmp::Reverse(monitor.primary));
         Ok(monitors
             .iter()
             .map(monitor_info_to_physical_bounds)

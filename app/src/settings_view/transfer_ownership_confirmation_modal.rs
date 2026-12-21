@@ -1,14 +1,13 @@
+use cloud_objects::ids::ServerId;
+use warp_core::ui::appearance::Appearance;
 use warp_errors::report_error;
+use warp_server_auth::user_uid::UserUid;
 use warpui::elements::{
     Align, Container, CrossAxisAlignment, Flex, MouseStateHandle, ParentElement, Text,
 };
 use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
-
-use crate::appearance::Appearance;
-use crate::auth::UserUid;
-use crate::server::ids::ServerId;
 
 pub struct TransferOwnershipConfirmationModal {
     cancel_mouse_state: MouseStateHandle,

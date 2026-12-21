@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use warp::features::FeatureFlag;
 use warp::integration_testing::pane_group::assert_focused_pane_index;
 use warp::integration_testing::settings::set_window_custom_size;
 use warp::integration_testing::step::new_step_with_default_assertions;
@@ -12,10 +11,11 @@ use warp::integration_testing::type_getters::get_launch_config_ui_location;
 use warp::integration_testing::window::assert_num_windows_open;
 use warp::integration_testing::workspace::{assert_focused_tab_index, assert_tab_count};
 use warp::integration_testing::{self};
-use warp::search::SyncDataSource;
 use warp::search::command_palette::launch_config;
-use warp::search::data_source::Query;
 use warp::workspace::NEW_TAB_BUTTON_POSITION_ID;
+use warp_features::FeatureFlag;
+use warp_search_core::data_source::Query;
+use warp_search_core::mixer::SyncDataSource;
 use warpui_core::integration::{AssertionOutcome, TestStep};
 use warpui_core::{ModelHandle, async_assert};
 
@@ -531,7 +531,7 @@ pub fn test_launch_config_restores_tab_groups() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 
@@ -639,7 +639,7 @@ pub fn test_launch_config_restores_tab_groups_into_active_window() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 
@@ -763,7 +763,7 @@ pub fn test_launch_config_restores_pinned_tab_group_into_pinned_prefix() -> Buil
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
     FeatureFlag::PinnedTabs.set_enabled(true);
@@ -894,7 +894,7 @@ pub fn test_launch_config_restore_keeps_existing_group_contiguous() -> Builder {
     use warp::launch_configs::launch_config::{
         LaunchConfig, PaneMode, PaneTemplateType, TabGroupTemplate, TabTemplate, WindowTemplate,
     };
-    use warp::themes::theme::AnsiColorIdentifier;
+    use warp_core::ui::theme::AnsiColorIdentifier;
 
     FeatureFlag::GroupedTabs.set_enabled(true);
 

@@ -1,6 +1,5 @@
-use super::{ClientId, ServerId, SyncId};
-use crate::notebooks::NotebookId;
-use crate::workflows::WorkflowId;
+use cloud_object_models::{NotebookId, WorkflowId};
+use cloud_objects::ids::{ClientId, ServerId, SyncId};
 
 #[test]
 pub fn test_client_sync_id_serialization() {

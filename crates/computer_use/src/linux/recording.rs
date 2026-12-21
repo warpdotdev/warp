@@ -165,11 +165,6 @@ fn new_ffmpeg_capture_command(
         .args(["-c:v", "libx264"])
         .args(["-preset", "ultrafast"])
         .args(["-pix_fmt", "yuv420p"]);
-    // The Linux master is captured at 1x so the post-stop smart cut can keep
-    // real action windows at full speed and remove only blocked/thinking gaps.
-    // The server/default `playback_speed_multiplier` is intentionally not
-    // applied here; it remains accepted for wire compatibility and is still
-    // used by the macOS avfoundation fallback.
     // Max file size is an output limit; stays as an output option.
     command
         .args(["-movflags", "+faststart"])

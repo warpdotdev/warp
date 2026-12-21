@@ -5,16 +5,20 @@
 
 use std::sync::Arc;
 
+use ai_types::AIConversationId;
 use parking_lot::FairMutex;
 #[cfg(feature = "local_fs")]
 use repo_metadata::DirectoryWatcher;
+use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
+use warp_features::FeatureFlag;
+use warp_terminal::event_listener::ChannelEventListener;
+use warp_terminal::model::BlockId;
 #[cfg(feature = "local_fs")]
 use warp_util::standardized_path::StandardizedPath;
 use warpui::r#async::executor::Background;
 use warpui::{App, EntityId, ModelHandle, SingletonEntity};
 
 use super::{BlocklistAIContextModel, PendingAttachment, PendingFile};
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{AIAgentContext, ImageContext};
 use crate::ai::agent_conversations_model::{
     AgentConversationEntry, AgentConversationListEntryState, AgentConversationListPolicy,
@@ -32,9 +36,9 @@ use crate::code_review::git_repo_model::GitRepoStatusModel;
 #[cfg(feature = "local_fs")]
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::color::{self, Colors};
-use crate::terminal::event_listener::ChannelEventListener;
+use crate::terminal::model::TerminalModel;
+use crate::terminal::model::block::SerializedBlock;
 use crate::terminal::model::test_utils::block_size;
-use crate::terminal::model::{BlockId, TerminalModel};
 use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::util::git::{PrInfo, RepositoryInfo};
 
@@ -53,6 +57,42 @@ impl BlocklistAIContextModel {
     pub(crate) fn set_pending_selected_text_for_test(&mut self, text: Option<String>) {
         self.pending_context_selected_text = text;
     }
+}
+
+#[test]
+fn only_interactive_launches_auto_attach_commands() {
+    App::test((), |mut app| async move {
+        let _flag = FeatureFlag::AgentViewBlockContext.override_enabled(true);
+        let driver = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::Sdk, true, ctx));
+        let desktop = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::App, false, ctx));
+        let tui = app.add_model(|ctx| AppExecutionMode::new(ExecutionMode::Tui, false, ctx));
+
+        assert!(!driver.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
+        assert!(desktop.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
+        assert!(tui.read(&app, |mode, _| super::should_auto_attach_commands(mode)));
+    });
+}
+
+#[test]
+fn restored_commands_remain_available_for_explicit_attachment() {
+    App::test((), |mut app| async move {
+        let model = build_test_context_model(&mut app);
+        let block = SerializedBlock::new_for_test(b"checkout".to_vec(), b"done".to_vec());
+        model.read(&app, |model, _| {
+            model
+                .terminal_model
+                .lock()
+                .block_list_mut()
+                .insert_restored_block(&block);
+            let Some(AIAgentContext::Block(attached)) =
+                model.transform_block_to_context(&block.id, false)
+            else {
+                panic!("missing explicit block");
+            };
+            assert_eq!(attached.command, "checkout");
+            assert!(!attached.is_auto_attached);
+        });
+    });
 }
 
 struct TestConversationSelection {

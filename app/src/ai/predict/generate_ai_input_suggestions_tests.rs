@@ -1,8 +1,9 @@
+use persistence::model::Command;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::test_util::mock_blockgrid;
+
 use super::*;
-use crate::persistence::model::Command;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model::test_utils::create_test_block_with_grids;
-use crate::test_util::mock_blockgrid;
 
 #[test]
 fn test_merge_history_contexts_to_string_basic() {

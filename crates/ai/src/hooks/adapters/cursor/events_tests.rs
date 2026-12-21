@@ -1,8 +1,6 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use strum::EnumCount as _;
-
 use super::*;
 use crate::hooks::adapters::cursor::test_support::{FULL_CONFIG, bindings_from};
 use crate::hooks::model::{PRE_EXECUTION_TIMEOUT, SESSION_END_TIMEOUT};

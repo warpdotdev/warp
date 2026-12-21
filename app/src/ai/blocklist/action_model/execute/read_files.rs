@@ -1,5 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use ai::agent::action::{AIAgentActionType, ReadFilesRequest};
+use ai::agent::action_result::{
+    AIAgentActionResultType, AnyFileContent, FileContext, ReadFilesFailedFile, ReadFilesResult,
+};
+use ai::paths::host_native_absolute_path;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
@@ -8,12 +13,8 @@ use super::{
     ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput,
     describe_failed_files, read_local_file_context,
 };
-use crate::ai::agent::{
-    AIAgentAction, AIAgentActionResultType, AIAgentActionType, ReadFilesFailedFile,
-    ReadFilesRequest, ReadFilesResult,
-};
+use crate::ai::agent::AIAgentAction;
 use crate::ai::blocklist::BlocklistAIPermissions;
-use crate::ai::paths::host_native_absolute_path;
 use crate::terminal::model::session::SessionType;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::workspaces::user_workspaces::TeamContext;
@@ -118,7 +119,7 @@ impl ReadFilesExecutor {
             Some(SessionType::WarpifiedRemote {
                 host_id: Some(host_id),
             }) => Some(
-                remote_server::manager::RemoteServerManager::as_ref(ctx)
+                ::remote_server::manager::RemoteServerManager::as_ref(ctx)
                     .host_request_handle(host_id),
             ),
             _ => None,
@@ -142,7 +143,7 @@ impl ReadFilesExecutor {
         if let Some(handle) = host_request_handle {
             return ActionExecution::Async {
                 execute_future: Box::pin(async move {
-                    let request = remote_server::proto::ReadFileContextRequest {
+                    let request = ::remote_server::proto::ReadFileContextRequest {
                         files: locations
                             .iter()
                             .map(|loc| {
@@ -151,12 +152,12 @@ impl ReadFilesExecutor {
                                     &shell,
                                     &current_working_directory,
                                 );
-                                remote_server::proto::ReadFileContextFile {
+                                ::remote_server::proto::ReadFileContextFile {
                                     path: absolute_path,
                                     line_ranges: loc
                                         .lines
                                         .iter()
-                                        .map(|r| remote_server::proto::LineRange {
+                                        .map(|r| ::remote_server::proto::LineRange {
                                             start: r.start as u32,
                                             end: r.end as u32,
                                         })
@@ -196,12 +197,12 @@ impl ReadFilesExecutor {
                         .into_iter()
                         .filter_map(|fc| {
                             let content = match fc.content? {
-                                remote_server::proto::file_context_proto::Content::TextContent(
+                                ::remote_server::proto::file_context_proto::Content::TextContent(
                                     text,
-                                ) => crate::ai::agent::AnyFileContent::StringContent(text),
-                                remote_server::proto::file_context_proto::Content::BinaryContent(
+                                ) => AnyFileContent::StringContent(text),
+                                ::remote_server::proto::file_context_proto::Content::BinaryContent(
                                     bytes,
-                                ) => crate::ai::agent::AnyFileContent::BinaryContent(bytes),
+                                ) => AnyFileContent::BinaryContent(bytes),
                             };
                             let line_range = match (fc.line_range_start, fc.line_range_end) {
                                 (Some(start), Some(end)) => Some(start as usize..end as usize),
@@ -210,7 +211,7 @@ impl ReadFilesExecutor {
                             let last_modified = fc.last_modified_epoch_millis.map(|ms| {
                                 std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms)
                             });
-                            Some(crate::ai::agent::FileContext {
+                            Some(FileContext {
                                 file_name: fc.file_name,
                                 content,
                                 line_range,

@@ -1,12 +1,14 @@
 use std::collections::HashMap;
 
+use ai_types::AIConversationId;
 use chrono::{Local, TimeZone};
+use prost_types::Timestamp;
 use warp_multi_agent_api as api;
 use warp_terminal::model::BlockIndex;
 
-use super::find_block_indices_for_exchange_timestamps;
-use crate::AIConversationId;
+use super::{find_block_indices_for_exchange_timestamps, prepare_conversation_block_restoration};
 use crate::ai::agent::conversation::AIConversation;
+use crate::terminal::TerminalModel;
 use crate::terminal::view::ConversationRestorationInNewPaneType;
 
 /// Helper: create a `DateTime<Local>` from a unix timestamp in seconds.
@@ -270,6 +272,96 @@ fn agent_output(id: &str, request_id: &str) -> api::Message {
         request_id: request_id.to_string(),
         timestamp: None,
     }
+}
+
+fn user_query_with_command(
+    id: &str,
+    exchange_start: i64,
+    command_start: i64,
+    command: &str,
+) -> api::Message {
+    let mut message = user_query_with_pwd(id, id, "resume", "/work");
+    let Some(api::message::Message::UserQuery(query)) = &mut message.message else {
+        unreachable!();
+    };
+    query.context.as_mut().unwrap().current_time = Some(Timestamp {
+        seconds: exchange_start,
+        nanos: 0,
+    });
+    query.referenced_attachments.insert(
+        id.to_owned(),
+        api::Attachment {
+            value: Some(api::attachment::Value::ExecutedShellCommand(
+                api::ExecutedShellCommand {
+                    command_id: id.to_owned(),
+                    command: command.to_owned(),
+                    started_ts: Some(Timestamp {
+                        seconds: command_start,
+                        nanos: 0,
+                    }),
+                    ..Default::default()
+                },
+            )),
+        },
+    );
+    message
+}
+
+#[test]
+fn after_view_restore_batches_commands_and_places_exchanges_after_setup() {
+    let mut model = TerminalModel::mock(None, None);
+    let setup_index = model.block_list().active_block_index();
+    model.simulate_block("setup", "");
+    model
+        .block_list_mut()
+        .block_at_mut(setup_index)
+        .unwrap()
+        .override_start_ts(ts(7));
+    let original_count = model.block_list().blocks().len();
+
+    let conversation = AIConversation::new_restored(
+        AIConversationId::new(),
+        vec![api::Task {
+            id: "root-task".to_owned(),
+            messages: vec![
+                user_query_with_command("first", 5, 10, "echo first"),
+                agent_output("agent-first", "first"),
+                user_query_with_command("second", 20, 30, "echo second"),
+                agent_output("agent-second", "second"),
+            ],
+            ..Default::default()
+        }],
+        None,
+    )
+    .unwrap();
+
+    let exchanges =
+        prepare_conversation_block_restoration(&conversation, &mut model).into_exchanges();
+
+    let block_list = model.block_list();
+    assert_eq!(block_list.blocks().len() - original_count, 3);
+    let command_indices: Vec<_> = exchanges
+        .iter()
+        .map(|exchange| exchange.command_block_index().unwrap())
+        .collect();
+    assert_eq!(
+        command_indices,
+        [bi(original_count), bi(original_count + 1)]
+    );
+    assert_eq!(
+        block_list
+            .block_at(command_indices[0])
+            .unwrap()
+            .command_to_string(),
+        "echo first"
+    );
+    assert_eq!(
+        block_list
+            .block_at(command_indices[1])
+            .unwrap()
+            .command_to_string(),
+        "echo second"
+    );
 }
 
 /// A restored conversation whose first exchange ran in `initial` and whose

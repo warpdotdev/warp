@@ -18,15 +18,15 @@ use parking_lot::FairMutex;
 use rich_content::FindableRichContentHandle;
 pub use rich_content::{FindableRichContentView, RichContentMatchId};
 use settings::Setting as _;
+use warp_terminal::model::BlockIndex;
+use warp_terminal::model::grid::grid_handler::GridHandler;
+use warp_terminal::model::index::Point;
 use warpui::{AppContext, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle};
 
 use crate::settings::InputModeSettings;
 use crate::terminal::block_list_element::GridType;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::model::TerminalModel;
-use crate::terminal::model::grid::grid_handler::GridHandler;
-use crate::terminal::model::index::Point;
-use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::settings::TerminalSettings;
 use crate::view_components::find::{FindDirection, FindEvent, FindModel};
 
@@ -588,7 +588,7 @@ impl TerminalFindModel {
         } else if let Some(controller) = &mut self.async_find_controller {
             controller.clear_results(ctx);
         } else if let Some(run) = self.block_list_find_run.take() {
-            for (_, rich_content_view) in self.rich_content_views.iter() {
+            for rich_content_view in self.rich_content_views.values() {
                 rich_content_view.clear_matches(ctx);
             }
             self.block_list_find_run = Some(run.cleared());

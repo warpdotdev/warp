@@ -1,14 +1,14 @@
-use warp_core::features::FeatureFlag;
+use ai_types::AIConversationId;
+use warp_features::FeatureFlag;
+use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{SingletonEntity, ViewContext};
 
 use super::rich_content::RichContentMetadata;
 use crate::ai::agent::CancellationReason;
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::QueuedQueryModel;
 use crate::ai::blocklist::block::{
     FinishReason, PendingUserQueryBlock, PendingUserQueryBlockEvent,
 };
-use crate::auth::AuthStateProvider;
 use crate::terminal::TerminalView;
 use crate::terminal::view::PendingUserQueryKind;
 
