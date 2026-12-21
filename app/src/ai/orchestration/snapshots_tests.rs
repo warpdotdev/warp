@@ -71,17 +71,19 @@ fn environment(id: SyncId, name: &str, owner: Owner) -> CloudAmbientAgentEnviron
 // ── Harness ─────────────────────────────────────────────────────────
 
 #[test]
-fn harness_snapshot_excludes_gemini_and_selects_initial() {
+fn harness_snapshot_excludes_unsupported_harnesses_and_selects_initial() {
     let entries = vec![
         entry(Harness::Oz, "Warp", true),
         entry(Harness::Claude, "Claude Code", true),
         entry(Harness::Gemini, "Gemini", true),
+        entry(Harness::Antigravity, "Antigravity", true),
+        entry(Harness::Unknown, "Antigravity", true),
     ];
 
     let snapshot = build_harness_snapshot(entries, "claude", None, false, &all_ready);
 
     let ids: Vec<&str> = snapshot.rows.iter().map(|r| r.id.as_str()).collect();
-    assert!(!ids.contains(&"gemini"));
+    assert_eq!(ids, ["oz", "claude"]);
     assert_eq!(snapshot.selected_id.as_deref(), Some("claude"));
     assert_eq!(snapshot.status, OptionSourceStatus::Ready);
     assert!(snapshot.rows.iter().all(|r| r.harness.is_some()));

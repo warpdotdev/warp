@@ -107,6 +107,8 @@ pub struct PreparedRemoteChildLaunch {
 /// Failure while constructing the remote child request, before calling the server.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PrepareRemoteChildLaunchError {
+    #[error("Configure Antigravity on the Factory worker, not as a child harness override.")]
+    AntigravityOverride,
     #[error("Remote child agents require the parent run_id to be available.")]
     MissingParentRunId,
     #[error("Failed to resolve child agent skills: {}", references.join(", "))]
@@ -232,6 +234,9 @@ pub fn prepare_remote_child_launch(
     ctx: &AppContext,
 ) -> Result<PreparedRemoteChildLaunch, PrepareRemoteChildLaunchError> {
     let orchestration_harness = config.orchestration_harness();
+    if orchestration_harness == Harness::Antigravity {
+        return Err(PrepareRemoteChildLaunchError::AntigravityOverride);
+    }
     let RemoteChildLaunchConfig {
         environment_id,
         skill_references,
@@ -259,7 +264,7 @@ pub fn prepare_remote_child_launch(
         match <Harness as clap::ValueEnum>::from_str(&harness_type, true) {
             Ok(harness) => {
                 let mut harness_config = HarnessConfig::from_harness_type(harness);
-                if matches!(harness, Harness::Pi | Harness::Antigravity) {
+                if harness == Harness::Pi {
                     harness_config.model_id = model_id.take();
                 }
                 Some(harness_config)

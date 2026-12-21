@@ -1,4 +1,5 @@
 use ai::agent::action::RunAgentsExecutionMode;
+use warp_cli::agent::Harness;
 use warpui::{App, AppContext, Entity};
 
 use super::{
@@ -25,15 +26,18 @@ fn pi_orchestration_requires_cloud_execution() {
             accept_disabled_reason_with_auth(&state, ctx).as_deref(),
             Some("Pi child agents require Cloud execution."),
         );
-        assert!(!harness_is_selectable(warp_cli::agent::Harness::Pi, true));
-        assert!(harness_is_selectable(warp_cli::agent::Harness::Pi, false));
+        assert!(!harness_is_selectable(Harness::Pi, true));
+        assert!(harness_is_selectable(Harness::Pi, false));
     });
 }
 
 #[test]
-fn antigravity_cannot_be_confirmed_after_switching_to_local() {
+fn antigravity_is_not_an_orchestration_choice_in_either_mode() {
+    assert!(!harness_is_selectable(Harness::Antigravity, false));
+    assert!(!harness_is_selectable(Harness::Antigravity, true));
     with_app_ctx(|ctx| {
         let mut state = state("antigravity", cloud(), AuthSecretSelection::Inherit);
+        assert!(accept_disabled_reason_with_auth(&state, ctx).is_some());
         state.toggle_execution_mode_to_remote(false);
         assert!(accept_disabled_reason_with_auth(&state, ctx).is_some());
     });

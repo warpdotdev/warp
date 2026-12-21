@@ -5,6 +5,7 @@ use warp_cli::agent::Harness;
 use warpui::{AppContext, SingletonEntity as _};
 
 use super::config_state::{AuthSecretSelection, OrchestrationConfigState};
+use super::remote_child::PrepareRemoteChildLaunchError;
 use crate::ai::auth_secret_types::auth_secret_types_for_harness;
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::local_harness_setup::{
@@ -20,22 +21,16 @@ pub(crate) fn local_harness_setup_is_ready(harness: Harness, is_local: bool) -> 
     !is_local || local_harness_setup_state(harness).is_selectable()
 }
 
-/// Whether a harness can be confirmed as the run-wide harness: excludes
-/// Gemini, cloud-only harnesses on Local, and local harnesses whose product or CLI setup is not ready.
-/// Both frontends must filter/disable identically through this predicate.
-// Only the TUI consumes this predicate directly (via `tui_export`); the
-// GUI filters through the harness snapshot builder, which mirrors it.
+pub(super) fn harness_is_supported(harness: Harness, is_local: bool) -> bool {
+    // Gemini hangs at "Spawning agents". The orchestration protocol cannot encode Antigravity.
+    !matches!(harness, Harness::Gemini | Harness::Antigravity)
+        && (!is_local || (harness != Harness::Pi && local_harness_is_product_enabled(harness)))
+}
+
+/// Whether the run-wide harness is supported and its local CLI is ready if needed.
 #[cfg_attr(not(feature = "tui"), allow(dead_code))]
 pub fn harness_is_selectable(harness: Harness, is_local: bool) -> bool {
-    if harness == Harness::Gemini
-        || (is_local && matches!(harness, Harness::Pi | Harness::Antigravity))
-    {
-        return false;
-    }
-    if is_local && !local_harness_is_product_enabled(harness) {
-        return false;
-    }
-    local_harness_setup_is_ready(harness, is_local)
+    harness_is_supported(harness, is_local) && local_harness_setup_is_ready(harness, is_local)
 }
 
 /// Returns `true` when the auth secret picker should be visible: Cloud +
@@ -80,17 +75,16 @@ pub fn accept_disabled_reason_with_auth(
     state: &OrchestrationConfigState,
     ctx: &AppContext,
 ) -> Option<String> {
-    if let Some(harness @ (Harness::Pi | Harness::Antigravity)) =
-        Harness::parse_orchestration_harness(&state.harness_type)
-    {
+    let harness = Harness::parse_orchestration_harness(&state.harness_type);
+    if harness == Some(Harness::Antigravity) {
+        return Some(PrepareRemoteChildLaunchError::AntigravityOverride.user_message());
+    }
+    if harness == Some(Harness::Pi) {
         if !state.execution_mode.is_remote() {
-            return Some(format!(
-                "{} child agents require Cloud execution.",
-                harness.display_name()
-            ));
+            return Some("Pi child agents require Cloud execution.".to_string());
         }
-        if !HarnessAvailabilityModel::as_ref(ctx).is_harness_enabled(harness) {
-            return Some(format!("The {harness} harness is not available."));
+        if !HarnessAvailabilityModel::as_ref(ctx).is_harness_enabled(Harness::Pi) {
+            return Some("The pi harness is not available.".to_string());
         }
     }
     if let Some(reason) = state.accept_disabled_reason() {

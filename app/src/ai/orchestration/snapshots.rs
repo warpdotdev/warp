@@ -15,15 +15,14 @@ use super::providers::{
     ORCHESTRATION_ENV_NONE_LABEL, ORCHESTRATION_RUNNER_NONE_LABEL, ORCHESTRATION_WARP_WORKER_HOST,
     get_base_model_choices, resolve_default_host_slug, resolve_recent_host_slug,
 };
+use super::validation::harness_is_supported;
 use crate::LLMPreferences;
 use crate::ai::auth_secret_types::auth_secret_types_for_harness;
 use crate::ai::cloud_environments::environment_matches_scope;
 use crate::ai::connected_self_hosted_workers::ConnectedSelfHostedWorkersModel;
 use crate::ai::harness_availability::{AuthSecretFetchState, HarnessAvailabilityModel};
 use crate::ai::harness_display;
-use crate::ai::local_harness_setup::{
-    LocalHarnessSetupState, local_harness_is_product_enabled, local_harness_setup_state,
-};
+use crate::ai::local_harness_setup::{LocalHarnessSetupState, local_harness_setup_state};
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::workspaces::user_workspaces::TeamScope;
 
@@ -204,15 +203,11 @@ fn build_harness_snapshot(
 
     // Sort selectable harnesses before disabled ones, preserving
     // relative order within each group.
-    // Gemini causes an infinite "Spawning agents" hang.
     let mut sorted: Vec<_> = entries
         .iter()
         .filter(|entry| {
             let harness = resolve_entry_harness(entry.harness, &entry.display_name);
-            harness != Harness::Gemini
-                && (!matches!(harness, Harness::Pi | Harness::Antigravity)
-                    || (!is_local && entry.enabled))
-                && (!is_local || local_harness_is_product_enabled(harness))
+            harness_is_supported(harness, is_local) && (harness != Harness::Pi || entry.enabled)
         })
         .collect();
     sorted.sort_by_key(|entry| {

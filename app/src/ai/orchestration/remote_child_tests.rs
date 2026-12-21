@@ -8,8 +8,8 @@ use warpui::{App, SingletonEntity as _};
 
 use super::{
     CloudAgentStartupAuthFlow, CloudAgentStartupBlocker, CloudAgentStartupFailure,
-    CloudAgentStartupIssue, CloudAgentStartupPresentation, RemoteChildLaunchConfig,
-    classify_cloud_agent_startup_error, prepare_remote_child_launch,
+    CloudAgentStartupIssue, CloudAgentStartupPresentation, PrepareRemoteChildLaunchError,
+    RemoteChildLaunchConfig, classify_cloud_agent_startup_error, prepare_remote_child_launch,
 };
 use crate::ai::agent::UserQueryMode;
 use crate::ai::blocklist::StartAgentRequest;
@@ -22,55 +22,89 @@ fn request_team_scope() -> RequestTeamScope {
     RequestTeamScope::from_scope(&TeamContextForOperation::new_for_test(7.into()))
 }
 
+fn child_request() -> StartAgentRequest {
+    StartAgentRequest {
+        delegated_github_coauthor_user_uid: None,
+        metadata: Default::default(),
+        id: Default::default(),
+        name: "child".to_string(),
+        prompt: "Inspect the code".to_string(),
+        execution_mode: StartAgentExecutionMode::Local {
+            harness_type: None,
+            model_id: None,
+        },
+        lifecycle_subscription: None,
+        parent_conversation_id: ai_types::AIConversationId::new(),
+        parent_run_id: Some("parent-run".to_string()),
+        request_team_scope: request_team_scope(),
+    }
+}
+
 #[test]
-fn acp_only_remote_children_forward_the_harness_model_without_computer_use() {
+fn named_factory_child_leaves_harness_and_model_to_the_server() {
     App::test((), |mut app| async move {
         crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);
-        let request = StartAgentRequest {
-            delegated_github_coauthor_user_uid: None,
-            metadata: Default::default(),
-            id: Default::default(),
-            name: "child".to_string(),
-            prompt: "Inspect the code".to_string(),
-            execution_mode: StartAgentExecutionMode::Local {
-                harness_type: None,
-                model_id: None,
-            },
-            lifecycle_subscription: None,
-            parent_conversation_id: ai_types::AIConversationId::new(),
-            parent_run_id: Some("parent-run".to_string()),
-            request_team_scope: request_team_scope(),
+        let launch = RemoteChildLaunchConfig {
+            agent_identity_uid: Some("factory-worker".to_string()),
+            ..config("")
         };
         app.read(|ctx| {
-            for (harness, model_id) in [
-                ("pi", "anthropic/claude-opus-4-6"),
-                ("pi", ""),
-                ("antigravity", "gemini-4-neon"),
-            ] {
+            let prepared =
+                prepare_remote_child_launch(&child_request(), launch, request_team_scope(), ctx)
+                    .unwrap();
+            let wire = serde_json::to_value(prepared.spawn_request).unwrap();
+            assert_eq!(wire["agent_identity_uid"], "factory-worker");
+            assert!(wire["config"].get("harness").is_none());
+            assert!(wire["config"].get("model_id").is_none());
+        });
+    });
+}
+
+#[test]
+fn remote_child_rejects_explicit_antigravity_override() {
+    App::test((), |app| async move {
+        app.read(|ctx| {
+            let error = prepare_remote_child_launch(
+                &child_request(),
+                config("antigravity"),
+                request_team_scope(),
+                ctx,
+            )
+            .unwrap_err();
+            assert_eq!(error, PrepareRemoteChildLaunchError::AntigravityOverride);
+        });
+    });
+}
+
+#[test]
+fn pi_remote_child_forwards_auth_and_model_without_computer_use() {
+    App::test((), |mut app| async move {
+        crate::test_util::terminal::initialize_app_for_terminal_view(&mut app);
+        let request = child_request();
+        app.read(|ctx| {
+            for model_id in ["anthropic/claude-opus-4-6", ""] {
                 let launch = RemoteChildLaunchConfig {
                     model_id: model_id.to_string(),
-                    auth_secret_name: (harness == "pi").then(|| "pi-key".to_string()),
+                    auth_secret_name: Some("pi-key".to_string()),
                     computer_use_enabled: true,
-                    ..config(harness)
+                    ..config("pi")
                 };
                 let prepared =
                     prepare_remote_child_launch(&request, launch, request_team_scope(), ctx)
                         .unwrap();
                 let wire = serde_json::to_value(prepared.spawn_request).unwrap();
                 assert_eq!(wire["parent_run_id"], "parent-run");
-                assert_eq!(wire["config"]["harness"]["type"], harness);
+                assert_eq!(wire["config"]["harness"]["type"], "pi");
                 if model_id.is_empty() {
                     assert!(wire["config"]["harness"].get("model_id").is_none());
                 } else {
                     assert_eq!(wire["config"]["harness"]["model_id"], model_id);
                 }
                 assert!(wire["config"].get("model_id").is_none());
-                if harness == "pi" {
-                    assert_eq!(
-                        wire["config"]["harness_auth_secrets"]["pi_auth_secret_name"],
-                        "pi-key"
-                    );
-                }
+                assert_eq!(
+                    wire["config"]["harness_auth_secrets"]["pi_auth_secret_name"],
+                    "pi-key"
+                );
                 assert!(wire["config"].get("computer_use_enabled").is_none());
             }
         });
