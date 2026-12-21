@@ -89,6 +89,44 @@ fn extending_a_cut_keeps_gap_cues_and_overlays_with_the_following_action() {
     assert!(ass.contains("Dialogue: 0,0:00:02.50,"));
 }
 
+#[test]
+fn gap_speech_reclaims_footage_before_holding_the_last_frame() {
+    let duration = Duration::from_secs(6);
+    let entries = [action(250), action(4250)];
+    let mut segments = crate::overlay::build_keep_segments(&entries, duration, 20);
+    let waves = [tone(24000, 3500)];
+    let track = Narration::schedule(&mut segments, duration, 20, &[cue(2500)], &waves).unwrap();
+    assert_eq!(track.hold, Duration::ZERO);
+    assert_eq!(segments[1].source_start, Duration::from_millis(2500));
+    assert_eq!(segments[1].output_start, Duration::from_millis(1500));
+    assert_eq!(track.end, Duration::from_secs(5));
+    let ass = crate::overlay::build_overlay_ass_for_segments(
+        &entries,
+        (640, 360),
+        duration,
+        20,
+        &segments,
+    );
+    assert!(ass.contains("Dialogue: 0,0:00:03.25,"));
+}
+
+#[test]
+fn late_cues_keep_both_clips_even_when_speech_overruns_by_seconds() {
+    let duration = Duration::from_secs(10);
+    let mut segments = [KeepSegment {
+        source_start: Duration::ZERO,
+        source_end: duration,
+        output_start: Duration::ZERO,
+    }];
+    let waves = [tone(24000, 15000), tone(24000, 9000)];
+    let track =
+        Narration::schedule(&mut segments, duration, 30, &[cue(2000), cue(9540)], &waves).unwrap();
+    assert_eq!(track.clips.len(), 2);
+    assert_eq!(track.clips[1].silence_samples, 0);
+    assert_eq!(track.end, Duration::from_secs(26));
+    assert_eq!(track.hold, Duration::from_secs(16));
+}
+
 async fn fixture() -> Option<(tempfile::TempDir, RecordingOutput)> {
     for tool in ["ffmpeg", "ffprobe"] {
         Command::new(tool).arg("-version").output().await.ok()?;
@@ -215,7 +253,27 @@ async fn fractional_cuts_retain_enough_frames_for_speech() {
 }
 
 #[tokio::test]
-async fn missing_invalid_or_excessive_narration_preserves_silent_edit() {
+async fn shorter_encoded_capture_preserves_the_speech_tail() {
+    let Some((_dir, raw)) = fixture().await else {
+        return;
+    };
+    let path = crate::recording_post_process::render(
+        &raw.path,
+        &[action(0)],
+        (320, 180),
+        raw.duration + Duration::from_millis(150),
+        20,
+        false,
+        Some((&[cue(0)], &[tone(24000, 7000)])),
+    )
+    .await
+    .unwrap();
+    assert_eq!(probe_audio(&path).await, "aac");
+    assert!(crate::finalized_video_duration(&path).await.unwrap() >= Duration::from_secs(7));
+}
+
+#[tokio::test]
+async fn missing_or_invalid_narration_preserves_silent_edit() {
     let Some((dir, raw)) = fixture().await else {
         return;
     };
@@ -235,17 +293,31 @@ async fn missing_invalid_or_excessive_narration_preserves_silent_edit() {
     log.narrate(&mut handle, "test").unwrap();
     let (group, _) = log.begin_group(vec![]);
     log.commit_group_at(group, Duration::from_millis(500));
-    for audio in [vec![1], tone(24000, 9000)] {
-        let edit = prepare_narrated_recording(&raw, &log, 20, false, &[audio])
-            .await
-            .unwrap();
-        assert_eq!(edit, silent);
-        assert_eq!(probe_audio(&edit.path).await, "");
-    }
-    let edit = prepare_narrated_recording(&raw, &log, 20, false, &[tone(24000, 500)])
+    let edit = prepare_narrated_recording(&raw, &log, 20, false, &[vec![1]])
+        .await
+        .unwrap();
+    assert_eq!(edit, silent);
+    assert_eq!(probe_audio(&edit.path).await, "");
+    let edit = prepare_narrated_recording(&raw, &log, 20, false, &[tone(24000, 9000)])
         .await
         .unwrap();
     assert_eq!(probe_audio(&edit.path).await, "aac");
+    assert!(edit.duration >= Duration::from_secs(9));
+    let tail = Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", "8.8", "-i"])
+        .arg(&edit.path)
+        .args(["-map", "0:a", "-f", "s16le", "pipe:1"])
+        .output()
+        .await
+        .unwrap();
+    assert!(tail.status.success());
+    assert!(
+        tail.stdout
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|s| i16::from_le_bytes(*s).unsigned_abs() > 5000)
+    );
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 

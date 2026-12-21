@@ -8,8 +8,6 @@ use tokio::process::Command;
 use crate::overlay::KeepSegment;
 use crate::{NarrationCue, RecordingError};
 
-const MAX_HOLD: Duration = Duration::from_secs(2);
-
 pub(crate) struct Narration<'a> {
     rate: u32,
     clips: Vec<Clip<'a>>,
@@ -33,6 +31,44 @@ impl<'a> Narration<'a> {
         if cues.len() != waves.len() || segments.is_empty() || frame_rate == 0 {
             return None;
         }
+        let original = segments.to_vec();
+        let track = Self::layout(segments, duration, frame_rate, cues, waves)?;
+        if track.hold.is_zero() {
+            return Some(track);
+        }
+
+        // Only the uninterrupted run of speech at the end can benefit from earlier footage.
+        // Expanding a gap before a later silence would merely move that silence.
+        let first = track
+            .clips
+            .iter()
+            .rposition(|clip| clip.silence_samples > 0)
+            .unwrap_or(0);
+        let offset = cues[first].offset;
+        let mut previous_end = Duration::ZERO;
+        for (index, segment) in segments.iter().enumerate() {
+            if offset < segment.source_start && previous_end < segment.source_start {
+                let start = offset.max(segment.source_start.saturating_sub(track.hold));
+                // Start from the unextended windows so gap cues stay with the following action.
+                segments.copy_from_slice(&original);
+                segments[index].source_start = start.max(previous_end);
+                return Self::layout(segments, duration, frame_rate, cues, waves);
+            }
+            if offset < segment.source_end {
+                break;
+            }
+            previous_end = segment.source_end;
+        }
+        Some(track)
+    }
+
+    fn layout(
+        segments: &mut [KeepSegment],
+        duration: Duration,
+        frame_rate: u32,
+        cues: &[NarrationCue],
+        waves: &'a [Vec<u8>],
+    ) -> Option<Self> {
         let (rate, _) = parse_wave(waves.first()?)?;
         let mut clips = Vec::with_capacity(cues.len());
         let mut pending = cues.iter().zip(waves).peekable();
@@ -79,7 +115,7 @@ impl<'a> Narration<'a> {
             video_end += segment.source_end - segment.source_start;
         }
         let hold = end.saturating_sub(video_end);
-        (hold <= MAX_HOLD).then_some(Self {
+        Some(Self {
             rate,
             clips,
             end,
