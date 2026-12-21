@@ -3984,7 +3984,7 @@ impl NaturalLanguageDetectionWidget {
                         FormattedTextFragment::plain_text("Encountered an incorrect detection? "),
                         FormattedTextFragment::hyperlink(
                             "Let us know",
-                            "https://warpdotdev.typeform.com/to/offrTIpq",
+                            "https://form.typeform.com/to/offrTIpq",
                         ),
                     ]
                 });
@@ -4043,7 +4043,7 @@ impl NaturalLanguageDetectionWidget {
                     ),
                     FormattedTextFragment::hyperlink(
                         "Let us know",
-                        "https://warpdotdev.typeform.com/to/offrTIpq",
+                        "https://form.typeform.com/to/offrTIpq",
                     ),
                 ]
             });
