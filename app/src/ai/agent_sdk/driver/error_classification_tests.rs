@@ -8,6 +8,9 @@ use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat
 use super::{classify_driver_error, markdown_code_span};
 use crate::ai::agent::{RenderableAIError, TransientNetworkErrorKind};
 use crate::ai::agent_sdk::driver::environment::{PrepareEnvironmentError, SetupCommandPhase};
+use crate::ai::agent_sdk::driver::environment_checkout_protocol::{
+    CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics,
+};
 use crate::ai::agent_sdk::driver::terminal::{BootstrapError, ShareSessionError};
 use crate::ai::agent_sdk::driver::{AgentDriverError, HarnessSetupStage};
 use crate::server::server_api::ai::TaskGitCredentialsError;
@@ -760,4 +763,32 @@ fn sandbox_deadline_reached_on_free_plan_suggests_upgrading() {
         update.message,
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
     );
+}
+
+#[test]
+fn clone_repo_missing_credentials_stays_environment_setup_failed_with_guidance() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some("remote: Repository not found.".to_string()),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: None,
+            }],
+        },
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(
+        update.message.contains(
+            "No Git credentials are configured for github.com on this environment or run."
+        )
+    );
+    assert!(update.message.contains("Connect your GitHub integration"));
 }

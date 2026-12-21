@@ -849,6 +849,123 @@ fn clone_error_includes_short_output() {
 }
 
 #[test]
+fn clone_error_without_credentials_adds_plain_english_guidance_for_repository_not_found() {
+    let error = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some(
+            "remote: Repository not found.\nfatal: repository 'https://github.com/org/private-repo.git/' not found"
+                .to_string(),
+        ),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: None,
+            }],
+        },
+    };
+
+    assert_eq!(
+        error.to_string(),
+        concat!(
+            "Failed to clone org/private-repo: remote: Repository not found.\n",
+            "fatal: repository 'https://github.com/org/private-repo.git/' not found\n",
+            "No Git credentials are configured for github.com on this environment or run. ",
+            "Connect your GitHub integration and grant repository access, or verify the repository URL.\n",
+            "Git identity diagnostics:\n",
+            "  Author: unset\n",
+            "  Credential username for github.com (checkout private-repo): unavailable"
+        )
+    );
+}
+
+#[test]
+fn clone_error_without_credentials_deduplicates_hosts_and_handles_non_github_forges() {
+    let error = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/repo-a, org/repo-b".to_string(),
+        output: Some(
+            "fatal: Authentication failed for 'https://gitlab.com/org/repo-a.git/'".to_string(),
+        ),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: Some("Warp Bot".to_string()),
+            credentials: vec![
+                CloneFailureCredentialIdentity {
+                    host: "gitlab.com".to_string(),
+                    checkout_name: Some("repo-a".to_string()),
+                    username: None,
+                },
+                CloneFailureCredentialIdentity {
+                    host: "gitlab.com".to_string(),
+                    checkout_name: Some("repo-a-dup".to_string()),
+                    username: None,
+                },
+                CloneFailureCredentialIdentity {
+                    host: "github.com".to_string(),
+                    checkout_name: Some("repo-ok".to_string()),
+                    username: Some("x-access-token".to_string()),
+                },
+                CloneFailureCredentialIdentity {
+                    host: "git.example.com".to_string(),
+                    checkout_name: Some("repo-b".to_string()),
+                    username: None,
+                },
+            ],
+        },
+    };
+
+    let message = error.to_string();
+    assert!(
+        message.contains(
+            "\nNo Git credentials are configured for gitlab.com, git.example.com on this environment or run. Connect the corresponding Git integrations (GitLab, git.example.com) and grant repository access, or verify the repository URLs.\nGit identity diagnostics:"
+        ),
+        "unexpected message: {message}"
+    );
+}
+
+#[test]
+fn clone_error_omits_missing_credentials_guidance_when_credentials_present_or_error_not_auth() {
+    let with_credentials = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some("remote: Repository not found.".to_string()),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: Some("x-access-token".to_string()),
+            }],
+        },
+    };
+    assert!(
+        !with_credentials
+            .to_string()
+            .contains("No Git credentials are configured")
+    );
+
+    let network_failure = PrepareEnvironmentError::CloneRepo {
+        repo_name: "org/private-repo".to_string(),
+        output: Some(
+            "fatal: unable to access 'https://github.com/org/private-repo.git/': Could not resolve host: github.com"
+                .to_string(),
+        ),
+        identity_diagnostics: CloneFailureIdentityDiagnostics {
+            author: None,
+            credentials: vec![CloneFailureCredentialIdentity {
+                host: "github.com".to_string(),
+                checkout_name: Some("private-repo".to_string()),
+                username: None,
+            }],
+        },
+    };
+    assert!(
+        !network_failure
+            .to_string()
+            .contains("No Git credentials are configured")
+    );
+}
+
+#[test]
 fn setup_command_error_includes_short_output() {
     let error = setup_command_failure(
         "./setup.sh".to_string(),

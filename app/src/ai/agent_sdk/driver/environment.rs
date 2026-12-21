@@ -218,8 +218,9 @@ pub enum PrepareEnvironmentError {
     #[error("Invalid runtime state - please file a bug report.")]
     InvalidRuntimeState,
     #[error(
-        "Failed to clone {repo_name}{}{identity_diagnostics}",
-        clone_failure_output_suffix(.output.as_deref())
+        "Failed to clone {repo_name}{}{}{identity_diagnostics}",
+        clone_failure_output_suffix(.output.as_deref()),
+        missing_credentials_guidance_suffix(.output.as_deref(), .identity_diagnostics)
     )]
     CloneRepo {
         repo_name: String,
@@ -356,6 +357,83 @@ fn clone_failure_output_suffix(output: Option<&str>) -> String {
         .filter(|output| !output.is_empty())
         .map(|output| format!(": {output}"))
         .unwrap_or_default()
+}
+
+fn missing_credentials_guidance_suffix(
+    output: Option<&str>,
+    identity_diagnostics: &CloneFailureIdentityDiagnostics,
+) -> String {
+    if !output.is_some_and(is_clone_auth_or_not_found_error) {
+        return String::new();
+    }
+    let mut missing_hosts: Vec<&str> = Vec::new();
+    for credential in &identity_diagnostics.credentials {
+        if credential.username.is_some() {
+            continue;
+        }
+        let host = credential.host.trim();
+        if !host.is_empty()
+            && !missing_hosts
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(host))
+        {
+            missing_hosts.push(host);
+        }
+    }
+    match missing_hosts.as_slice() {
+        [] => String::new(),
+        [host] => match forge_integration_label(host) {
+            Some(forge) => format!(
+                "\nNo Git credentials are configured for {host} on this environment or run. Connect your {forge} integration and grant repository access, or verify the repository URL."
+            ),
+            None => format!(
+                "\nNo Git credentials are configured for {host} on this environment or run. Connect the {host} integration and grant repository access, or verify the repository URL."
+            ),
+        },
+        hosts => {
+            let host_list = hosts.join(", ");
+            let integrations = hosts
+                .iter()
+                .map(|host| forge_integration_label(host).unwrap_or(host))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "\nNo Git credentials are configured for {host_list} on this environment or run. Connect the corresponding Git integrations ({integrations}) and grant repository access, or verify the repository URLs."
+            )
+        }
+    }
+}
+
+fn is_clone_auth_or_not_found_error(output: &str) -> bool {
+    let lower = output.to_ascii_lowercase();
+    const PATTERNS: &[&str] = &[
+        "repository not found",
+        "could not read username",
+        "terminal prompts disabled",
+        "authentication failed",
+        "http basic: access denied",
+        "returned error: 401",
+        "returned error: 403",
+        "could not be found or you don't have permission",
+        "permission denied",
+        "access denied",
+        "401 unauthorized",
+        "403 forbidden",
+    ];
+    PATTERNS.iter().any(|pattern| lower.contains(pattern))
+        || (lower.contains("fatal: repository ") && lower.contains(" not found"))
+}
+
+fn forge_integration_label(host: &str) -> Option<&'static str> {
+    if host.eq_ignore_ascii_case("github.com") {
+        Some("GitHub")
+    } else if host.eq_ignore_ascii_case("gitlab.com") {
+        Some("GitLab")
+    } else if host.eq_ignore_ascii_case("dev.azure.com") {
+        Some("Azure DevOps")
+    } else {
+        None
+    }
 }
 
 fn checkout_path(working_dir: &Path, repo_name: &str) -> String {
