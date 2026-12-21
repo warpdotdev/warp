@@ -14,6 +14,7 @@ pub enum AgentHarnessInput {
     ClaudeCode,
     Gemini,
     Pi,
+    Antigravity,
     Codex,
 }
 
@@ -24,6 +25,7 @@ impl From<crate::ai::AgentHarness> for Option<AgentHarnessInput> {
             crate::ai::AgentHarness::ClaudeCode => Some(AgentHarnessInput::ClaudeCode),
             crate::ai::AgentHarness::Gemini => Some(AgentHarnessInput::Gemini),
             crate::ai::AgentHarness::Pi => Some(AgentHarnessInput::Pi),
+            crate::ai::AgentHarness::Antigravity => Some(AgentHarnessInput::Antigravity),
             crate::ai::AgentHarness::Codex => Some(AgentHarnessInput::Codex),
             crate::ai::AgentHarness::Other(_) => None,
         }

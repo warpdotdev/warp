@@ -43,6 +43,7 @@ pub(super) fn harness(value: &AgentHarness) -> anyhow::Result<Harness> {
         AgentHarness::ClaudeCode => Ok(Harness::Claude),
         AgentHarness::Gemini => Ok(Harness::Gemini),
         AgentHarness::Pi => Ok(Harness::Pi),
+        AgentHarness::Antigravity => Ok(Harness::Antigravity),
         AgentHarness::Codex => Ok(Harness::Codex),
         AgentHarness::Other(name) => bail!("Unsupported execution harness {name}"),
     }

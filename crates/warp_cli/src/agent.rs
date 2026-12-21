@@ -262,13 +262,14 @@ impl HiddenComputerUseArgs {
         }
     }
 }
-const HARNESS_VALUE_VARIANTS: [Harness; 6] = [
+const HARNESS_VALUE_VARIANTS: [Harness; 7] = [
     Harness::Oz,
     Harness::Claude,
     Harness::OpenCode,
     Harness::Gemini,
     Harness::Codex,
     Harness::Pi,
+    Harness::Antigravity,
 ];
 
 /// The execution harness for an agent run.
@@ -287,6 +288,7 @@ pub enum Harness {
     /// Delegate to the `codex` CLI.
     Codex,
     Pi,
+    Antigravity,
     /// A harness produced by a newer client/server that this client doesn't
     /// recognize. Surfaced via deserialization fallbacks (e.g. unknown GraphQL
     /// enum values, unknown `harness_type` strings); never selectable from the
@@ -314,6 +316,7 @@ impl ValueEnum for Harness {
             Harness::Gemini => PossibleValue::new("gemini").help("Delegate to the `gemini` CLI"),
             Harness::Codex => PossibleValue::new("codex").help("Delegate to the `codex` CLI"),
             Harness::Pi => PossibleValue::new("pi"),
+            Harness::Antigravity => PossibleValue::new("antigravity"),
             Harness::Unknown => return None,
         };
         if !self.should_display_in_help_text() {
@@ -332,9 +335,12 @@ impl Harness {
     pub fn parse_local_child_harness(value: &str) -> Option<Self> {
         match Self::parse_orchestration_harness(value) {
             Some(harness @ (Self::Claude | Self::OpenCode | Self::Codex)) => Some(harness),
-            Some(Self::Oz) | Some(Self::Gemini) | Some(Self::Pi) | Some(Self::Unknown) | None => {
-                None
-            }
+            Some(Self::Oz)
+            | Some(Self::Gemini)
+            | Some(Self::Pi)
+            | Some(Self::Antigravity)
+            | Some(Self::Unknown)
+            | None => None,
         }
     }
 
@@ -351,7 +357,7 @@ impl Harness {
     pub fn should_display_in_help_text(self) -> bool {
         match self {
             Self::Oz | Self::Claude | Self::Codex => true,
-            Self::OpenCode | Self::Gemini | Self::Pi | Self::Unknown => false,
+            Self::OpenCode | Self::Gemini | Self::Pi | Self::Antigravity | Self::Unknown => false,
         }
     }
 
@@ -363,6 +369,7 @@ impl Harness {
             Self::Gemini => "Gemini CLI",
             Self::Codex => "Codex",
             Self::Pi => "Pi",
+            Self::Antigravity => "Antigravity",
             Self::Unknown => "Unknown",
         }
     }
@@ -382,6 +389,7 @@ impl Harness {
             "gemini" => Some(Harness::Gemini),
             "codex" => Some(Harness::Codex),
             "pi" => Some(Harness::Pi),
+            "antigravity" => Some(Harness::Antigravity),
             "unknown" => Some(Harness::Unknown),
             _ => None,
         }
@@ -400,6 +408,7 @@ impl Harness {
             Harness::Gemini => "gemini",
             Harness::Codex => "codex",
             Harness::Pi => "pi",
+            Harness::Antigravity => "antigravity",
             Harness::Unknown => "unknown",
         }
     }

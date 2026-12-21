@@ -7,6 +7,12 @@ use super::*;
 use crate::workspaces::user_workspaces::TeamScope;
 
 #[test]
+fn antigravity_execution_uses_the_server_harness() {
+    let value: AgentHarness = serde_json::from_str(r#""ANTIGRAVITY""#).unwrap();
+    assert_eq!(harness(&value).unwrap(), Harness::Antigravity);
+}
+
+#[test]
 fn execution_scope_uses_configuration_team_uid() {
     let team_id = ServerId::from(7);
     assert_eq!(

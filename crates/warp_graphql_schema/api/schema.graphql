@@ -297,6 +297,7 @@ enum AdminEnablementSetting {
 
 """The harness that produced an agent conversation."""
 enum AgentHarness {
+  ANTIGRAVITY
   CLAUDE_CODE
   CODEX
   GEMINI

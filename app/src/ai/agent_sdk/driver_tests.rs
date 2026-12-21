@@ -60,6 +60,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
+use crate::ai::agent_sdk::test_support::EnvVarGuard;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
 use crate::ai::blocklist::hooks::{HookRuntime, RunSurface};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -1516,7 +1517,13 @@ fn metadata_secret_collision_rejects_even_an_empty_injected_value() {
 fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
     // TODO: Audit that the environment access only happens in single-threaded code.
     unsafe { std::env::remove_var("ANTHROPIC_API_KEY") };
+    unsafe { std::env::remove_var("GEMINI_API_KEY") };
+    unsafe { std::env::remove_var("GOOGLE_API_KEY") };
     let secrets = HashMap::from([
+        (
+            "OPENROUTER".to_owned(),
+            ManagedSecretValue::llm_provider_api_key("openrouter", "openrouter-key", None),
+        ),
         (
             "GOOGLE".to_owned(),
             ManagedSecretValue::llm_provider_api_key("google", "google-key", None),
@@ -1529,10 +1536,16 @@ fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
 
     assert_eq!(
         build_secret_env_vars(&secrets, &HashMap::new()).unwrap(),
-        HashMap::from([(
-            OsString::from("ANTHROPIC_API_KEY"),
-            OsString::from("anthropic-key")
-        )])
+        HashMap::from([
+            (
+                OsString::from("ANTHROPIC_API_KEY"),
+                OsString::from("anthropic-key"),
+            ),
+            (
+                OsString::from("GEMINI_API_KEY"),
+                OsString::from("google-key"),
+            ),
+        ])
     );
 }
 
@@ -4663,6 +4676,23 @@ fn openai_api_key_exports_only_api_key_not_base_url() {
         !env_vars.contains_key(&OsString::from("OPENAI_BASE_URL")),
         "OPENAI_BASE_URL should NOT be exported as an env var"
     );
+}
+
+#[test]
+#[serial_test::serial]
+fn google_llm_provider_api_key_exports_only_gemini_api_key() {
+    let _gemini = EnvVarGuard::remove("GEMINI_API_KEY");
+    let _google = EnvVarGuard::remove("GOOGLE_API_KEY");
+    let secrets = HashMap::from([(
+        "google-key".to_string(),
+        ManagedSecretValue::llm_provider_api_key("google", "test-gemini-key", None),
+    )]);
+    let env_vars = build_secret_env_vars(&secrets, &HashMap::new()).unwrap();
+    assert_eq!(
+        env_vars.get(&OsString::from("GEMINI_API_KEY")),
+        Some(&OsString::from("test-gemini-key")),
+    );
+    assert!(!env_vars.contains_key(&OsString::from("GOOGLE_API_KEY")));
 }
 
 #[test]

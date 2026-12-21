@@ -147,6 +147,7 @@ pub async fn load_conversation_from_server(
                 AIAgentHarness::ClaudeCode
                 | AIAgentHarness::Gemini
                 | AIAgentHarness::Pi
+                | AIAgentHarness::Antigravity
                 | AIAgentHarness::Codex => {
                     if !FeatureFlag::AgentHarness.is_enabled() {
                         log::warn!(
