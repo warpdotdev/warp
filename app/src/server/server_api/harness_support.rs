@@ -602,6 +602,52 @@ impl ServerApi {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) async fn synthesize_narration(
+        &self,
+        lines: &[String],
+    ) -> Result<computer_use_mcp::NarrationResponse> {
+        use futures::StreamExt;
+        anyhow::ensure!(
+            warp_features::FeatureFlag::ComputerUseNarration.is_enabled(),
+            "Narration is unavailable"
+        );
+        anyhow::ensure!(
+            !lines.is_empty() && lines.len() <= 128,
+            "Invalid narration count"
+        );
+        let auth_token = self.get_or_refresh_access_token().await?;
+        let url = format!(
+            "{}/internal/computer-use/narration",
+            crate::ChannelState::server_root_url()
+        );
+        let mut request = self
+            .base_client
+            .http_client()
+            .post(&url)
+            .json(&serde_json::json!({"lines":lines}))
+            .timeout(std::time::Duration::from_secs(24));
+        if let Some(token) = auth_token.as_bearer_token() {
+            request = request.bearer_auth(token);
+        }
+        for (name, value) in self.ambient_agent_headers().await? {
+            request = request.header(name, value);
+        }
+        let response = request.send().await?;
+        anyhow::ensure!(response.status().is_success(), "Narration unavailable");
+        let mut chunks = response.bytes_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk?;
+            anyhow::ensure!(
+                bytes.len() + chunk.len() <= 24 << 20,
+                "Oversized narration response"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
     pub(crate) async fn post_public_api_response_for_task<B>(
         &self,
         task_id: &AmbientAgentTaskId,

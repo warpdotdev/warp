@@ -52,11 +52,12 @@ warpui_core.workspace = true
 # the spawn + finalize timeouts, `nix` sends SIGINT to finalize the container,
 # and `uuid` names the ephemeral recording file.
 nix = { workspace = true, features = ["signal"] }
-tokio = { workspace = true, features = ["process", "time"] }
+tokio = { workspace = true, features = ["io-util", "process", "time"] }
 uuid.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
+tempfile.workspace = true
 futures.workspace = true
 image.workspace = true
 nix = { workspace = true, features = ["signal"] }
@@ -71,6 +72,7 @@ zbus.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 image.workspace = true
+tempfile.workspace = true
 # The gdigrab video recorder (`windows/recording.rs`) shells out to a supervised ffmpeg
 # subprocess, mirroring `linux/recording.rs`/`mac/recording.rs`: tokio `process`/`time` drive
 # the spawn + finalize timeouts, `io-util` sends ffmpeg its graceful stdin quit command (there's
