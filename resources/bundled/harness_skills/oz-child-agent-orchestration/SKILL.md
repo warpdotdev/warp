@@ -22,7 +22,7 @@ Your Oz CLI command: the value of `OZ_CLI`
 - If you need artifacts from the user's local environment, ask the lead agent to send the relevant details or files.
 
 ## Coordination
-If your parent might know the answer, ask it. Use `wait-for-events` for your parent's own reply.
+Use messages whenever you need to communicate with the lead agent while work is still in progress. If need to wait for a parent reply before continuing, use the `wait-for-events` skill. When stopping successfully because your work is complete or unsuccessfully because you cannot complete the work, use the `oz-finish-task` skill to combine sending a message to the lead agent with updating task status.
 
 ## Agent addressing
 - When messaging the parent, use the lead agent ID / parent agent ID from `OZ_PARENT_RUN_ID`.
