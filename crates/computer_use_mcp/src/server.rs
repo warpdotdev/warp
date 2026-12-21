@@ -49,6 +49,14 @@ impl ComputerUseMcpServer {
         if config.recording.is_some() {
             tool_router += Self::recording_tool_router();
         }
+        if config.narration_enabled
+            && matches!(
+                config.recording,
+                Some(crate::RecordingDestination::OzRun { .. })
+            )
+        {
+            tool_router += Self::narration_tool_router();
+        }
         if config.screenshots.is_some() {
             tool_router += Self::report_screenshot_tool_router();
         }
@@ -485,6 +493,24 @@ struct StopRecordingArgs {
     recording_id: String,
     /// Whether to throw the video away instead of publishing it. Defaults to false.
     discard: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct NarrateArgs {
+    text: String,
+}
+
+#[tool_router(router = narration_tool_router)]
+impl ComputerUseMcpServer {
+    #[tool(
+        description = "During a requested narrated demo, timestamp one short script line (1–500 characters). Describe visible changes, not clicks. Never include sensitive input or unverified outcomes. This does not produce audio."
+    )]
+    async fn narrate(
+        &self,
+        Parameters(args): Parameters<NarrateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(SessionCommand::Narrate { text: args.text }).await
+    }
 }
 
 #[tool_router(router = recording_tool_router)]

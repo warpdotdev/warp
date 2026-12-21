@@ -1658,6 +1658,21 @@ impl TryFrom<StartRecordingResult> for api::request::input::tool_call_result::Re
     }
 }
 
+impl TryFrom<NarrateResult> for api::request::input::tool_call_result::Result {
+    type Error = ConvertToAPITypeError;
+    fn try_from(result: NarrateResult) -> Result<Self, Self::Error> {
+        use api::narrate_result::Result as Wire;
+        let result = match result {
+            NarrateResult::Recorded => Wire::Success(api::narrate_result::Success {}),
+            NarrateResult::Error(message) => Wire::Error(api::narrate_result::Error { message }),
+            NarrateResult::Cancelled => return Err(ConvertToAPITypeError::Ignore),
+        };
+        Ok(Self::Narrate(api::NarrateResult {
+            result: Some(result),
+        }))
+    }
+}
+
 impl TryFrom<StopRecordingResult> for api::request::input::tool_call_result::Result {
     type Error = ConvertToAPITypeError;
 

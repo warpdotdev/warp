@@ -27,6 +27,9 @@ pub(crate) enum SessionCommand {
         title: Option<String>,
         description: Option<String>,
     },
+    Narrate {
+        text: String,
+    },
     StopRecording {
         recording_id: String,
         discard: bool,
@@ -91,6 +94,17 @@ impl Session {
             } => self.handle(request, screenshot_after_input).await,
             SessionCommand::StartRecording { title, description } => {
                 self.start_recording(title, description).await
+            }
+            SessionCommand::Narrate { text } => {
+                let recording = self
+                    .recording
+                    .as_mut()
+                    .ok_or("No recording is in progress.")?;
+                recording.action_log.narrate(&mut recording.handle, &text)?;
+                Ok(ToolOutput {
+                    text: json!({ "status": "recorded" }).to_string(),
+                    image: None,
+                })
             }
             SessionCommand::StopRecording {
                 recording_id,

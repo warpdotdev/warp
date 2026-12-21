@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::{
-    ActionLogEntry, RecordingError, RecordingOutput, finalized_video_duration,
+    RecordingActionLog, RecordingError, RecordingOutput, finalized_video_duration,
     post_process_recording,
 };
 
@@ -19,16 +19,17 @@ pub struct PreparedRecording {
     pub intermediates: Vec<PathBuf>,
 }
 
-/// Trims idle time from `output`'s capture and annotates it with `entries`, falling back to the
-/// untouched capture when that fails or `entries` is empty. When no valid video results, the
+/// Trims idle time from `output`'s capture and annotates it with `log`, falling back to the
+/// untouched capture when that fails or the action log is empty. When no valid video results, the
 /// capture's files are deleted.
 /// `end_card_enabled` appends a fading brand card on platforms with overlay support.
 pub async fn prepare_recording(
     output: &RecordingOutput,
-    entries: &[ActionLogEntry],
+    log: &RecordingActionLog,
     frame_rate: u32,
     end_card_enabled: bool,
 ) -> Result<PreparedRecording, RecordingError> {
+    let entries = log.entries();
     let raw = &output.path;
     let capture_log = raw.with_extension("log");
     let processed = if entries.is_empty() {
