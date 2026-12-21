@@ -40,6 +40,7 @@ use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::credentials::Credentials;
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellLaunchData, ShellType};
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt, TimeoutError, Timer};
 use warpui::{
@@ -1216,6 +1217,7 @@ pub struct AgentDriver {
     /// Whether a skill name in an earlier `skill_dirs` entry hides the same name in later ones.
     /// Set once skill references add generated folders, which rely on folder order.
     skill_dirs_first_name_wins: bool,
+    linked_skill_sources: HashMap<LocalOrRemotePath, skill_references::LinkedSkillSource>,
     hooks: hooks::RunHooks,
     factory_repository_contract: bool,
     computer_use_configured: bool,
@@ -1809,6 +1811,7 @@ impl AgentDriver {
             skill_reference_dirs: Vec::new(),
             imported_skill_references: Vec::new(),
             skill_dirs_first_name_wins: false,
+            linked_skill_sources: HashMap::new(),
             hooks: hooks::RunHooks::default(),
             factory_repository_contract: false,
             computer_use_configured: false,
@@ -1929,6 +1932,7 @@ impl AgentDriver {
         self.skill_reference_dirs = skill_reference_dirs;
         self.imported_skill_references = imported_skill_references;
         self.skill_dirs_first_name_wins = false;
+        self.linked_skill_sources.clear();
         self.hooks = hooks;
         self.third_party_harness_model_config = third_party_harness_model_config;
         self.team_scope = team_scope;

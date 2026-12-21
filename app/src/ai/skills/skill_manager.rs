@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use ai::skills::{
-    ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference, SkillScope, provider_rank,
+    ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference, SkillReferenceSource, SkillScope,
+    provider_rank,
 };
 pub use file_watchers::{
     SkillWatcher, SkillWatcherEvent, extract_skill_parent_directory, read_skills_from_directories,
@@ -37,6 +38,7 @@ pub struct SkillManager {
     /// - Key: `/repo/frontend/.agents/skills`
     directory_skills: HashMap<LocalOrRemotePath, HashSet<LocalOrRemotePath>>,
     skills_by_path: HashMap<LocalOrRemotePath, ParsedSkill>,
+    reference_sources: HashMap<LocalOrRemotePath, SkillReferenceSource>,
     /// Reverse lookup: skill name → set of paths with that name.
     /// This allows efficient lookup by skill name without scanning all paths.
     skills_by_name: HashMap<String, HashSet<LocalOrRemotePath>>,
@@ -78,6 +80,7 @@ impl SkillManager {
         Self {
             directory_skills: HashMap::new(),
             skills_by_path: HashMap::new(),
+            reference_sources: HashMap::new(),
             skills_by_name: HashMap::new(),
             bundled_skills: BundledSkills::default(),
             remote_home_directories: HashMap::new(),
@@ -193,6 +196,9 @@ impl SkillManager {
 
         // Apply icon overrides for well-known skill names (e.g. partner integrations).
         for skill in &mut skills {
+            if let SkillReference::Path(path) = &skill.reference {
+                skill.reference_source = self.reference_sources.get(path).cloned();
+            }
             if skill.icon_override.is_none() {
                 skill.icon_override =
                     crate::ai::skills::skill_utils::icon_override_for_skill_name(&skill.name);
@@ -533,6 +539,7 @@ impl SkillManager {
     }
 
     fn remove_skill_by_path(&mut self, skill_path: &LocalOrRemotePath) {
+        self.reference_sources.remove(skill_path);
         let Some(skill) = self.skills_by_path.remove(skill_path) else {
             return;
         };
@@ -597,6 +604,7 @@ impl SkillManager {
         for skill in skills {
             match extract_skill_parent_directory(&skill.path) {
                 Ok(parent_dir) => {
+                    self.reference_sources.remove(&skill.path);
                     self.directory_skills
                         .entry(parent_dir)
                         .or_default()
@@ -618,6 +626,13 @@ impl SkillManager {
         }
     }
 
+    pub(crate) fn set_reference_sources(
+        &mut self,
+        sources: HashMap<LocalOrRemotePath, SkillReferenceSource>,
+    ) {
+        self.reference_sources = sources;
+    }
+
     /// Registers skills at personal (home) precedence so they are in scope for every working
     /// directory, the same as `~/.agents/skills` and other personal skills.
     ///
@@ -631,6 +646,7 @@ impl SkillManager {
         };
         let home_dir = LocalOrRemotePath::Local(home_dir);
         for skill in skills {
+            self.reference_sources.remove(&skill.path);
             self.directory_skills
                 .entry(home_dir.clone())
                 .or_default()

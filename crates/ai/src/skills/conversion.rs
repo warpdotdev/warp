@@ -8,7 +8,7 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 
 use crate::agent::action_result::{AnyFileContent, FileContext};
-use crate::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
+use crate::skills::{ParsedSkill, SkillDescriptor, SkillProvider, SkillReference, SkillScope};
 
 #[derive(Error, Debug)]
 pub enum SkillConversionError {
@@ -138,10 +138,32 @@ pub fn skill_reference_from_read_skill_ref(
         }
     }
 }
+
+impl From<SkillDescriptor> for api::SkillDescriptor {
+    fn from(skill: SkillDescriptor) -> Self {
+        Self {
+            skill_reference: Some(skill.reference.into()),
+            reference_source: skill.reference_source.map(|source| {
+                api::skill_descriptor::ReferenceSource {
+                    code_forge: source.code_forge,
+                    repository: source.repository,
+                    path: source.path,
+                    content_sha256: source.content_sha256.to_vec(),
+                }
+            }),
+            name: skill.name,
+            description: skill.description,
+            provider: Some(skill.provider.into()),
+            scope: Some(skill.scope.into()),
+        }
+    }
+}
+
 impl From<ParsedSkill> for api::Skill {
     fn from(skill: ParsedSkill) -> Self {
         api::Skill {
             descriptor: Some(api::SkillDescriptor {
+                reference_source: None,
                 skill_reference: Some(api::skill_descriptor::SkillReference::Path(
                     skill.path.display_path(),
                 )),

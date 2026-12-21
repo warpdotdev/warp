@@ -91,6 +91,7 @@ fn test_server_metadata(
 fn test_skill() -> api::Skill {
     api::Skill {
         descriptor: Some(api::SkillDescriptor {
+            reference_source: None,
             skill_reference: Some(api::skill_descriptor::SkillReference::Path(
                 "/tmp/test-skill.md".to_string(),
             )),

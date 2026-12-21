@@ -1,15 +1,20 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ai::skills::SkillScope;
 use cloud_object_models::CodeForge;
+use prost::Message as _;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
-use warpui::App;
+use warp_multi_agent_api as api;
+use warpui::{App, SingletonEntity};
 
 use super::super::AgentDriverOptions;
+use super::super::agent_setup::load_skills_dirs;
 use super::super::environment_checkout_protocol::{CheckoutFailureKind, CheckoutOutcome};
 use super::*;
+use crate::ai::skills::SkillManager;
 use crate::workspace::view::tests::initialize_app;
 
 const AGENT_SKILLS: &str = "agents/triage/skills";
@@ -117,7 +122,8 @@ impl Fixture {
             outcomes: outcomes.collect(),
             identity_diagnostics: None,
         };
-        materialize(&discovery, &checkouts(planned, &batch, Some(&report)))
+        let result = materialize(&discovery, &checkouts(planned, &batch, Some(&report)));
+        (result.skill_dirs, result.report)
     }
 
     fn generated(&self, index: usize) -> PathBuf {
@@ -365,7 +371,11 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     write_skill(&checkout.join(".agents/skills/shared"));
     let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
     let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
-    let (skill_dirs, report) = materialize(&discovery, &checkouts);
+    let MaterializedSkills {
+        skill_dirs,
+        report,
+        sources,
+    } = materialize(&discovery, &checkouts);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
     };
@@ -374,11 +384,101 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     assert_eq!(file.reference_file, reference_file);
     assert_eq!(loaded(file), [".agents/skills/shared"]);
     assert_eq!(unresolved(file), [("missing", UnresolvedReason::NoMatch)]);
-    assert_eq!(read_skills(&skill_dirs[1])[0].name, "shared");
+    let skill = &read_skills(&skill_dirs[1])[0];
+    assert_eq!(skill.name, "shared");
+    let source = sources[&skill.path].descriptor_source(&skill.content);
+    assert_eq!(source.code_forge, "GITHUB");
+    assert_eq!(source.repository, "acme/shared");
+    assert_eq!(source.path, ".agents/skills/shared/SKILL.md");
+    assert_eq!(
+        source.content_sha256[..],
+        Sha256::digest(fs::read(skill_dirs[1].join("shared/SKILL.md")).unwrap())[..]
+    );
     assert_eq!(
         report.timeline_payload()["references"][0]["reference_file"],
         reference_file
     );
+}
+
+#[test]
+fn winning_reference_keeps_its_source_and_home_scope_in_the_listing() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let body = "---\nname: github\ndescription: test\n---\nAuthored GitHub guidance\n";
+        let fixture = Fixture::new(&[
+            (
+                "skills/a.yaml",
+                "source: acme/factory-dev\ninclude: [shared/skills/github]\n",
+            ),
+            (
+                "skills/b.yaml",
+                "source: acme/other\ninclude: [shared/skills/github]\n",
+            ),
+            ("factory-dev/shared/skills/github/SKILL.md", body),
+            ("other/shared/skills/github/SKILL.md", body),
+        ]);
+        write_skill(&fixture.root.join("skills/ordinary"));
+        let discovery = fixture.discovery(GITHUB);
+        let checkouts = discovery.levels[0]
+            .files
+            .iter()
+            .map(|file| {
+                let source = &file.parsed.as_ref().unwrap().source;
+                (
+                    identity(source),
+                    Ok((fixture.root.join(&source.repo), None)),
+                )
+            })
+            .collect();
+        let result = materialize(&discovery, &checkouts);
+        assert_eq!(result.sources.len(), 1);
+        let options = AgentDriverOptions {
+            working_dir: fixture.root.clone(),
+            snapshot_disabled: Some(true),
+            ..Default::default()
+        };
+        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
+        let foreground = driver.update(&mut app, |me, ctx| {
+            me.skill_dirs = result.skill_dirs;
+            me.linked_skill_sources = result.sources;
+            me.skill_dirs_first_name_wins = true;
+            ctx.spawner()
+        });
+        load_skills_dirs(&foreground).await;
+        let listing =
+            app.update(|ctx| SkillManager::as_ref(ctx).get_skills_for_working_directory(None, ctx));
+        let ordinary = listing
+            .iter()
+            .find(|skill| skill.name == "ordinary")
+            .unwrap();
+        assert!(ordinary.reference_source.is_none());
+        let github = listing
+            .into_iter()
+            .find(|skill| skill.name == "github")
+            .unwrap();
+        assert_eq!(github.scope, SkillScope::Home);
+        let descriptor = api::SkillDescriptor::from(github);
+        let bytes = descriptor.encode_to_vec();
+        let wire = api::SkillDescriptor::decode(bytes.as_slice()).unwrap();
+        assert_eq!(
+            wire.skill_reference,
+            Some(api::skill_descriptor::SkillReference::Path(
+                fixture
+                    .generated(1)
+                    .join("github/SKILL.md")
+                    .display()
+                    .to_string()
+            ))
+        );
+        let source = wire.reference_source.unwrap();
+        assert_eq!(source.code_forge, "GITHUB");
+        assert_eq!(source.repository, "acme/factory-dev");
+        assert_eq!(source.path, "shared/skills/github/SKILL.md");
+        assert_eq!(
+            source.content_sha256,
+            Sha256::digest(body.as_bytes()).to_vec()
+        );
+    });
 }
 
 #[test]
