@@ -1056,6 +1056,31 @@ fn retained_setup_failure_includes_markdown_output_and_recovery_hint() {
 }
 
 #[test]
+fn retained_setup_shell_exit_includes_markdown_output_and_guidance() {
+    let error = AgentDriverError::SetupCommandExitedShell {
+        command: "./setup.sh".to_string(),
+        output: Some("missing dependency".to_string()),
+    };
+    let status = setup_failure_status_update(&error);
+    let messages = &status.platform_error.as_ref().unwrap().user_facing_messages;
+
+    assert!(status.message.contains("set -e"));
+    assert!(
+        status
+            .message
+            .contains("Command output:\nmissing dependency")
+    );
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::PlainText],
+        status.message
+    );
+    assert!(
+        messages[&PlatformErrorMessageFormat::Markdown].contains("    missing dependency")
+            && messages[&PlatformErrorMessageFormat::Markdown].contains("`./setup.sh`")
+    );
+}
+
+#[test]
 fn debug_window_refresh_uses_the_most_recently_armed_outcome() {
     // A run can fail, be resumed, and fail again. The refresh subscription is installed once and
     // outlives each individual failure, so refreshing must reschedule the *current* outcome; an

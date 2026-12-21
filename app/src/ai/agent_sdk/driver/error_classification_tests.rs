@@ -64,6 +64,7 @@ fn assignment_timeout_and_shell_exit_are_configuration_failures() {
     assert_state_and_code(
         AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
             command: "./configure".into(),
+            output: None,
         }),
         AgentTaskState::Failed,
         Some(PlatformErrorCode::EnvironmentSetupFailed),
@@ -406,6 +407,7 @@ fn setup_command_failure_without_output_retains_plain_text_fallback() {
 fn setup_command_exited_shell_is_failed_with_env_setup_and_names_command() {
     let (state, update) = classify_driver_error(&AgentDriverError::SetupCommandExitedShell {
         command: "./setup.sh".into(),
+        output: None,
     });
     assert_eq!(state, AgentTaskState::Failed);
     assert_eq!(
@@ -759,5 +761,78 @@ fn sandbox_deadline_reached_on_free_plan_suggests_upgrading() {
     assert_eq!(
         update.message,
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
+    );
+}
+
+#[test]
+fn setup_command_exited_shell_includes_shell_exit_guidance_and_markdown_output() {
+    let error = AgentDriverError::SetupCommandExitedShell {
+        command: "echo '```'".into(),
+        output: Some("```\nfatal: missing tool".into()),
+    };
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("exit") && update.message.contains("set -e"));
+    assert!(
+        update
+            .message
+            .contains("Command output:\n```\nfatal: missing tool")
+    );
+
+    let messages = &update.platform_error.as_ref().unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::PlainText],
+        update.message
+    );
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "The shell exited during setup command ````echo '```'````, so the run could not continue.\n\n    ```\n    fatal: missing tool\n\nCommands that run `exit` or fail under `set -e` terminate the persistent setup shell; run fallible steps in a subshell or check why the command exited. Check the setup commands for this environment."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
+    );
+
+    let without_output = AgentDriverError::SetupCommandExitedShell {
+        command: "./setup.sh".into(),
+        output: None,
+    };
+    let (_, plain_update) = classify_driver_error(&without_output);
+    assert!(
+        plain_update
+            .platform_error
+            .unwrap()
+            .user_facing_messages
+            .is_empty()
+    );
+}
+
+#[test]
+fn assignment_command_exited_shell_includes_guidance_and_markdown_output() {
+    let error = AgentDriverError::from(PrepareEnvironmentError::AssignmentCommandExitedShell {
+        command: "./configure".into(),
+        output: Some("config error".into()),
+    });
+    let (state, update) = classify_driver_error(&error);
+    assert_eq!(state, AgentTaskState::Failed);
+    assert_eq!(
+        update.error_code,
+        Some(PlatformErrorCode::EnvironmentSetupFailed)
+    );
+    assert!(update.message.contains("assignment command `./configure`"));
+    assert!(update.message.contains("set -e"));
+    assert!(update.message.contains("Command output:\nconfig error"));
+    let messages = &update.platform_error.as_ref().unwrap().user_facing_messages;
+    assert_eq!(
+        messages[&PlatformErrorMessageFormat::Markdown],
+        "The shell exited during assignment command `./configure`, so the run could not continue.\n\n    config error\n\nCommands that run `exit` or fail under `set -e` terminate the persistent setup shell; run fallible steps in a subshell or check why the command exited. Check your assignment commands."
+    );
+    assert_eq!(
+        crate::ai::agent_sdk::driver::setup_failure_status_update(&error).message,
+        update.message
     );
 }

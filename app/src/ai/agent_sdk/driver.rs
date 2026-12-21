@@ -625,6 +625,10 @@ fn setup_failure_status_update(error: &AgentDriverError) -> TaskStatusUpdate {
         | AgentDriverError::AssignmentCommandFailed {
             command, output, ..
         } => error_classification::setup_command_status_update(error, command, output.as_deref()),
+        AgentDriverError::SetupCommandExitedShell { command, output }
+        | AgentDriverError::AssignmentCommandExitedShell { command, output } => {
+            error_classification::shell_exited_status_update(error, command, output.as_deref())
+        }
         _ => TaskStatusUpdate::with_error_code(
             error.to_string(),
             PlatformErrorCode::EnvironmentSetupFailed,
@@ -1435,9 +1439,16 @@ pub enum AgentDriverError {
     #[error("Assignment commands failed: {message}")]
     AssignmentCommandTimedOut { message: String },
     #[error(
-        "The shell exited during assignment command `{command}`, so the run could not continue."
+        "The shell exited during assignment command `{command}`, so the run could not continue. \
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check your assignment \
+         commands.{}",
+        environment::setup_command_output_suffix(.output.as_deref())
     )]
-    AssignmentCommandExitedShell { command: String },
+    AssignmentCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Cloud provider setup failed")]
     CloudProviderSetupFailed(#[from] cloud_provider::CloudProviderSetupError),
     #[error("Could not resolve working directory {}", path.display())]
@@ -1458,9 +1469,15 @@ pub enum AgentDriverError {
     /// most recently submitted) when the shell died.
     #[error(
         "The shell exited during setup command `{command}`, so the run could not continue. \
-         Check the setup commands for this environment."
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check the setup \
+         commands for this environment.{}",
+        environment::setup_command_output_suffix(.output.as_deref())
     )]
-    SetupCommandExitedShell { command: String },
+    SetupCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Failed to refresh team metadata")]
     TeamMetadataRefreshFailed(#[source] anyhow::Error),
     #[error("{0}")]
@@ -1639,8 +1656,8 @@ impl From<PrepareEnvironmentError> for AgentDriverError {
             PrepareEnvironmentError::AssignmentCommandTimedOut { .. } => {
                 AgentDriverError::AssignmentCommandTimedOut { message }
             }
-            PrepareEnvironmentError::AssignmentCommandExitedShell { command } => {
-                AgentDriverError::AssignmentCommandExitedShell { command }
+            PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+                AgentDriverError::AssignmentCommandExitedShell { command, output }
             }
             _ => AgentDriverError::EnvironmentSetupFailed(message),
         }
