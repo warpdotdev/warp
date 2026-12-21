@@ -11,16 +11,17 @@ use serde_json::{Value, json};
 
 use super::{
     API_ORIGIN, CommitIdentity, Github, HEADS, ObjectWrites, RefInfo, RefTarget, RefUpdate,
-    RepositoryId, commit_tree, existing_publish_token, git_bytes, git_output, git_path, parse_oid,
-    verified_origin,
+    RepositoryId, commit_tree, existing_publish_token, git_bytes, git_command, git_output,
+    git_path, parse_oid, verified_origin,
 };
 
 const MAX_LAYERS: usize = 10;
 const MAX_COMMITS: usize = 100;
 const MAX_PLAN_BYTES: u64 = 16 * 1024;
+const BOT_AUTHOR_EMAIL_SUFFIX: &str = "[bot]@users.noreply.github.com";
 const GITHUB_COMMITTER_EMAIL: &str = "noreply@github.com";
 
-pub(crate) fn rewrite_stack(path: &Path) -> Result<()> {
+pub(crate) fn rewrite_stack(path: &Path, allow_reauthor: bool) -> Result<()> {
     let token = existing_publish_token()?;
     let mut bytes = Vec::new();
     File::open(path)?
@@ -35,7 +36,15 @@ pub(crate) fn rewrite_stack(path: &Path) -> Result<()> {
     let updated = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(publish(&github, &workdir, &owner, &name, &plan, &prepared))?;
+        .block_on(publish(
+            &github,
+            &workdir,
+            &owner,
+            &name,
+            &plan,
+            &prepared,
+            allow_reauthor,
+        ))?;
     println!("{}", serde_json::to_string(&updated)?);
     Ok(())
 }
@@ -380,8 +389,39 @@ struct Pull {
     base_ref_name: String,
     base_ref: Option<RefInfo>,
     commits: PullCommits,
+    #[serde(default)]
+    timeline_items: TimelineItems,
     is_in_merge_queue: bool,
     auto_merge_request: Value,
+}
+
+#[derive(Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct PageInfo {
+    #[serde(default)]
+    has_next_page: bool,
+}
+
+#[derive(Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct TimelineItems {
+    #[serde(default)]
+    page_info: PageInfo,
+    #[serde(default)]
+    nodes: Vec<Option<TimelineItem>>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(tag = "__typename")]
+enum TimelineItem {
+    #[serde(rename_all = "camelCase")]
+    BaseRefForcePushedEvent { before_commit: Option<RefTarget> },
+    #[serde(rename_all = "camelCase")]
+    AutomaticBaseChangeSucceededEvent { old_base: String },
+    #[serde(rename_all = "camelCase")]
+    BaseRefChangedEvent { previous_ref_name: String },
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -464,11 +504,37 @@ fn allows_branch_rule(rule_type: &str) -> bool {
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 struct OriginalCommit {
     oid: String,
     author: Option<CommitIdentity>,
     committer: Option<CommitIdentity>,
     signature: Option<Signature>,
+    #[serde(default)]
+    associated_pull_requests: AssociatedPullRequests,
+}
+
+#[derive(Deserialize, Default, PartialEq, Eq)]
+struct AssociatedPullRequests {
+    #[serde(default)]
+    nodes: Vec<Option<AssociatedPullRequest>>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct AssociatedPullRequest {
+    state: String,
+    base_ref_name: String,
+    head_repository: Option<RepositoryId>,
+    merge_commit: Option<RefTarget>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct MergedPullRequest {
+    head_ref_oid: String,
+    head_repository: Option<RepositoryId>,
+    merge_commit: Option<RefTarget>,
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -482,7 +548,7 @@ impl OriginalCommit {
     fn verified_bot_author(&self) -> Option<&str> {
         let author = self.author.as_ref()?;
         let signature = self.signature.as_ref()?;
-        (author.email.ends_with("[bot]@users.noreply.github.com")
+        (author.email.ends_with(BOT_AUTHOR_EMAIL_SUFFIX)
             && signature.is_valid
             && signature.was_signed_by_git_hub
             && self
@@ -505,34 +571,6 @@ struct PullCommit {
     commit: OriginalCommit,
 }
 
-impl PullCommits {
-    fn verified_author(&self, pr: i32, originals: &[Oid]) -> Result<&str> {
-        ensure!(
-            self.total_count == originals.len() && self.nodes.len() == self.total_count,
-            "Stack PR #{pr} commit count does not match the local plan"
-        );
-        let mut expected: BTreeSet<_> = originals.iter().copied().collect();
-        let mut bot = None;
-        for PullCommit { commit } in &self.nodes {
-            let oid = parse_oid(&commit.oid)?;
-            ensure!(
-                expected.remove(&oid),
-                "Stack PR #{pr} original commit IDs do not match the local plan"
-            );
-            // A PR attribution comment proves who posted it, not who authored a commit.
-            let author = commit.verified_bot_author().with_context(|| {
-                format!("Stack PR #{pr} commit {oid} is not verified as bot-authored; refusing to rewrite")
-            })?;
-            ensure!(
-                bot.is_none_or(|bot| bot == author),
-                "Stack PR #{pr} has commits from more than one bot"
-            );
-            bot = Some(author);
-        }
-        bot.context("Stack PR has no verified original commits")
-    }
-}
-
 #[derive(Deserialize, PartialEq, Eq)]
 struct PullNumber {
     number: i32,
@@ -552,7 +590,16 @@ query($owner:String!,$name:String!,$pr:Int!,$head:String!,$commitCount:Int!){
     pullRequest(number:$pr){
       state headRepository{id} headRefName baseRefName baseRef{target{oid}}
       commits(first:$commitCount){
-        totalCount nodes{commit{oid author{email} committer{email} signature{isValid wasSignedByGitHub}}}
+        totalCount nodes{commit{oid author{email} committer{email} signature{isValid wasSignedByGitHub} associatedPullRequests(first:10){nodes{state baseRefName headRepository{id} mergeCommit{oid}}}}}
+      }
+      timelineItems(first:100,itemTypes:[BASE_REF_FORCE_PUSHED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT,BASE_REF_CHANGED_EVENT]){
+        pageInfo{hasNextPage}
+        nodes{
+          __typename
+          ... on BaseRefForcePushedEvent{beforeCommit{oid}}
+          ... on AutomaticBaseChangeSucceededEvent{oldBase}
+          ... on BaseRefChangedEvent{previousRefName}
+        }
       }
       isInMergeQueue autoMergeRequest{enabledAt}
       headRef{
@@ -565,6 +612,256 @@ query($owner:String!,$name:String!,$pr:Int!,$head:String!,$commitCount:Int!){
     dependents:pullRequests(baseRefName:$head,states:OPEN,first:20){totalCount nodes{number}}
   }
 }";
+
+const MERGED_BASE_PULLS: &str = "
+query($owner:String!,$name:String!,$head:String!,$base:String!){
+  repository(owner:$owner,name:$name){
+    pullRequests(headRefName:$head,baseRefName:$base,states:MERGED,last:5){
+      nodes{headRefOid headRepository{id} mergeCommit{oid}}
+    }
+  }
+}";
+
+fn local_is_ancestor(workdir: &Path, ancestor: Oid, descendant: Oid) -> Result<Option<bool>> {
+    if ancestor == descendant {
+        return Ok(Some(true));
+    }
+    let output = git_command(
+        workdir,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &ancestor.to_string(),
+            &descendant.to_string(),
+        ],
+    )
+    .output()?;
+    match output.status.code() {
+        Some(0) => Ok(Some(true)),
+        Some(1) => Ok(Some(false)),
+        _ => Ok(None),
+    }
+}
+
+async fn collect_former_base_oids(
+    github: &Github,
+    owner: &str,
+    name: &str,
+    target: &Target,
+    pull: &Pull,
+    plan: &Plan,
+    before: Oid,
+) -> Result<BTreeSet<Oid>> {
+    #[derive(Deserialize)]
+    struct MergedResponse {
+        repository: Option<MergedRepo>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct MergedRepo {
+        pull_requests: MergedPullList,
+    }
+    #[derive(Deserialize)]
+    struct MergedPullList {
+        nodes: Vec<Option<MergedPullRequest>>,
+    }
+
+    let mut former_bases = BTreeSet::new();
+    let mut old_base_branches = BTreeSet::new();
+    // Only trust BaseRefForcePushedEvent before any manual BaseRefChangedEvent when the full
+    // filtered timeline was returned so a manual base swap cannot forge a former base commit.
+    let mut trust_force_push = !pull.timeline_items.page_info.has_next_page;
+    for item in pull.timeline_items.nodes.iter().flatten() {
+        match item {
+            TimelineItem::BaseRefForcePushedEvent {
+                before_commit: Some(commit),
+            } => {
+                if trust_force_push {
+                    former_bases.insert(parse_oid(&commit.oid)?);
+                }
+            }
+            TimelineItem::BaseRefForcePushedEvent {
+                before_commit: None,
+            }
+            | TimelineItem::Other => {}
+            TimelineItem::AutomaticBaseChangeSucceededEvent { old_base } => {
+                if old_base != &plan.base_branch {
+                    old_base_branches.insert(old_base.as_str());
+                }
+            }
+            TimelineItem::BaseRefChangedEvent { previous_ref_name } => {
+                if previous_ref_name != &plan.base_branch {
+                    old_base_branches.insert(previous_ref_name.as_str());
+                }
+                trust_force_push = false;
+            }
+        }
+    }
+
+    for old_base in old_base_branches {
+        let response: MergedResponse = github
+            .graphql(
+                "Read merged base PRs",
+                MERGED_BASE_PULLS,
+                json!({
+                    "owner": owner,
+                    "name": name,
+                    "head": old_base,
+                    "base": plan.base_branch,
+                }),
+            )
+            .await?;
+        let Some(repo) = response.repository else {
+            continue;
+        };
+        for merged in repo.pull_requests.nodes.into_iter().flatten() {
+            let same_repo = merged
+                .head_repository
+                .as_ref()
+                .is_some_and(|head_repo| head_repo.id == target.id);
+            if !same_repo {
+                continue;
+            }
+            if let Some(merge_commit) = merged.merge_commit.as_ref()
+                && github
+                    .is_ancestor(target.database_id, &merge_commit.oid, &plan.base_oid)
+                    .await?
+            {
+                former_bases.insert(parse_oid(&merged.head_ref_oid)?);
+            }
+        }
+    }
+
+    for PullCommit { commit } in &pull.commits.nodes {
+        let oid = parse_oid(&commit.oid)?;
+        if oid == before {
+            continue;
+        }
+        for associated in commit.associated_pull_requests.nodes.iter().flatten() {
+            let merged_into_base = associated.state == "MERGED"
+                && associated.base_ref_name == plan.base_branch
+                && associated
+                    .head_repository
+                    .as_ref()
+                    .is_some_and(|head_repo| head_repo.id == target.id);
+            if !merged_into_base {
+                continue;
+            }
+            if let Some(merge_commit) = associated.merge_commit.as_ref()
+                && github
+                    .is_ancestor(target.database_id, &merge_commit.oid, &plan.base_oid)
+                    .await?
+            {
+                former_bases.insert(oid);
+                break;
+            }
+        }
+    }
+
+    Ok(former_bases)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn verified_layer_author(
+    github: &Github,
+    workdir: &Path,
+    owner: &str,
+    name: &str,
+    target: &Target,
+    pull: &Pull,
+    plan: &Plan,
+    layer: &Layer,
+    prepared_layer: &PreparedLayer,
+    allow_reauthor: bool,
+) -> Result<Option<String>> {
+    let pr = layer.pr;
+    let originals = &prepared_layer.originals;
+    ensure!(
+        pull.commits.total_count == originals.len()
+            && pull.commits.nodes.len() == pull.commits.total_count,
+        "Stack PR #{pr} commit count does not match the local plan"
+    );
+    let before = parse_oid(&layer.before)?;
+    let mut expected: BTreeSet<_> = originals.iter().copied().collect();
+    let mut bot: Option<&str> = None;
+    let mut unverified = Vec::new();
+    for PullCommit { commit } in &pull.commits.nodes {
+        let oid = parse_oid(&commit.oid)?;
+        ensure!(
+            expected.remove(&oid),
+            "Stack PR #{pr} original commit IDs do not match the local plan"
+        );
+        if allow_reauthor {
+            continue;
+        }
+        // A PR attribution comment proves who posted it, not who authored a commit.
+        if let Some(author) = commit.verified_bot_author() {
+            ensure!(
+                bot.is_none_or(|bot| bot == author),
+                "Stack PR #{pr} has commits from more than one bot"
+            );
+            bot = Some(author);
+        } else {
+            unverified.push(oid);
+        }
+    }
+
+    if allow_reauthor {
+        return Ok(None);
+    }
+
+    if !unverified.is_empty() {
+        if prepared_layer.base_before.is_some() {
+            bail!(
+                "Stack PR #{pr} commit {} is not verified as bot-authored; refusing to rewrite",
+                unverified[0]
+            );
+        }
+        if unverified.contains(&before) {
+            bail!(
+                "Stack PR #{pr} commit {before} is not verified as bot-authored; refusing to rewrite"
+            );
+        }
+        let former_bases =
+            collect_former_base_oids(github, owner, name, target, pull, plan, before).await?;
+        for oid in unverified {
+            let mut proven_former_base = false;
+            let mut remote_only = Vec::new();
+            for &former_base in &former_bases {
+                match local_is_ancestor(workdir, oid, former_base)? {
+                    Some(true) => {
+                        proven_former_base = true;
+                        break;
+                    }
+                    Some(false) => {}
+                    None => remote_only.push(former_base),
+                }
+            }
+            if !proven_former_base {
+                for former_base in remote_only {
+                    if github
+                        .is_ancestor(
+                            target.database_id,
+                            &oid.to_string(),
+                            &former_base.to_string(),
+                        )
+                        .await?
+                    {
+                        proven_former_base = true;
+                        break;
+                    }
+                }
+            }
+            ensure!(
+                proven_former_base,
+                "Stack PR #{pr} commit {oid} is not verified as bot-authored; refusing to rewrite"
+            );
+        }
+    }
+
+    bot.map(|email| Some(email.to_owned()))
+        .context("Stack PR has no verified original commits")
+}
 
 impl PullList {
     fn matches(&self, only: Option<i32>) -> bool {
@@ -587,16 +884,18 @@ impl PullList {
 #[derive(PartialEq, Eq)]
 struct TargetSnapshot {
     target: Target,
-    author: String,
+    author: Option<String>,
     rules: Vec<BranchRule>,
 }
 
 async fn targets(
     github: &Github,
+    workdir: &Path,
     owner: &str,
     name: &str,
     plan: &Plan,
     prepared: &PreparedPlan,
+    allow_reauthor: bool,
 ) -> Result<Vec<TargetSnapshot>> {
     #[derive(Deserialize)]
     struct Response {
@@ -701,14 +1000,25 @@ async fn targets(
             "Stack PR #{} has a protected head",
             layer.pr
         );
-        let author = pull
-            .commits
-            .verified_author(layer.pr, &prepared_layer.originals)?;
-        ensure!(
-            targets.first().is_none_or(|first| first.author == author),
-            "All stack commits must be authored by the same Factory bot"
-        );
-        let author = author.to_owned();
+        let author = verified_layer_author(
+            github,
+            workdir,
+            owner,
+            name,
+            &target,
+            pull,
+            plan,
+            layer,
+            prepared_layer,
+            allow_reauthor,
+        )
+        .await?;
+        if !allow_reauthor {
+            ensure!(
+                targets.first().is_none_or(|first| first.author == author),
+                "All stack commits must be authored by the same Factory bot"
+            );
+        }
         if prepared_layer.base_before.is_none() {
             // Allow the base branch to advance between pre- and post-signing reads while still
             // requiring base_oid to remain an ancestor above.
@@ -753,14 +1063,16 @@ async fn publish(
     name: &str,
     plan: &Plan,
     prepared: &PreparedPlan,
+    allow_reauthor: bool,
 ) -> Result<Vec<RefUpdate>> {
-    let snapshot = targets(github, owner, name, plan, prepared).await?;
+    let snapshot = targets(github, workdir, owner, name, plan, prepared, allow_reauthor).await?;
     let repo = &snapshot[0].target;
     let prefix = format!("/repositories/{}/git", repo.database_id);
     let mut signed_heads: BTreeMap<String, String> =
         BTreeMap::from([(plan.base_branch.clone(), plan.base_oid.clone())]);
     let mut updates = Vec::with_capacity(plan.layers.len());
     let mut known_remote_blobs = prepared.known_remote_blobs.clone();
+    let mut signing_bot: Option<String> = None;
     for ((layer, prepared_layer), target_snapshot) in
         plan.layers.iter().zip(&prepared.layers).zip(&snapshot)
     {
@@ -786,11 +1098,19 @@ async fn publish(
                 .create_verified_commit(&prefix, replacement.tree, &[parent], &replacement.message)
                 .await?;
             parse_oid(&commit.sha).context("Invalid created commit ID")?;
+            let created_author = commit
+                .author
+                .as_ref()
+                .map(|identity| identity.email.as_str());
+            let author_matches = match target_snapshot.author.as_deref() {
+                Some(expected) => created_author == Some(expected),
+                None => created_author.is_some_and(|email| {
+                    email.ends_with(BOT_AUTHOR_EMAIL_SUFFIX)
+                        && signing_bot.as_deref().is_none_or(|bot| bot == email)
+                }),
+            };
             ensure!(
-                commit
-                    .author
-                    .as_ref()
-                    .is_some_and(|identity| identity.email == target_snapshot.author)
+                author_matches
                     && commit
                         .committer
                         .as_ref()
@@ -798,6 +1118,11 @@ async fn publish(
                 "Stack PR #{} was not signed by its Factory bot",
                 layer.pr
             );
+            if signing_bot.is_none()
+                && let Some(email) = created_author
+            {
+                signing_bot = Some(email.to_owned());
+            }
             parent = commit.sha;
         }
         ensure!(
@@ -814,7 +1139,7 @@ async fn publish(
         });
     }
     ensure!(
-        targets(github, owner, name, plan, prepared).await? == snapshot,
+        targets(github, workdir, owner, name, plan, prepared, allow_reauthor).await? == snapshot,
         "The stack target changed during publication"
     );
     let mutation_id = updates

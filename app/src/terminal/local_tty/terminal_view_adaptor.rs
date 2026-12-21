@@ -1671,6 +1671,25 @@ impl TerminalManager<TerminalView> {
                     }
                 }
 
+                if terminal_view
+                    .as_ref(ctx)
+                    .ai_controller()
+                    .as_ref(ctx)
+                    .rejects_shared_session_prompts(ctx)
+                {
+                    log::info!(
+                        "event=prompt_rejected request_id={id:?} reason=conversation_exiting_or_cancelled",
+                    );
+                    network.update(ctx, |network, _ctx| {
+                        network.send_agent_prompt_rejection(
+                            id.clone(),
+                            participant_id.clone(),
+                            AgentPromptFailureReason::InvalidConversation,
+                        );
+                    });
+                    return;
+                }
+
                 accept_agent_prompt(&terminal_view, request.clone(), participant_id.clone(), ctx);
             }
             NetworkEvent::LinkAccessLevelUpdateResponse { response } => {

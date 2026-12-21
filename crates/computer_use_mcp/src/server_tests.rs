@@ -91,6 +91,7 @@ async fn recording_tools_are_listed_when_recording_is_enabled() {
         .collect();
     assert!(names.contains(&"start_recording".to_owned()));
     assert!(names.contains(&"stop_recording".to_owned()));
+    assert!(!names.contains(&"narrate".to_owned()));
 }
 
 fn reporting_config(cli: &Path) -> ComputerUseMcpConfig {
@@ -122,7 +123,11 @@ async fn report_screenshot_is_listed_when_there_is_a_run_to_publish_to() {
 #[tokio::test]
 async fn tools_match_the_published_contract() {
     let config = ComputerUseMcpConfig {
-        recording: Some(RecordingDestination::Directory(std::env::temp_dir())),
+        narration_enabled: true,
+        recording: Some(RecordingDestination::OzRun {
+            cli: "/nonexistent/oz".into(),
+            run_id: "run-1".into(),
+        }),
         ..reporting_config(Path::new("/nonexistent/oz"))
     };
     let client = connect_with_config(config, &FakeActorLog::default()).await;
@@ -274,4 +279,19 @@ async fn malformed_arguments_are_tool_errors() {
         .unwrap();
     assert_eq!(result.is_error, Some(true));
     assert!(text(&result).contains("failed to deserialize parameters"));
+}
+
+#[tokio::test]
+async fn cloud_recording_without_narration_keeps_video_tools() {
+    let config = ComputerUseMcpConfig {
+        recording: Some(RecordingDestination::OzRun {
+            cli: "/nonexistent/oz".into(),
+            run_id: "run-1".into(),
+        }),
+        ..test_config()
+    };
+    let client = connect_with_config(config, &FakeActorLog::default()).await;
+    let tools = client.list_all_tools().await.unwrap();
+    assert!(tools.iter().any(|t| t.name == "start_recording"));
+    assert!(!tools.iter().any(|t| t.name == "narrate"));
 }

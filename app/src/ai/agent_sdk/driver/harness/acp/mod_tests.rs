@@ -25,6 +25,36 @@ use crate::terminal::model::session::SessionInfo;
 use crate::terminal::view::Event;
 use crate::test_util::terminal::{add_window_with_terminal, initialize_app_for_terminal_view};
 
+#[test]
+fn acp_auth_check_detail_appends_redacted_stderr_excerpt() {
+    let sanitized = sanitize_acp_terminal_output(Some(
+        "Bedrock HTTP 403 for AKIAIOSFODNN7EXAMPLE: expired token",
+    ));
+    let detail =
+        format_acp_auth_check_detail("Authentication required".to_owned(), sanitized.as_deref());
+    assert!(detail.starts_with("Authentication required\n"));
+    assert!(detail.contains("Bedrock HTTP 403"));
+    assert!(
+        !detail.contains("AKIAIOSFODNN7EXAMPLE"),
+        "expected credentials to be redacted: {detail}"
+    );
+
+    assert_eq!(
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(None).as_deref(),
+        ),
+        "Authentication required",
+    );
+    assert_eq!(
+        format_acp_auth_check_detail(
+            "Authentication required".to_owned(),
+            sanitize_acp_terminal_output(Some("   \n")).as_deref(),
+        ),
+        "Authentication required",
+    );
+}
+
 /// Plays the agent's side of the handshake, answering `initialize` with `initialize_result`,
 /// and returns the content of the first `session/prompt`.
 async fn first_acp_prompt(

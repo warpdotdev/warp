@@ -504,3 +504,41 @@ async fn reporting_publishes_the_last_image_returned_even_from_zoom() {
         REGION_IMAGE
     );
 }
+
+#[tokio::test]
+async fn narration_is_scoped_to_one_capture() {
+    let log = FakeActorLog::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = recording_session(&log, dir.path());
+    let cue = || SessionCommand::Narrate {
+        text: " Hello ".into(),
+    };
+    assert!(s.execute(cue()).await.is_err());
+    s.execute(start_recording()).await.unwrap();
+    let result = s.execute(cue()).await.unwrap();
+    let actions = &s.active_recording().unwrap().action_log;
+    assert!(actions.entries().is_empty());
+    assert_eq!(actions.narration()[0].text, "Hello");
+    assert_eq!(
+        result.text,
+        serde_json::json!({"status": "recorded"}).to_string()
+    );
+    s.execute(stop_recording("recording-1", true))
+        .await
+        .unwrap();
+    assert!(s.execute(cue()).await.is_err());
+    s.execute(start_recording()).await.unwrap();
+    assert!(
+        s.active_recording()
+            .unwrap()
+            .action_log
+            .narration()
+            .is_empty()
+    );
+    assert!(
+        s.execute(stop_recording("recording-2", false))
+            .await
+            .is_err()
+    );
+    assert!(s.execute(cue()).await.is_err());
+}

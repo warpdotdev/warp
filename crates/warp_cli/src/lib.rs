@@ -695,11 +695,21 @@ pub enum Command {
         /// Prepare one or more linear local commits per layer on base_oid or its parent layer's
         /// prepared head. The installation bot signs and authors every replacement; preserve
         /// co-author credit in the prepared commit messages. Requires verified bot-authored
-        /// originals. Human-authored or unverified commits stop the rewrite before signing, even
+        /// originals unless `--allow-reauthor` is passed (human or unverified commits that are
+        /// proven merged base ancestors being dropped are ignored). Without `--allow-reauthor`,
+        /// any other human-authored or unverified commit stops the rewrite before signing, even
         /// when the PR tip is bot-authored. Do not push the prepared commits. Local branches and
         /// worktrees are not updated.
         #[arg(long, conflicts_with_all = ["message_file", "base", "merge_pr"])]
         rewrite_stack: Option<std::path::PathBuf>,
+        /// Allow `--rewrite-stack` to re-author human-authored or unverified original PR commits
+        /// as the installation bot. Preserve original author credit in `Co-authored-by` trailers.
+        #[arg(
+            long,
+            requires = "rewrite_stack",
+            conflicts_with_all = ["message_file", "base", "merge_pr"]
+        )]
+        allow_reauthor: bool,
     },
 
     /// Generate shell completions for your shell to stdout.

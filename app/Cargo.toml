@@ -222,7 +222,6 @@ url = { workspace = true, features = ["serde"] }
 urlocator.workspace = true
 uuid.workspace = true
 warp_cli.workspace = true
-validator = "0.19.0"
 variant_count = "1.1.0"
 vec1.workspace = true
 version-compare.workspace = true
@@ -806,6 +805,7 @@ list_skills = []
 local_tty = ["warp_terminal/local_tty"]
 local_computer_use = []
 computer_use_mcp = []
+computer_use_narration = []
 local_claude_codex_child_harnesses = []
 # This feature is enabled in build.rs when compiling for platforms which
 # have APIs for interacting with a local filesystem.  It can be used to

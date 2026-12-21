@@ -703,6 +703,7 @@ fn start(
         telemetry: telemetry.clone(),
         state: state.clone(),
         harness: Harness::Unknown,
+        watch_progress: false,
         turn,
         session_id: SESSION.to_owned(),
         suppressed_startup_message: None,
@@ -753,6 +754,131 @@ fn start_manual() -> (TurnDriver, AcpTurnMapper, Fixture, Arc<ManualTimers>) {
     let timers = Arc::new(ManualTimers::default());
     driver.timer_factory = timers.factory();
     (driver, mapper, fixture, timers)
+}
+
+#[test]
+fn silent_claude_code_turn_fails_without_waiting_for_the_agent_to_respond() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Claude;
+    driver.watch_progress = true;
+    let script = async {
+        fixture.agent.next_prompt().await;
+        timers.take(ACP_PROGRESS_TIMEOUT).await.send(()).unwrap();
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "internal_error",
+        settling: false,
+    }));
+}
+
+#[test]
+fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Codex;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "session_info_update",
+                        "_meta": { "codex": { "error": { "willRetry": true } } },
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.send_chunk("working").await;
+        let _next_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        assert!(first_deadline.send(()).is_err());
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert_eq!(
+        timers.requested(),
+        vec![ACP_PROGRESS_TIMEOUT, ACP_PROGRESS_TIMEOUT],
+    );
+    assert!(!state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "done",
+        settling: false,
+    }));
+}
+
+#[test]
+fn progress_deadline_pauses_until_a_tool_finishes() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Pi;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": "command",
+                        "kind": "execute",
+                        "status": "in_progress",
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.read_barrier().await;
+        fixture.agent.send_chunk("tool still running").await;
+        fixture
+            .host
+            .wait_for(|events| {
+                events.iter().any(|event| {
+                    matches!(
+                        event,
+                        HostEvent::Texts { texts, .. } if texts == &["tool still running"]
+                    )
+                })
+            })
+            .await;
+        assert!(first_deadline.send(()).is_err());
+        assert_eq!(timers.requested(), vec![ACP_PROGRESS_TIMEOUT]);
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "command",
+                        "status": "completed",
+                    },
+                },
+            }))
+            .await;
+        let _new_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    let ((_, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(!state.progress_timed_out());
 }
 
 /// A driver talking to an agent that advertised `_session/steering`.

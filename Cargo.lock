@@ -3326,6 +3326,7 @@ dependencies = [
  "base64 0.22.1",
  "command",
  "computer_use",
+ "futures-lite 1.13.0",
  "libc",
  "log",
  "rmcp",
@@ -15191,21 +15192,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "validator"
-version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0b4a29d8709210980a09379f27ee31549b73292c87ab9899beee1c0d3be6303"
-dependencies = [
- "idna",
- "once_cell",
- "regex",
- "serde",
- "serde_derive",
- "serde_json",
- "url",
-]
-
-[[package]]
 name = "valuable"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15630,7 +15616,6 @@ dependencies = [
  "urlencoding",
  "urlocator",
  "uuid",
- "validator",
  "variant_count",
  "vec1",
  "version-compare",
@@ -16083,7 +16068,7 @@ dependencies = [
 [[package]]
 name = "warp_multi_agent_api"
 version = "0.0.0"
-source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=c70916a6c1b491a5a430b1e9ae839ed14b30b99d#c70916a6c1b491a5a430b1e9ae839ed14b30b99d"
+source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=1493ff4edeca9b78cd07cb102a114c21f15f0166#1493ff4edeca9b78cd07cb102a114c21f15f0166"
 dependencies = [
  "prost",
  "prost-reflect",

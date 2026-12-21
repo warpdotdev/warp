@@ -4568,6 +4568,75 @@ fn deferred_repository_runtime_rejects_relative_root() {
         });
     });
 }
+
+#[test]
+fn oz_post_exit_flush_delay_skips_sleep_after_positive_idle_window() {
+    assert_eq!(
+        super::oz_post_exit_flush_delay(Some(Duration::from_secs(60))),
+        None
+    );
+    assert_eq!(
+        super::oz_post_exit_flush_delay(Some(Duration::ZERO)),
+        Some(Duration::from_secs(1))
+    );
+    assert_eq!(
+        super::oz_post_exit_flush_delay(None),
+        Some(Duration::from_secs(1))
+    );
+}
+
+#[test]
+fn end_of_run_teardown_stops_shared_session_unless_retained_for_setup_failure() {
+    assert!(super::retains_shared_session_on_error(
+        &AgentDriverError::EnvironmentSetupFailed("setup failed".to_owned())
+    ));
+    assert!(!super::retains_shared_session_on_error(
+        &AgentDriverError::InvalidRuntimeState
+    ));
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        terminal.update(&mut app, |view, ctx| {
+            view.on_session_share_started(
+                session_sharing_protocol::common::ParticipantId::from("sharer-1".to_owned()),
+                warp_server_auth::user_uid::UserUid::new("user-1"),
+                crate::terminal::shared_session::SharedSessionScrollbackType::None,
+                session_sharing_protocol::common::SessionId::new(),
+                session_sharing_protocol::sharer::SessionSourceType::AmbientAgent { task_id: None },
+                ctx,
+            );
+        });
+        let stop_events = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop_events_for_sub = Arc::clone(&stop_events);
+        app.update(|ctx| {
+            ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                if matches!(
+                    event,
+                    crate::terminal::view::Event::StopSharingCurrentSession { .. }
+                ) {
+                    stop_events_for_sub.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        });
+
+        let root = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal.clone(), ctx);
+            AgentDriver::new_for_test(root.path().to_path_buf(), terminal_driver, ctx)
+        });
+        let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
+
+        // Setup-failure retention keeps the shared session open.
+        AgentDriver::unregister_end_of_run_consumers(&foreground, false).await;
+        assert_eq!(stop_events.load(Ordering::SeqCst), 0);
+
+        // Normal completion stops sharing so session-sharing-server rejects late hot follow-ups.
+        AgentDriver::unregister_end_of_run_consumers(&foreground, true).await;
+        assert_eq!(stop_events.load(Ordering::SeqCst), 1);
+    });
+}
 #[test]
 #[serial_test::serial]
 fn openai_api_key_exports_only_api_key_not_base_url() {
