@@ -1,6 +1,6 @@
 ---
 name: factory-files
-description: Create and edit file-based Warp software factory definitions, in a repository tree rooted at a factory.yaml. Use when authoring or changing that factory.yaml, Agent, Automation, Scorer, Benchmark, Runner, or Webhook files under that root, or its factory and agent skill trees, and when fixing Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live factory or hand work to one through Factory MCP.
+description: Create and edit file-based Warp software factory definitions in a tree rooted at a factory.yaml. Use for Factory objects such as blueprints, workers, automations, runners, model routers, scorers, benchmarks, and webhooks, for skill references, and for Factory file diagnostics. Do not use for agent-definition Markdown that belongs to another tool, for a tree with no factory.yaml, or to operate a live Factory through Factory MCP.
 ---
 
 # Factory Files
@@ -36,21 +36,30 @@ agent tooling; stop and say so rather than imposing this schema on them.
 
 ```
 factory.yaml                        required, exactly one
-agents/<name>/agent.md              at least one; exactly one must be MAIN
-agents/<name>/skills/**             skills only that agent can use
+workers/<name>/worker.md            worker in the workers layout
+workers/<name>/skills/<file>.yaml   skill reference for that worker
+agents/<name>/agent.md              agent in the legacy agents layout
+agents/<name>/skills/<file>.yaml    skill reference for that agent
 automations/<name>/automation.md    optional
 runners/<name>.yaml                 optional
+router.yaml                         optional Factory-wide model router
+routers/<name>.yaml                 optional named model router
 scorers/<name>/scorer.md            optional; Markdown body is the rubric
 benchmarks/<name>/suite.yaml         optional; benchmark suite manifest
 benchmarks/<name>/tasks/<name>.yaml  optional; benchmark suite task
 webhooks/<name>.yaml                optional; custom webhook sources
 skills/**                           skills every agent in the factory can use
 skills/<file>.yaml                  optional; skill references for every agent
-agents/<name>/skills/<file>.yaml    optional; skill references for that agent
+self-improvement/agent.md           optional self-improvement worker
 ```
 
-Resource names come from the path, never from a field inside the file. Renaming
-an agent means moving its directory.
+Choose `workers/` or `agents/`; do not mix them in one Factory tree. The
+`workers/` layout also accepts `workers/<name>/agent.md`. Worker names come
+from the path, so renaming a worker means moving its directory.
+
+Author a blueprint under `blueprint:` in `factory.yaml`. A stage can reference
+a local prompt with `prompt: {file: prompts/review.md}`. Use a relative path
+inside the Factory tree.
 
 `automations/<name>.md` is a legacy flat form the parser still accepts. Create
 the directory form; when editing an existing flat file, leave it where it is
@@ -74,23 +83,17 @@ curl -s https://app.warp.dev/api/v1/factory-files/schemas/<schemaVersion>
 ```
 
 The registry lists the versions the server supports. The version endpoint
-returns every document describing one version, keyed by file name:
-`factory.schema.json` for `factory.yaml`, `agent.schema.json`,
-`automation.schema.json`, `runner.schema.json`, `scorer.schema.json` and
-`benchmark_suite.schema.json`, `benchmark_suite_task.schema.json`,
-`webhook.schema.json` and `skill_reference.schema.json` for the corresponding resources, and
-`common.schema.json` for the definitions they share. Both endpoints are
-unauthenticated. They are exact for the version they describe: an unknown
+returns every document describing one version, keyed by file name, such as
+`factory.schema.json` for `factory.yaml`. Both endpoints are unauthenticated.
+They are exact for the version they describe: an unknown
 field is an error, and each enumerated value is one the server accepts today.
 
 If the server does not publish the declared version, stop. Do not measure the
 tree against a version it does not claim to be, and never lower
 `schemaVersion` to make a check pass.
 
-Read `references/examples.md` for worked examples of each resource, and
-`references/scorers.md` before writing or changing a Scorer. The field-by-field
-catalogue is not duplicated here any more; the fetched schema carries it, with
-a description on each field.
+Read `references/examples.md` for worked examples and `references/scorers.md`
+before writing or changing a Scorer. Use the fetched schema for field definitions.
 
 ## Validate before opening a pull request
 Run the bundled validator with Python 3.8 or newer, using the host's command
@@ -104,10 +107,10 @@ python3 "{{skill_dir}}/scripts/validate_factory_files.py" "<factory-root>"
 It selects the tree's resource files and submits them to the server, which runs
 the real parser. Add `--json` for machine-readable output and `--server-root
 <url>`, or `WARP_SERVER_ROOT` (or `WARP_SERVER_ROOT_URL`, the name an Oz
-sandbox exports), to point at a local, staging, or self-hosted server. No
-credential is required; `WARP_API_KEY` is forwarded when the environment
-already carries one, as an agent sandbox does, and dropped for a single retry
-if the server answers it with 401 or 403.
+sandbox exports), to point at a local, staging, or self-hosted server. Use only
+a trusted server when forwarding credentials. No credential is required for
+the command shown above. The validator forwards `WARP_API_KEY` if present and
+drops it for a single retry if the server answers with HTTP 401 or 403.
 
 The exit code distinguishes three outcomes, and so must you:
 
@@ -127,11 +130,10 @@ On exit `0`, repeat the sentence the validator prints rather than paraphrasing
 it into something stronger. A pass means the parser and the state-independent
 checks agreed; it does not mean the tree will apply.
 
-Validation resolves no server state. Model IDs, environment IDs, secret names,
-runner names, Scorer model IDs, MCP server IDs, integration availability, and
-the values of Linear and Slack name aliases are all checked when the plan is
-applied. The response lists what it did not check, including any deferred name
-aliases; report that distinction rather than claiming a tree is fully verified.
+Model IDs, environment IDs, secret names, runner names, Scorer model
+IDs, MCP server IDs, integration availability, and the values of Linear and
+Slack name aliases still need apply-time checks. Report deferred resolutions
+and which checks the server did not run.
 
 If no Python 3 interpreter is available, do not install one or claim the tree
 was validated without the user's approval. Check the changed document against
@@ -143,8 +145,8 @@ available check. See `references/validation.md` for diagnostic codes and how to
 read them.
 
 ## Rules that are easy to get wrong
-- Exactly one agent declares `agentType: MAIN` (or `FOREMAN`, its canonical
-  spelling). Zero or two is an error.
+- A tree that declares its own staff needs exactly one foreman. In the legacy
+  agent layout, `agentType: FOREMAN` is canonical and `MAIN` is an alias.
 - `model` and `harness` are mutually exclusive everywhere. `model: <id>` is
   shorthand for the Oz harness.
 - `agentDefaults` must declare one of them; agents and automations may declare
@@ -183,9 +185,10 @@ read them.
   assigned, not the file names declared here.
 
 ## Reference skills from another repository
-A `.yaml` or `.yml` file directly in `skills/` (every agent) or
-`agents/<name>/skills/` (that declared agent) loads selected skills from
-another repository. YAML deeper inside a skill folder belongs to that skill.
+A `.yaml` or `.yml` file directly in `skills/` (every worker),
+`workers/<name>/skills/`, or `agents/<name>/skills/` (that declared worker)
+loads selected skills from another repository. YAML deeper inside a skill
+folder belongs to that skill.
 `skill_reference.schema.json` has the exact rules.
 
 ```yaml

@@ -78,6 +78,9 @@ class _FakeServer:
     def request_count(self) -> int:
         return self._httpd.request_count
 
+    def request_path(self) -> str:
+        return self._httpd.request_path
+
 
 @contextlib.contextmanager
 def fake_server(
@@ -85,6 +88,7 @@ def fake_server(
     validate_status: int = 200,
     raw_body: bytes | None = None,
     reject_authenticated_status: int | None = None,
+    redirect_to: str | None = None,
 ):
     """reject_authenticated_status answers that status whenever a request carries
     an Authorization header, regardless of validate_status, so a test can prove
@@ -95,6 +99,7 @@ def fake_server(
             pass
 
         def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler's naming
+            self.server.request_path = self.path
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length) or b"{}")
             self.server.submitted_files.extend(payload.get("files", []))
@@ -109,6 +114,8 @@ def fake_server(
             else:
                 encoded = json.dumps(validate_body).encode("utf-8")
             self.send_response(status)
+            if redirect_to is not None:
+                self.send_header("Location", redirect_to)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(encoded)))
             self.end_headers()
@@ -118,6 +125,7 @@ def fake_server(
     httpd.submitted_files = []
     httpd.authorization = ""
     httpd.request_count = 0
+    httpd.request_path = ""
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
@@ -181,23 +189,24 @@ def factory_tree(**files: str):
         for relative, content in contents.items():
             path = root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            path.write_bytes(content.encode("utf-8"))
         yield root
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
 def assert_submits_resource_files() -> None:
-    """Canonical resources and invalid benchmark YAML paths are uploaded.
+    """Canonical resources and invalid resource paths are uploaded.
 
     Skill folders can hold anything a repository wants to give an agent, and
     unrelated files are none of the server's business, so neither is sent; skill
-    reference files directly in a skills directory are. Invalid benchmark YAML
+    reference files directly in a skills directory are. Invalid resource paths
     must reach the server so it can report the unsupported path.
     """
     with factory_tree(
         **{
             "automations/nightly/automation.md": "---\nagent: main\n---\nrun\n",
+            "automations/legacy.md": "---\nagent: main\n---\nrun\n",
             "runners/linux.yaml": "platform:\n  linux:\n    dockerImage: ubuntu:24.04\n",
             "scorers/tests/scorer.md": "---\nagents: [main]\n---\nRubric.\n",
             "benchmarks/terminal-bench/suite.yaml": "name: Terminal Bench\nagent: main\n",
@@ -207,6 +216,7 @@ def assert_submits_resource_files() -> None:
             "webhooks/ci.yaml": "authMode: token\nsecretName: CI_TOKEN\n",
             "skills/helper/SKILL.md": "---\nname: helper\n---\nhelp\n",
             "agents/main/skills/inner/SKILL.md": "---\nname: inner\n---\nhelp\n",
+            "agents/@shared/reviewer/agent.md": "---\nextends: shared/reviewer\n---\n",
             "skills/shared.yaml": "source: github.com:acme/shared-skills\ninclude: [deploy]\n",
             "agents/main/skills/review.yml": (
                 "source:\n  owner: acme\n  repo: review-skills\n  codeForge: GITHUB\n"
@@ -225,8 +235,6 @@ def assert_submits_resource_files() -> None:
             "benchmarks/terminal-bench/tasks/nested/inner.yaml": (
                 "unsupported benchmark resource path"
             ),
-            # Not a canonical webhook path: the server would not classify a
-            # nested file as a source, so submitting it would be noise.
             "webhooks/nested/inner.yaml": "authMode: token\n",
         }
     ) as root:
@@ -255,7 +263,9 @@ def assert_submits_resource_files() -> None:
         expected = {
             "factory.yaml",
             "agents/main/agent.md",
+            "agents/@shared/reviewer/agent.md",
             "automations/nightly/automation.md",
+            "automations/legacy.md",
             "runners/linux.yaml",
             "scorers/tests/scorer.md",
             "benchmarks/terminal-bench/suite.yaml",
@@ -265,6 +275,7 @@ def assert_submits_resource_files() -> None:
             "benchmarks/terminal-bench/tasks/wrong.yml",
             "benchmarks/terminal-bench/tasks/nested/inner.yaml",
             "webhooks/ci.yaml",
+            "webhooks/nested/inner.yaml",
             "skills/shared.yaml",
             "agents/main/skills/review.yml",
         }
@@ -273,6 +284,217 @@ def assert_submits_resource_files() -> None:
                 f"unexpected submitted tree:\n  missing={sorted(expected - submitted)}"
                 f"\n  extra={sorted(submitted - expected)}"
             )
+
+
+def assert_submits_blueprint_worker_and_import_paths() -> None:
+    resources = {
+        "blueprint.yaml",
+        "blueprints/workflow/blueprint.yaml",
+        "blueprints/workflow/stages/nested/task.md",
+        "imports/shared.yaml",
+        "imports/other.yml",
+        "imports/warp.yaml",
+        "workers/main/worker.md",
+        "workers/legacy/agent.md",
+        "workers/main/skills/extra.yml",
+        "workers/@shared/reviewer/worker.md",
+        "automations/@shared/nightly/automation.md",
+        "scorers/@shared/score/scorer.md",
+        "runners/@shared/linux.yaml",
+        "router.yaml",
+        "routers/fast.yaml",
+        "routers/fast.yml",
+        "routers/@shared/cost.yaml",
+        "workers/main/unexpected/worker.md",
+        "self-improvement/agent.md",
+        "selfImprovement/instructions.md",
+    }
+    unrelated = {
+        "blueprints/workflow/README.md",
+        "imports/nested/ignored.yaml",
+        "imports/README.md",
+        "model-routers/not-a-router.yaml",
+        "workers/main/skills/extra/config.yaml",
+    }
+    with factory_tree(**{path: "{}\n" for path in resources | unrelated}) as root:
+        (root / "agents/main/agent.md").unlink()
+        with fake_server(CLEAN_RESPONSE) as server:
+            result = run_validator(root, server.url)
+        submitted = {entry["path"] for entry in server.submitted_files()}
+    expected = resources | {"factory.yaml"}
+    if result.returncode != EXIT_VALID or submitted != expected:
+        raise RuntimeError(
+            f"unexpected submitted tree: missing={sorted(expected - submitted)}, "
+            f"extra={sorted(submitted - expected)}; {result.stderr}"
+        )
+
+
+def assert_submits_only_referenced_local_prompts() -> None:
+    blueprint = """blueprint:
+  stages:
+    first:
+      prompt:
+        file: 'prompts/shared.md' # a block prompt
+    group:
+      stages:
+        second:
+          prompt: { file: "prompts/nested.txt" } # a flow prompt
+    inline:
+      prompt: |
+        prompt:
+          file: prompts/unrelated.md
+    metadata:
+      params:
+        file: prompts/unrelated.md
+    private:
+      prompt: { file: .git/config }
+    traversal:
+      prompt: { file: prompts/../prompts/unrelated.md }
+"""
+    with factory_tree(
+        **{
+            "factory.yaml": FACTORY + blueprint,
+            "prompts/shared.md": "Block prompt.",
+            "prompts/nested.txt": "Flow prompt.",
+            "prompts/unrelated.md": "Unrelated.",
+            "stages/unreferenced.md": "Not a dependency.",
+            ".git/config": "Not a Factory file.",
+        }
+    ) as root, fake_server(CLEAN_RESPONSE) as server:
+        result = run_validator(root, server.url)
+    prompts = {
+        entry["path"]: entry["content"]
+        for entry in server.submitted_files()
+        if entry["path"] not in {"factory.yaml", "agents/main/agent.md"}
+    }
+    if result.returncode != EXIT_VALID or prompts != {
+        "prompts/shared.md": "Block prompt.",
+        "prompts/nested.txt": "Flow prompt.",
+    }:
+        raise RuntimeError(f"unexpected local prompt upload {prompts!r}: {result.stderr}")
+
+
+def assert_local_prompt_obeys_file_guards() -> None:
+    blueprint = """blueprint:
+  stages:
+    first:
+      prompt: { file: prompts/shared.md }
+"""
+    with factory_tree(**{"factory.yaml": FACTORY + blueprint, "target.md": "Prompt."}) as root:
+        prompt = root / "prompts" / "shared.md"
+        prompt.parent.mkdir()
+        try:
+            prompt.symlink_to(root / "target.md")
+        except (OSError, NotImplementedError):
+            pass
+        else:
+            with fake_server(CLEAN_RESPONSE) as server:
+                result = run_validator(root, server.url)
+            if (
+                result.returncode != EXIT_DIAGNOSTICS
+                or "prompts/shared.md: resource file is a symlink" not in result.stderr
+                or any(entry["path"] == "prompts/shared.md" for entry in server.submitted_files())
+            ):
+                raise RuntimeError(f"symlinked prompt was not refused: {result.stderr}")
+            prompt.unlink()
+        prompt.write_bytes(b"x" * (256 * 1024 + 1))
+        with fake_server(CLEAN_RESPONSE) as server:
+            result = run_validator(root, server.url)
+        if (
+            result.returncode != EXIT_NOT_VALIDATED
+            or "prompts/shared.md is larger" not in result.stderr
+            or server.request_count()
+        ):
+            raise RuntimeError(f"oversized prompt was not refused: {result.stderr}")
+
+
+def assert_factory_scoped_validation() -> None:
+    args = ["--factory-uid", "abc123"]
+    with factory_tree(**{"imports/shared.yaml": "source: acme/shared\n"}) as root:
+        response = {**CLEAN_RESPONSE, "state_dependent_checks_not_run": ["model"]}
+        with fake_server(response) as server:
+            result = run_validator(root, server.url, api_key="test-key", extra=args + ["--json"])
+        if (
+            result.returncode != EXIT_VALID
+            or server.request_path() != "/api/v1/factory/abc123/validate"
+            or server.authorization() != "Bearer test-key"
+            or {"path": "imports/shared.yaml", "content": "source: acme/shared\n"}
+            not in server.submitted_files()
+        ):
+            raise RuntimeError(f"scoped request did not validate the expected tree: {result.stderr}")
+        disclosure = json.loads(result.stdout)["disclosure"]
+        if (
+            "shared component checks ran" not in disclosure
+            or "apply checks were not run" not in disclosure
+        ):
+            raise RuntimeError(f"scoped validation overstated or omitted coverage: {disclosure}")
+
+        response["state_dependent_checks_not_run"].append("blueprint_availability")
+        with fake_server(response) as server:
+            result = run_validator(root, server.url, api_key="test-key", extra=args)
+        if (
+            result.returncode != EXIT_VALID
+            or "state-dependent apply checks were not run" not in result.stdout
+            or "shared component checks ran" in result.stdout
+        ):
+            raise RuntimeError(f"scoped validation claimed a skipped check: {result.stdout}")
+
+        with fake_server(response) as server:
+            result = run_validator(root, server.url)
+        if (
+            result.returncode != EXIT_VALID
+            or server.request_path() != "/api/v1/factory-files/validate"
+            or "imported blueprints and staffing were not resolved" not in result.stdout
+            or "--factory-uid" not in result.stdout
+        ):
+            raise RuntimeError(f"unscoped validation did not explain the import gap: {result.stdout}")
+
+
+def assert_factory_scoped_validation_fails_closed() -> None:
+    args = ["--factory-uid", "abc123"]
+    with factory_tree() as root:
+        with fake_server(CLEAN_RESPONSE) as server:
+            result = run_validator(root, server.url, extra=args)
+            if (
+                result.returncode != EXIT_NOT_VALIDATED
+                or "requires WARP_API_KEY" not in result.stderr
+                or server.request_count()
+            ):
+                raise RuntimeError(f"missing key did not stop scoped validation: {result.stderr}")
+            result = run_validator(
+                root, server.url, api_key="test-key", extra=["--factory-uid=../other"]
+            )
+            if result.returncode != EXIT_NOT_VALIDATED or server.request_count():
+                raise RuntimeError(f"invalid Factory UID was not rejected: {result.stderr}")
+
+        with fake_server(CLEAN_RESPONSE, reject_authenticated_status=401) as server:
+            result = run_validator(root, server.url, api_key="test-key", extra=args)
+        if (
+            result.returncode != EXIT_NOT_VALIDATED
+            or server.request_count() != 1
+            or "rejected WARP_API_KEY (HTTP 401)" not in result.stderr
+            or "source.plan" in result.stderr
+        ):
+            raise RuntimeError(f"HTTP 401 did not report invalid credentials: {result.stderr}")
+
+        with fake_server(
+            {"detail": "Missing source permissions for test-key."}, reject_authenticated_status=403
+        ) as server:
+            result = run_validator(root, server.url, api_key="test-key", extra=args)
+        if (
+            result.returncode != EXIT_NOT_VALIDATED
+            or server.request_count() != 1
+            or "forbidden (HTTP 403)" not in result.stderr
+            or "source.plan permission" not in result.stderr
+            or "Missing source permissions for [redacted]." not in result.stderr
+            or "test-key" in result.stderr
+        ):
+            raise RuntimeError(f"HTTP 403 did not explain the permission failure: {result.stderr}")
+
+        with fake_server(CLEAN_RESPONSE, validate_status=302, redirect_to="/other") as server:
+            result = run_validator(root, server.url, api_key="test-key", extra=args)
+        if result.returncode != EXIT_NOT_VALIDATED or "HTTP 302" not in result.stderr:
+            raise RuntimeError(f"scoped validation followed a redirect: {result.stderr}")
 
 
 def assert_reports_the_servers_verdict() -> None:
@@ -299,8 +521,8 @@ def assert_reports_the_servers_verdict() -> None:
             if fragment not in result.stderr:
                 raise RuntimeError(f"the server diagnostic was not relayed: {result.stderr}")
 
-        # An unrecognized schemaVersion is just a server diagnostic now. The
-        # client has no opinion about versions because it no longer reads YAML.
+        # An unrecognized schemaVersion is a server diagnostic; the client
+        # does not interpret schema versions.
         unsupported = {
             "schema_version": "v9alpha1",
             "valid": False,
@@ -553,6 +775,17 @@ def assert_symlinked_resources_are_refused() -> None:
                 raise RuntimeError("an in-tree symlink was uploaded")
             if "runners/real.yaml" not in submitted:
                 raise RuntimeError("the real file beside the symlink was not uploaded")
+
+        with factory_tree(**{"elsewhere/shared.yaml": "source: acme/shared\n"}) as root:
+            (root / "imports").symlink_to(root / "elsewhere", target_is_directory=True)
+            with fake_server(CLEAN_RESPONSE) as server:
+                result = run_validator(root, server.url)
+            if (
+                result.returncode != EXIT_DIAGNOSTICS
+                or "imports/shared.yaml: resource file is a symlink" not in result.stderr
+                or "imports/shared.yaml" in {entry["path"] for entry in server.submitted_files()}
+            ):
+                raise RuntimeError(f"a resource under a symlink was not refused: {result.stderr}")
     finally:
         shutil.rmtree(outside, ignore_errors=True)
 
@@ -658,6 +891,14 @@ def assert_packaged_skill_matches() -> None:
 
 CHECKS = (
     ("resource files are submitted", assert_submits_resource_files),
+    (
+        "blueprint, worker, and import paths are submitted",
+        assert_submits_blueprint_worker_and_import_paths,
+    ),
+    ("Factory-scoped validation reports coverage", assert_factory_scoped_validation),
+    ("Factory-scoped validation fails closed", assert_factory_scoped_validation_fails_closed),
+    ("only referenced local prompts are sent", assert_submits_only_referenced_local_prompts),
+    ("local prompts obey file guards", assert_local_prompt_obeys_file_guards),
     ("the server's verdict is relayed verbatim", assert_reports_the_servers_verdict),
     ("deferred resolutions are surfaced", assert_surfaces_deferred_resolutions),
     ("an unreached verdict is never a pass", assert_unreached_verdicts_are_never_a_pass),
