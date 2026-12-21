@@ -2677,6 +2677,9 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
             FederateCommand::IssueGcpToken(_) => CliTelemetryEvent::FederateIssueGcpToken,
         },
         CliCommand::HarnessSupport(args) => match &args.command {
+            HarnessSupportCommand::SynthesizeNarration => {
+                CliTelemetryEvent::HarnessSupportNarration
+            }
             HarnessSupportCommand::Ping => CliTelemetryEvent::HarnessSupportPing,
             HarnessSupportCommand::ReportArtifact(report_args) => match &report_args.command {
                 ReportArtifactCommand::PullRequest(_) => {
