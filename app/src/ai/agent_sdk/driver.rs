@@ -3942,13 +3942,15 @@ impl AgentDriver {
     }
 
     fn set_harness_commit_attribution(&self, enabled: bool, ctx: &mut ModelContext<Self>) {
-        let controller = self
+        let Some(controller) = self
             .terminal_driver
             .as_ref(ctx)
             .terminal_view()
-            .as_ref(ctx)
-            .ai_controller()
-            .clone();
+            .try_as_ref(ctx)
+            .map(|terminal| terminal.ai_controller().clone())
+        else {
+            return;
+        };
         controller.update(ctx, |controller, _| {
             controller.set_harness_commit_attribution(enabled);
         });
