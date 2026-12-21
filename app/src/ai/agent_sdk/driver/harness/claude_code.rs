@@ -38,8 +38,9 @@ use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
 use super::{
-    HarnessCleanupDisposition, HarnessRunner, JSONMCPServer, ResolvedMCPServers, ResumePayload,
-    SavePoint, ThirdPartyHarness, cli_agent_session_status, install_docs_url, write_temp_file,
+    FactorySkillOptions, HarnessCleanupDisposition, HarnessRunner, JSONMCPServer,
+    ResolvedMCPServers, ResumePayload, SavePoint, ThirdPartyHarness, cli_agent_session_status,
+    install_docs_url, write_temp_file,
 };
 use crate::ai::agent::BaseUserQuery;
 use crate::ai::agent::api::ServerConversationToken;
@@ -160,7 +161,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
-        factory_repository_contract: bool,
+        factory_skills: FactorySkillOptions,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,
@@ -172,7 +173,7 @@ impl ThirdPartyHarness for ClaudeHarness {
             harness_working_dir,
             resolved_env_vars,
             skill_dirs,
-            factory_repository_contract,
+            factory_skills,
             HarnessSupportSkills::Plugin,
             gateway,
         )
@@ -739,7 +740,7 @@ pub(crate) fn prepare_claude_environment_config(
     harness_working_dir: &Path,
     resolved_env_vars: &HashMap<OsString, OsString>,
     skill_dirs: &[PathBuf],
-    factory_repository_contract: bool,
+    factory_skills: FactorySkillOptions,
     harness_support_skills: HarnessSupportSkills,
     gateway: Option<&ResolvedGateway>,
 ) -> Result<()> {
@@ -757,7 +758,7 @@ pub(crate) fn prepare_claude_environment_config(
         workspace_root,
         harness_working_dir,
         skill_dirs,
-        factory_repository_contract,
+        factory_skills,
         harness_support_skills,
     )?;
     Ok(())
@@ -780,7 +781,7 @@ fn publish_skills_for_claude(
     workspace_root: &Path,
     harness_working_dir: &Path,
     skill_dirs: &[PathBuf],
-    factory_repository_contract: bool,
+    factory_skills: FactorySkillOptions,
     harness_support_skills: HarnessSupportSkills,
 ) -> Result<()> {
     let skill_root = harness_working_dir.join(".claude").join("skills");
@@ -790,7 +791,7 @@ fn publish_skills_for_claude(
         workspace_root,
         is_sandbox,
         skill_dirs,
-        factory_repository_contract,
+        factory_skills,
         harness_support_skills,
     )?;
     super::skill_dirs_publish::exclude_published_skill_paths_from_git(

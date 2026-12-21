@@ -58,8 +58,10 @@ use warp_core::paths::bundled_resources_dir;
 use warp_core::safe_warn;
 use warp_features::FeatureFlag;
 
+use super::FactorySkillOptions;
 use crate::ai::skills::{
-    FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
+    FACTORY_DEFERRED_REPOSITORIES_SKILL, FACTORY_FILES_SKILL,
+    factory_deferred_repositories_skill_path,
 };
 
 /// Suffix appended to a real (non-symlink) file or directory this module
@@ -94,7 +96,7 @@ pub(super) fn publish_skills_for_harness(
     working_dir: &Path,
     is_sandbox: bool,
     configured_source_dirs: &[PathBuf],
-    factory_repository_contract: bool,
+    factory_skills: FactorySkillOptions,
     harness_support_skills: HarnessSupportSkills,
 ) -> Result<Vec<PathBuf>> {
     let source_dirs = resolve_skills_dirs(working_dir, configured_source_dirs.to_vec());
@@ -104,8 +106,12 @@ pub(super) fn publish_skills_for_harness(
             bundled_harness_support_skills_dir(),
         ));
     }
-    let configured_skill_dirs = skill_dirs_from_source_dirs(&source_dirs);
-    let deferred_skill_dir = if factory_repository_contract {
+    let mut configured_skill_dirs = skill_dirs_from_source_dirs(&source_dirs);
+    if factory_skills.factory_files.is_some() {
+        configured_skill_dirs
+            .retain(|dir| dir.file_name() != Some(OsStr::new(FACTORY_FILES_SKILL)));
+    }
+    let deferred_skill_dir = if factory_skills.repository_contract {
         Some(
             factory_deferred_repositories_skill_path()
                 .context("bundled deferred repositories skill is unavailable")?,
@@ -113,13 +119,25 @@ pub(super) fn publish_skills_for_harness(
     } else {
         None
     };
-    publish_skill_sources(
+    let mut published = publish_skill_sources(
         skill_root,
         &configured_skill_dirs,
         &bundled_skill_dirs,
         deferred_skill_dir.as_deref(),
         is_sandbox,
-    )
+    )?;
+    published.extend(publish_bundled_factory_files(
+        skill_root,
+        factory_skills.factory_files.as_deref(),
+    ));
+    Ok(published)
+}
+
+pub(super) fn publish_bundled_factory_files(
+    skill_root: &Path,
+    source: Option<&Path>,
+) -> Vec<PathBuf> {
+    publish_skill_dirs(skill_root, source, false)
 }
 
 fn publish_skill_sources(

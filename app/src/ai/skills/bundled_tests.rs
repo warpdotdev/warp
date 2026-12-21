@@ -40,16 +40,23 @@ fn remote_content<'a>(bundled_skills: &'a BundledSkills, host_id: &HostId) -> Op
 /// alone also describes unrelated agent-definition files.
 #[test]
 fn factory_files_bundled_skill_is_always_active_and_scoped_to_authoring() {
-    let skills_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../resources/bundled/skills")
+    let resources_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../resources")
         .canonicalize()
-        .expect("bundled skills directory");
-    let skill_dir = skills_dir.join("factory-files");
+        .expect("bundled resources directory");
+    let skill_dir = bundled_factory_files_dir(&resources_dir).expect("factory-files directory");
     let skill = parse_bundled_skill(&skill_dir.join("SKILL.md")).expect("factory-files parses");
 
     assert_eq!(skill.name, "factory-files");
     let description = skill.description.to_lowercase();
-    for intent in ["create", "edit", "factory.yaml", "runner", "scorer"] {
+    for intent in [
+        "create",
+        "edit",
+        "factory.yaml",
+        "runner",
+        "scorer",
+        "benchmark",
+    ] {
         assert!(
             description.contains(intent),
             "trigger description should mention {intent}: {description}"
@@ -73,11 +80,12 @@ fn factory_files_bundled_skill_is_always_active_and_scoped_to_authoring() {
     );
 
     assert!(matches!(
-        activation_for_bundled_skill("factory-files", &skills_dir),
+        activation_for_bundled_skill("factory-files", skill_dir.parent().unwrap()),
         BundledSkillActivation::Always
     ));
 
     for reference in [
+        BENCHMARK_AUTHORING_REFERENCE,
         "references/scorers.md",
         "references/examples.md",
         "references/validation.md",
@@ -92,6 +100,19 @@ fn factory_files_bundled_skill_is_always_active_and_scoped_to_authoring() {
             "{reference} should exist"
         );
     }
+    assert_eq!(
+        bundled_benchmark_authoring_reference(&resources_dir),
+        Some(skill_dir.join(BENCHMARK_AUTHORING_REFERENCE))
+    );
+}
+
+#[test]
+fn old_factory_files_install_has_no_benchmark_authoring_reference() {
+    let resources = tempfile::tempdir().unwrap();
+    let skill = resources.path().join("bundled/skills/factory-files");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "Factory Files").unwrap();
+    assert!(bundled_benchmark_authoring_reference(resources.path()).is_none());
 }
 
 /// The skill must not carry a copy of the Factory file format.

@@ -345,12 +345,18 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resume: Option<ResumePayload>,
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
-        factory_repository_contract: bool,
+        factory_skills: FactorySkillOptions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,
         gateway: Option<&ResolvedGateway>,
     ) -> Result<Box<dyn HarnessRunner>, AgentDriverError>;
+}
+
+#[derive(Default)]
+pub(crate) struct FactorySkillOptions {
+    pub repository_contract: bool,
+    pub factory_files: Option<PathBuf>,
 }
 
 /// Harness type for driver dispatch.

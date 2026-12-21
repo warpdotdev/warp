@@ -15,7 +15,9 @@ mod bundled;
 pub(crate) use bundled::{BundledSkill, BundledSkillActivation};
 #[cfg(feature = "local_fs")]
 pub(crate) use bundled::{
-    FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
+    FACTORY_DEFERRED_REPOSITORIES_SKILL, FACTORY_FILES_SKILL,
+    bundled_benchmark_authoring_reference, bundled_factory_files_dir,
+    factory_deferred_repositories_skill_path,
 };
 
 cfg_if::cfg_if! {

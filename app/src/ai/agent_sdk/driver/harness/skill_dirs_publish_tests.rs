@@ -19,6 +19,68 @@ fn write_skill(dir: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
+fn factory_files_publishes_the_shipped_reference_without_deferred_repositories() {
+    let root = TempDir::new().unwrap();
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
+    let shipped = crate::ai::skills::bundled_factory_files_dir(&resources).unwrap();
+    let configured = root.path().join("configured");
+    write_skill(&configured, FACTORY_FILES_SKILL);
+    for relative_root in [
+        ".claude/skills",
+        ".agents/skills",
+        ".gemini/skills",
+        "pi/skills",
+    ] {
+        let skill_root = root.path().join(relative_root);
+        let published = publish_skills_for_harness(
+            &skill_root,
+            root.path(),
+            true,
+            std::slice::from_ref(&configured),
+            FactorySkillOptions {
+                repository_contract: false,
+                factory_files: Some(shipped.clone()),
+            },
+            HarnessSupportSkills::Plugin,
+        )
+        .unwrap();
+        let link = skill_root.join(FACTORY_FILES_SKILL);
+        assert!(published.contains(&link));
+        assert_eq!(
+            link.canonicalize().unwrap(),
+            shipped.canonicalize().unwrap()
+        );
+        assert!(link.join("references/benchmarks.md").is_file());
+        assert!(
+            !skill_root
+                .join(FACTORY_DEFERRED_REPOSITORIES_SKILL)
+                .exists()
+        );
+    }
+}
+
+#[test]
+fn factory_files_preserves_an_existing_workspace_skill() {
+    let root = TempDir::new().unwrap();
+    let shipped = write_skill(&root.path().join("shipped"), FACTORY_FILES_SKILL);
+    let skill_root = root.path().join(".agents/skills");
+    let existing = write_skill(&skill_root, FACTORY_FILES_SKILL);
+
+    let published = publish_bundled_factory_files(&skill_root, Some(&shipped));
+
+    let alias = skill_root.join("warp-factory-files");
+    assert_eq!(published, vec![alias.clone()]);
+    assert_eq!(fs::read_link(alias).unwrap(), shipped);
+    assert!(existing.join("SKILL.md").is_file());
+    assert!(
+        !fs::symlink_metadata(existing)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
+#[test]
 fn bundled_child_coordination_is_published_to_harness_skill_roots() {
     let workspace = TempDir::new().unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/bundled/harness_skills");
@@ -105,7 +167,7 @@ fn empty_configured_skill_dirs_suppress_ambient_sources() {
             workspace.path(),
             false,
             &[],
-            false,
+            Default::default(),
             HarnessSupportSkills::Plugin,
         )
         .unwrap()
@@ -137,7 +199,7 @@ fn resolved_skill_dirs_are_published_relative_to_workspace_root() {
         workspace.path(),
         false,
         &source_dirs,
-        false,
+        Default::default(),
         HarnessSupportSkills::Plugin,
     )
     .unwrap();
@@ -168,7 +230,7 @@ fn generated_skill_reference_folders_publish_for_claude_code_and_codex() {
             root.path(),
             false,
             &source_dirs,
-            false,
+            Default::default(),
             HarnessSupportSkills::Plugin,
         )
         .unwrap();
