@@ -13,6 +13,7 @@ use crate::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
 fn api_project_skill(path: &str) -> api::Skill {
     api::Skill {
         descriptor: Some(api::SkillDescriptor {
+            reference_source: None,
             skill_reference: Some(api::skill_descriptor::SkillReference::Path(
                 path.to_string(),
             )),

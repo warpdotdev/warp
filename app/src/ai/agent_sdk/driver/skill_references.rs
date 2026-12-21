@@ -11,14 +11,17 @@ use std::path::{Path, PathBuf};
 
 use ai::skills::{
     SKILL_PROVIDER_DEFINITIONS, SkillGlobMatcher, SkillReferenceEntry, SkillReferenceFile,
-    SkillReferenceParseError, SkillSource, SkillSourceRef, is_skill_reference_file_name,
-    parse_code_forge, parse_skill, parse_skill_reference_file, read_skills, resolve_skills_dirs,
+    SkillReferenceParseError, SkillReferenceSource, SkillSource, SkillSourceRef,
+    is_skill_reference_file_name, parse_code_forge, parse_skill, parse_skill_reference_file,
+    read_skills, resolve_skills_dirs,
 };
 use cloud_object_models::SourceRepo;
 use serde::Serialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
+use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::ModelSpawner;
 
 use super::environment_checkout_protocol::{
@@ -330,7 +333,11 @@ impl AgentDriver {
             Ok(()) | Err(_) => None,
         };
         let checkouts = checkouts(sources, &batch, report.as_ref());
-        let (skill_dirs, report) = materialize(&discovery, &checkouts);
+        let MaterializedSkills {
+            skill_dirs,
+            sources,
+            report,
+        } = materialize(&discovery, &checkouts);
         log::info!(
             "Skill references: {} file(s), {} warning(s)",
             report.references.len(),
@@ -339,6 +346,7 @@ impl AgentDriver {
         let _ = foreground
             .spawn(move |me, _| {
                 me.skill_dirs = skill_dirs;
+                me.linked_skill_sources = sources;
                 me.skill_dirs_first_name_wins = true;
             })
             .await;
@@ -589,6 +597,34 @@ fn finished_head(dir: &Path, head: Option<&RepositoryHeadRef>) -> Option<String>
     finished.then_some(sha)
 }
 
+struct MaterializedSkills {
+    skill_dirs: Vec<PathBuf>,
+    sources: HashMap<LocalOrRemotePath, LinkedSkillSource>,
+    report: SkillSourcesReport,
+}
+
+pub(super) struct LinkedSkillSource {
+    forge: RepositoryForge,
+    repository: String,
+    path: String,
+}
+
+impl LinkedSkillSource {
+    pub(super) fn descriptor_source(&self, content: &str) -> SkillReferenceSource {
+        let code_forge = match self.forge {
+            RepositoryForge::GitHub => "GITHUB",
+            RepositoryForge::GitLab => "GITLAB",
+            RepositoryForge::AzureDevOps => "AZURE_DEVOPS",
+        };
+        SkillReferenceSource {
+            code_forge: code_forge.to_owned(),
+            repository: self.repository.clone(),
+            path: self.path.clone(),
+            content_sha256: Sha256::digest(content.as_bytes()).into(),
+        }
+    }
+}
+
 /// Selects each reference's skills, links them into a generated folder per level, and returns the
 /// run's skill folders with each generated folder after the folder that owns it. A skill whose name
 /// an earlier folder or level already provides is skipped, as is an imported skill whose name a
@@ -596,7 +632,8 @@ fn finished_head(dir: &Path, head: Option<&RepositoryHeadRef>) -> Option<String>
 fn materialize(
     discovery: &SkillReferenceDiscovery,
     checkouts: &HashMap<SourceIdentity, Checkout>,
-) -> (Vec<PathBuf>, SkillSourcesReport) {
+) -> MaterializedSkills {
+    let mut sources = HashMap::new();
     let mut skill_dirs = Vec::new();
     let mut claimed = HashSet::new();
     let mut references = Vec::new();
@@ -706,6 +743,27 @@ fn materialize(
                     Some(reason) => report.unresolved.push(unresolve(&candidate.entry, reason)),
                     None => {
                         tier_names.insert(candidate.name.clone());
+                        if import.is_none()
+                            && file.source.reference.is_none()
+                            && let Some(forge) = file.source.code_forge
+                        {
+                            let runtime = generated.join(&candidate.name).join(SKILL_FILE);
+                            sources.insert(
+                                LocalOrRemotePath::Local(runtime),
+                                LinkedSkillSource {
+                                    forge,
+                                    repository: format!(
+                                        "{}/{}",
+                                        file.source.owner, file.source.repo
+                                    ),
+                                    path: if candidate.rel_dir == "." {
+                                        SKILL_FILE.to_owned()
+                                    } else {
+                                        format!("{}/{SKILL_FILE}", candidate.rel_dir)
+                                    },
+                                },
+                            );
+                        }
                         report.loaded.push(LoadedSkill {
                             name: candidate.name,
                             path: candidate.rel_dir,
@@ -730,7 +788,11 @@ fn materialize(
             .unresolved
             .retain(|entry| seen.insert((entry.entry.clone(), entry.reason)));
     }
-    (skill_dirs, SkillSourcesReport { references })
+    MaterializedSkills {
+        skill_dirs,
+        sources,
+        report: SkillSourcesReport { references },
+    }
 }
 
 /// A skill folder selected by an `include` entry.

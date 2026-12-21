@@ -3,9 +3,20 @@ use warp_core::ui::icons::Icon;
 
 use super::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
 
+/// Source of a referenced skill whose runtime path is a generated link.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SkillReferenceSource {
+    pub code_forge: String,
+    pub repository: String,
+    pub path: String,
+    pub content_sha256: [u8; 32],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash)]
 pub struct SkillDescriptor {
     pub reference: SkillReference,
+    #[serde(skip)]
+    pub reference_source: Option<SkillReferenceSource>,
     pub name: String,
     pub description: String,
     /// The scope of the skill (home directory vs project directory).
@@ -30,6 +41,7 @@ impl SkillDescriptor {
             provider: SkillProvider::Warp,
             scope: SkillScope::Bundled,
             reference: SkillReference::BundledSkillId(id),
+            reference_source: None,
             name: skill.name,
             description: skill.description,
             icon_override: Some(icon),
@@ -43,6 +55,7 @@ impl From<ParsedSkill> for SkillDescriptor {
             provider: skill.provider,
             scope: skill.scope,
             reference: SkillReference::Path(skill.path),
+            reference_source: None,
             name: skill.name,
             description: skill.description,
             icon_override: None,
