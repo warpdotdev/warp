@@ -7,6 +7,7 @@ use super::*;
 
 const CLAUDE_FIXTURE: &str = include_str!("fixtures/api/claude.json");
 const CODEX_FIXTURE: &str = include_str!("fixtures/api/codex.json");
+const ANTIGRAVITY_FIXTURE: &str = include_str!("fixtures/api/antigravity.json");
 
 fn request(snapshot: HarnessUsageSnapshot) -> HarnessUsageRequest {
     HarnessUsageRequest::new(
@@ -92,7 +93,41 @@ fn requests_match_contract_fixtures() {
         },
     }));
 
-    for (actual, fixture) in [(claude, CLAUDE_FIXTURE), (codex, CODEX_FIXTURE)] {
+    let antigravity = request(HarnessUsageSnapshot::Antigravity(UsageSnapshot {
+        coverage: Coverage {
+            token_status: CoverageStatus::Known,
+            tool_status: CoverageStatus::Unavailable,
+        },
+        payload: UsagePayload {
+            usage: Some(AntigravityUsage {
+                input_tokens: Some(1200),
+                output_tokens: Some(300),
+                cached_read_tokens: Some(400),
+                thought_tokens: Some(50),
+                total_tokens: Some(1550),
+            }),
+            attribution: vec![AttributedUsage {
+                attribution: Attribution {
+                    model: Some("gemini-2.5-pro".into()),
+                    ..Default::default()
+                },
+                usage: AntigravityUsage {
+                    input_tokens: Some(1200),
+                    output_tokens: Some(300),
+                    cached_read_tokens: Some(400),
+                    thought_tokens: Some(50),
+                    total_tokens: Some(1550),
+                },
+            }],
+            tool_calls: None,
+        },
+    }));
+
+    for (actual, fixture) in [
+        (claude, CLAUDE_FIXTURE),
+        (codex, CODEX_FIXTURE),
+        (antigravity, ANTIGRAVITY_FIXTURE),
+    ] {
         assert_eq!(
             serde_json::to_value(actual).unwrap(),
             serde_json::from_str::<Value>(fixture).unwrap()

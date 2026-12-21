@@ -29,6 +29,7 @@ use futures::{FutureExt, StreamExt, future, pin_mut, select, select_biased};
 use parking_lot::Mutex;
 use session_sharing_protocol::common::ParticipantId;
 use warp_cli::agent::Harness;
+use warp_harness_usage::AntigravityUsageAccumulator;
 use warp_multi_agent_api::ClientAction;
 use warp_multi_agent_api::response_event::{StreamFinished, stream_finished};
 use warpui::r#async::Timer;
@@ -37,6 +38,7 @@ use super::super::{SavePoint, pi};
 use super::attachments::AttachmentResolver;
 use super::connection::{AcpConnection, Arrival, InboundNotification, Notifications, RpcError};
 use super::mapping::{AcpTurnMapper, TurnEvent};
+use super::model_config::active_model;
 use super::protocol::{
     self, CancelParams, ContentBlock, PromptParams, PromptResponse, SessionUpdate,
     SessionUpdateParams, SteeringIdleBehavior, SteeringMeta, SteeringOptions, SteeringOutcome,
@@ -479,6 +481,7 @@ pub(super) struct TurnDriver {
     /// once [`Self::steer_settle_deadline`] passed; the answers are read only so a late
     /// `injected` is recognised, and never echoed or sent again.
     pub late_steers: Mutex<FuturesUnordered<SteerFuture>>,
+    pub antigravity_usage: Option<Arc<Mutex<AntigravityUsageAccumulator>>>,
 }
 
 impl TurnDriver {
@@ -1418,15 +1421,45 @@ impl TurnDriver {
                 return Ok(false);
             }
         };
-        if let SessionUpdate::AgentMessageChunk { content, meta, .. } = &params.update {
-            if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
-                self.suppressed_startup_message = None;
-                return Ok(false);
+        match &params.update {
+            SessionUpdate::AgentMessageChunk { content, meta, .. } => {
+                if self.suppressed_startup_message.as_deref() == Some(content.as_text().trim()) {
+                    self.suppressed_startup_message = None;
+                    return Ok(false);
+                }
+                if self.harness == Harness::Pi && pi::is_notification(meta) {
+                    log::debug!("Dropping a Pi extension notification streamed as agent output");
+                    return Ok(false);
+                }
             }
-            if self.harness == Harness::Pi && pi::is_notification(meta) {
-                log::debug!("Dropping a Pi extension notification streamed as agent output");
-                return Ok(false);
+            SessionUpdate::ConfigOptionUpdate { config_options } => {
+                if let Some(usage) = &self.antigravity_usage
+                    && let Some(model) = active_model(config_options)
+                {
+                    usage.lock().set_active_model(Some(model));
+                }
             }
+            SessionUpdate::UsageUpdate { used, size, meta } => {
+                log::trace!("ACP usage_update: used={used:?} size={size:?}");
+                if self.harness == Harness::Antigravity
+                    && let Some(usage) = &self.antigravity_usage
+                {
+                    match protocol::antigravity_turn_usage(meta) {
+                        Ok(Some(turn_usage)) => usage.lock().observe_turn(turn_usage.into()),
+                        Ok(None) => {}
+                        Err(error) => {
+                            log::warn!("Ignoring malformed Antigravity turnUsage: {error}");
+                            usage.lock().record_invalid_update();
+                        }
+                    }
+                }
+            }
+            SessionUpdate::UserMessageChunk {}
+            | SessionUpdate::AgentThoughtChunk { .. }
+            | SessionUpdate::ToolCall { .. }
+            | SessionUpdate::ToolCallUpdate { .. }
+            | SessionUpdate::Plan { .. }
+            | SessionUpdate::Unsupported => {}
         }
         let events = mapper.map_update(params.update);
         let made_progress = !events.is_empty();

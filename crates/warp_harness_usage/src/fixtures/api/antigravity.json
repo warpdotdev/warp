@@ -1,0 +1,33 @@
+{
+  "harness": "ANTIGRAVITY",
+  "execution_id": 7,
+  "capture_sequence": 3,
+  "captured_at": "2026-01-01T12:00:00Z",
+  "snapshot": {
+    "coverage": {
+      "token_status": "known",
+      "tool_status": "unavailable"
+    },
+    "payload": {
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 300,
+        "cachedReadTokens": 400,
+        "thoughtTokens": 50,
+        "totalTokens": 1550
+      },
+      "attribution": [
+        {
+          "model": "gemini-2.5-pro",
+          "usage": {
+            "inputTokens": 1200,
+            "outputTokens": 300,
+            "cachedReadTokens": 400,
+            "thoughtTokens": 50,
+            "totalTokens": 1550
+          }
+        }
+      ]
+    }
+  }
+}

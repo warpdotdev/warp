@@ -128,6 +128,19 @@ fn find_supported_setting_id<'a>(
         .ok_or_else(|| anyhow!("ACP session does not offer {category} value '{value}'"))
 }
 
+/// Returns the active model value from advertised ACP config options, preferring the `model`
+/// category and falling back to an option whose id is `"model"`.
+pub(super) fn active_model(settings: &[AcpAdvertisedSetting]) -> Option<String> {
+    settings
+        .iter()
+        .find(|setting| setting.category.as_deref() == Some("model"))
+        .or_else(|| settings.iter().find(|setting| setting.id == "model"))
+        .and_then(|setting| setting.current_value.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 #[cfg(test)]
 #[path = "model_config_tests.rs"]
 mod tests;

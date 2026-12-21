@@ -8,6 +8,8 @@ use futures::future::join;
 use futures::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::AgentAttachment;
+use warp_harness_usage::ExtractionOutcome;
+use warp_harness_usage::api::{AntigravityUsage, CoverageStatus, HarnessUsageSnapshot};
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message as MessageKind;
 use warp_multi_agent_api::response_event::StreamInit;
@@ -727,6 +729,7 @@ fn start(
         steering: None,
         awaiting_steer: VecDeque::new(),
         late_steers: Mutex::new(FuturesUnordered::new()),
+        antigravity_usage: None,
     };
     let fixture = Fixture {
         agent: FakeAgent {
@@ -3222,4 +3225,148 @@ fn follow_ups_a_prompt_could_not_carry_are_steered_into_its_turn() {
     )));
     assert!(host.queued_rows.lock().is_empty());
     assert!(!state.is_settling());
+}
+
+#[test]
+fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let usage = Arc::new(Mutex::new(AntigravityUsageAccumulator::new(Some(
+        "gemini-2.5-pro".to_owned(),
+    ))));
+    driver.harness = Harness::Antigravity;
+    driver.antigravity_usage = Some(usage.clone());
+
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "usage_update",
+                        "used": 1250,
+                        "size": 1000000,
+                        "_meta": {
+                            "antigravity": {
+                                "turnUsage": {
+                                    "inputTokens": 1000,
+                                    "outputTokens": 200,
+                                    "cachedReadTokens": 300,
+                                    "thoughtTokens": 50,
+                                    "totalTokens": 1250
+                                }
+                            }
+                        }
+                    }
+                }
+            }))
+            .await;
+        // Other ACP adapters' usage_update without _meta.antigravity is ignored cleanly.
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "usage_update",
+                        "used": 2000,
+                        "size": 1000000
+                    }
+                }
+            }))
+            .await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "config_option_update",
+                        "configOptions": [{
+                            "id": "model",
+                            "category": "model",
+                            "type": "select",
+                            "currentValue": "gemini-2.5-flash"
+                        }]
+                    }
+                }
+            }))
+            .await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "usage_update",
+                        "used": 1750,
+                        "size": 1000000,
+                        "_meta": {
+                            "antigravity": {
+                                "turnUsage": {
+                                    "inputTokens": 400,
+                                    "outputTokens": 80,
+                                    "cachedReadTokens": 100,
+                                    "thoughtTokens": 20,
+                                    "totalTokens": 500
+                                }
+                            }
+                        }
+                    }
+                }
+            }))
+            .await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture
+            .host
+            .wait_for(|events| matches!(events.last(), Some(HostEvent::Finished { .. })))
+            .await;
+        fixture.unbind()
+    };
+    let (_, ()) = block_on(join(script, driver.run(&mut mapper)));
+
+    let ExtractionOutcome::Usable(extracted) = usage.lock().snapshot() else {
+        panic!("expected usable Antigravity snapshot");
+    };
+    let HarnessUsageSnapshot::Antigravity(snapshot) = extracted.snapshot else {
+        panic!("expected Antigravity snapshot");
+    };
+    assert_eq!(snapshot.coverage.token_status, CoverageStatus::Known);
+    assert_eq!(snapshot.coverage.tool_status, CoverageStatus::Unavailable);
+    assert_eq!(
+        snapshot.payload.usage,
+        Some(AntigravityUsage {
+            input_tokens: Some(1400),
+            output_tokens: Some(280),
+            cached_read_tokens: Some(400),
+            thought_tokens: Some(70),
+            total_tokens: Some(1750),
+        })
+    );
+    assert_eq!(snapshot.payload.attribution.len(), 2);
+    assert_eq!(
+        snapshot.payload.attribution[0].attribution.model.as_deref(),
+        Some("gemini-2.5-flash")
+    );
+    assert_eq!(
+        snapshot.payload.attribution[0].usage.input_tokens,
+        Some(400)
+    );
+    assert_eq!(
+        snapshot.payload.attribution[1].attribution.model.as_deref(),
+        Some("gemini-2.5-pro")
+    );
+    assert_eq!(
+        snapshot.payload.attribution[1].usage.input_tokens,
+        Some(1000)
+    );
 }

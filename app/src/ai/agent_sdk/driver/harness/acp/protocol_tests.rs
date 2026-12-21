@@ -363,3 +363,105 @@ fn steering_outcomes_parse_with_a_fallback_for_unknown_ones() {
         "promptRequired"
     );
 }
+
+#[test]
+fn usage_update_deserializes_antigravity_turn_usage_and_other_adapters() {
+    let antigravity: SessionUpdateParams = serde_json::from_value(json!({
+        "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1250,
+            "size": 1000000,
+            "_meta": {
+                "antigravity": {
+                    "turnUsage": {
+                        "inputTokens": 1000,
+                        "outputTokens": 200,
+                        "cachedReadTokens": 300,
+                        "thoughtTokens": 50,
+                        "totalTokens": 1250
+                    }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let SessionUpdate::UsageUpdate { used, size, meta } = antigravity.update else {
+        panic!("expected UsageUpdate");
+    };
+    assert_eq!(used, Some(1250));
+    assert_eq!(size, Some(1_000_000));
+    assert_eq!(
+        antigravity_turn_usage(&meta).unwrap(),
+        Some(AntigravityTurnUsage {
+            input_tokens: Some(1000),
+            output_tokens: Some(200),
+            cached_read_tokens: Some(300),
+            thought_tokens: Some(50),
+            total_tokens: Some(1250),
+        })
+    );
+
+    let partial: SessionUpdateParams = serde_json::from_value(json!({
+        "update": {
+            "sessionUpdate": "usage_update",
+            "_meta": {
+                "antigravity": {
+                    "turnUsage": {
+                        "inputTokens": 42,
+                        "cachedReadTokens": null
+                    }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let SessionUpdate::UsageUpdate { used, size, meta } = partial.update else {
+        panic!("expected UsageUpdate");
+    };
+    assert_eq!(used, None);
+    assert_eq!(size, None);
+    assert_eq!(
+        antigravity_turn_usage(&meta).unwrap(),
+        Some(AntigravityTurnUsage {
+            input_tokens: Some(42),
+            ..Default::default()
+        })
+    );
+
+    let plain: SessionUpdateParams = serde_json::from_value(json!({
+        "update": {
+            "sessionUpdate": "usage_update",
+            "used": 1234,
+            "size": 200000
+        }
+    }))
+    .unwrap();
+    let SessionUpdate::UsageUpdate { used, size, meta } = plain.update else {
+        panic!("expected UsageUpdate");
+    };
+    assert_eq!(used, Some(1234));
+    assert_eq!(size, Some(200_000));
+    assert_eq!(antigravity_turn_usage(&meta).unwrap(), None);
+
+    let config_update: SessionUpdateParams = serde_json::from_value(json!({
+        "update": {
+            "sessionUpdate": "config_option_update",
+            "configOptions": [{
+                "id": "model",
+                "category": "model",
+                "type": "select",
+                "currentValue": "gemini-2.5-pro",
+                "options": [{"value": "gemini-2.5-pro", "name": "Gemini 2.5 Pro"}]
+            }]
+        }
+    }))
+    .unwrap();
+    let SessionUpdate::ConfigOptionUpdate { config_options } = config_update.update else {
+        panic!("expected ConfigOptionUpdate");
+    };
+    assert_eq!(config_options.len(), 1);
+    assert_eq!(
+        config_options[0].current_value.as_deref(),
+        Some("gemini-2.5-pro")
+    );
+}

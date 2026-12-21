@@ -46,6 +46,9 @@ impl UploadedTranscriptUsage {
     pub(super) fn empty() -> Self {
         Self(None)
     }
+    pub(super) fn from_request(request: Option<HarnessUsageRequest>) -> Self {
+        Self(request)
+    }
     pub(super) fn into_request(self) -> Option<HarnessUsageRequest> {
         self.0
     }
