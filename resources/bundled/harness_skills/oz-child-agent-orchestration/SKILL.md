@@ -22,7 +22,7 @@ Your Oz CLI command: the value of `OZ_CLI`
 - If you need artifacts from the user's local environment, ask the lead agent to send the relevant details or files.
 
 ## Coordination
-If your lead agent might be able to answer a scope question, ask it and use `wait-for-events` for its own reply. If the lead says it is asking the human, or you know only a human can unblock you, do not contact the human or keep waiting. Use `oz-finish-task` with `--status failure` to send the actionable blocker to your lead and stop this execution. Your lead can send the answer to this same run.
+If your parent might know the answer, ask it. Use `wait-for-events` for your parent's own reply.
 
 ## Agent addressing
 - When messaging the parent, use the lead agent ID / parent agent ID from `OZ_PARENT_RUN_ID`.
