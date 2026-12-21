@@ -4742,6 +4742,8 @@ fn setup_bootstrapped_terminal_pane_group(
     ModelHandle<PaneGroupExitObserver>,
 ) {
     initialize_app(app);
+    #[cfg(not(target_family = "wasm"))]
+    app.add_singleton_model(crate::system::SystemInfo::new);
     let execution_mode = app.add_model(|ctx| AppExecutionMode::new(mode, false, ctx));
     AppExecutionMode::handle(app).update(app, |current, ctx| {
         *current = execution_mode.as_ref(ctx).clone();
