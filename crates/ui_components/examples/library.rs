@@ -578,6 +578,7 @@ impl RootView {
                             ctx.dispatch_typed_action(Action::LightboxNavigateNext);
                         }
                     })),
+                    on_download: None,
                 },
             },
         )
@@ -612,6 +613,7 @@ impl RootView {
                             ctx.dispatch_typed_action(Action::LightboxNavigateNext);
                         }
                     })),
+                    on_download: None,
                 },
             },
         )

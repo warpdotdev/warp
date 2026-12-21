@@ -11,6 +11,7 @@ use ui_components::lightbox;
 use warp_core::ui::theme::AnsiColorIdentifier;
 use warp_util::path::LineAndColumnArg;
 use warpui::accessibility::AccessibilityVerbosity;
+use warpui::assets::asset_cache::AssetSource;
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::Vector2F;
 use warpui::platform::Cursor;
@@ -823,6 +824,11 @@ pub enum WorkspaceAction {
         index: usize,
         image: lightbox::LightboxImage,
     },
+    /// Export an image or Mermaid diagram asset as PNG via the native Save File dialog.
+    DownloadImageAsPng {
+        asset_source: AssetSource,
+        default_filename: String,
+    },
     StartAgentOnboardingTutorial(OnboardingTutorial),
     ShowSessionConfigModal,
     DismissSessionConfigTabConfigChip,
@@ -1188,6 +1194,7 @@ impl WorkspaceAction {
             | OpenConversationTranscriptViewer { .. }
             | OpenLightbox { .. }
             | UpdateLightboxImage { .. }
+            | DownloadImageAsPng { .. }
             | StartAgentOnboardingTutorial(_)
             | ShowSessionConfigModal
             | DismissSessionConfigTabConfigChip

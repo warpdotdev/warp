@@ -91,6 +91,7 @@ impl View for ViewportView {
                 options: Options {
                     dismiss_keystroke: None,
                     on_navigate: None,
+                    on_download: None,
                 },
             },
         ))

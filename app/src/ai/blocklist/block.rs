@@ -443,6 +443,7 @@ pub(super) struct AIBlockStateHandles {
     /// wraps the image in a `Hoverable` whose `is_hovered()` state would
     /// reset every frame if we built the handle inline.
     image_section_tooltip_handles: Vec<MouseStateHandle>,
+    mermaid_download_button_handles: Vec<MouseStateHandle>,
 
     /// Only applies to text selections made at the `AIBlock` level. Child views of the `AIBlock`
     /// are responsible for managing their own text selection states.
@@ -2735,12 +2736,18 @@ impl AIBlock {
         // tooltips in a single pass. Each handle type is collected in the
         // order its section type appears, matching the indices used during
         // rendering.
-        let (code_buttons, table_handles, image_tooltip_handles) = output
+        let (code_buttons, table_handles, image_tooltip_handles, mermaid_download_handles) = output
             .all_text()
             .flat_map(|text| text.sections.iter())
             .fold(
-                (Vec::new(), Vec::new(), Vec::new()),
-                |(mut code_buttons, mut table_handles, mut image_tooltip_handles), section| {
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+                |(
+                    mut code_buttons,
+                    mut table_handles,
+                    mut image_tooltip_handles,
+                    mut mermaid_download_handles,
+                ),
+                 section| {
                     match section {
                         AIAgentTextSection::Code { .. } => {
                             code_buttons.push(CodeSnippetButtonHandles::default());
@@ -2751,15 +2758,23 @@ impl AIBlock {
                         AIAgentTextSection::Image { .. } => {
                             image_tooltip_handles.push(MouseStateHandle::default());
                         }
-                        AIAgentTextSection::PlainText { .. }
-                        | AIAgentTextSection::MermaidDiagram { .. } => {}
+                        AIAgentTextSection::MermaidDiagram { .. } => {
+                            mermaid_download_handles.push(MouseStateHandle::default());
+                        }
+                        AIAgentTextSection::PlainText { .. } => {}
                     }
-                    (code_buttons, table_handles, image_tooltip_handles)
+                    (
+                        code_buttons,
+                        table_handles,
+                        image_tooltip_handles,
+                        mermaid_download_handles,
+                    )
                 },
             );
         self.state_handles.normal_response_code_snippet_buttons = code_buttons;
         self.state_handles.table_section_handles = table_handles;
         self.state_handles.image_section_tooltip_handles = image_tooltip_handles;
+        self.state_handles.mermaid_download_button_handles = mermaid_download_handles;
 
         self.spawn_link_detection(ctx);
 

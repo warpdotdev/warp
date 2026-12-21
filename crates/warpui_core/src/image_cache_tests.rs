@@ -958,3 +958,33 @@ fn animated_webp_also_advances_frames() {
         "Frame should wrap back to start after duration"
     );
 }
+
+#[test]
+fn test_svg_to_png_bytes_scales_and_fills_background() {
+    let image_type = ImageType::try_from_bytes(
+        br##"<svg width="40" height="20" viewBox="0 0 40 20" xmlns="http://www.w3.org/2000/svg">
+  <rect x="10" y="5" width="20" height="10" fill="#112233"/>
+</svg>"##,
+    )
+    .expect("SVG should parse");
+
+    let png_bytes = image_type
+        .to_png_bytes(2.0, Some(ColorU::white()))
+        .expect("SVG should encode as 2x PNG");
+    let decoded = image::load_from_memory_with_format(&png_bytes, ImageFormat::Png)
+        .expect("exported bytes should be valid PNG")
+        .into_rgba8();
+
+    assert_eq!(decoded.dimensions(), (80, 40));
+    assert_eq!(decoded.get_pixel(0, 0).0, [255, 255, 255, 255]);
+    assert_eq!(decoded.get_pixel(40, 20).0, [0x11, 0x22, 0x33, 255]);
+}
+
+#[test]
+fn test_unrecognized_image_to_png_bytes_errors() {
+    assert!(
+        ImageType::Unrecognized
+            .to_png_bytes(2.0, Some(ColorU::white()))
+            .is_err()
+    );
+}

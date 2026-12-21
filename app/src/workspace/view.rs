@@ -110,6 +110,7 @@ use warp_util::path::{LineAndColumnArg, user_friendly_path};
 use warpui::accessibility::{
     AccessibilityContent, AccessibilityVerbosity, ActionAccessibilityContent, WarpA11yRole,
 };
+use warpui::assets::asset_cache::{AssetCache, AssetSource, AssetState};
 use warpui::clipboard::ClipboardContent;
 #[cfg(target_family = "wasm")]
 use warpui::elements::Percentage;
@@ -125,11 +126,13 @@ use warpui::elements::{
 use warpui::event::KeyState;
 use warpui::fonts::{Properties, Weight};
 use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::image_cache::ImageType;
 use warpui::keymap::Context;
 use warpui::modals::{AlertDialogWithCallbacks, AppModalCallback};
 use warpui::notification::{NotificationSendError, RequestPermissionsOutcome, UserNotification};
 use warpui::platform::{
-    Cursor, FilePickerConfiguration, FullscreenState, SystemTheme, TerminationMode,
+    Cursor, FilePickerConfiguration, FullscreenState, SaveFilePickerConfiguration, SystemTheme,
+    TerminationMode,
 };
 use warpui::text_layout::ClipConfig;
 use warpui::ui_components::button::Button;
@@ -26631,6 +26634,12 @@ impl TypedActionView for Workspace {
                     ctx.notify();
                 }
             }
+            DownloadImageAsPng {
+                asset_source,
+                default_filename,
+            } => {
+                self.download_image_as_png(asset_source.clone(), default_filename.clone(), ctx);
+            }
             SyncTrafficLights => {
                 self.sync_window_button_visibility(ctx);
             }
@@ -29982,4 +29991,152 @@ fn set_opencode_warp_plugin(new_entry: &str) -> String {
         },
         Err(e) => format!("Failed to serialize opencode.json: {e}"),
     }
+}
+
+const IMAGE_PNG_EXPORT_SVG_SCALE: f32 = 2.0;
+
+impl Workspace {
+    fn download_image_as_png(
+        &self,
+        asset_source: AssetSource,
+        default_filename: String,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let asset_cache = AssetCache::as_ref(ctx);
+        match asset_cache.load_asset::<ImageType>(asset_source.clone()) {
+            AssetState::Loaded { data } => {
+                self.save_loaded_image_as_png(&data, default_filename, ctx);
+            }
+            AssetState::Loading { handle } => {
+                if let Some(future) = handle.when_loaded(asset_cache) {
+                    ctx.spawn(future, move |me, (), ctx| {
+                        let asset_cache = AssetCache::as_ref(ctx);
+                        if let AssetState::Loaded { data } =
+                            asset_cache.load_asset::<ImageType>(asset_source)
+                        {
+                            me.save_loaded_image_as_png(&data, default_filename, ctx);
+                        } else {
+                            show_image_download_toast(
+                                DismissibleToast::error("Failed to download image.".to_string()),
+                                ctx,
+                            );
+                        }
+                    });
+                } else {
+                    show_image_download_toast(
+                        DismissibleToast::error("Failed to download image.".to_string()),
+                        ctx,
+                    );
+                }
+            }
+            AssetState::FailedToLoad(_) | AssetState::Evicted => {
+                show_image_download_toast(
+                    DismissibleToast::error("Failed to download image.".to_string()),
+                    ctx,
+                );
+            }
+        }
+    }
+
+    fn save_loaded_image_as_png(
+        &self,
+        image: &ImageType,
+        default_filename: String,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let png_bytes = match image.to_png_bytes(IMAGE_PNG_EXPORT_SVG_SCALE, Some(ColorU::white()))
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log::warn!("Failed to encode image as PNG for download: {error}");
+                show_image_download_toast(
+                    DismissibleToast::error("Failed to download image.".to_string()),
+                    ctx,
+                );
+                return;
+            }
+        };
+
+        #[allow(unused_mut)]
+        let mut config = SaveFilePickerConfiguration::new().with_default_filename(default_filename);
+        #[cfg(feature = "local_fs")]
+        if let Some(default_directory) = crate::ai::artifact_download::default_download_directory()
+        {
+            config = config.with_default_directory(default_directory);
+        }
+
+        ctx.open_save_file_picker(
+            move |path, _me, ctx| {
+                let Some(path) = path else {
+                    return;
+                };
+                let path_buf = PathBuf::from(&path);
+                let toast_filename = path_buf
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("image.png")
+                    .to_string();
+                ctx.spawn(
+                    async move {
+                        let result = async_fs::write(&path_buf, &png_bytes).await;
+                        result.map(|()| path_buf)
+                    },
+                    move |_me, result, ctx| match result {
+                        Ok(saved_path) => {
+                            let toast = image_download_success_toast(&toast_filename, &saved_path);
+                            show_image_download_toast(toast, ctx);
+                        }
+                        Err(error) => {
+                            log::warn!("Failed to save downloaded image: {error}");
+                            show_image_download_toast(
+                                DismissibleToast::error(format!(
+                                    "Failed to download {toast_filename}."
+                                )),
+                                ctx,
+                            );
+                        }
+                    },
+                );
+            },
+            config,
+        );
+    }
+}
+
+fn show_image_download_toast(
+    toast: DismissibleToast<WorkspaceAction>,
+    ctx: &mut ViewContext<Workspace>,
+) {
+    let window_id = ctx.window_id();
+    ToastStack::handle(ctx).update(ctx, move |toast_stack, ctx| {
+        toast_stack.add_ephemeral_toast(toast, window_id, ctx);
+    });
+}
+
+fn image_download_success_toast(
+    filename: &str,
+    file_path: &Path,
+) -> DismissibleToast<WorkspaceAction> {
+    let Some(directory) = file_path.parent() else {
+        return DismissibleToast::success(format!("Downloaded {filename}."));
+    };
+    let reveal_label = if cfg!(target_os = "macos") {
+        "View in Finder"
+    } else if cfg!(target_os = "windows") {
+        "Show in Explorer"
+    } else {
+        "Open folder"
+    };
+    DismissibleToast::success(format!(
+        "{filename} was downloaded to {}.",
+        directory.display()
+    ))
+    .with_link(
+        ToastLink::new(reveal_label.to_string()).with_onclick_action(
+            WorkspaceAction::OpenInExplorer {
+                path: file_path.to_path_buf(),
+            },
+        ),
+    )
 }
