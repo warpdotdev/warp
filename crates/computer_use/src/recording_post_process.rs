@@ -197,7 +197,7 @@ pub(crate) async fn render(
         .map(|(cues, waves)| {
             Narration::schedule(&mut segments, source_duration, frame_rate, cues, waves).ok_or_else(
                 || RecordingError::Finalize {
-                    reason: "invalid or excessive narration".into(),
+                    reason: "invalid narration".into(),
                 },
             )
         })
@@ -205,9 +205,20 @@ pub(crate) async fn render(
     let hold = narration
         .as_ref()
         .map_or(Duration::ZERO, |track| track.hold);
-    let cut_path = cut_to_segments(input, &segments, frame_rate, hold).await?;
+    let mut cut_path = cut_to_segments(input, &segments, frame_rate, hold).await?;
     let cut_duration = if narration.is_some() || (cfg!(any(linux, windows)) && end_card_enabled) {
-        match crate::finalized_video_duration(&cut_path).await {
+        let mut measured = crate::finalized_video_duration(&cut_path).await;
+        // The captured stream can end a few frames before the recorder clock.
+        if let (Ok(actual), Some(track)) = (&measured, &narration)
+            && *actual < track.end
+        {
+            let padding =
+                hold + (track.end - *actual) + Duration::from_secs_f64(1.0 / f64::from(frame_rate));
+            let _ = std::fs::remove_file(&cut_path);
+            cut_path = cut_to_segments(input, &segments, frame_rate, padding).await?;
+            measured = crate::finalized_video_duration(&cut_path).await;
+        }
+        match measured {
             Ok(duration) if narration.as_ref().is_none_or(|track| duration >= track.end) => {
                 duration
             }
