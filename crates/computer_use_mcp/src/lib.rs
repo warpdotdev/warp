@@ -52,6 +52,7 @@ pub struct ComputerUseMcpConfig {
     pub recording: Option<RecordingDestination>,
     /// Whether finalized recordings include the branded end card.
     pub recording_end_card: bool,
+    /// Whether cloud recordings expose the `narrate` tool.
     pub narration_enabled: bool,
     /// Where reported screenshots are published. `None` disables the `report_screenshot` tool.
     pub screenshots: Option<ScreenshotDestination>,

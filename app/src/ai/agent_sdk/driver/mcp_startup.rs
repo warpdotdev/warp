@@ -1841,7 +1841,6 @@ const COMPUTER_USE_MCP_ENV_VARS: &[&str] = &[
 /// a server behind IAP as the run it finds in its environment, and honors the server URL
 /// overrides.
 const COMPUTER_USE_MCP_FORWARDED_ENV_VARS: &[&str] = &[
-    "WARP_COMPUTER_USE_NARRATION",
     "WARP_API_KEY",
     "WARP_WORKLOAD_TOKEN",
     OZ_RUN_ID_ENV,

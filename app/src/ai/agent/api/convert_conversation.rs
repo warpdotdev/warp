@@ -1723,8 +1723,8 @@ pub(crate) fn convert_tool_call_result_to_input(
             use ai::agent::action_result::NarrateResult;
             use api::narrate_result::Result as Wire;
             let cue = match result.result.as_ref()? {
-                Wire::Success(()) => NarrateResult::Recorded,
-                Wire::Error(error) => NarrateResult::Error(error.clone()),
+                Wire::Success(_) => NarrateResult::Recorded,
+                Wire::Error(error) => NarrateResult::Error(error.message.clone()),
             };
             Some(AIAgentInput::ActionResult {
                 result: AIAgentActionResult {
