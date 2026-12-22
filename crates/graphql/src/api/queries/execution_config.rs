@@ -283,6 +283,7 @@ pub struct AwsCloudProviderClientConfig {
 #[derive(cynic::QueryFragment, Debug)]
 pub struct InferenceProviderClientConfigs {
     pub aws_bedrock: Option<AwsBedrockInferenceClientConfig>,
+    pub google_vertex: Option<GoogleVertexInferenceClientConfig>,
 }
 
 #[derive(cynic::QueryFragment, Debug)]
@@ -290,6 +291,17 @@ pub struct InferenceProviderClientConfigs {
 pub struct AwsBedrockInferenceClientConfig {
     pub role_arn: String,
     pub region: Option<String>,
+}
+
+#[derive(cynic::QueryFragment, Clone, Debug)]
+#[cynic(graphql_type = "GoogleVertexInferenceClientConfig")]
+pub struct GoogleVertexInferenceClientConfig {
+    pub project_id: String,
+    pub location: String,
+    pub project_number: String,
+    pub pool_id: String,
+    pub provider_id: String,
+    pub service_account_email: Option<String>,
 }
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]

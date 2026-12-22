@@ -1022,6 +1022,22 @@ impl AgentDriverRunner {
                     .and_then(|bedrock| bedrock.region.clone()),
                 None => args.bedrock_role_region.clone(),
             };
+            let vertex_inference = match execution_config {
+                Some(config) => config.inference_providers.as_ref()
+                    .and_then(|providers| providers.google_vertex.as_ref())
+                    .cloned()
+                    .map(driver::cloud_provider::VertexInferenceConfig::from),
+                None => args.vertex_inference_project.clone().and_then(|project_id| {
+                    Some(driver::cloud_provider::VertexInferenceConfig {
+                        project_id,
+                        location: args.vertex_inference_location.clone()?,
+                        project_number: args.vertex_inference_project_number.clone()?,
+                        pool_id: args.vertex_inference_pool_id.clone()?,
+                        provider_id: args.vertex_inference_provider_id.clone()?,
+                        service_account_email: args.vertex_inference_service_account.clone(),
+                    })
+                }),
+            };
             let has_task_id = args.task_id.is_some();
             let resume_conversation_id = if has_execution_config {
                 None
@@ -1059,6 +1075,17 @@ impl AgentDriverRunner {
                     task.harness.harness(),
                 )
                 .await?;
+            }
+
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(vertex_config) = vertex_inference
+                && let Some(provider) = driver::cloud_provider::vertex_inference_provider(
+                    &vertex_config,
+                    driver_options.selected_harness,
+                )
+                .map_err(AgentDriverError::CloudProviderSetupFailed)?
+            {
+                driver_options.cloud_providers.push(provider);
             }
 
             #[cfg(not(target_family = "wasm"))]

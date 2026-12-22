@@ -621,7 +621,13 @@ pub(super) fn prepare_codex_environment_config(
         write_codex_agents_override(&codex_dir, prompt)?;
     }
 
-    if gateway.is_none() {
+    let vertex_provider = if gateway.is_none() {
+        resolve_codex_vertex_provider(resolved_env_vars)
+    } else {
+        None
+    };
+
+    if gateway.is_none() && vertex_provider.is_none() {
         match resolve_openai_api_key(resolved_env_vars) {
             Some(api_key) => prepare_codex_auth(&codex_dir.join(CODEX_AUTH_FILE_NAME), &api_key)?,
             None => log::info!("No OPENAI_API_KEY available; skipping Codex auth.json seed"),
@@ -631,16 +637,24 @@ pub(super) fn prepare_codex_environment_config(
     // Resolve the base URL directly from the typed OpenAI secret. This avoids
     // leaking base_url into the child process environment and ensures we only
     // apply it when the typed secret is the active API key source.
-    let openai_base_url = resolve_openai_base_url_from_secret(resolved_secrets, resolved_env_vars);
+    let openai_base_url = if vertex_provider.is_none() {
+        resolve_openai_base_url_from_secret(resolved_secrets, resolved_env_vars)
+    } else {
+        None
+    };
 
+    let config_toml_path = codex_dir.join(CODEX_CONFIG_TOML_FILE_NAME);
     prepare_codex_config_toml(
-        &codex_dir.join(CODEX_CONFIG_TOML_FILE_NAME),
+        &config_toml_path,
         harness_working_dir,
         resolved_mcp_servers,
         third_party_harness_model_config,
         openai_base_url.as_deref(),
         transport,
     )?;
+    if let Some(vertex) = vertex_provider {
+        apply_codex_vertex_provider_to_config_toml(&config_toml_path, &vertex)?;
+    }
     Ok(())
 }
 
@@ -921,6 +935,94 @@ fn prepare_codex_config_toml(
 /// Set the top-level `openai_base_url` key, overwriting any existing value.
 fn set_codex_openai_base_url(doc: &mut toml_edit::DocumentMut, base_url: &str) {
     doc[CODEX_OPENAI_BASE_URL_KEY] = toml_edit::value(base_url);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CodexVertexProviderConfig {
+    project_id: String,
+    location: String,
+    credential_file: Option<String>,
+}
+
+fn resolve_codex_vertex_provider(
+    resolved_env_vars: &HashMap<OsString, OsString>,
+) -> Option<CodexVertexProviderConfig> {
+    let enabled = resolved_env_vars
+        .get(OsStr::new(
+            crate::ai::agent_sdk::driver::cloud_provider::WARP_CODEX_VERTEX_PROVIDER_ENV,
+        ))
+        .and_then(|v| v.to_str())
+        .is_some_and(|v| v == "1");
+    if !enabled {
+        return None;
+    }
+    let project_id = resolved_env_vars
+        .get(OsStr::new("GOOGLE_CLOUD_PROJECT"))
+        .and_then(|v| v.to_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())?
+        .to_owned();
+    let location = resolved_env_vars
+        .get(OsStr::new("GOOGLE_CLOUD_LOCATION"))
+        .and_then(|v| v.to_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())?
+        .to_owned();
+    let credential_file = resolved_env_vars
+        .get(OsStr::new("GOOGLE_APPLICATION_CREDENTIALS"))
+        .and_then(|v| v.to_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+    Some(CodexVertexProviderConfig {
+        project_id,
+        location,
+        credential_file,
+    })
+}
+
+fn apply_codex_vertex_provider_to_config_toml(
+    config_toml_path: &Path,
+    vertex: &CodexVertexProviderConfig,
+) -> Result<()> {
+    let existing = fs::read_to_string(config_toml_path).with_context(|| {
+        format!(
+            "Failed to read Codex config.toml at {}",
+            config_toml_path.display()
+        )
+    })?;
+    let mut doc: toml_edit::DocumentMut = existing.parse().with_context(|| {
+        format!(
+            "Failed to parse Codex config.toml at {}",
+            config_toml_path.display()
+        )
+    })?;
+    doc["model_provider"] = toml_edit::value("gcp");
+    let providers = doc
+        .entry("model_providers")
+        .or_insert_with(|| {
+            let mut table = toml_edit::Table::new();
+            table.set_implicit(true);
+            toml_edit::Item::Table(table)
+        })
+        .as_table_mut()
+        .context("model_providers in Codex config.toml must be a table")?;
+    let gcp = providers
+        .entry("gcp")
+        .or_insert_with(|| toml_edit::Item::Table(toml_edit::Table::new()))
+        .as_table_mut()
+        .context("model_providers.gcp in Codex config.toml must be a table")?;
+    gcp["project_id"] = toml_edit::value(vertex.project_id.as_str());
+    gcp["location"] = toml_edit::value(vertex.location.as_str());
+    if let Some(credential_file) = &vertex.credential_file {
+        gcp["credential_file"] = toml_edit::value(credential_file.as_str());
+    }
+    fs::write(config_toml_path, doc.to_string()).with_context(|| {
+        format!(
+            "Failed to write Codex config.toml at {}",
+            config_toml_path.display()
+        )
+    })
 }
 
 fn set_codex_check_for_update_on_startup(doc: &mut toml_edit::DocumentMut, enabled: bool) {

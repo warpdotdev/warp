@@ -443,6 +443,7 @@ pub enum AgentProfileCommand {
 
 /// Agent-related subcommands.
 #[derive(Debug, Clone, Subcommand)]
+#[allow(clippy::large_enum_variant)]
 pub enum AgentCommand {
     /// Run a new Warp Agent.
     Run(RunAgentArgs),
@@ -648,6 +649,65 @@ pub struct RunAgentArgs {
         hide = true
     )]
     pub bedrock_role_region: Option<String>,
+
+    /// GCP project ID for federated Google Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-project",
+        value_name = "PROJECT_ID",
+        requires_all = [
+            "vertex_inference_location",
+            "vertex_inference_project_number",
+            "vertex_inference_pool_id",
+            "vertex_inference_provider_id",
+        ],
+        hide = true
+    )]
+    pub vertex_inference_project: Option<String>,
+
+    /// GCP location for federated Google Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-location",
+        value_name = "LOCATION",
+        requires = "vertex_inference_project",
+        hide = true
+    )]
+    pub vertex_inference_location: Option<String>,
+
+    /// GCP project number hosting the Workload Identity Pool for Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-project-number",
+        value_name = "PROJECT_NUMBER",
+        requires = "vertex_inference_project",
+        hide = true
+    )]
+    pub vertex_inference_project_number: Option<String>,
+
+    /// GCP Workload Identity Pool ID for Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-pool-id",
+        value_name = "POOL_ID",
+        requires = "vertex_inference_project",
+        hide = true
+    )]
+    pub vertex_inference_pool_id: Option<String>,
+
+    /// GCP Workload Identity Pool Provider ID for Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-provider-id",
+        value_name = "PROVIDER_ID",
+        requires = "vertex_inference_project",
+        hide = true
+    )]
+    pub vertex_inference_provider_id: Option<String>,
+
+    /// Optional GCP service account email to impersonate for Vertex AI inference.
+    #[arg(
+        long = "vertex-inference-service-account",
+        value_name = "EMAIL",
+        requires = "vertex_inference_project",
+        hide = true
+    )]
+    pub vertex_inference_service_account: Option<String>,
 
     #[command(flatten)]
     pub computer_use: HiddenComputerUseArgs,

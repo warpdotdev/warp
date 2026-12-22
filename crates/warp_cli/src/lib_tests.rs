@@ -4423,3 +4423,76 @@ fn report_external_reference_missing_reference_type_fails() {
         "missing --reference-type should fail to parse"
     );
 }
+
+#[test]
+fn agent_run_accepts_hidden_vertex_inference_flags() {
+    let args = Args::try_parse_from([
+        "warp",
+        "agent",
+        "run",
+        "--prompt",
+        "hello",
+        "--vertex-inference-project",
+        "demo-project",
+        "--vertex-inference-location",
+        "us-east5",
+        "--vertex-inference-project-number",
+        "123456789",
+        "--vertex-inference-pool-id",
+        "warp-pool",
+        "--vertex-inference-provider-id",
+        "warp-oidc",
+        "--vertex-inference-service-account",
+        "vertex@demo-project.iam.gserviceaccount.com",
+    ])
+    .expect("complete vertex inference flags should parse");
+    let Some(Command::CommandLine(boxed_cmd)) = args.command else {
+        panic!("Expected `warp agent run` command");
+    };
+    let CliCommand::Agent(AgentCommand::Run(run_args)) = boxed_cmd.as_ref() else {
+        panic!("Expected `warp agent run` command");
+    };
+    assert_eq!(
+        run_args.vertex_inference_project.as_deref(),
+        Some("demo-project")
+    );
+    assert_eq!(
+        run_args.vertex_inference_location.as_deref(),
+        Some("us-east5")
+    );
+    assert_eq!(
+        run_args.vertex_inference_project_number.as_deref(),
+        Some("123456789")
+    );
+    assert_eq!(
+        run_args.vertex_inference_pool_id.as_deref(),
+        Some("warp-pool")
+    );
+    assert_eq!(
+        run_args.vertex_inference_provider_id.as_deref(),
+        Some("warp-oidc")
+    );
+    assert_eq!(
+        run_args.vertex_inference_service_account.as_deref(),
+        Some("vertex@demo-project.iam.gserviceaccount.com")
+    );
+}
+
+#[test]
+fn agent_run_rejects_partial_vertex_inference_flags() {
+    let result = Args::try_parse_from([
+        "warp",
+        "agent",
+        "run",
+        "--prompt",
+        "hello",
+        "--vertex-inference-project",
+        "demo-project",
+        "--vertex-inference-location",
+        "us-east5",
+    ]);
+    assert!(
+        result.is_err(),
+        "partial vertex inference flags should fail to parse"
+    );
+}

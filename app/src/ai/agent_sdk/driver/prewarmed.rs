@@ -2,7 +2,7 @@ use clap::ValueEnum as _;
 use futures::future::RemoteHandle;
 use warp_cli::skill::SkillSpec;
 use warp_graphql::queries::execution_config::{
-    AwsBedrockInferenceClientConfig, ExecutionConfiguration,
+    AwsBedrockInferenceClientConfig, ExecutionConfiguration, GoogleVertexInferenceClientConfig,
 };
 use warp_managed_secrets::TaskStartupData;
 
@@ -23,6 +23,7 @@ struct AssignmentInstallationContext {
     team_scope: HeadlessTeamScope,
     share_requests: Vec<ShareRequest>,
     bedrock: Option<AwsBedrockInferenceClientConfig>,
+    vertex: Option<GoogleVertexInferenceClientConfig>,
     specs: Vec<SkillSpec>,
     setup_events: SetupClientEventReporter,
     server_api: Arc<ServerApi>,
@@ -295,10 +296,11 @@ impl AgentDriver {
         let share_requests =
             execution_config::sharing_acls(std::mem::take(&mut config.session_sharing_acls))
                 .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let bedrock = config
+        let (bedrock, vertex) = config
             .inference_providers
             .take()
-            .and_then(|providers| providers.aws_bedrock);
+            .map(|providers| (providers.aws_bedrock, providers.google_vertex))
+            .unwrap_or((None, None));
         let specs = config
             .skills
             .iter()
@@ -424,6 +426,7 @@ impl AgentDriver {
                         team_scope,
                         share_requests,
                         bedrock,
+                        vertex,
                         specs,
                         setup_events,
                         server_api,
@@ -455,6 +458,7 @@ impl AgentDriver {
             team_scope,
             share_requests,
             bedrock,
+            vertex,
             specs,
             setup_events,
             server_api,
@@ -521,6 +525,15 @@ impl AgentDriver {
             options.cloud_providers =
                 cloud_provider::load_providers(&providers, Some(&task_id.to_string()))
                     .map_err(AgentDriverError::CloudProviderSetupFailed)?;
+        }
+        if let Some(vertex) = vertex
+            && let Some(provider) = cloud_provider::vertex_inference_provider(
+                &cloud_provider::VertexInferenceConfig::from(vertex),
+                options.selected_harness,
+            )
+            .map_err(AgentDriverError::CloudProviderSetupFailed)?
+        {
+            options.cloud_providers.push(provider);
         }
         options.team_scope = Some(team_scope);
         options.github_credential_mode = assigned_mode;
