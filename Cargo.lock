@@ -15651,6 +15651,7 @@ dependencies = [
  "warp_search_core",
  "warp_server_auth",
  "warp_server_client",
+ "warp_server_cloud_objects",
  "warp_terminal",
  "warp_util",
  "warp_web_event_bus",
@@ -16464,6 +16465,48 @@ dependencies = [
  "warp_server_auth",
  "warpui_core",
  "websocket",
+]
+
+[[package]]
+name = "warp_server_cloud_objects"
+version = "0.1.0"
+dependencies = [
+ "ai_types",
+ "anyhow",
+ "async-channel",
+ "async-trait",
+ "chrono",
+ "cloud_object_client",
+ "cloud_object_models",
+ "cloud_objects",
+ "derivative",
+ "firebase",
+ "futures",
+ "futures-lite 1.13.0",
+ "http 1.4.0",
+ "instant",
+ "itertools 0.14.0",
+ "lazy_static",
+ "log",
+ "mockall",
+ "persistence",
+ "rand 0.8.6",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "settings",
+ "uuid",
+ "warp_core",
+ "warp_errors",
+ "warp_features",
+ "warp_graphql",
+ "warp_server_auth",
+ "warp_server_client",
+ "warp_util",
+ "warp_workspaces",
+ "warpui",
+ "warpui_extras",
 ]
 
 [[package]]

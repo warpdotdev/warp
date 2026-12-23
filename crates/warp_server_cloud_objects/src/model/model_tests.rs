@@ -22,28 +22,25 @@ use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::user::TEST_USER_UID;
 use warp_server_auth::user_uid::UserUid;
+use warp_workspaces::client::{MockTeamClient, MockWorkspaceClient};
+use warp_workspaces::team::Team;
+use warp_workspaces::team_tester::TeamTesterStatus;
+use warp_workspaces::user_profiles::UserProfiles;
+use warp_workspaces::user_workspaces::UserWorkspaces;
+use warp_workspaces::workspace::{Workspace, WorkspaceUid};
 use warpui::{App, ModelHandle};
 
 use super::*;
-use crate::auth::auth_manager::AuthManager;
-use crate::cloud_object::model::actions::ObjectActions;
-use crate::cloud_object::model::view::{
+use crate::cloud_objects::test_utils::init_and_register_user_preferences;
+use crate::cloud_objects::update_manager::UpdateManager;
+use crate::drive_types::DriveIndexVariant;
+use crate::model::actions::ObjectActions;
+use crate::model::view::{
     CloudViewModel, EDITOR_TIMEOUT_DURATION_MINUTES, EditorState, UpdateTimestamp,
 };
-use crate::drive::DriveIndexVariant;
-use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::team::MockTeamClient;
-use crate::server::server_api::workspace::MockWorkspaceClient;
-use crate::server::sync_queue::SyncQueue;
-use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::init_and_register_user_preferences;
-use crate::system::SystemStats;
-use crate::workspaces::team::Team;
-use crate::workspaces::team_tester::TeamTesterStatus;
-use crate::workspaces::user_profiles::UserProfiles;
-use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-use crate::{NetworkStatus, UpdateManager};
+use crate::network::NetworkStatus;
+use crate::sync_queue::SyncQueue;
+use crate::system_stats::SystemStats;
 
 fn create_cloud_model(
     app: &mut App,
@@ -85,10 +82,7 @@ fn initialize_app(
     // Add the necessary singleton models to the App
     app.add_singleton_model(|_| NetworkStatus::new());
     app.add_singleton_model(|_| SystemStats::new());
-    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
     app.add_singleton_model(|_| AuthStateProvider::new_for_test());
-    app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
-    app.add_singleton_model(AuthManager::new_for_test);
     app.add_singleton_model(|ctx| {
         UserWorkspaces::mock(
             team_client_mock.clone(),

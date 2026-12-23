@@ -496,3 +496,57 @@ pub enum ModelEvent {
         title: String,
     },
 }
+
+impl From<warp_server_cloud_objects::persistence_event::CloudObjectPersistenceEvent>
+    for ModelEvent
+{
+    fn from(
+        event: warp_server_cloud_objects::persistence_event::CloudObjectPersistenceEvent,
+    ) -> Self {
+        use warp_server_cloud_objects::persistence_event::CloudObjectPersistenceEvent as E;
+        match event {
+            E::UpsertWorkflows(v) => Self::UpsertWorkflows(v),
+            E::UpsertNotebooks(v) => Self::UpsertNotebooks(v),
+            E::UpsertFolders(v) => Self::UpsertFolders(v),
+            E::MarkObjectAsSynced {
+                hashed_sqlite_id,
+                revision_and_editor,
+                metadata_ts,
+            } => Self::MarkObjectAsSynced {
+                hashed_sqlite_id,
+                revision_and_editor,
+                metadata_ts,
+            },
+            E::IncrementRetryCount(id) => Self::IncrementRetryCount(id),
+            E::UpsertGenericStringObject { object } => Self::UpsertGenericStringObject { object },
+            E::UpsertGenericStringObjects(v) => Self::UpsertGenericStringObjects(v),
+            E::UpsertNotebook { notebook } => Self::UpsertNotebook { notebook },
+            E::UpsertWorkflow { workflow } => Self::UpsertWorkflow { workflow },
+            E::UpsertFolder { folder } => Self::UpsertFolder { folder },
+            E::UpdateObjectAfterServerCreation {
+                client_id,
+                server_creation_info,
+            } => Self::UpdateObjectAfterServerCreation {
+                client_id,
+                server_creation_info,
+            },
+            E::DeleteObjects { ids } => Self::DeleteObjects { ids },
+            E::UpdateObjectMetadata { id, metadata } => Self::UpdateObjectMetadata { id, metadata },
+            E::UpsertUserProfiles { profiles } => Self::UpsertUserProfiles { profiles },
+            E::ClearUserProfiles => Self::ClearUserProfiles,
+            E::RecordTimeOfNextRefresh { timestamp } => Self::RecordTimeOfNextRefresh { timestamp },
+            E::InsertObjectAction { object_action } => Self::InsertObjectAction { object_action },
+            E::SyncObjectActions { actions_to_sync } => Self::SyncObjectActions { actions_to_sync },
+        }
+    }
+}
+
+pub fn cloud_object_persistence_sender(
+    sender: Option<SyncSender<ModelEvent>>,
+) -> Option<warp_server_cloud_objects::persistence_event::CloudObjectPersistenceSender> {
+    sender.map(|sender| {
+        warp_server_cloud_objects::persistence_event::CloudObjectPersistenceSender::new(
+            move |event| sender.send(event.into()).map_err(|e| e.to_string()),
+        )
+    })
+}

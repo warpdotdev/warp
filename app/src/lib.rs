@@ -1875,6 +1875,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|ctx| AIRequestUsageModel::new(ai_client, ctx));
 
     workspaces::host::register_app_workspaces_host(ctx);
+    server::cloud_objects::host::register_app_cloud_objects_host(ctx);
 
     ctx.add_singleton_model(|ctx| {
         UserWorkspaces::new(
@@ -2331,7 +2332,7 @@ pub(crate) fn initialize_app(
 
     let cloud_model = ctx.add_singleton_model(|_ctx| {
         CloudModel::new(
-            persistence_writer.sender(),
+            persistence::cloud_object_persistence_sender(persistence_writer.sender()),
             cloud_objects,
             time_of_next_force_object_refresh,
         )
@@ -2453,7 +2454,7 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(|ctx| {
         UpdateManager::new(
-            persistence_writer.sender(),
+            persistence::cloud_object_persistence_sender(persistence_writer.sender()),
             server_api_provider.as_ref(ctx).get_cloud_objects_client(),
             ctx,
         )

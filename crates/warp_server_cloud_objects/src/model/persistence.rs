@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::SyncSender;
 
 use chrono::{DateTime, Duration, Utc};
 use cloud_object_models::{
@@ -23,15 +22,18 @@ use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warp_server_auth::auth_state::AuthStateProvider;
+use warp_workspaces::space::Space;
+use warp_workspaces::user_workspaces::UserWorkspaces;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation, Space};
-use crate::drive::{
+use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation};
+use crate::drive_types::{
     DriveIndexVariant, should_auto_open_welcome_folder,
     write_has_auto_opened_welcome_folder_to_user_defaults,
 };
-use crate::persistence::ModelEvent;
-use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::persistence_event::{
+    CloudObjectPersistenceEvent as ModelEvent, CloudObjectPersistenceSender,
+};
 
 // Equivalent to 24 hours
 const MIN_MINUTES_UNTIL_NEXT_FORCE_REFRESH: i64 = 1440;
@@ -112,14 +114,14 @@ enum FolderOpenState {
 /// model_test.rs.
 pub struct CloudModel {
     objects_by_id: HashMap<ObjectUid, Box<dyn CloudObject>>,
-    model_event_sender: Option<SyncSender<ModelEvent>>,
+    model_event_sender: Option<CloudObjectPersistenceSender>,
 
     time_of_next_force_refresh: Option<DateTime<Utc>>,
 }
 
 impl CloudModel {
     pub fn new(
-        model_event_sender: Option<SyncSender<ModelEvent>>,
+        model_event_sender: Option<CloudObjectPersistenceSender>,
         cached_objects: Vec<Box<dyn CloudObject>>,
         time_of_next_force_refresh: Option<DateTime<Utc>>,
     ) -> Self {
@@ -792,7 +794,7 @@ impl CloudModel {
                     metadata: object.metadata().clone(),
                 })
             {
-                report_error!(anyhow::Error::new(e).context("Error saving to cache"));
+                report_error!(anyhow::anyhow!(e).context("Error saving to cache"));
             }
             ctx.notify();
         }
@@ -908,7 +910,7 @@ impl CloudModel {
             if let Some(model_event_sender) = &self.model_event_sender
                 && let Err(e) = model_event_sender.send(folder_clone.upsert_event())
             {
-                report_error!(anyhow::Error::new(e).context("Error persisting folder"));
+                report_error!(anyhow::anyhow!(e).context("Error persisting folder"));
             }
 
             ctx.notify();
@@ -1433,12 +1435,12 @@ impl CloudModel {
             .filter_map(|object| object.into())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn as_cloud_objects(&self) -> impl Iterator<Item = &'_ Box<dyn CloudObject>> {
         self.objects_by_id.values()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn add_object(&mut self, id: SyncId, object: impl CloudObject + 'static) {
         self.objects_by_id.insert(id.uid(), Box::new(object));
     }
@@ -1688,7 +1690,7 @@ impl CloudModel {
             .collect::<HashMap<_, _>>()
     }
 
-    #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(_ctx: &mut ModelContext<Self>) -> Self {
         Self::new(None, Vec::new(), None)
     }
@@ -1748,7 +1750,7 @@ impl CloudModel {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn update_objects<K, M>(
         &mut self,
         server_objects: impl IntoIterator<Item = GenericServerObject<K, M>>,
@@ -1793,7 +1795,7 @@ impl CloudModel {
                     .collect(),
             ))
         {
-            report_error!(anyhow::Error::new(e).context("Error saving team objects to cache"));
+            report_error!(anyhow::anyhow!(e).context("Error saving team objects to cache"));
         }
     }
 

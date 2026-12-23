@@ -2,9 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use cloud_object_models::{CloudScheduledAmbientAgent, ScheduledAmbientAgent};
-use cloud_objects::cloud_object::{
-    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Owner, Revision,
-};
+use cloud_objects::cloud_object::{GenericStringObjectFormat, JsonObjectType, Owner};
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{ClientId, SyncId};
 use futures::FutureExt;
@@ -14,64 +12,11 @@ use warp_graphql::queries::get_scheduled_agent_history::ScheduledAgentHistory;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::cloud_object::CloudObjectLookup as _;
-use crate::cloud_object::model::generic_string_model::StringModel;
-use crate::cloud_object::model::json_model::JsonModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
 use crate::server::server_api::ServerApiProvider;
-use crate::server::sync_queue::QueueItem;
-
-impl StringModel for ScheduledAmbientAgent {
-    type CloudObjectType = CloudScheduledAmbientAgent;
-
-    fn model_type_name(&self) -> &'static str {
-        "Scheduled ambient agent"
-    }
-
-    fn should_enforce_revisions() -> bool {
-        true
-    }
-
-    fn model_format() -> GenericStringObjectFormat {
-        GenericStringObjectFormat::Json(JsonObjectType::ScheduledAmbientAgent)
-    }
-
-    fn display_name(&self) -> String {
-        self.name.clone()
-    }
-
-    fn update_object_queue_item(
-        &self,
-        revision_ts: Option<Revision>,
-        object: &CloudScheduledAmbientAgent,
-    ) -> QueueItem {
-        QueueItem::UpdateScheduledAmbientAgent {
-            model: object.model().clone().into(),
-            id: object.id,
-            revision: revision_ts.or(object.metadata.revision),
-        }
-    }
-
-    fn uniqueness_key(&self) -> Option<GenericStringObjectUniqueKey> {
-        None
-    }
-
-    fn should_show_activity_toasts() -> bool {
-        false
-    }
-
-    fn warn_if_unsaved_at_quit() -> bool {
-        true
-    }
-}
-
-impl JsonModel for ScheduledAmbientAgent {
-    fn json_object_type() -> JsonObjectType {
-        JsonObjectType::ScheduledAmbientAgent
-    }
-}
 
 /// Parameters for updating a scheduled ambient agent.
 pub struct UpdateScheduleParams {

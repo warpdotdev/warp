@@ -48,7 +48,7 @@ use super::aliases::WorkflowAliases;
 use super::command_parser::WorkflowCommandDisplayData;
 use super::{CloudWorkflowModel, WorkflowSource, WorkflowType, WorkflowViewMode};
 use crate::ai::AIRequestUsageModel;
-use crate::cloud_object::breadcrumbs::ContainingObject;
+use crate::cloud_object::breadcrumbs::{ContainingObject, ContainingObjectKindExt as _};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::cloud_object::{CloudObject, Space};

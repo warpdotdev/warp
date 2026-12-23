@@ -1,0 +1,72 @@
+[package]
+name = "warp_server_cloud_objects"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+test-util = [
+    "dep:mockall",
+    "cloud_object_client/test-util",
+    "cloud_object_models/test-util",
+    "cloud_objects/test-util",
+    "warp_server_auth/test-util",
+    "warp_workspaces/test-util",
+    "warpui/test-util",
+    "dep:warpui_extras",
+    "warpui_extras/test-util",
+]
+tui = ["warp_workspaces/tui"]
+integration_tests = []
+
+[dependencies]
+ai_types.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+cloud_object_client.workspace = true
+cloud_object_models.workspace = true
+cloud_objects.workspace = true
+derivative.workspace = true
+futures.workspace = true
+http.workspace = true
+instant.workspace = true
+itertools.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+mockall = { workspace = true, optional = true }
+persistence.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+settings.workspace = true
+uuid.workspace = true
+warp_core.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_graphql.workspace = true
+warp_server_auth.workspace = true
+warp_server_client.workspace = true
+warp_util.workspace = true
+warp_workspaces.workspace = true
+warpui.workspace = true
+warpui_extras = { workspace = true, optional = true }
+
+[dev-dependencies]
+async-channel.workspace = true
+cloud_object_client = { workspace = true, features = ["test-util"] }
+cloud_object_models = { workspace = true, features = ["test-util"] }
+cloud_objects = { workspace = true, features = ["test-util"] }
+firebase.workspace = true
+futures-lite.workspace = true
+mockall.workspace = true
+settings = { workspace = true }
+warp_features = { workspace = true, features = ["test-util"] }
+warp_server_auth = { workspace = true, features = ["test-util"] }
+warp_workspaces = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }
+warpui_extras = { workspace = true, features = ["test-util"] }

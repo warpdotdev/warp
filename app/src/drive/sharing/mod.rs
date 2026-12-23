@@ -84,22 +84,7 @@ impl ShareableObject {
     }
 }
 
-/// Whether not a shared object's contents are editable by the current user.
-///
-/// This is not purely a function of their access level since anonymous users are not allowed to
-/// edit (due to the lack of attribution).
-#[derive(Debug, Clone, Copy)]
-pub enum ContentEditability {
-    ReadOnly,
-    RequiresLogin,
-    Editable,
-}
-
-impl ContentEditability {
-    pub fn can_edit(self) -> bool {
-        matches!(self, ContentEditability::Editable)
-    }
-}
+pub use warp_server_cloud_objects::drive_types::ContentEditability;
 
 /// Extension trait for Subject with methods that require AppContext.
 pub trait SubjectExt {

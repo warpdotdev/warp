@@ -254,6 +254,7 @@ warp_graphql.workspace = true
 warp_search_core.workspace = true
 warp_server_auth.workspace = true
 warp_server_client.workspace = true
+warp_server_cloud_objects.workspace = true
 warp_util.workspace = true
 warpui = { workspace = true, features = ["schema_gen", "settings_value"] }
 warpui_core.workspace = true
@@ -460,6 +461,7 @@ warp_core = { workspace = true, features = ["test-util"] }
 warp_editor = { workspace = true, features = ["test-util"] }
 warp_editor_view = { workspace = true, features = ["test-util"] }
 warp_server_client = { workspace = true, features = ["test-util"] }
+warp_server_cloud_objects = { workspace = true, features = ["test-util"] }
 warp_server_auth = { workspace = true, features = ["test-util"] }
 warp_terminal = { workspace = true, features = ["test-util"] }
 warpui = { workspace = true, features = ["test-util"] }
@@ -487,7 +489,12 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
-tui = ["warp_terminal/tui", "warp_workspaces/tui", "warpui_core/tui"]
+tui = [
+    "warp_server_cloud_objects/tui",
+    "warp_terminal/tui",
+    "warp_workspaces/tui",
+    "warpui_core/tui",
+]
 ai_resume_button = []
 autoupdate = []
 figma_detection = []
@@ -897,6 +904,7 @@ test-util = [
     "warp_terminal/test-util",
     "ai/test-util",
     "warp_server_client/test-util",
+    "warp_server_cloud_objects/test-util",
     "warp_workspaces/test-util",
 ]
 terminal_lifecycle_recovery = []
@@ -908,6 +916,7 @@ integration_tests = [
     "warp_core/integration_tests",
     "warp_terminal/integration_tests",
     "warp_server_client/integration_tests",
+    "warp_server_cloud_objects/integration_tests",
     "warp_workspaces/integration_tests",
     "ai/test-util",
 ]
