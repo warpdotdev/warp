@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use oauth2::{RefreshToken, TokenResponse as _};
 use rmcp::transport::auth::{
     AuthClient, AuthorizationManager, AuthorizationRequest, CredentialStore,
-    InMemoryCredentialStore, OAuthClientConfig, OAuthState, StoredCredentials,
+    InMemoryCredentialStore, OAuthClientConfig, OAuthHttpClient, OAuthState, StoredCredentials,
 };
 use rmcp::transport::{AuthError, AuthorizationSession};
 use serde::de::DeserializeOwned;
@@ -14,7 +15,26 @@ use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warpui_extras::secure_storage::AppContextExt as _;
+
+use crate::refreshable_headers::RefreshableHeaders;
+mod iap;
 mod loopback;
+
+pub(crate) fn iap_http_client(
+    resource_url: &str,
+    configured_headers: &HashMap<String, String>,
+    refreshable_headers: Option<&RefreshableHeaders>,
+) -> Result<Option<Arc<dyn OAuthHttpClient>>, AuthError> {
+    let resource_url = Url::parse(resource_url)?;
+    // Other MCP origins must retain the SDK's resolved-address restrictions.
+    if !http_client::is_warp_server_origin(&resource_url) {
+        return Ok(None);
+    }
+    Ok(
+        iap::IapOAuthHttpClient::new(&resource_url, configured_headers, refreshable_headers)?
+            .map(|client| Arc::new(client) as Arc<dyn OAuthHttpClient>),
+    )
+}
 
 pub const TEMPLATABLE_MCP_CREDENTIALS_KEY: &str = "TemplatableMcpCredentials";
 pub const FILE_BASED_MCP_CREDENTIALS_KEY: &str = "FileBasedMcpCredentials";
@@ -267,6 +287,7 @@ pub enum CallbackResult {
 pub async fn make_authenticated_client(
     resource_url: &str,
     http_client: reqwest::Client,
+    oauth_http_client: Option<Arc<dyn OAuthHttpClient>>,
     auth_context: AuthContext,
 ) -> Result<(AuthClient<reqwest::Client>, bool), AuthError> {
     let AuthContext {
@@ -294,7 +315,12 @@ pub async fn make_authenticated_client(
     let client_secret = persisted_credentials
         .as_ref()
         .and_then(|c| c.client_secret.clone());
-    let mut auth_manager = AuthorizationManager::new(resource_url).await?;
+    let mut auth_manager = match oauth_http_client {
+        Some(client) => {
+            AuthorizationManager::new_with_oauth_http_client(resource_url, client).await?
+        }
+        None => AuthorizationManager::new(resource_url).await?,
+    };
     install_persisting_credential_store(
         &mut auth_manager,
         persisted_credentials,
