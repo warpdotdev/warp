@@ -79,6 +79,9 @@ pub mod mcp;
 pub mod outline;
 
 pub fn init(app: &mut AppContext) {
+    warp_agent_sdk_env::secret_redaction::set_secret_redactor(
+        crate::server::telemetry::secret_redaction::redact_secrets_in_string,
+    );
     blocklist::keyboard_navigable_buttons::init(app);
     blocklist::block::number_shortcut_buttons::init(app);
     blocklist::toggleable_items::init(app);

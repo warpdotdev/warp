@@ -46,7 +46,7 @@ const HEAD_CAPTURE_TIMEOUT: Duration = Duration::from_secs(2);
 const WORKSPACE_REUSE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Runs the environment checkout command to completion.
-pub(crate) fn run(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
+pub fn run(args: &EnvironmentCheckoutArgs) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -366,7 +366,7 @@ async fn collect_failure_identity(
 }
 
 /// Reports the git mirror directory as cache usage when it exists under `cache_root`.
-pub(super) fn mirror_cache_usage(cache_root: &Path) -> Vec<CacheUsage> {
+pub fn mirror_cache_usage(cache_root: &Path) -> Vec<CacheUsage> {
     if std::fs::symlink_metadata(cache_root.join(MIRRORS_DIRECTORY))
         .is_ok_and(|metadata| metadata.is_dir())
     {
@@ -666,14 +666,13 @@ fn validate_strict_deferred_hooks(
 
     let mut errors = Vec::new();
     for spec in specs.iter().filter(|spec| spec.strict) {
-        let relative =
-            match crate::ai::agent_sdk::execution_config::hook_repository_path(&spec.path) {
-                Ok(relative) => relative,
-                Err(error) => {
-                    errors.push(format!("{}: {error:#}", spec.path));
-                    continue;
-                }
-            };
+        let relative = match crate::hook_paths::hook_repository_path(&spec.path) {
+            Ok(relative) => relative,
+            Err(error) => {
+                errors.push(format!("{}: {error:#}", spec.path));
+                continue;
+            }
+        };
         let directory = HookDirectory::Repository {
             directory: target.join(relative),
             root: target.to_path_buf(),

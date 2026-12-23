@@ -232,6 +232,7 @@ unindent = "0.1.7"
 url = { workspace = true, features = ["serde"] }
 urlocator.workspace = true
 uuid.workspace = true
+warp_agent_sdk_env.workspace = true
 warp_cli.workspace = true
 warp_cli_agent_sessions.workspace = true
 variant_count = "1.1.0"
@@ -451,6 +452,7 @@ mockito.workspace = true
 serial_test = "0.8.0"
 sum_tree = { workspace = true, features = ["test-util"] }
 virtual-fs.workspace = true
+warp_agent_sdk_env = { workspace = true, features = ["test-util"] }
 warp_cli_agent_sessions = { workspace = true, features = ["test-util"] }
 warp_completer = { workspace = true, features = ["test-util"] }
 warp_core = { workspace = true, features = ["test-util"] }
@@ -835,6 +837,7 @@ local_fs = [
     "lsp/local_fs",
     "persistence/local_fs",
     "repo_metadata/local_fs",
+    "warp_agent_sdk_env/local_fs",
     "warp_ai_skills/local_fs",
     "warp_core/local_fs",
     "warp_terminal/local_fs",

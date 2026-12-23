@@ -1,19 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ai::skills::SkillReference;
 use cloud_object_models::CodeForge;
 use serde_json::json;
 use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
-use warp_multi_agent_api as api;
-use warpui::{App, SingletonEntity};
 
-use super::super::AgentDriverOptions;
-use super::super::environment_checkout_protocol::{CheckoutFailureKind, CheckoutOutcome};
 use super::*;
-use crate::ai::skills::SkillManager;
-use crate::workspace::view::tests::initialize_app;
+use crate::environment_checkout_protocol::{CheckoutFailureKind, CheckoutOutcome};
 
 const AGENT_SKILLS: &str = "agents/triage/skills";
 const FACTORY_SKILLS: &str = "skills";
@@ -173,148 +167,6 @@ fn unresolved(report: &ReferenceFileReport) -> Vec<(&str, UnresolvedReason)> {
         .iter()
         .map(|entry| (entry.entry.as_str(), entry.reason))
         .collect()
-}
-
-#[test]
-fn skill_sources_use_the_assigned_factory_forge() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-        let fixture = Fixture::new(&[(
-            "skills/shared.yaml",
-            "source: acme/shared\ninclude: [deploy]\n",
-        )]);
-        let mut options = AgentDriverOptions {
-            working_dir: fixture.root.clone(),
-            task_id: Some("01234567-89ab-cdef-0123-456789abcdef".parse().unwrap()),
-            environment_variables: HashMap::from([(
-                FACTORY_CODE_FORGE_ENV.into(),
-                "GITLAB".into(),
-            )]),
-            snapshot_disabled: Some(true),
-            ..Default::default()
-        };
-        options.workspace.factory_skill_dirs = Some(vec![FACTORY_SKILLS.into()]);
-        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
-        let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
-
-        let discovery = AgentDriver::discover_skill_references(&foreground)
-            .await
-            .unwrap();
-        let (batch, _) = plan_checkouts(&discovery.levels, &fixture.root.join("sources"));
-
-        let [request] = batch.repositories.as_slice() else {
-            panic!("expected one skill source checkout: {batch:?}");
-        };
-        assert_eq!(request.source.code_forge, RepositoryForge::GitLab);
-        assert_eq!(request.source.repo_owner, "acme");
-        assert_eq!(request.source.repo_name, "shared");
-    });
-}
-
-#[test]
-fn skill_catalog_keeps_reference_provenance_after_another_run_loads_skills() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-        let fixture = Fixture::new(&[(
-            "skills/shared.yaml",
-            "source: acme/shared\ninclude: [shared/skills/slack, shared/skills/linear]\n",
-        )]);
-        let local_path = fixture.root.join(AGENT_SKILLS).join("linear");
-        let (dirs, _, sources) = fixture.resolve_with_sources(
-            GITHUB,
-            &[(
-                "shared",
-                Source::Skills(&["shared/skills/slack", "shared/skills/linear"]),
-            )],
-        );
-        write_skill(&local_path);
-        let runtime_path = fixture.generated(1).join("slack/SKILL.md");
-        let checkout = fs::canonicalize(runtime_path.parent().unwrap()).unwrap();
-        let sha = git2::Repository::discover(checkout)
-            .unwrap()
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
-
-        let options = AgentDriverOptions {
-            working_dir: fixture.root.clone(),
-            snapshot_disabled: Some(true),
-            ..Default::default()
-        };
-        let driver = app.update(|ctx| AgentDriver::create(options, ctx).unwrap());
-        let foreground = driver.update(&mut app, |driver, ctx| {
-            driver.skill_dirs = dirs;
-            driver.skill_dirs_first_name_wins = true;
-            driver.referenced_skill_sources = sources;
-            ctx.spawner()
-        });
-        super::super::agent_setup::load_skills_dirs(&foreground).await;
-
-        let second_fixture = Fixture::new(&[]);
-        write_skill(&second_fixture.root.join(FACTORY_SKILLS).join("deploy"));
-        let terminal_driver = driver.read(&app, |driver, _| driver.terminal_driver.clone());
-        let second_driver = app.add_model(|ctx| {
-            let mut driver =
-                AgentDriver::new_for_test(second_fixture.root.clone(), terminal_driver, ctx);
-            driver.skill_dirs = vec![FACTORY_SKILLS.into()];
-            driver
-        });
-        let second_foreground = second_driver.update(&mut app, |_, ctx| ctx.spawner());
-        super::super::agent_setup::load_skills_dirs(&second_foreground).await;
-
-        let skills = SkillManager::handle(&app).read(&app, |manager, ctx| {
-            manager
-                .get_skills_for_working_directory(None, ctx)
-                .into_iter()
-                .filter(|skill| {
-                    matches!(&skill.reference, SkillReference::Path(path)
-                    if path.to_local_path().is_some_and(|path| {
-                        path.starts_with(&fixture.root) || path.starts_with(&second_fixture.root)
-                    }))
-                })
-                .map(api::SkillDescriptor::from)
-                .collect::<Vec<_>>()
-        });
-        let advertised = |name: &str| {
-            let matches = skills
-                .iter()
-                .filter(|skill| skill.name == name)
-                .collect::<Vec<_>>();
-            let [skill] = matches.as_slice() else {
-                panic!("expected exactly one {name} skill: {matches:?}");
-            };
-            *skill
-        };
-        let slack = advertised("slack");
-        assert_eq!(
-            slack.skill_reference,
-            Some(api::skill_descriptor::SkillReference::Path(
-                runtime_path.to_string_lossy().into_owned()
-            ))
-        );
-        assert_eq!(
-            slack.referenced_source,
-            Some(api::ReferencedSkillSource {
-                code_forge: "GITHUB".into(),
-                owner: "acme".into(),
-                repo: "shared".into(),
-                path: "shared/skills/slack/SKILL.md".into(),
-                resolved_sha: sha,
-            })
-        );
-        let linear = advertised("linear");
-        assert_eq!(
-            linear.skill_reference,
-            Some(api::skill_descriptor::SkillReference::Path(
-                local_path.join(SKILL_FILE).to_string_lossy().into_owned()
-            ))
-        );
-        assert!(linear.referenced_source.is_none());
-        assert!(advertised("deploy").referenced_source.is_none());
-    });
 }
 
 #[test]

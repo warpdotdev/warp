@@ -15,12 +15,12 @@ use warp_cli::agent::RepositoryIdentity;
 use super::environment_checkout_protocol::CheckoutBatch;
 use super::environment_checkout_protocol::CheckoutRequest;
 
-pub(super) const MODE_ENV: &str = "OZ_REPOSITORY_PREPARATION_MODE";
-pub(super) const FILE_ENV: &str = "OZ_REPOSITORY_PREPARATION_FILE";
+pub const MODE_ENV: &str = "OZ_REPOSITORY_PREPARATION_MODE";
+pub const FILE_ENV: &str = "OZ_REPOSITORY_PREPARATION_FILE";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct DeferredHookSpec {
+pub struct DeferredHookSpec {
     pub repo: RepositoryIdentity,
     pub path: String,
     pub format: HookFormat,
@@ -29,21 +29,21 @@ pub(super) struct DeferredHookSpec {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct CheckoutMarker {
+pub struct CheckoutMarker {
     pub repo: RepositoryIdentity,
     pub checkout_path: PathBuf,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PreparationRepository {
+pub struct PreparationRepository {
     pub source: RepositoryIdentity,
     pub request: CheckoutRequest,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PreparationPolicy {
+pub struct PreparationPolicy {
     pub task_id: String,
     pub execution_id: String,
     pub working_dir: PathBuf,
@@ -55,7 +55,7 @@ pub(super) struct PreparationPolicy {
 }
 
 impl PreparationPolicy {
-    pub(super) fn validate(&self) -> anyhow::Result<()> {
+    pub fn validate(&self) -> anyhow::Result<()> {
         ensure!(
             !self.task_id.is_empty() && !self.execution_id.is_empty(),
             "missing execution preparation binding"
@@ -109,7 +109,7 @@ impl PreparationPolicy {
     }
 
     #[cfg(any(test, feature = "local_fs"))]
-    pub(super) fn resolve(
+    pub fn resolve(
         &self,
         batch: &mut CheckoutBatch,
         strict: bool,
@@ -154,12 +154,12 @@ impl PreparationPolicy {
     }
 }
 
-pub(super) struct PreparationFile {
+pub struct PreparationFile {
     directory: tempfile::TempDir,
 }
 
 impl PreparationFile {
-    pub(super) fn create(
+    pub fn create(
         policy: &PreparationPolicy,
         task_id: &str,
         working_dir: &Path,
@@ -188,12 +188,12 @@ impl PreparationFile {
         self.directory.path().join("preparation.json")
     }
 
-    pub(super) fn checkouts_dir(&self) -> PathBuf {
+    pub fn checkouts_dir(&self) -> PathBuf {
         self.directory.path().join("checkouts")
     }
 }
 
-pub(super) fn launch_environment(
+pub fn launch_environment(
     policy: Option<&PreparationPolicy>,
     task_id: Option<&str>,
     working_dir: &Path,
@@ -231,17 +231,14 @@ pub(super) fn launch_environment(
 }
 
 #[cfg(feature = "local_fs")]
-pub(super) struct ResolvedPreparation {
+pub struct ResolvedPreparation {
     pub policy: PreparationPolicy,
     pub checkouts_dir: PathBuf,
     pub logical_sources: Vec<Option<RepositoryIdentity>>,
 }
 
 #[cfg(feature = "local_fs")]
-pub(super) fn write_checkout_marker(
-    checkouts_dir: &Path,
-    marker: &CheckoutMarker,
-) -> anyhow::Result<()> {
+pub fn write_checkout_marker(checkouts_dir: &Path, marker: &CheckoutMarker) -> anyhow::Result<()> {
     use std::io::Write as _;
 
     let bytes = serde_json::to_vec(marker)?;
@@ -263,7 +260,7 @@ pub(super) fn write_checkout_marker(
 }
 
 #[cfg(feature = "local_fs")]
-pub(super) fn resolve_from_environment(
+pub fn resolve_from_environment(
     batch: &mut CheckoutBatch,
     strict: bool,
     cleanup: bool,

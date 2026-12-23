@@ -1,7 +1,7 @@
 use lazy_static::lazy_static;
 use regex::Regex;
 
-use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
+use crate::secret_redaction::redact_secrets_in_string;
 
 const FAILURE_OUTPUT_MAX_BYTES: usize = 4 * 1024;
 lazy_static! {
@@ -36,7 +36,7 @@ fn truncate_failure_output(output: &str, truncation_marker: &str) -> String {
     )
 }
 
-pub(super) fn prepare_failure_output(output: &str, truncation_marker: &str) -> String {
+pub fn prepare_failure_output(output: &str, truncation_marker: &str) -> String {
     let mut output = output.trim().to_owned();
     // Redact before truncation so splitting a credential cannot hide it from detection.
     redact_secrets_in_string(&mut output);

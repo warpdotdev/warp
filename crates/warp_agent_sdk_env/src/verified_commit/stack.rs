@@ -21,7 +21,7 @@ const MAX_PLAN_BYTES: u64 = 16 * 1024;
 const BOT_AUTHOR_EMAIL_SUFFIX: &str = "[bot]@users.noreply.github.com";
 const GITHUB_COMMITTER_EMAIL: &str = "noreply@github.com";
 
-pub(crate) fn rewrite_stack(path: &Path, allow_reauthor: bool) -> Result<()> {
+pub fn rewrite_stack(path: &Path, allow_reauthor: bool) -> Result<()> {
     let token = existing_publish_token()?;
     let mut bytes = Vec::new();
     File::open(path)?

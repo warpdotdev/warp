@@ -12,24 +12,23 @@ use std::path::{Path, PathBuf};
 use ai::skills::{
     ReferencedSkillSource, SKILL_PROVIDER_DEFINITIONS, SkillGlobMatcher, SkillReferenceEntry,
     SkillReferenceFile, SkillReferenceParseError, SkillSource, SkillSourceRef,
-    is_skill_reference_file_name, parse_code_forge, parse_skill, parse_skill_reference_file,
-    read_skills, resolve_skills_dirs,
+    is_skill_reference_file_name, parse_skill, parse_skill_reference_file, read_skills,
+    resolve_skills_dirs,
 };
 use cloud_object_models::SourceRepo;
 use serde::Serialize;
 use serde_json::{Value, json};
 use walkdir::WalkDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
-use warpui::ModelSpawner;
 
-use super::environment_checkout_protocol::{
+use crate::environment;
+use crate::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutReport, CheckoutRequest, MAX_CHECKOUT_REQUESTS,
 };
-use super::harness::create_symlink;
-use super::{AgentDriver, environment};
+use crate::symlink::create_symlink;
 
 /// Names the Factory's code forge; set only when the Factory has exactly one.
-const FACTORY_CODE_FORGE_ENV: &str = "WARP_FACTORY_CODE_FORGE";
+pub const FACTORY_CODE_FORGE_ENV: &str = "WARP_FACTORY_CODE_FORGE";
 const SKILL_FILE: &str = "SKILL.md";
 const FACTORY_FILE: &str = "factory.yaml";
 /// Bounds how much of a source repository a path glob walks.
@@ -44,7 +43,7 @@ const MAX_RECORDED_PAYLOAD_BYTES: usize = 60 * 1024;
 /// Whether a reference file applies to the whole Factory or to one agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ReferenceLevel {
+pub enum ReferenceLevel {
     Factory,
     Agent,
 }
@@ -52,7 +51,7 @@ pub(crate) enum ReferenceLevel {
 /// Why an entry, or a whole reference file, didn't load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum UnresolvedReason {
+pub enum UnresolvedReason {
     CloneFailed,
     RefNotFound,
     /// Neither the source nor the run names the source's code forge.
@@ -65,7 +64,7 @@ pub(crate) enum UnresolvedReason {
 
 /// What a run resolved from its reference files.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub(crate) struct SkillSourcesReport {
+pub struct SkillSourcesReport {
     /// In skill folder order, then file-name order.
     pub references: Vec<ReferenceFileReport>,
 }
@@ -131,7 +130,7 @@ fn sanitize_strings(value: &mut Value) {
 
 /// The outcome for one reference file.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct ReferenceFileReport {
+pub struct ReferenceFileReport {
     /// Relative to the definition root.
     pub reference_file: String,
     pub level: ReferenceLevel,
@@ -145,7 +144,7 @@ pub(crate) struct ReferenceFileReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct ReferencedSource {
+pub struct ReferencedSource {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_forge: Option<RepositoryForge>,
     pub owner: String,
@@ -161,14 +160,14 @@ pub(crate) struct ReferencedSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct LoadedSkill {
+pub struct LoadedSkill {
     pub name: String,
     /// The skill folder, relative to the source repository root.
     pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct UnresolvedEntry {
+pub struct UnresolvedEntry {
     /// The `include` entry, or empty when the whole file is invalid.
     pub entry: String,
     pub reason: UnresolvedReason,
@@ -177,7 +176,7 @@ pub(crate) struct UnresolvedEntry {
 /// The skills one Factory import selects from its shared source, as the server resolved them at
 /// the commit the Factory applied.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ImportedSkillReference {
+pub struct ImportedSkillReference {
     /// The import file's path in the Factory definition.
     pub import_file: String,
     /// Pinned to the applied commit. An error when the server's description is unusable.
@@ -189,9 +188,9 @@ pub(crate) struct ImportedSkillReference {
 }
 
 /// Reference files found in a run's skill folders.
-pub(super) struct SkillReferenceDiscovery {
+pub struct SkillReferenceDiscovery {
     /// Holds the source checkouts and generated skill folders.
-    root: PathBuf,
+    pub root: PathBuf,
     workspace_root: PathBuf,
     configured_dirs: Vec<PathBuf>,
     resolved_dirs: Vec<PathBuf>,
@@ -199,7 +198,43 @@ pub(super) struct SkillReferenceDiscovery {
 }
 
 impl SkillReferenceDiscovery {
-    fn plan_sources(&self, workspace_repositories: &[SourceRepo]) -> (CheckoutBatch, Planned) {
+    pub fn new(
+        root: PathBuf,
+        workspace_root: PathBuf,
+        configured_dirs: Vec<PathBuf>,
+        reference_dirs: Vec<PathBuf>,
+        factory_forge: Option<RepositoryForge>,
+        imports: Vec<ImportedSkillReference>,
+    ) -> Option<Self> {
+        let resolved_dirs = resolve_skills_dirs(&workspace_root, configured_dirs.clone());
+        let reference_dirs = resolve_skills_dirs(&workspace_root, reference_dirs);
+        let levels = discover(&resolved_dirs, &reference_dirs, factory_forge, imports);
+        (!levels.is_empty()).then_some(Self {
+            root,
+            workspace_root,
+            configured_dirs,
+            resolved_dirs,
+            levels,
+        })
+    }
+
+    pub fn finalize(
+        &self,
+        sources: Planned,
+        batch: &CheckoutBatch,
+        report: Option<&CheckoutReport>,
+    ) -> (
+        Vec<PathBuf>,
+        SkillSourcesReport,
+        HashMap<PathBuf, ReferencedSkillSource>,
+    ) {
+        let checkouts = checkouts(sources, batch, report);
+        materialize(self, &checkouts)
+    }
+}
+
+impl SkillReferenceDiscovery {
+    pub fn plan_sources(&self, workspace_repositories: &[SourceRepo]) -> (CheckoutBatch, Planned) {
         let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join("sources"));
         if self.workspace_root.is_absolute() {
             let workspace_paths: HashMap<_, _> = workspace_repositories
@@ -259,94 +294,6 @@ type Planned = HashMap<SourceIdentity, Result<usize, UnresolvedReason>>;
 
 /// A source's checkout directory and commit, or why it has none.
 type Checkout = Result<(PathBuf, Option<String>), UnresolvedReason>;
-
-impl AgentDriver {
-    /// Finds the reference files in this run's Factory definition skill folders. `None` for runs
-    /// without a task or without reference files, which then behave as if references didn't exist.
-    pub(super) async fn discover_skill_references(
-        foreground: &ModelSpawner<Self>,
-    ) -> Option<SkillReferenceDiscovery> {
-        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, imports) =
-            foreground
-                .spawn(|me, _| {
-                    let factory_forge = me
-                        .resolved_env_vars
-                        .get(OsStr::new(FACTORY_CODE_FORGE_ENV))
-                        .cloned()
-                        .or_else(|| std::env::var_os(FACTORY_CODE_FORGE_ENV))
-                        .and_then(|value| {
-                            value
-                                .to_str()
-                                .and_then(|value| parse_code_forge(value.trim()))
-                        });
-                    (
-                        me.task_id,
-                        me.working_dir.clone(),
-                        me.skill_dirs.clone(),
-                        me.skill_reference_dirs.clone(),
-                        factory_forge,
-                        me.imported_skill_references.clone(),
-                    )
-                })
-                .await
-                .ok()?;
-        let task_id = task_id?;
-        let resolved_dirs = resolve_skills_dirs(&working_dir, configured_dirs.clone());
-        let reference_dirs = resolve_skills_dirs(&working_dir, reference_dirs);
-        let levels = discover(&resolved_dirs, &reference_dirs, factory_forge, imports);
-        (!levels.is_empty()).then(|| SkillReferenceDiscovery {
-            root: std::env::temp_dir()
-                .join("oz-skill-sources")
-                .join(task_id.to_string()),
-            workspace_root: working_dir,
-            configured_dirs,
-            resolved_dirs,
-            levels,
-        })
-    }
-
-    /// Checks out the referenced repositories, links the selected skills, and adds the generated
-    /// folders to this run's skill folders.
-    pub(super) async fn resolve_skill_references(
-        discovery: SkillReferenceDiscovery,
-        workspace_repositories: &[SourceRepo],
-        foreground: &ModelSpawner<Self>,
-    ) -> SkillSourcesReport {
-        // Starts empty so nothing from an earlier attempt in the same sandbox is reused.
-        let _ = fs::remove_dir_all(&discovery.root);
-        let (batch, sources) = discovery.plan_sources(workspace_repositories);
-        let report = match fs::create_dir_all(&batch.working_dir) {
-            Ok(()) if !batch.repositories.is_empty() => {
-                let request = batch.clone();
-                let checkout = foreground.spawn(move |me, ctx| {
-                    me.terminal_driver.update(ctx, |_, ctx| {
-                        environment::checkout_skill_sources(request, ctx)
-                    })
-                });
-                match checkout.await {
-                    Ok(checkout) => checkout.await,
-                    Err(_) => None,
-                }
-            }
-            Ok(()) | Err(_) => None,
-        };
-        let checkouts = checkouts(sources, &batch, report.as_ref());
-        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &checkouts);
-        log::info!(
-            "Skill references: {} file(s), {} warning(s)",
-            report.references.len(),
-            report.warning_count()
-        );
-        let _ = foreground
-            .spawn(move |me, _| {
-                me.skill_dirs = skill_dirs;
-                me.skill_dirs_first_name_wins = true;
-                me.referenced_skill_sources = referenced_skill_sources;
-            })
-            .await;
-        report
-    }
-}
 
 /// Reads the reference files directly in each of `skill_dirs` that is one of `reference_dirs` and
 /// a definition level, and adds `imports` to the Factory level. `factory_forge` fills in the forge

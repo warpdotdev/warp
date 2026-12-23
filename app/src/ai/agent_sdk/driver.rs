@@ -117,11 +117,12 @@ mod checkpoint_coordinator;
 pub(crate) mod cloud_provider;
 pub(crate) mod environment;
 #[cfg(feature = "local_fs")]
-pub(crate) mod environment_checkout;
-mod environment_checkout_protocol;
-pub(crate) mod environment_preparation;
+pub(crate) use warp_agent_sdk_env::environment_checkout;
+#[cfg(all(test, feature = "local_fs"))]
+mod environment_checkout_tracing_tests;
+pub(crate) use warp_agent_sdk_env::{environment_checkout_protocol, environment_preparation};
 mod error_classification;
-mod failure_output;
+pub(crate) use warp_agent_sdk_env::failure_output;
 pub(crate) mod gateway;
 pub(crate) mod git_credentials;
 pub(crate) mod harness;
@@ -1611,6 +1612,12 @@ register_error!(AgentDriverError);
 impl From<warpui::ModelDropped> for AgentDriverError {
     fn from(_: warpui::ModelDropped) -> Self {
         AgentDriverError::InvalidRuntimeState
+    }
+}
+
+impl From<warp_agent_sdk_env::environment::PrepareEnvironmentError> for AgentDriverError {
+    fn from(error: warp_agent_sdk_env::environment::PrepareEnvironmentError) -> Self {
+        Self::from(error.map_terminal_error(|_| AgentDriverError::InvalidRuntimeState))
     }
 }
 

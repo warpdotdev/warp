@@ -43,14 +43,12 @@ use warp_errors::report_error;
 use warpui::r#async::FutureExt as _;
 use warpui::r#async::executor::Background;
 
-use crate::ai::agent_sdk::retry::with_bounded_retry;
-use crate::server::server_api::ai::{
-    AIClient, InitialSnapshotToken, SnapshotUploadFileInfo as AiSnapshotUploadFileInfo,
-    UploadLocalHandoffSnapshotRequest,
-};
-use crate::server::server_api::harness_support::{
-    CheckpointGeneration, CommitSnapshotRequest, HarnessSupportClient, SnapshotFileInfo,
-    SnapshotUploadRequest, UploadTarget, upload_to_target,
+use crate::presigned_upload::upload_to_target;
+use crate::retry::with_bounded_retry;
+use crate::snapshot_api::{
+    CheckpointGeneration, CommitSnapshotRequest, HandoffSnapshotClient, InitialSnapshotToken,
+    SnapshotClient, SnapshotFileInfo, SnapshotUploadFileInfo as AiSnapshotUploadFileInfo,
+    SnapshotUploadRequest, UploadLocalHandoffSnapshotRequest, UploadTarget,
 };
 
 /// Default path of the declarations file when neither the env var override nor a task ID
@@ -72,11 +70,11 @@ const DECLARATIONS_SCRIPT_PATH_ENV_VAR: &str = "OZ_SNAPSHOT_DECLARATIONS_SCRIPT"
 
 /// Upper bound on declarations-script runtime. If the script takes longer we log an error and
 /// move on; the upload step then reads whatever the file already contains (possibly nothing).
-pub(super) const DEFAULT_DECLARATIONS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(60);
+pub const DEFAULT_DECLARATIONS_SCRIPT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Upper bound on the end-of-run upload pipeline's total runtime, enforced at the call site in
 /// `AgentDriver::run_snapshot_upload`. Cleanup continues regardless of the outcome.
-pub(super) const DEFAULT_SNAPSHOT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+pub const DEFAULT_SNAPSHOT_UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 /// Upper bound for each git subprocess spawned during the gather phase.
 const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -147,7 +145,7 @@ struct FileDeclaration<'a> {
 ///
 /// Exposed as a standalone helper so future call sites can trigger declarations generation at
 /// other points in the run lifecycle (e.g. periodic mid-run snapshots).
-pub(super) async fn run_declarations_script(
+pub async fn run_declarations_script(
     working_dir: &Path,
     task_id: &AmbientAgentTaskId,
     script_timeout: Duration,
@@ -228,7 +226,7 @@ pub(super) async fn run_declarations_script(
 /// Reads `$OZ_SNAPSHOT_DECLARATIONS_FILE` for the operator/test override, then delegates to
 /// [`resolve_declarations_path_with_override`] so tests can exercise the pure logic without
 /// racing on the shared env var.
-pub(super) fn resolve_declarations_path(task_id: Option<&AmbientAgentTaskId>) -> PathBuf {
+pub fn resolve_declarations_path(task_id: Option<&AmbientAgentTaskId>) -> PathBuf {
     resolve_declarations_path_with_override(task_id, std::env::var_os(DECLARATIONS_PATH_ENV_VAR))
 }
 
@@ -402,17 +400,13 @@ enum WriterCommand {
 /// writes within the process. Handles are cheaply cloneable because the underlying sender is;
 /// dropping every handle closes the channel and lets the writer task exit cleanly.
 #[derive(Clone)]
-pub(super) struct DeclarationsWriterHandle {
+pub struct DeclarationsWriterHandle {
     tx: mpsc::UnboundedSender<WriterCommand>,
 }
 
 impl DeclarationsWriterHandle {
     /// Spawn the writer task on `background` and return a fire-and-forget handle.
-    pub(super) fn new(
-        task_id: AmbientAgentTaskId,
-        working_dir: PathBuf,
-        background: &Background,
-    ) -> Self {
+    pub fn new(task_id: AmbientAgentTaskId, working_dir: PathBuf, background: &Background) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let declarations_path = resolve_declarations_path(Some(&task_id));
         background
@@ -424,7 +418,7 @@ impl DeclarationsWriterHandle {
     /// Test-facing constructor that bypasses env-var-dependent path resolution and uses
     /// `tokio::spawn` directly so tests can run without standing up a `Background`.
     #[cfg(all(test, not(windows)))]
-    pub(super) fn new_at_path(
+    pub fn new_at_path(
         declarations_path: PathBuf,
         working_dir: PathBuf,
         task_id: AmbientAgentTaskId,
@@ -438,7 +432,7 @@ impl DeclarationsWriterHandle {
     ///
     /// Non-blocking; the subscription handler can call this from a sync context. Empty
     /// input is a no-op.
-    pub(super) fn append(&self, paths: Vec<String>) {
+    pub fn append(&self, paths: Vec<String>) {
         if paths.is_empty() {
             return;
         }
@@ -452,7 +446,7 @@ impl DeclarationsWriterHandle {
     /// Called once from `AgentDriver::run_snapshot_upload` immediately before
     /// `snapshot::run_declarations_script`, so no driver-side write is in flight when the
     /// bash script starts its own appends.
-    pub(super) async fn flush(&self) {
+    pub async fn flush(&self) {
         let (ack_tx, ack_rx) = oneshot::channel();
         if self.tx.send(WriterCommand::Flush(ack_tx)).is_err() {
             // Writer task has already exited; nothing is queued, nothing to drain.
@@ -707,7 +701,7 @@ struct SnapshotOutcome {
 /// Outcome of one checkpoint attempt, where [`SnapshotOutcome`] only covers per-entry upload
 /// results within that attempt.
 #[derive(Debug)]
-pub(super) enum CheckpointResult {
+pub enum CheckpointResult {
     /// `generation` is now the server's selected checkpoint.
     Committed { generation: CheckpointGeneration },
     /// Nothing to checkpoint: the declarations file was missing, empty, or had no valid
@@ -742,7 +736,7 @@ static GENERATION_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 /// a retry that follows a failed attempt reuses that attempt's generation rather than minting
 /// a new one, so it overwrites the same staged objects. Enforcing that is the caller's job
 /// (see the coordinator).
-pub(super) fn mint_generation() -> CheckpointGeneration {
+pub fn mint_generation() -> CheckpointGeneration {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -801,8 +795,8 @@ async fn upload_with_retry(
 
 /// Run the end-of-run snapshot upload pipeline. All outcomes are logged; this function never
 /// returns a value because production callers only care about completion.
-pub(super) async fn upload_snapshot_from_declarations(
-    client: Arc<dyn HarnessSupportClient>,
+pub async fn upload_snapshot_from_declarations(
+    client: Arc<dyn SnapshotClient>,
     task_id: &AmbientAgentTaskId,
 ) {
     let declarations_path = resolve_declarations_path(Some(task_id));
@@ -814,7 +808,7 @@ pub(super) async fn upload_snapshot_from_declarations(
 /// [`upload_snapshot_from_declarations`] which discards the outcome.
 async fn upload_snapshot_from_declarations_file(
     path: &Path,
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn SnapshotClient>,
 ) -> Option<SnapshotOutcome> {
     log::info!("Snapshot upload starting from {}", path.display());
     let declarations = read_and_parse_declarations(path)?;
@@ -849,10 +843,10 @@ async fn upload_snapshot_from_declarations_file(
 ///   it at an incomplete prefix. Manifest-upload failures are also routed through
 ///   `report_error!` so on-call alerting catches the silent regression.
 /// - `Err(_)` only for hard failures of `upload_local_handoff_snapshot` itself (auth, etc.).
-pub(crate) async fn upload_snapshot_for_handoff(
+pub async fn upload_snapshot_for_handoff(
     repo_paths: Vec<PathBuf>,
     orphan_file_paths: Vec<PathBuf>,
-    client: Arc<dyn AIClient>,
+    client: Arc<dyn HandoffSnapshotClient>,
     http: &http_client::Client,
 ) -> Result<Option<InitialSnapshotToken>> {
     if repo_paths.is_empty() && orphan_file_paths.is_empty() {
@@ -975,7 +969,7 @@ pub(crate) async fn upload_snapshot_for_handoff(
 /// pipeline gives up and returns `None`.
 async fn run_pipeline(
     declarations: Vec<DeclarationEntry>,
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn SnapshotClient>,
 ) -> Option<SnapshotOutcome> {
     let GatheredSnapshot {
         manifest_filename,
@@ -1011,9 +1005,9 @@ async fn run_pipeline(
 /// execution's prefix may hold and only reclaims abandoned ones during a *successful* commit,
 /// so minting per retry would let a run of failures exhaust that budget and lock the
 /// execution out of checkpointing entirely.
-pub(super) async fn run_checkpoint_from_declarations_file(
+pub async fn run_checkpoint_from_declarations_file(
     path: &Path,
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn SnapshotClient>,
     generation: Option<CheckpointGeneration>,
 ) -> CheckpointResult {
     safe_info!(
@@ -1037,7 +1031,7 @@ pub(super) async fn run_checkpoint_from_declarations_file(
 /// Upload and commit an already-gathered payload under `generation`. Split out so a caller
 /// re-running the exact same attempt can reuse both the payload and the generation.
 async fn run_checkpoint_pipeline(
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn SnapshotClient>,
     generation: CheckpointGeneration,
     gathered: GatheredSnapshot,
 ) -> CheckpointResult {
@@ -1182,7 +1176,7 @@ async fn gather_snapshot_entries(declarations: Vec<DeclarationEntry>) -> Gathere
 }
 
 async fn upload_gathered_snapshot(
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn SnapshotClient>,
     mode: &PipelineMode,
     manifest_filename: String,
     mut upload_files: Vec<SnapshotUploadFile>,

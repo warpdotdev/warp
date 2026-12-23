@@ -7,7 +7,7 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 
-pub(super) const MAX_CHECKOUT_REQUESTS: usize = 128;
+pub const MAX_CHECKOUT_REQUESTS: usize = 128;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,7 +16,7 @@ pub struct CheckoutBatch {
     pub repositories: Vec<CheckoutRequest>,
 }
 
-pub(super) fn sanitize_git_author_name(value: &str) -> Option<String> {
+pub fn sanitize_git_author_name(value: &str) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()
         && value.len() <= 128
@@ -27,7 +27,7 @@ pub(super) fn sanitize_git_author_name(value: &str) -> Option<String> {
     .then(|| value.to_owned())
 }
 
-pub(super) fn sanitize_git_credential_username(value: &str) -> Option<String> {
+pub fn sanitize_git_credential_username(value: &str) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()
         && value.len() <= 128
@@ -135,12 +135,12 @@ impl fmt::Display for CloneFailureIdentityDiagnostics {
     }
 }
 
-pub(super) fn parse_resolved_head_sha(line: &str) -> Option<String> {
+pub fn parse_resolved_head_sha(line: &str) -> Option<String> {
     let sha = line.trim();
     is_valid_git_object_id(sha).then(|| sha.to_owned())
 }
 
-pub(super) fn is_valid_git_object_id(value: &str) -> bool {
+pub fn is_valid_git_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64)
         && value
             .bytes()

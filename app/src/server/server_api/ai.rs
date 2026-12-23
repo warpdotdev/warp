@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 #[cfg(not(target_family = "wasm"))]
 use std::path::Path;
@@ -28,10 +27,7 @@ use warp_core::channel::ChannelState;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
-use warp_graphql::client::{
-    GraphQLError, Operation, get_request_context, get_user_facing_error_message,
-};
-use warp_graphql::error::{UserFacingError, UserFacingErrorInterface};
+use warp_graphql::client::{Operation, get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::confirm_file_artifact_upload::{
     ConfirmFileArtifactUpload, ConfirmFileArtifactUploadInput, ConfirmFileArtifactUploadResult,
     ConfirmFileArtifactUploadVariables,
@@ -153,11 +149,8 @@ use warp_graphql::queries::task_restricted_git_credentials::{
 };
 #[cfg(not(target_family = "wasm"))]
 use warp_graphql::queries::task_secrets::TaskSecretsInput;
-use warp_isolation_platform::IsolationPlatformError;
 use warp_multi_agent_api::{ConversationData, LifecycleEventType};
-use warp_server_client::auth::UserAuthenticationError;
-use warp_server_client::graphql_helpers::is_auth_rejection;
-use warp_server_client::{HttpStatusError, PresignedDownloadResponse};
+use warp_server_client::PresignedDownloadResponse;
 
 use super::ServerApi;
 #[cfg(not(target_family = "wasm"))]
@@ -205,163 +198,72 @@ pub(crate) struct ExecutionBootstrapData {
     pub attachments: anyhow::Result<Vec<TaskAttachment>>,
 }
 
+use warp_agent_sdk_env::git_credentials_types::GitCredentialsClient;
+pub use warp_agent_sdk_env::git_credentials_types::{
+    GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
+};
+use warp_agent_sdk_env::snapshot_api::HandoffSnapshotClient;
+pub use warp_agent_sdk_env::snapshot_api::{
+    FileArtifactUploadHeaderInfo, FileArtifactUploadTargetInfo, InitialSnapshotToken,
+    UploadLocalHandoffSnapshotRequest, UploadLocalHandoffSnapshotResponse,
+};
+
+pub(crate) struct AiClientEnvAdapter(pub std::sync::Arc<dyn AIClient>);
+
+#[async_trait]
+impl GitCredentialsClient for AiClientEnvAdapter {
+    async fn get_task_git_credentials(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+    ) -> Result<TaskGitCredentialsResponse, TaskGitCredentialsError> {
+        self.0
+            .get_task_git_credentials(
+                task_id,
+                workload_token,
+                accepts_partial_refresh,
+                use_factory_repositories,
+            )
+            .await
+    }
+
+    async fn get_restricted_task_git_credentials(
+        &self,
+        task_id: String,
+        workload_token: String,
+        accepts_partial_refresh: bool,
+        use_factory_repositories: bool,
+        providers: Option<Vec<TaskGitCredentialProvider>>,
+    ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
+        self.0
+            .get_restricted_task_git_credentials(
+                task_id,
+                workload_token,
+                accepts_partial_refresh,
+                use_factory_repositories,
+                providers,
+            )
+            .await
+    }
+}
+
+#[async_trait]
+impl HandoffSnapshotClient for AiClientEnvAdapter {
+    async fn upload_local_handoff_snapshot(
+        &self,
+        request: UploadLocalHandoffSnapshotRequest,
+    ) -> anyhow::Result<UploadLocalHandoffSnapshotResponse> {
+        self.0.upload_local_handoff_snapshot(request).await
+    }
+}
+
 /// A status update for a task, optionally including a platform error code.
 pub struct TaskStatusUpdate {
     pub message: String,
     pub error_code: Option<PlatformErrorCode>,
     pub platform_error: Option<Box<PlatformErrorInfo>>,
-}
-
-/// Error fetching git credentials for a task, either a structured platform error
-/// (potentially retryable) or a request-layer failure (workload-token issuance,
-/// network transport).
-#[derive(Debug, thiserror::Error)]
-pub enum TaskGitCredentialsError {
-    #[error("{message}")]
-    Platform {
-        message: String,
-        detail: Option<String>,
-        info: Box<PlatformErrorInfo>,
-    },
-    #[error("{message}")]
-    Unstructured { message: String },
-    #[error("{}", format_request_error(.0))]
-    Request(#[source] anyhow::Error),
-}
-
-fn format_request_error(error: &anyhow::Error) -> Cow<'static, str> {
-    match sanitized_request_error_category(error) {
-        Some(category) => Cow::Owned(format!("Failed to fetch task git credentials ({category})")),
-        None => Cow::Borrowed("Failed to fetch task git credentials"),
-    }
-}
-
-fn sanitized_request_error_category(error: &anyhow::Error) -> Option<Cow<'static, str>> {
-    // Check typed workload-token, GraphQL, and HTTP/transport errors first so a specific cause
-    // wins over a generic outer context such as access-token acquisition.
-    for cause in error.chain() {
-        if let Some(err) = cause.downcast_ref::<IsolationPlatformError>() {
-            return Some(Cow::Borrowed(match err {
-                IsolationPlatformError::NoIsolationPlatformDetected => {
-                    "no isolation platform detected"
-                }
-                IsolationPlatformError::GenericWorkloadTokenMissing => "workload token missing",
-                IsolationPlatformError::CommandUnavailable { .. } => {
-                    "workload token command unavailable"
-                }
-                IsolationPlatformError::CommandFailed { .. } => "workload token command failed",
-                IsolationPlatformError::Other(_) => "workload token issuance failed",
-            }));
-        }
-        if let Some(err) = cause.downcast_ref::<GraphQLError>() {
-            return Some(match err {
-                GraphQLError::StagingAccessBlocked => Cow::Borrowed("staging access blocked"),
-                GraphQLError::IapChallengeBlocked => Cow::Borrowed("IAP challenge blocked"),
-                GraphQLError::AnonymousSessionRejected => {
-                    Cow::Borrowed("anonymous session rejected")
-                }
-                GraphQLError::HttpError { status, .. } => {
-                    Cow::Owned(format!("HTTP {}", status.as_u16()))
-                }
-                GraphQLError::RequestError(err) => classify_reqwest_request_error(err),
-                GraphQLError::ResponseError(err) => classify_reqwest_response_error(err),
-            });
-        }
-        if let Some(err) = cause.downcast_ref::<HttpStatusError>() {
-            return Some(Cow::Owned(format!("HTTP {}", err.status)));
-        }
-        if let Some(err) = cause.downcast_ref::<reqwest::Error>() {
-            return Some(classify_reqwest_request_error(err));
-        }
-    }
-
-    if is_auth_rejection(error) {
-        return Some(Cow::Borrowed("authentication rejected"));
-    }
-
-    for cause in error.chain() {
-        if cause.downcast_ref::<UserAuthenticationError>().is_some() {
-            return Some(Cow::Borrowed("access token unavailable"));
-        }
-        let message = cause.to_string();
-        if message == "Failed to get access token for GraphQL request"
-            || message == "missing authentication credentials"
-        {
-            return Some(Cow::Borrowed("access token unavailable"));
-        }
-        if message.starts_with("missing response data for ") {
-            return Some(Cow::Borrowed("GraphQL response missing data"));
-        }
-        if message == "Unknown taskGitCredentials response"
-            || message == "Unknown restricted taskGitCredentials response"
-        {
-            return Some(Cow::Borrowed("unknown GraphQL response"));
-        }
-    }
-
-    None
-}
-
-fn classify_reqwest_request_error(err: &reqwest::Error) -> Cow<'static, str> {
-    if err.is_timeout() {
-        return Cow::Borrowed("HTTP request timeout");
-    }
-    #[cfg(not(target_family = "wasm"))]
-    if err.is_connect() {
-        return Cow::Borrowed("HTTP connection error");
-    }
-    #[cfg(not(target_family = "wasm"))]
-    if err.is_redirect() {
-        return Cow::Borrowed("HTTP redirect error");
-    }
-    if err.is_builder() {
-        return Cow::Borrowed("HTTP request build error");
-    }
-    if err.is_body() {
-        return Cow::Borrowed("HTTP request body error");
-    }
-    if err.is_decode() {
-        return Cow::Borrowed("HTTP response decode error");
-    }
-    if let Some(status) = err.status() {
-        return Cow::Owned(format!("HTTP {}", status.as_u16()));
-    }
-    Cow::Borrowed("HTTP transport error")
-}
-
-fn classify_reqwest_response_error(err: &reqwest::Error) -> Cow<'static, str> {
-    if err.is_timeout() {
-        return Cow::Borrowed("HTTP response timeout");
-    }
-    if err.is_decode() {
-        return Cow::Borrowed("HTTP response decode error");
-    }
-    if err.is_body() {
-        return Cow::Borrowed("HTTP response body error");
-    }
-    Cow::Borrowed("HTTP response error")
-}
-
-impl TaskGitCredentialsError {
-    pub(crate) fn from_user_facing(error: UserFacingError) -> Self {
-        let UserFacingError {
-            error,
-            response_context,
-        } = error;
-        match error {
-            UserFacingErrorInterface::PlatformError(error) => Self::Platform {
-                message: error.message,
-                detail: error.detail,
-                info: Box::new(error.info.into()),
-            },
-            error => Self::Unstructured {
-                message: get_user_facing_error_message(UserFacingError {
-                    error,
-                    response_context,
-                }),
-            },
-        }
-    }
 }
 
 fn agent_task_status_message_input(update: TaskStatusUpdate) -> AgentTaskStatusMessageInput {
@@ -471,46 +373,6 @@ pub struct SpawnAgentRequest {
     /// universal hidden first-turn orchestration handoff message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub orchestration_handoff: Option<bool>,
-}
-
-/// Server-minted token returned by `POST /agent/handoff/upload-snapshot` that scopes a batch
-/// of presigned upload URLs to `handoff/{token}/`. The client passes it
-/// back via `SpawnAgentRequest.initial_snapshot_token`; the server stores it on the new run's
-/// queued execution input so rehydration discovery can read the same prefix.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct InitialSnapshotToken(String);
-
-impl InitialSnapshotToken {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Request body for `POST /agent/handoff/upload-snapshot`. Used by the local-to-cloud
-/// handoff flow to allocate a token and presigned upload URLs scoped to
-/// `handoff/{token}/` before any task exists.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct UploadLocalHandoffSnapshotRequest {
-    pub files: Vec<SnapshotUploadFileInfo>,
-}
-
-/// Describes a single file the client wants to upload as part of a handoff snapshot.
-/// Wire-compatible with the server's `SnapshotUploadFileInfo` schema (also used by the
-/// existing harness-side `/harness-support/upload-snapshot` endpoint).
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct SnapshotUploadFileInfo {
-    pub filename: String,
-    pub mime_type: String,
-}
-
-/// Response body for `POST /agent/handoff/upload-snapshot`. The `uploads` array is aligned
-/// by index with the request `files` array; the client matches each `UploadTarget` back
-/// to the requested filename by index.
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct UploadLocalHandoffSnapshotResponse {
-    pub initial_snapshot_token: InitialSnapshotToken,
-    pub expires_at: String,
-    pub uploads: Vec<UploadTarget>,
 }
 
 /// Request body for `POST /agent/conversations/{conversation_id}/fork`.
@@ -1251,59 +1113,9 @@ pub struct FileArtifactRecord {
 }
 
 #[derive(Debug, Clone)]
-pub struct FileArtifactUploadHeaderInfo {
-    pub name: String,
-    pub value: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct FileArtifactUploadTargetInfo {
-    pub url: String,
-    pub method: String,
-    pub headers: Vec<FileArtifactUploadHeaderInfo>,
-    /// Ordered multipart form fields for presigned POST uploads.
-    pub fields: Vec<UploadField>,
-}
-
-#[derive(Debug, Clone)]
 pub struct CreateFileArtifactUploadResponse {
     pub artifact: FileArtifactRecord,
     pub upload_target: FileArtifactUploadTargetInfo,
-}
-
-/// Credentials for one managed Git host.
-#[derive(Clone, serde::Deserialize)]
-pub struct GitCredential {
-    /// The provider's OAuth or installation access token.
-    pub token: String,
-    /// The provider-specific git username, when available.
-    pub username: Option<String>,
-    /// The provider account's email, when available.
-    pub email: Option<String>,
-    /// The managed git host, such as `"github.com"` or `"gitlab.com"`.
-    pub host: String,
-    /// When the server replaces the token, which stops this copy from working. `None` when the
-    /// server does not replace the token on a schedule or does not report the time.
-    pub refresh_after: Option<DateTime<Utc>>,
-}
-
-impl std::fmt::Debug for GitCredential {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GitCredential")
-            .field("host", &self.host)
-            .field("username_present", &self.username.is_some())
-            .field("email_present", &self.email.is_some())
-            .field("token_present", &!self.token.is_empty())
-            .field("refresh_after", &self.refresh_after)
-            .finish()
-    }
-}
-
-/// One credential-retrieval cycle's outcome.
-#[derive(Clone, Default)]
-pub struct TaskGitCredentialsResponse {
-    pub credentials: Vec<GitCredential>,
-    pub failed_hosts: Vec<String>,
 }
 
 /// Filter parameters for listing ambient agent tasks.

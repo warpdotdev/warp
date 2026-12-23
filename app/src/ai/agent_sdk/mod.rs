@@ -131,7 +131,7 @@ mod test_support;
 mod text_layout;
 mod transport_report;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub(crate) mod verified_commit;
+pub(crate) use warp_agent_sdk_env::verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
 fn maybe_warn_team_api_key(ctx: &AppContext) {
@@ -760,7 +760,7 @@ fn build_execution_task_and_options(
                 execution_id.to_owned(),
                 working_dir.clone(),
                 supports_deferred_repositories,
-                &hooks.sources,
+                &driver::environment::deferred_hook_candidates(&hooks.sources),
             )?;
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);

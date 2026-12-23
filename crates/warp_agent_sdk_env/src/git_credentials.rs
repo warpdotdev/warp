@@ -27,20 +27,20 @@ use warp_isolation_platform::IsolationPlatformError;
 use warp_util::path::resolve_executable;
 use warpui::r#async::Timer;
 
-use crate::server::server_api::ai::{
-    AIClient, GitCredential, TaskGitCredentialsError, TaskGitCredentialsResponse,
+pub use crate::git_credentials_types::{
+    GitCredential, GitCredentialsClient, TaskGitCredentialsError, TaskGitCredentialsResponse,
 };
 
-pub(crate) mod restricted;
-pub(crate) use restricted::{
+pub mod restricted;
+pub use restricted::{
     ManagedStoreOwner, bootstrap_restricted_credentials, close_restricted_credentials,
     credential_mode, restricted_child_environment, validate_restricted_child_environment,
 };
 
 /// How long to wait between credential refresh attempts (~50 minutes, staying
 /// well ahead of the shortest-lived one-hour token expiry).
-pub(crate) const GIT_CREDENTIALS_REFRESH_INTERVAL: Duration = Duration::from_secs(50 * 60);
-pub(crate) const GIT_CREDENTIALS_BOOTSTRAP_BACKOFF: [Duration; 3] = [
+pub const GIT_CREDENTIALS_REFRESH_INTERVAL: Duration = Duration::from_secs(50 * 60);
+pub const GIT_CREDENTIALS_BOOTSTRAP_BACKOFF: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(2),
     Duration::from_secs(4),
@@ -62,7 +62,7 @@ const MAX_EARLY_REFRESHES: u32 = 5;
 
 const DEFAULT_GIT_NAME: &str = "Warp";
 const DEFAULT_GIT_EMAIL: &str = "agent@warp.dev";
-pub(super) const READ_ONLY_CREDENTIAL_HELPER: &str =
+pub const READ_ONLY_CREDENTIAL_HELPER: &str =
     r#"!f() { test "$1" = get && exec git credential-store get; }; f"#;
 const GITHUB_HOST: &str = "github.com";
 const GH_HOSTS_FILENAME: &str = "hosts.yml";
@@ -78,7 +78,7 @@ const AZURE_CLI_FILENAME: &str = "az";
 /// defer to the server's `retryable` flag; request-layer errors are retried
 /// unless they indicate the sandbox has no isolation platform at all, since
 /// retrying can never succeed in that case.
-pub(crate) fn is_retryable(error: &TaskGitCredentialsError) -> bool {
+pub fn is_retryable(error: &TaskGitCredentialsError) -> bool {
     match error {
         TaskGitCredentialsError::Platform { info, .. } => info.retryable,
         TaskGitCredentialsError::Request(error) => !error
@@ -96,7 +96,7 @@ pub(crate) fn is_retryable(error: &TaskGitCredentialsError) -> bool {
 /// issuance mechanism and a platform-agnostic token configured via
 /// `WARP_WORKLOAD_TOKEN`, matching `issue_workload_token`'s own resolution,
 /// so it only short-circuits attempts that are guaranteed to fail.
-pub(crate) fn ensure_workload_token_available() -> Result<(), TaskGitCredentialsError> {
+pub fn ensure_workload_token_available() -> Result<(), TaskGitCredentialsError> {
     if !warp_isolation_platform::workload_token_available() {
         return Err(TaskGitCredentialsError::Request(
             IsolationPlatformError::NoIsolationPlatformDetected.into(),
@@ -332,9 +332,7 @@ fn write_azure_cli_auth(credentials: &[GitCredential], home: &Path) -> Result<()
     write_azure_cli_auth_for_executable(credential, home, &azure_cli)
 }
 
-pub(crate) fn prepend_azure_cli_wrapper_to_path(
-    env_vars: &mut HashMap<OsString, OsString>,
-) -> Result<()> {
+pub fn prepend_azure_cli_wrapper_to_path(env_vars: &mut HashMap<OsString, OsString>) -> Result<()> {
     let home = home_dir()?;
     prepend_azure_cli_wrapper_to_path_for_home(env_vars, &home)
 }
@@ -406,7 +404,7 @@ fn unique_credentials_by_host(credentials: &[GitCredential]) -> Result<Vec<GitCr
 
 /// Bootstrap has no prior credential store, so a one-host success would leave
 /// the other host unauthenticated for the first clone.
-pub(crate) fn credentials_for_bootstrap(
+pub fn credentials_for_bootstrap(
     response: TaskGitCredentialsResponse,
 ) -> Result<Vec<GitCredential>> {
     if !response.failed_hosts.is_empty() {
@@ -584,10 +582,7 @@ fn write_glab_config(credentials: &[GitCredential], home: &std::path::Path) -> R
 }
 
 /// Formats non-sensitive metadata for verifying local credential injection.
-pub(crate) fn credential_diagnostics(
-    credentials: &[GitCredential],
-    failed_hosts: &[String],
-) -> String {
+pub fn credential_diagnostics(credentials: &[GitCredential], failed_hosts: &[String]) -> String {
     let mut entries = credentials
         .iter()
         .map(|credential| {
@@ -607,11 +602,11 @@ pub(crate) fn credential_diagnostics(
     entries.join(", ")
 }
 
-pub(crate) fn write_git_credentials(credentials: &[GitCredential]) -> Result<()> {
+pub fn write_git_credentials(credentials: &[GitCredential]) -> Result<()> {
     write_git_credentials_with_failures(credentials, &[])
 }
 
-pub(crate) fn write_git_credentials_with_failures(
+pub fn write_git_credentials_with_failures(
     credentials: &[GitCredential],
     failed_hosts: &[String],
 ) -> Result<()> {
@@ -651,7 +646,7 @@ pub(crate) fn write_git_credentials_with_failures(
     }
 }
 
-pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result<()> {
+pub fn configure_git_credentials(credentials: &[GitCredential]) -> Result<()> {
     let credentials = unique_credentials_by_host(credentials)?;
     if credentials.is_empty() {
         return Ok(());
@@ -665,7 +660,7 @@ pub(crate) fn configure_git_credentials(credentials: &[GitCredential]) -> Result
 }
 
 /// Clears git and GitHub CLI authentication before a standby sandbox changes principals.
-pub(crate) fn clear_standby_credentials() -> Result<()> {
+pub fn clear_standby_credentials() -> Result<()> {
     clear_standby_provider_credentials()?;
     let home = home_dir()?;
     clear_git_credential_hosts(&home.join(".git-credentials"), &[GITHUB_HOST.to_owned()])?;
@@ -679,7 +674,7 @@ pub(crate) fn clear_standby_credentials() -> Result<()> {
 }
 
 /// Installs run credentials without overwriting setup-customized author identities.
-pub(crate) fn configure_assignment_git_credentials(
+pub fn configure_assignment_git_credentials(
     credentials: &[GitCredential],
     repositories: &[(PathBuf, &str)],
 ) -> Result<()> {
@@ -793,7 +788,7 @@ fn clear_cli_host_auth(
     replace_secret_file(path, &serde_yaml::to_string(&configuration)?)
 }
 
-pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
+pub fn clear_standby_provider_credentials() -> Result<()> {
     let hosts = HOST_IDENTITIES
         .read()
         .map_err(|_| anyhow::anyhow!("Git identity lock failed"))?
@@ -874,7 +869,7 @@ fn run_git_config_add(key: &str, value: &str) {
 ///   scp-style (`git@{host}:`) and explicit-protocol (`ssh://git@{host}/`)
 ///   URL forms, so operations on either form use HTTPS credentials instead
 ///   of looking for an SSH key.
-pub(crate) fn setup_git_config(credentials: &[GitCredential]) {
+pub fn setup_git_config(credentials: &[GitCredential]) {
     run_git_config("credential.helper", READ_ONLY_CREDENTIAL_HELPER);
     // Use --add for both forms per host so all values coexist as a
     // multi-value key rather than each entry overwriting the previous one.
@@ -895,13 +890,13 @@ pub(crate) fn setup_git_config(credentials: &[GitCredential]) {
 ///
 /// Uses the first credential's `username`/`email` fields, falling back to the
 /// Warp defaults when either is absent (e.g. service-account principals).
-pub(crate) fn configure_git_identity(credentials: &[GitCredential]) {
+pub fn configure_git_identity(credentials: &[GitCredential]) {
     let (name, email) = identity_of(credentials.first());
     run_git_config("user.name", &name);
     run_git_config("user.email", &email);
 }
 
-pub(crate) fn ensure_default_git_identity() {
+pub fn ensure_default_git_identity() {
     ensure_git_identity_if_unset(identity_of(None));
 }
 
@@ -990,7 +985,7 @@ fn select_host_identity<'a>(
         .or_else(|| identities.first())
 }
 
-pub(super) fn has_managed_azure_devops_credentials() -> bool {
+pub fn has_managed_azure_devops_credentials() -> bool {
     HOST_IDENTITIES.read().is_ok_and(|identities| {
         identities
             .iter()
@@ -1065,7 +1060,7 @@ fn read_git_identity(scope: &GitIdentityScope) -> Option<(String, String)> {
 /// The process-wide git identity right now. Intended to be snapshotted once,
 /// right after bootstrap (before any repo is cloned or any setup command
 /// runs), as the `baseline` for [`configure_repository_git_identity_if_unset`].
-pub(crate) fn global_git_identity() -> Option<(String, String)> {
+pub fn global_git_identity() -> Option<(String, String)> {
     read_git_identity(&GitIdentityScope::Global)
 }
 
@@ -1100,7 +1095,7 @@ fn repository_identity_changed_since(
 /// its own identity — globally, or locally for just that repo — is left
 /// alone; every other repo falls back to the forge-appropriate identity Warp
 /// resolved at bootstrap.
-pub(crate) fn configure_repository_git_identity_if_unset(
+pub fn configure_repository_git_identity_if_unset(
     repository_dir: &std::path::Path,
     host: &str,
     baseline: Option<(String, String)>,
@@ -1186,7 +1181,7 @@ fn apply_refreshed_credentials(response: TaskGitCredentialsResponse) -> Result<b
 ))]
 async fn try_refresh(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
     mode: GitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
@@ -1262,9 +1257,9 @@ fn next_refresh_deadline(
 ///
 /// This future resolves only when managed credentials cannot be cleared. It is raced with the
 /// harness execution future and dropped when the harness completes.
-pub(crate) async fn refresh_loop(
+pub async fn refresh_loop(
     task_id: String,
-    ai_client: Arc<dyn AIClient>,
+    ai_client: Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
     mode: GitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
