@@ -1,7 +1,6 @@
 use std::fmt::{Display, Formatter};
-use std::ops::Neg;
+use std::ops::{AddAssign, Neg, SubAssign};
 
-use derive_more::{AddAssign, SubAssign};
 use ordered_float::OrderedFloat;
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +15,6 @@ use serde::{Deserialize, Serialize};
     PartialEq,
     Ord,
     PartialOrd,
-    AddAssign,
-    SubAssign,
     num_derive::FromPrimitive,
     num_derive::ToPrimitive,
     num_derive::NumCast,
@@ -71,6 +68,18 @@ impl Neg for Lines {
     }
 }
 
+impl AddAssign for Lines {
+    fn add_assign(&mut self, rhs: Self) {
+        self.0 += rhs.0;
+    }
+}
+
+impl SubAssign for Lines {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.0 -= rhs.0;
+    }
+}
+
 #[cfg(any(test, feature = "test-util"))]
 impl std::ops::Add<f64> for Lines {
     type Output = Self;
@@ -118,8 +127,6 @@ impl float_cmp::ApproxEq for Lines {
     Default,
     PartialOrd,
     PartialEq,
-    AddAssign,
-    SubAssign,
     Serialize,
     Deserialize,
     num_derive::FromPrimitive,
@@ -171,6 +178,18 @@ impl Neg for Pixels {
 
     fn neg(self) -> Self::Output {
         Self(self.0.neg())
+    }
+}
+
+impl AddAssign for Pixels {
+    fn add_assign(&mut self, rhs: Self) {
+        self.0 += rhs.0;
+    }
+}
+
+impl SubAssign for Pixels {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.0 -= rhs.0;
     }
 }
 

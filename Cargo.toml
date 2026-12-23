@@ -149,7 +149,6 @@ crc = "3.4.0"
 cynic = { version = "3" }
 cynic-codegen = { version = "3", features = ["rkyv"] }
 dashmap = "6.1.0"
-derive_more = "0.99.17"
 diesel = { version = "2.3.8", default-features = false }
 directories = "6.0"
 dunce = "1.0.1"
@@ -393,7 +392,6 @@ zbus = "5.9.0"
 memchr = "2"
 memo-map = "0.3.1"
 async-recursion = "1.0.0"
-getset = "0.1.1"
 regex = "1.11.1"
 regex-automata = "0.4.6"
 dirs = "6.0.0"
@@ -426,7 +424,6 @@ windows-result = { version = "0.2.0" }
 winreg = "0.55.0"
 typed-path = "0.10.0"
 streaming-iterator = "0.1.0"
-derivative = "2.2.0"
 rmcp = { version = "3.5" }
 
 [profile.release]

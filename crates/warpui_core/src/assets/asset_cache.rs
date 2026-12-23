@@ -10,7 +10,6 @@ use std::time::SystemTime;
 use anyhow::{Error, Result, anyhow};
 use async_channel::{self, Receiver, Sender};
 use bytes::Bytes;
-use derivative::Derivative;
 use futures::future::BoxFuture;
 use futures::{Future, FutureExt as _};
 use warp_errors::report_error;
@@ -102,8 +101,7 @@ impl LocalFileContentVersion {
 }
 
 /// A "URI" for some data file. In other words, the location of an asset.
-#[derive(Derivative)]
-#[derivative(Clone, Hash, PartialEq, Eq, Debug)]
+#[derive(Clone)]
 pub enum AssetSource {
     /// Loaded from an arbitrary asynchronous source (e.g. a URL fetch).
     Async {
@@ -112,7 +110,6 @@ pub enum AssetSource {
         /// A factory that produces the future to fetch the asset bytes.
         /// Called at most once per unique `id` — only when the asset is
         /// not already loaded or loading.
-        #[derivative(Hash = "ignore", PartialEq = "ignore", Debug = "ignore")]
         fetch: Arc<dyn Fn() -> Pin<Box<dyn FetchAsset>> + Send + Sync>,
     },
     /// Included in the app bundle.
@@ -132,6 +129,65 @@ pub enum AssetSource {
     },
     /// Image loaded directly with bytes
     Raw { id: String },
+}
+
+impl std::fmt::Debug for AssetSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AssetSource::Async { id, .. } => f.debug_struct("Async").field("id", id).finish(),
+            AssetSource::Bundled { path } => f.debug_struct("Bundled").field("path", path).finish(),
+            AssetSource::LocalFile {
+                path,
+                content_version,
+            } => f
+                .debug_struct("LocalFile")
+                .field("path", path)
+                .field("content_version", content_version)
+                .finish(),
+            AssetSource::Raw { id } => f.debug_struct("Raw").field("id", id).finish(),
+        }
+    }
+}
+
+impl PartialEq for AssetSource {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (AssetSource::Async { id: a, .. }, AssetSource::Async { id: b, .. }) => a == b,
+            (AssetSource::Bundled { path: a }, AssetSource::Bundled { path: b }) => a == b,
+            (
+                AssetSource::LocalFile {
+                    path: path_a,
+                    content_version: version_a,
+                },
+                AssetSource::LocalFile {
+                    path: path_b,
+                    content_version: version_b,
+                },
+            ) => path_a == path_b && version_a == version_b,
+            (AssetSource::Raw { id: a }, AssetSource::Raw { id: b }) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for AssetSource {}
+
+impl std::hash::Hash for AssetSource {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            AssetSource::Async { id, .. } => id.hash(state),
+            AssetSource::Bundled { path } => path.hash(state),
+            AssetSource::LocalFile {
+                path,
+                content_version,
+            } => {
+                path.hash(state);
+                content_version.hash(state);
+            }
+            AssetSource::Raw { id } => id.hash(state),
+        }
+    }
 }
 
 impl AssetSource {

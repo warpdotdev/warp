@@ -15,7 +15,6 @@ lazy_static! {
 }
 
 use cfg_if::cfg_if;
-use derivative::Derivative;
 use serde_json::json;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -125,19 +124,24 @@ impl DiffType {
     }
 }
 
-#[derive(Debug, Clone, Derivative)]
-#[derivative(Eq, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct AIRequestedCodeDiff {
     pub file_name: String,
     pub diff_type: DiffType,
     /// Types of failures to create the diff that we want to capture via telemetry.
-    #[derivative(PartialEq = "ignore")]
     pub failures: Option<DiffMatchFailures>,
     /// Original file content read during diff matching.
     /// Populated for edits and deletes; empty for new file creation.
-    #[derivative(PartialEq = "ignore")]
     pub original_content: String,
 }
+
+impl PartialEq for AIRequestedCodeDiff {
+    fn eq(&self, other: &Self) -> bool {
+        self.file_name == other.file_name && self.diff_type == other.diff_type
+    }
+}
+
+impl Eq for AIRequestedCodeDiff {}
 
 impl AIRequestedCodeDiff {
     /// Determines if the failures are severe enough to warrant some logging/remediation.

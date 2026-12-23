@@ -17,7 +17,6 @@ use std::sync::Arc;
 use anyhow::Result;
 pub use app::AppCallbacks;
 use async_task::Runnable;
-use derivative::Derivative;
 pub use file_picker::{
     FilePickerCallback, FilePickerConfiguration, FileType, SaveFilePickerCallback,
     SaveFilePickerConfiguration,
@@ -82,12 +81,17 @@ pub type SendNotificationErrorCallback =
     Box<dyn FnOnce(NotificationSendError, &mut AppContext) + Send + Sync>;
 
 /// The information needed to send a notification.
-#[derive(Derivative)]
-#[derivative(Debug)]
 pub struct NotificationInfo {
     pub notification_content: UserNotification,
-    #[derivative(Debug = "ignore")]
     pub on_error: SendNotificationErrorCallback,
+}
+
+impl std::fmt::Debug for NotificationInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NotificationInfo")
+            .field("notification_content", &self.notification_content)
+            .finish()
+    }
 }
 
 // TODO(advait): revisit this to check if there's a better approach.

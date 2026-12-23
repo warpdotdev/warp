@@ -15,7 +15,6 @@ clap.workspace = true
 dirs.workspace = true
 futures.workspace = true
 fuzzy_match.workspace = true
-getset.workspace = true
 instant.workspace = true
 itertools.workspace = true
 lazy_static.workspace = true

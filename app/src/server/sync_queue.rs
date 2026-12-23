@@ -23,7 +23,6 @@ use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
     ClientId, GenericStringObjectId, HashableId, ObjectUid, ServerId, SyncId, ToServerId,
 };
-use derivative::Derivative;
 use http::StatusCode;
 use lazy_static::lazy_static;
 use uuid::Uuid;
@@ -112,8 +111,7 @@ enum QueueDependency {
 }
 
 /// Item that sync queue supports.
-#[derive(Derivative, Debug)]
-#[derivative(PartialEq, Eq, Clone)]
+#[derive(Clone, Debug)]
 pub enum QueueItem {
     CreateObject {
         object_type: ObjectType,
@@ -132,7 +130,6 @@ pub enum QueueItem {
         object_type: ObjectType,
         owner: Owner,
         id: ClientId,
-        #[derivative(PartialEq = "ignore")]
         model: Arc<CloudWorkflowModel>,
         initial_folder_id: Option<SyncId>,
         entrypoint: CloudObjectEventEntrypoint,
@@ -218,6 +215,252 @@ pub enum QueueItem {
     },
 }
 
+impl PartialEq for QueueItem {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                QueueItem::CreateObject {
+                    object_type: ot_a,
+                    owner: owner_a,
+                    id: id_a,
+                    title: title_a,
+                    serialized_model: sm_a,
+                    initial_folder_id: ifi_a,
+                    entrypoint: ep_a,
+                    initiated_by: ib_a,
+                },
+                QueueItem::CreateObject {
+                    object_type: ot_b,
+                    owner: owner_b,
+                    id: id_b,
+                    title: title_b,
+                    serialized_model: sm_b,
+                    initial_folder_id: ifi_b,
+                    entrypoint: ep_b,
+                    initiated_by: ib_b,
+                },
+            ) => {
+                ot_a == ot_b
+                    && owner_a == owner_b
+                    && id_a == id_b
+                    && title_a == title_b
+                    && sm_a == sm_b
+                    && ifi_a == ifi_b
+                    && ep_a == ep_b
+                    && ib_a == ib_b
+            }
+            (
+                QueueItem::CreateWorkflow {
+                    object_type: ot_a,
+                    owner: owner_a,
+                    id: id_a,
+                    initial_folder_id: ifi_a,
+                    entrypoint: ep_a,
+                    initiated_by: ib_a,
+                    ..
+                },
+                QueueItem::CreateWorkflow {
+                    object_type: ot_b,
+                    owner: owner_b,
+                    id: id_b,
+                    initial_folder_id: ifi_b,
+                    entrypoint: ep_b,
+                    initiated_by: ib_b,
+                    ..
+                },
+            ) => {
+                ot_a == ot_b
+                    && owner_a == owner_b
+                    && id_a == id_b
+                    && ifi_a == ifi_b
+                    && ep_a == ep_b
+                    && ib_a == ib_b
+            }
+            (
+                QueueItem::BulkCreateGenericStringObjects {
+                    owner: owner_a,
+                    objects: obj_a,
+                },
+                QueueItem::BulkCreateGenericStringObjects {
+                    owner: owner_b,
+                    objects: obj_b,
+                },
+            ) => owner_a == owner_b && obj_a == obj_b,
+            (
+                QueueItem::UpdateNotebook {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateNotebook {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateWorkflow {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateWorkflow {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateFolder {
+                    id: id_a,
+                    model: m_a,
+                },
+                QueueItem::UpdateFolder {
+                    id: id_b,
+                    model: m_b,
+                },
+            ) => id_a == id_b && m_a == m_b,
+            (
+                QueueItem::UpdateCloudPreferences {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateCloudPreferences {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateEnvVarCollection {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateEnvVarCollection {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateWorkflowEnum {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateWorkflowEnum {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateAIFact {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateAIFact {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateMCPServer {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateMCPServer {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateAIExecutionProfile {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateAIExecutionProfile {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateTemplatableMCPServer {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateTemplatableMCPServer {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateCloudEnvironment {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateCloudEnvironment {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateScheduledAmbientAgent {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateScheduledAmbientAgent {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::UpdateCloudAgentConfig {
+                    model: m_a,
+                    id: id_a,
+                    revision: r_a,
+                },
+                QueueItem::UpdateCloudAgentConfig {
+                    model: m_b,
+                    id: id_b,
+                    revision: r_b,
+                },
+            ) => m_a == m_b && id_a == id_b && r_a == r_b,
+            (
+                QueueItem::RecordObjectAction {
+                    id_and_type: iat_a,
+                    action_type: at_a,
+                    action_timestamp: ts_a,
+                    data: d_a,
+                },
+                QueueItem::RecordObjectAction {
+                    id_and_type: iat_b,
+                    action_type: at_b,
+                    action_timestamp: ts_b,
+                    data: d_b,
+                },
+            ) => iat_a == iat_b && at_a == at_b && ts_a == ts_b && d_a == d_b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for QueueItem {}
+
 impl QueueItem {
     pub fn from_cached_objects(
         objects: impl Iterator<Item = Box<dyn CloudObject>>,
@@ -261,8 +504,7 @@ impl QueueItem {
     }
 }
 
-#[derive(Derivative, Clone, Debug)]
-#[derivative(PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum CreationFailureReason {
     UniqueKeyConflict {
@@ -280,8 +522,7 @@ pub enum CreationFailureReason {
     },
 }
 
-#[derive(Derivative, Clone, Debug)]
-#[derivative(PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[allow(clippy::enum_variant_names)]
 #[allow(clippy::large_enum_variant)]
 pub enum SyncQueueEvent {
@@ -306,7 +547,6 @@ pub enum SyncQueueEvent {
     },
     ObjectUpdateRejected {
         id: String,
-        #[derivative(PartialEq = "ignore")]
         object: Arc<ServerCloudObject>,
     },
     #[allow(dead_code)]
@@ -325,6 +565,80 @@ pub enum SyncQueueEvent {
         action_history: ObjectActionHistory,
     },
 }
+
+impl PartialEq for SyncQueueEvent {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                SyncQueueEvent::ObjectCreationSuccessful {
+                    server_creation_info: sci_a,
+                    client_id: cid_a,
+                    revision_and_editor: rae_a,
+                    metadata_ts: mt_a,
+                    initiated_by: ib_a,
+                },
+                SyncQueueEvent::ObjectCreationSuccessful {
+                    server_creation_info: sci_b,
+                    client_id: cid_b,
+                    revision_and_editor: rae_b,
+                    metadata_ts: mt_b,
+                    initiated_by: ib_b,
+                },
+            ) => sci_a == sci_b && cid_a == cid_b && rae_a == rae_b && mt_a == mt_b && ib_a == ib_b,
+            (
+                SyncQueueEvent::ObjectUpdateSuccessful {
+                    server_id: sid_a,
+                    revision_and_editor: rae_a,
+                },
+                SyncQueueEvent::ObjectUpdateSuccessful {
+                    server_id: sid_b,
+                    revision_and_editor: rae_b,
+                },
+            ) => sid_a == sid_b && rae_a == rae_b,
+            (
+                SyncQueueEvent::ObjectUpdateRejected { id: id_a, .. },
+                SyncQueueEvent::ObjectUpdateRejected { id: id_b, .. },
+            ) => id_a == id_b,
+            (
+                SyncQueueEvent::ObjectUpdateFeatureNotAvailable { id: id_a },
+                SyncQueueEvent::ObjectUpdateFeatureNotAvailable { id: id_b },
+            ) => id_a == id_b,
+            (
+                SyncQueueEvent::ObjectCreationFailure { reason: r_a },
+                SyncQueueEvent::ObjectCreationFailure { reason: r_b },
+            ) => r_a == r_b,
+            (
+                SyncQueueEvent::ObjectUpdateFailure { id: id_a },
+                SyncQueueEvent::ObjectUpdateFailure { id: id_b },
+            ) => id_a == id_b,
+            (
+                SyncQueueEvent::ReportObjectActionFailed {
+                    uid: uid_a,
+                    action_timestamp: ts_a,
+                },
+                SyncQueueEvent::ReportObjectActionFailed {
+                    uid: uid_b,
+                    action_timestamp: ts_b,
+                },
+            ) => uid_a == uid_b && ts_a == ts_b,
+            (
+                SyncQueueEvent::ReportObjectActionSucceeded {
+                    uid: uid_a,
+                    action_timestamp: ts_a,
+                    action_history: ah_a,
+                },
+                SyncQueueEvent::ReportObjectActionSucceeded {
+                    uid: uid_b,
+                    action_timestamp: ts_b,
+                    action_history: ah_b,
+                },
+            ) => uid_a == uid_b && ts_a == ts_b && ah_a == ah_b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for SyncQueueEvent {}
 
 /// Central mechanism for syncing shareable objects to the server. All CRUD actions
 /// on team objects should go through here to make sure we update the server in correct

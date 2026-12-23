@@ -58,7 +58,6 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 futures.workspace = true
 generic-array = "0.14.7"
-derivative.workspace = true
 hex.workspace = true
 warp_cli.workspace = true
 warp_features.workspace = true

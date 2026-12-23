@@ -3,7 +3,6 @@
 //! These colors can be further understood here:
 //! https://docs.google.com/document/d/1YMovEoXsPRziPk99a4i9LZNEKGm_rjEyzhcHsFkT3ac/edit.
 
-use getset::Getters;
 use serde::{Deserialize, Serialize};
 use warpui_core::color::ColorU;
 
@@ -18,8 +17,7 @@ use crate::ui::color::contrast::{MinimumAllowedContrast, pick_best_foreground_co
 
 const BLOCK_SELECTION_OPACITY: Opacity = 10;
 
-#[derive(Serialize, Copy, Clone, Debug, Deserialize, Getters, PartialEq, Eq)]
-#[get = "pub"]
+#[derive(Serialize, Copy, Clone, Debug, Deserialize, PartialEq, Eq)]
 // TODO handle optional fields (so users can specify some and not all)
 pub struct CustomDetails {
     pub main_text_opacity: Opacity,
@@ -75,6 +73,46 @@ impl CustomDetails {
     }
     pub fn lighter_details() -> Self {
         LIGHTER_DETAILS
+    }
+
+    pub fn main_text_opacity(&self) -> &Opacity {
+        &self.main_text_opacity
+    }
+
+    pub fn sub_text_opacity(&self) -> &Opacity {
+        &self.sub_text_opacity
+    }
+
+    pub fn hint_text_opacity(&self) -> &Opacity {
+        &self.hint_text_opacity
+    }
+
+    pub fn disabled_text_opacity(&self) -> &Opacity {
+        &self.disabled_text_opacity
+    }
+
+    pub fn foreground_button_opacity(&self) -> &Opacity {
+        &self.foreground_button_opacity
+    }
+
+    pub fn accent_button_opacity(&self) -> &Opacity {
+        &self.accent_button_opacity
+    }
+
+    pub fn button_hover_opacity(&self) -> &Opacity {
+        &self.button_hover_opacity
+    }
+
+    pub fn button_click_opacity(&self) -> &Opacity {
+        &self.button_click_opacity
+    }
+
+    pub fn keybinding_row_overlay_opacity(&self) -> &Opacity {
+        &self.keybinding_row_overlay_opacity
+    }
+
+    pub fn welcome_tips_completion_overlay_opacity(&self) -> &Opacity {
+        &self.welcome_tips_completion_overlay_opacity
     }
 }
 

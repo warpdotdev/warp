@@ -56,7 +56,7 @@ prost = { version = "0.14.3", optional = true }
 rust-embed = { workspace = true, optional = true }
 serde.workspace = true
 smol_str.workspace = true
-tokenizers = { version = "0.21.4", optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
 warp_completer.workspace = true
 
 [dev-dependencies]

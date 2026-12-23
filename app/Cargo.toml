@@ -78,7 +78,6 @@ base64.workspace = true
 bimap = "0.6.2"
 bincode.workspace = true
 bitflags.workspace = true
-bitflags-serde-legacy.workspace = true
 blocking.workspace = true
 bounded-vec-deque.workspace = true
 bytecount = "0.6.9"
@@ -96,12 +95,10 @@ command-corrections.workspace = true
 computer_use.workspace = true
 crc.workspace = true
 content_inspector = "0.2.4"
-concat-idents.workspace = true
 csv = "1.3.1"
 cynic.workspace = true
 dashmap.workspace = true
 deltae = "0.3.1"
-derivative.workspace = true
 dhat = { version = "0.3.2", optional = true }
 diesel.workspace = true
 difflib = { git = "https://github.com/warpdotdev/difflib.git", rev = "114177e7d8e1f8017baca397f943e11644b14d63" }
@@ -119,8 +116,6 @@ futures-lite.workspace = true
 futures-util.workspace = true
 futures.workspace = true
 fuzzy_match.workspace = true
-getset.workspace = true
-globset.workspace = true
 handlebars.workspace = true
 hex.workspace = true
 http.workspace = true
@@ -157,7 +152,6 @@ lz4_flex = "0.11"
 markdown_parser.workspace = true
 mcp.workspace = true
 memchr.workspace = true
-memo-map.workspace = true
 mermaid_to_svg.workspace = true
 non_structural_derive = "0.1.2"
 num-traits.workspace = true
@@ -171,7 +165,6 @@ parking_lot = { version = "0.12.1", features = ["serde"] }
 pathfinder_color = "0.5.0"
 pathfinder_geometry.workspace = true
 persistence.workspace = true
-pin-project.workspace = true
 plist = "1"
 pprof = { workspace = true, optional = true, features = ["protobuf-codec"] }
 prost.workspace = true
@@ -203,7 +196,6 @@ settings_value = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 shellexpand.workspace = true
 shell-words = "1.1.0"
-shlex = "1.3.0"
 siphasher = "0.3.11"
 similar.workspace = true
 simple_logger.workspace = true
@@ -222,7 +214,6 @@ tikv-jemallocator = { version = "0.6", optional = true, features = [
 toml = "0.8.13"
 toml_edit.workspace = true
 tracing.workspace = true
-tracing-futures = { workspace = true, features = ["futures-03"] }
 ui_components.workspace = true
 unicase = "2.7.0"
 unicode-general-category.workspace = true
@@ -235,7 +226,6 @@ warp_cli.workspace = true
 variant_count = "1.1.0"
 vec1.workspace = true
 version-compare.workspace = true
-vte.workspace = true
 walkdir.workspace = true
 warp-workflows.workspace = true
 warp_assets.workspace = true
@@ -259,13 +249,11 @@ languages.workspace = true
 warp_terminal.workspace = true
 websocket.workspace = true
 wgpu = { workspace = true, optional = true }
-natural_language_detection.workspace = true
 onboarding.workspace = true
 aho-corasick = "1.1.3"
 strum.workspace = true
 strum_macros.workspace = true
 reqwest-eventsource = { workspace = true }
-lasso.workspace = true
 counter = "0.6.0"
 typed-path.workspace = true
 urlencoding = "2.1.3"
@@ -286,7 +274,6 @@ rustc-hash.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 block.workspace = true
 cocoa.workspace = true
-core-foundation.workspace = true
 mach2 = "0.5"
 objc.workspace = true
 objc2.workspace = true
@@ -307,7 +294,6 @@ objc2-foundation = { workspace = true, features = [
 ] }
 permissions = "0.4.1"
 pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
-security-framework-sys = "2.0.0"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 winit = { workspace = true }
@@ -347,11 +333,12 @@ warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"
 aws-config = { version = "1.8.16", features = ["credentials-login"] }
 aws-credential-types = "1"
 aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
-aws-types = "1"
 
 notify-debouncer-full.workspace = true
 rustls.workspace = true
-syntect = "5.0"
+syntect = { version = "5.0", default-features = false, features = [
+    "default-fancy",
+] }
 sysinfo.workspace = true
 warp-command-signatures = { workspace = true, features = ["embed-signatures"] }
 is_executable = "1.0.1"
@@ -439,7 +426,7 @@ firebase.workspace = true
 jsonschema = { workspace = true, default-features = false }
 async-executor = "1.5.1"
 command = { workspace = true, features = ["test-util"] }
-ctor = "0.1.18"
+ctor = "0.4"
 cloud_object_client = { workspace = true, features = ["test-util"] }
 http_client = { workspace = true, features = ["test-util"] }
 mockall.workspace = true

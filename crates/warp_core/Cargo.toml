@@ -26,7 +26,6 @@ futures-lite.workspace = true
 warp_errors.workspace = true
 warp_features.workspace = true
 itertools.workspace = true
-getset.workspace = true
 http.workspace = true
 lazy_static.workspace = true
 log.workspace = true

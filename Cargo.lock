@@ -47,7 +47,7 @@ dependencies = [
  "bitflags 2.13.0",
  "bytes",
  "bytestring",
- "derive_more 2.0.1",
+ "derive_more",
  "encoding_rs",
  "foldhash 0.2.0",
  "futures-core",
@@ -141,7 +141,7 @@ dependencies = [
  "bytes",
  "bytestring",
  "cfg-if",
- "derive_more 2.0.1",
+ "derive_more",
  "encoding_rs",
  "foldhash 0.2.0",
  "futures-core",
@@ -327,7 +327,6 @@ dependencies = [
  "chrono",
  "command",
  "computer_use",
- "derivative",
  "dirs 6.0.0",
  "dunce",
  "filetime",
@@ -2671,7 +2670,7 @@ dependencies = [
  "rayon",
  "safetensors",
  "thiserror 2.0.17",
- "tokenizers 0.23.2",
+ "tokenizers",
  "yoke 0.8.1",
  "zerocopy 0.8.63",
  "zip",
@@ -3047,7 +3046,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "cynic",
- "derivative",
  "itertools 0.14.0",
  "lasso",
  "pathfinder_geometry",
@@ -3374,19 +3372,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
-]
-
-[[package]]
-name = "console"
-version = "0.15.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "054ccb5b10f9f2cbf51eb355ca1d05c2d279ce1804688d0db74b4733a5aeafd8"
-dependencies = [
- "encode_unicode",
- "libc",
- "once_cell",
- "unicode-width 0.2.1",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3812,7 +3797,7 @@ checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
 dependencies = [
  "bitflags 2.13.0",
  "crossterm_winapi",
- "derive_more 2.0.1",
+ "derive_more",
  "document-features",
  "mio",
  "parking_lot",
@@ -3912,13 +3897,19 @@ dependencies = [
 
 [[package]]
 name = "ctor"
-version = "0.1.26"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d2301688392eb071b0bf1a37be05c469d3cc4dbbd95df672fe28ab021e6a096"
+checksum = "ec09e802f5081de6157da9a75701d6c713d8dc3ba52571fd4bd25f412644e8a6"
 dependencies = [
- "quote",
- "syn 1.0.109",
+ "ctor-proc-macro",
+ "dtor",
 ]
+
+[[package]]
+name = "ctor-proc-macro"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2931af7e13dc045d8e9d26afccc6fa115d64e115c9c84b1166288b46f6782c2"
 
 [[package]]
 name = "ctr"
@@ -4295,17 +4286,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "derivative"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcc3dd5e9e9c0b295d6e1e4d811fb6f157d5ffd784b8d202fc62eac8035a770b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 1.0.109",
-]
-
-[[package]]
 name = "derive-where"
 version = "1.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4345,19 +4325,6 @@ checksum = "4abae7035bf79b9877b779505d8cf3749285b80c43941eda66604841889451dc"
 dependencies = [
  "derive_builder_core",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "derive_more"
-version = "0.99.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fb810d30a7c1953f91334de7244731fc3f3c10d7fe163338a35b9f640960321"
-dependencies = [
- "convert_case 0.4.0",
- "proc-macro2",
- "quote",
- "rustc_version",
- "syn 1.0.109",
 ]
 
 [[package]]
@@ -4650,6 +4617,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dtor"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97cbdf2ad6846025e8e25df05171abfb30e3ababa12ee0a0e44b9bbe570633a8"
+dependencies = [
+ "dtor-proc-macro",
+]
+
+[[package]]
+name = "dtor-proc-macro"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7454e41ff9012c00d53cf7f475c5e3afa3b91b7c90568495495e8d9bf47a1055"
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4764,12 +4746,6 @@ name = "enclose"
 version = "1.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1056f553da426e9c025a662efa48b52e62e0a3a7648aa2d15aeaaf7f0d329357"
-
-[[package]]
-name = "encode_unicode"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "encoding_rs"
@@ -4919,9 +4895,6 @@ name = "esaxx-rs"
 version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
-dependencies = [
- "cc",
-]
 
 [[package]]
 name = "escape8259"
@@ -5803,18 +5776,6 @@ dependencies = [
  "wasip2",
  "wasip3",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "getset"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e45727250e75cc04ff2846a66397da8ef2b3db8e40e0cef4df67950a07621eb9"
-dependencies = [
- "proc-macro-error",
- "proc-macro2",
- "quote",
- "syn 1.0.109",
 ]
 
 [[package]]
@@ -6931,19 +6892,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "indicatif"
-version = "0.17.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "183b3088984b400f4cfac3620d5e076c84da5364016b4f49473de574b2586235"
-dependencies = [
- "console",
- "number_prefix",
- "portable-atomic",
- "unicode-width 0.2.1",
- "web-time",
-]
-
-[[package]]
 name = "indoc"
 version = "2.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7025,7 +6973,7 @@ dependencies = [
  "rust-embed 8.7.2",
  "serde",
  "smol_str",
- "tokenizers 0.21.4",
+ "tokenizers",
  "warp_completer",
  "warp_errors",
  "warp_features",
@@ -9149,12 +9097,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "number_prefix"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830b246a0e5f20af87141b25c173cd1b609bd7779a4617d6ec582abaf90870f3"
-
-[[package]]
 name = "oauth2"
 version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9629,28 +9571,6 @@ name = "oneshot"
 version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "269bca4c2591a28585d6bf10d9ed0332b7d76900a1b02bec41bdc3a2cdcda107"
-
-[[package]]
-name = "onig"
-version = "6.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "336b9c63443aceef14bea841b899035ae3abe89b7c486aaf4c5bd8aafedac3f0"
-dependencies = [
- "bitflags 2.13.0",
- "libc",
- "once_cell",
- "onig_sys",
-]
-
-[[package]]
-name = "onig_sys"
-version = "69.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7f86c6eef3d6df15f23bcfb6af487cbd2fed4e5581d58d5bf1f5f8b7f6727dc"
-dependencies = [
- "cc",
- "pkg-config",
-]
 
 [[package]]
 name = "oorandom"
@@ -11006,7 +10926,7 @@ dependencies = [
  "once_cell",
  "socket2 0.6.3",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13544,7 +13464,6 @@ dependencies = [
  "flate2",
  "fnv",
  "once_cell",
- "onig",
  "plist",
  "regex-syntax",
  "serde",
@@ -14261,40 +14180,6 @@ name = "to_method"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7c4ceeeca15c8384bbc3e011dbd8fccb7f068a440b752b7d9b32ceb0ca0e2e8"
-
-[[package]]
-name = "tokenizers"
-version = "0.21.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a620b996116a59e184c2fa2dfd8251ea34a36d0a514758c6f966386bd2e03476"
-dependencies = [
- "ahash",
- "aho-corasick",
- "compact_str",
- "dary_heap",
- "derive_builder",
- "esaxx-rs",
- "getrandom 0.3.4",
- "indicatif",
- "itertools 0.14.0",
- "log",
- "macro_rules_attribute",
- "monostate",
- "onig",
- "paste",
- "rand 0.9.4",
- "rayon",
- "rayon-cond",
- "regex",
- "regex-syntax",
- "serde",
- "serde_json",
- "spm_precompiled",
- "thiserror 2.0.17",
- "unicode-normalization-alignments",
- "unicode-segmentation",
- "unicode_categories",
-]
 
 [[package]]
 name = "tokenizers"
@@ -15262,7 +15147,6 @@ name = "virtual-fs"
 version = "0.1.0"
 dependencies = [
  "dunce",
- "getset",
  "tempfile",
 ]
 
@@ -15391,13 +15275,11 @@ dependencies = [
  "aws-config",
  "aws-credential-types",
  "aws-sdk-sts",
- "aws-types",
  "axum",
  "base64 0.22.1",
  "bimap",
  "bincode",
  "bitflags 2.13.0",
- "bitflags-serde-legacy",
  "block",
  "blocking",
  "bounded-vec-deque",
@@ -15422,10 +15304,8 @@ dependencies = [
  "command-corrections",
  "computer_use",
  "computer_use_mcp",
- "concat-idents",
  "console_error_panic_hook",
  "content_inspector",
- "core-foundation 0.10.1",
  "counter",
  "crash-handler",
  "crc",
@@ -15434,7 +15314,6 @@ dependencies = [
  "cynic",
  "dashmap",
  "deltae",
- "derivative",
  "dhat",
  "diesel",
  "diesel_migrations",
@@ -15459,9 +15338,7 @@ dependencies = [
  "futures-util",
  "fuzzy_match",
  "getrandom 0.2.16",
- "getset",
  "git2",
- "globset",
  "gloo",
  "handlebars",
  "hashbrown 0.17.1",
@@ -15488,7 +15365,6 @@ dependencies = [
  "jsonschema",
  "kmeans_colors",
  "languages",
- "lasso",
  "lazy_static",
  "libc",
  "libsqlite3-sys",
@@ -15503,14 +15379,12 @@ dependencies = [
  "markdown_parser",
  "mcp",
  "memchr",
- "memo-map",
  "mermaid_to_svg",
  "mime_guess",
  "minidumper",
  "mio",
  "mockall",
  "mockito",
- "natural_language_detection",
  "nix 0.26.4",
  "non_structural_derive",
  "notify-debouncer-full",
@@ -15536,7 +15410,6 @@ dependencies = [
  "pathfinder_geometry",
  "permissions",
  "persistence",
- "pin-project",
  "plist",
  "pprof",
  "preview_proxy",
@@ -15558,7 +15431,6 @@ dependencies = [
  "rustls",
  "schemars 1.0.4",
  "secret_redaction",
- "security-framework-sys",
  "sentry",
  "sentry-log",
  "serde",
@@ -15577,7 +15449,6 @@ dependencies = [
  "sha2 0.10.9",
  "shell-words",
  "shellexpand",
- "shlex",
  "signal-hook",
  "signal-hook-tokio",
  "similar",
@@ -15603,7 +15474,6 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.25.6+spec-1.1.0",
  "tracing",
- "tracing-futures",
  "tracing-opentelemetry",
  "tracing-subscriber",
  "typed-path 0.10.0",
@@ -15622,7 +15492,6 @@ dependencies = [
  "vim",
  "virtual-fs",
  "voice_input",
- "vte",
  "walkdir",
  "warp-command-signatures",
  "warp-workflows",
@@ -15774,7 +15643,6 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "fuzzy_match",
- "getset",
  "instant",
  "itertools 0.14.0",
  "lazy_static",
@@ -15811,7 +15679,6 @@ dependencies = [
  "enum-iterator",
  "futures",
  "futures-lite 1.13.0",
- "getset",
  "http 1.4.0",
  "instant",
  "inventory",
@@ -16185,7 +16052,6 @@ dependencies = [
  "cloud_objects",
  "command",
  "cynic",
- "derivative",
  "diesel",
  "firebase",
  "futures",
@@ -16445,8 +16311,6 @@ dependencies = [
  "cosmic-text",
  "ctrlc",
  "dashmap",
- "derivative",
- "derive_more 0.99.17",
  "dirs 6.0.0",
  "dispatch",
  "dispatch2",
@@ -16542,8 +16406,6 @@ dependencies = [
  "ctor",
  "ctrlc",
  "dashmap",
- "derivative",
- "derive_more 0.99.17",
  "dirs 6.0.0",
  "enum-iterator",
  "float-cmp",

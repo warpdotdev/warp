@@ -34,8 +34,6 @@ bytes.workspace = true
 cfg-if.workspace = true
 chrono = "0.4"
 dashmap.workspace = true
-derivative.workspace = true
-derive_more.workspace = true
 dirs.workspace = true
 enum-iterator.workspace = true
 float-cmp.workspace = true
@@ -89,7 +87,7 @@ warp_util.workspace = true
 command = { workspace = true, features = ["test-util"] }
 concat-idents.workspace = true
 tempfile = "3.2.0"
-ctor = "0.1.19"
+ctor = "0.4"
 rust-embed.workspace = true
 simplelog.workspace = true
 # Enable the `test-util` feature for our own package when running tests.

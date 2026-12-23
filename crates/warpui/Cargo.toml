@@ -40,7 +40,6 @@ anyhow.workspace = true
 bytemuck = { workspace = true, features = ["derive"], optional = true }
 cfg-if.workspace = true
 dashmap.workspace = true
-derive_more.workspace = true
 futures.workspace = true
 futures-util.workspace = true
 instant.workspace = true
@@ -154,7 +153,6 @@ bimap = "0.6.2"
 bytemuck.workspace = true
 command.workspace = true
 cosmic-text = { git = "https://github.com/warpdotdev/cosmic-text.git", rev = "a7c7b71497542758e08f77390b8efce543b3181f" }
-derivative.workspace = true
 fontdb = "0.23.0"
 memmap2 = "0.9.3"
 owned_ttf_parser = "0.25.0"

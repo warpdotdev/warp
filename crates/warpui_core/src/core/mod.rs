@@ -21,7 +21,6 @@ pub use action::*;
 use anyhow::Error;
 pub use app::*;
 pub use autotracking::Tracked;
-use derivative::Derivative;
 pub use entity::*;
 use futures_util::future::BoxFuture;
 pub use model::*;
@@ -157,8 +156,7 @@ struct GlobalShortcut {
     args: Box<dyn Any>,
 }
 
-#[derive(Default, Derivative)]
-#[derivative(Debug)]
+#[derive(Default)]
 pub struct AddWindowOptions {
     pub background_blur_radius_pixels: Option<u8>,
     pub background_backdrop: platform::WindowBackdrop,
@@ -171,12 +169,32 @@ pub struct AddWindowOptions {
     /// will have the same position and size as this window.
     pub anchor_new_windows_from_closed_position: NextNewWindowsHasThisWindowsBoundsUponClose,
     /// The callback to be called when the GPU driver this window will render to is selected.
-    #[derivative(Debug = "ignore")]
     pub on_gpu_driver_selected: Option<Box<OnGPUDeviceSelected>>,
     /// This is a name to distinguish different windows among one application. It is a no-op on all
     /// platforms except X11 Linux. See docs on the "WM_CLASS" property:
     /// https://www.x.org/docs/ICCCM/icccm.pdf
     pub window_instance: Option<String>,
+}
+
+impl fmt::Debug for AddWindowOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddWindowOptions")
+            .field(
+                "background_blur_radius_pixels",
+                &self.background_blur_radius_pixels,
+            )
+            .field("background_backdrop", &self.background_backdrop)
+            .field("window_style", &self.window_style)
+            .field("window_bounds", &self.window_bounds)
+            .field("title", &self.title)
+            .field("fullscreen_state", &self.fullscreen_state)
+            .field(
+                "anchor_new_windows_from_closed_position",
+                &self.anchor_new_windows_from_closed_position,
+            )
+            .field("window_instance", &self.window_instance)
+            .finish()
+    }
 }
 
 #[derive(Debug, Default)]

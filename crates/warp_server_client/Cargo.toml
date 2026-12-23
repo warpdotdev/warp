@@ -25,7 +25,6 @@ chrono.workspace = true
 cloud_objects.workspace = true
 command.workspace = true
 cynic.workspace = true
-derivative.workspace = true
 firebase.workspace = true
 futures.workspace = true
 http.workspace = true

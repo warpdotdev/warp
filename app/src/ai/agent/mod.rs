@@ -34,7 +34,6 @@ use ai_types::{
 use chrono::{DateTime, Local, TimeDelta};
 use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
-use derivative::Derivative;
 use markdown_parser::{FormattedTable, FormattedText, FormattedTextInline, parse_markdown};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -411,9 +410,10 @@ impl AIAgentOutputStatus {
 
 // This value is the cost of a single request.
 // It is returned as part of the final response chunk from the agent.
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialOrd, Derivative)]
-#[derivative(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, PartialOrd)]
 pub struct RequestCost(f64);
+
+impl Eq for RequestCost {}
 
 impl RequestCost {
     pub fn new(value: f64) -> Self {
@@ -452,8 +452,7 @@ impl std::fmt::Display for RequestCost {
 }
 
 /// The AI output received in response to a user prompt/query.
-#[derive(Clone, Default, Derivative)]
-#[derivative(Debug, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct AIAgentOutput {
     pub messages: Vec<AIAgentOutputMessage>,
 
@@ -476,13 +475,39 @@ pub struct AIAgentOutput {
     pub model_info: Option<OutputModelInfo>,
 
     /// Telemetry events related to the AI Agent Output that we want to send after completion.
-    #[derivative(Debug = "ignore")]
-    #[derivative(PartialEq = "ignore")]
     pub telemetry_events: Vec<TelemetryEvent>,
 
     /// The number of requests that the request cost.
     pub request_cost: Option<RequestCost>,
 }
+
+impl std::fmt::Debug for AIAgentOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AIAgentOutput")
+            .field("messages", &self.messages)
+            .field("citations", &self.citations)
+            .field("server_output_id", &self.server_output_id)
+            .field("api_metadata_bytes", &self.api_metadata_bytes)
+            .field("suggestions", &self.suggestions)
+            .field("model_info", &self.model_info)
+            .field("request_cost", &self.request_cost)
+            .finish()
+    }
+}
+
+impl PartialEq for AIAgentOutput {
+    fn eq(&self, other: &Self) -> bool {
+        self.messages == other.messages
+            && self.citations == other.citations
+            && self.server_output_id == other.server_output_id
+            && self.api_metadata_bytes == other.api_metadata_bytes
+            && self.suggestions == other.suggestions
+            && self.model_info == other.model_info
+            && self.request_cost == other.request_cost
+    }
+}
+
+impl Eq for AIAgentOutput {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputModelInfo {

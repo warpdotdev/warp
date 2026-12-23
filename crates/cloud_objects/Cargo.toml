@@ -13,7 +13,6 @@ test-util = []
 anyhow.workspace = true
 chrono.workspace = true
 cynic.workspace = true
-derivative.workspace = true
 itertools.workspace = true
 lasso.workspace = true
 pathfinder_geometry.workspace = true

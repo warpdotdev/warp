@@ -13,7 +13,6 @@ use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
     GenericStringObjectId, HashableId, HashedSqliteId, ObjectUid, ServerId, SyncId, ToServerId,
 };
-use derivative::Derivative;
 use lazy_static::lazy_static;
 use regex::Regex;
 use url::Url;
@@ -984,8 +983,7 @@ fn get_top_folder_trashed_ts(
 
 use warp_errors::report_error;
 
-#[derive(Default, Clone, Copy, Debug, Eq, Derivative)]
-#[derivative(PartialEq, Hash)]
+#[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Space {
     /// The current user's personal drive.
     #[default]

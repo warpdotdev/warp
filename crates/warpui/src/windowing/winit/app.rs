@@ -2,7 +2,6 @@ use std::mem::ManuallyDrop;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use std::sync::OnceLock;
 
-use derivative::Derivative;
 use futures_util::future::LocalBoxFuture;
 
 use super::window::{IntegrationTestWindowManager, WindowManager};
@@ -18,8 +17,6 @@ pub static WINDOWING_SYSTEM: OnceLock<WindowingSystem> = OnceLock::new();
 pub type RequestPermissionsCallback =
     Box<dyn FnOnce(RequestPermissionsOutcome, &mut AppContext) + Send + Sync>;
 
-#[derive(Derivative)]
-#[derivative(Debug)]
 pub enum CustomEvent {
     /// Open a window with the given window ID and options.
     OpenWindow {
@@ -48,7 +45,7 @@ pub enum CustomEvent {
     /// [`winit::event_loop::EventLoop`].
     ActiveWindowChanged,
     /// Update the UI App using the given closure.
-    UpdateUIApp(#[derivative(Debug = "ignore")] Box<dyn FnOnce(&mut AppContext) + Send + Sync>),
+    UpdateUIApp(Box<dyn FnOnce(&mut AppContext) + Send + Sync>),
     RequestUserAttention {
         window_id: WindowId,
     },
@@ -83,7 +80,7 @@ pub enum CustomEvent {
     FocusWindow {
         window_id: WindowId,
     },
-    RequestNotificationPermissions(#[derivative(Debug = "ignore")] RequestPermissionsCallback),
+    RequestNotificationPermissions(RequestPermissionsCallback),
     /// Fire a debounced drag-and-drop files event.
     DragAndDropFilesDebounced {
         window_id: winit::window::WindowId,
@@ -101,6 +98,88 @@ pub enum CustomEvent {
     MomentumScroll {
         window_id: winit::window::WindowId,
     },
+}
+
+impl std::fmt::Debug for CustomEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CustomEvent::OpenWindow {
+                window_id,
+                window_options,
+            } => f
+                .debug_struct("OpenWindow")
+                .field("window_id", window_id)
+                .field("window_options", window_options)
+                .finish(),
+            CustomEvent::RunTask(runnable) => f.debug_tuple("RunTask").field(runnable).finish(),
+            CustomEvent::Terminate(mode) => f.debug_tuple("Terminate").field(mode).finish(),
+            CustomEvent::CloseWindow {
+                window_id,
+                termination_mode,
+            } => f
+                .debug_struct("CloseWindow")
+                .field("window_id", window_id)
+                .field("termination_mode", termination_mode)
+                .finish(),
+            CustomEvent::GlobalShortcutTriggered(keystroke) => f
+                .debug_tuple("GlobalShortcutTriggered")
+                .field(keystroke)
+                .finish(),
+            CustomEvent::ActiveWindowChanged => f.write_str("ActiveWindowChanged"),
+            CustomEvent::UpdateUIApp(_) => f.debug_tuple("UpdateUIApp").finish(),
+            CustomEvent::RequestUserAttention { window_id } => f
+                .debug_struct("RequestUserAttention")
+                .field("window_id", window_id)
+                .finish(),
+            CustomEvent::StopRequestingUserAttention { window_id } => f
+                .debug_struct("StopRequestingUserAttention")
+                .field("window_id", window_id)
+                .finish(),
+            CustomEvent::Clipboard(event) => f.debug_tuple("Clipboard").field(event).finish(),
+            CustomEvent::SetCursorShape(cursor) => {
+                f.debug_tuple("SetCursorShape").field(cursor).finish()
+            }
+            CustomEvent::ActiveCursorPositionUpdated => f.write_str("ActiveCursorPositionUpdated"),
+            CustomEvent::AboutToSleep => f.write_str("AboutToSleep"),
+            CustomEvent::ResumedFromSleep => f.write_str("ResumedFromSleep"),
+            CustomEvent::InternetConnected => f.write_str("InternetConnected"),
+            CustomEvent::InternetDisconnected => f.write_str("InternetDisconnected"),
+            CustomEvent::SystemThemeChanged => f.write_str("SystemThemeChanged"),
+            CustomEvent::SendNotification {
+                window_id,
+                notification_info,
+            } => f
+                .debug_struct("SendNotification")
+                .field("window_id", window_id)
+                .field("notification_info", notification_info)
+                .finish(),
+            CustomEvent::FocusWindow { window_id } => f
+                .debug_struct("FocusWindow")
+                .field("window_id", window_id)
+                .finish(),
+            CustomEvent::RequestNotificationPermissions(_) => {
+                f.debug_tuple("RequestNotificationPermissions").finish()
+            }
+            CustomEvent::DragAndDropFilesDebounced { window_id } => f
+                .debug_struct("DragAndDropFilesDebounced")
+                .field("window_id", window_id)
+                .finish(),
+            #[cfg(target_family = "wasm")]
+            CustomEvent::SoftKeyboardInput(input) => {
+                f.debug_tuple("SoftKeyboardInput").field(input).finish()
+            }
+            #[cfg(target_family = "wasm")]
+            CustomEvent::VisualViewportResized { width, height } => f
+                .debug_struct("VisualViewportResized")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            CustomEvent::MomentumScroll { window_id } => f
+                .debug_struct("MomentumScroll")
+                .field("window_id", window_id)
+                .finish(),
+        }
+    }
 }
 
 #[derive(Debug)]
