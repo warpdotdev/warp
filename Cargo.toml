@@ -492,6 +492,13 @@ image.opt-level = 3
 png.opt-level = 3
 miniz_oxide.opt-level = 3
 
+# Skip DWARF line tables for third-party dependencies in dev/test builds.
+# Workspace crates still inherit `debug = "line-tables-only"` from `[profile.dev]`,
+# preserving full file:line backtraces for Warp code and demangled function names
+# for third-party frames while cutting clean build time and target/ size.
+[profile.dev.package."*"]
+debug = 0
+
 # A profile that behaves like release but enables ThinLTO, which should produce
 # binaries with better runtime performance with little build-time overhead.
 [profile.release-lto]
