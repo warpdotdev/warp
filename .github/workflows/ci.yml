@@ -24,11 +24,6 @@ env:
   CARGO_TERM_COLOR: always
   NEXTEST_PROFILE: ci
   WORKSPACE_TEST_ARGS: --workspace --locked
-  # Include only as much debug info as is necessary to see backtraces
-  # in test failures.  This should speed up compilation somewhat and
-  # reduces the size of built artifacts (which addresses issues with
-  # running out of space on GitHub-hosted runners).
-  RUSTFLAGS: -C debuginfo=line-tables-only --cfg=web_sys_unstable_apis
   # Ensure we open up real windows that render their contents via the GPU,
   # so that we can exercise the actual rendering logic.
   WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS: 1
