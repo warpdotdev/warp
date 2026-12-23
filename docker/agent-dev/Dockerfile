@@ -15,7 +15,7 @@ ENV PATH=/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/tfenv/bin:$PATH
 RUN set -eux; \
   apt-get update; \
   apt-get install -y --no-install-recommends \
-    pkg-config git build-essential libclang-dev curl unzip zsh fish vim locales sudo gnupg2 \
+    pkg-config git build-essential lld libclang-dev curl unzip zsh fish vim locales sudo gnupg2 \
     protobuf-compiler libprotobuf-dev \
     fontconfig zlib1g libasound2-dev \
     libx11-6 libxcb1 libxi6 libxcursor1 libxkbcommon-x11-0 \
@@ -54,6 +54,41 @@ RUN set -eux; \
   rustup --version; \
   cargo --version; \
   rustc --version
+
+# Install mold 3.0.0 from upstream releases rather than Ubuntu 24.04's apt package (2.30.0),
+# which crashes on large ARM64 binaries with an elf/thunks.cc assertion failure. Configure it in
+# $CARGO_HOME/config.toml instead of the repo's .cargo/config.toml so contributors without mold
+# are unaffected; Cargo merges these target-specific rustflags with [target.'cfg(all())'].
+RUN set -eux; \
+  mold_version=3.0.0; \
+  case "$(dpkg --print-architecture)" in \
+    amd64) \
+      mold_arch='x86_64'; \
+      mold_sha256='6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189'; \
+      ;; \
+    arm64) \
+      mold_arch='aarch64'; \
+      mold_sha256='52c759d3689babaea4c42af2f31062a74ab83e17ffb5a8090232534c67b70577'; \
+      ;; \
+    *) echo "no mold release for $(dpkg --print-architecture)" >&2; exit 1;; \
+  esac; \
+  mold_tar="mold-${mold_version}-${mold_arch}-linux.tar.gz"; \
+  mold_tmp="$(mktemp -d)"; \
+  curl --proto '=https' --tlsv1.2 -fsSL \
+    "https://github.com/rui314/mold/releases/download/v${mold_version}/${mold_tar}" \
+    -o "${mold_tmp}/${mold_tar}"; \
+  echo "${mold_sha256}  ${mold_tmp}/${mold_tar}" | sha256sum -c -; \
+  tar -xzf "${mold_tmp}/${mold_tar}" -C /usr/local --strip-components=1 --no-same-owner; \
+  rm -rf "${mold_tmp}"; \
+  mold --version; \
+  printf '%s\n' \
+    '[target.x86_64-unknown-linux-gnu]' \
+    'rustflags = ["-C", "link-arg=-fuse-ld=mold"]' \
+    '' \
+    '[target.aarch64-unknown-linux-gnu]' \
+    'rustflags = ["-C", "link-arg=-fuse-ld=mold"]' \
+    > "${CARGO_HOME}/config.toml"; \
+  chmod 0644 "${CARGO_HOME}/config.toml"
 
 # Install go and go command-line tools we use.
 RUN set -eux; \
