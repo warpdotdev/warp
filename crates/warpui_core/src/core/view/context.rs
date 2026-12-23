@@ -17,8 +17,10 @@ use super::{TypedActionView, View};
 use crate::accessibility::AccessibilityContent;
 use crate::r#async::executor::{Background, Foreground};
 use crate::r#async::{SpawnableOutput, SpawnedFutureHandle, SpawnedLocalStream};
-use crate::core::spawn::{SpawnCallbacks, downcast_entity, downcast_output, erase_output};
-use crate::core::{Observation, Subscription, SubscriptionKey, TaskCallback};
+use crate::core::spawn::{
+    SpawnCallbacks, downcast_entity, downcast_event, downcast_output, erase_output,
+};
+use crate::core::{Observation, Subscription, TaskCallback};
 use crate::fonts::Cache as FontCache;
 use crate::modals::{AlertDialogWithCallbacks, ModalButton, ViewModalCallback};
 use crate::notification::{NotificationSendError, RequestPermissionsOutcome, UserNotification};
@@ -175,22 +177,23 @@ impl<'a, T: Entity> ViewContext<'a, T> {
         F: 'static + FnMut(&mut T, ModelHandle<E>, &E::Event, &mut ViewContext<T>),
     {
         let emitter_handle = handle.downgrade();
-        self.app
-            .subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromView {
+        self.app.add_subscription(
+            handle.id(),
+            Subscription::FromView {
                 window_id: self.window_id,
                 view_id: self.view_id,
                 callback: Box::new(move |view, payload, app, window_id, view_id| {
                     if let Some(emitter_handle) = emitter_handle.upgrade(app) {
-                        let model = view.downcast_mut().expect("downcast is type safe");
-                        let payload = payload.downcast_ref().expect("downcast is type safe");
-                        let mut ctx = ViewContext::new(app, window_id, view_id);
-                        callback(model, emitter_handle, payload, &mut ctx);
+                        callback(
+                            downcast_entity(view),
+                            emitter_handle,
+                            downcast_event(payload),
+                            &mut ViewContext::new(app, window_id, view_id),
+                        );
                     }
                 }),
-            });
+            },
+        );
     }
 
     pub fn subscribe_to_view<V, F>(&mut self, handle: &ViewHandle<V>, mut callback: F)
@@ -200,23 +203,23 @@ impl<'a, T: Entity> ViewContext<'a, T> {
         F: 'static + FnMut(&mut T, ViewHandle<V>, &V::Event, &mut ViewContext<T>),
     {
         let emitter_handle = handle.downgrade();
-
-        self.app
-            .subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromView {
+        self.app.add_subscription(
+            handle.id(),
+            Subscription::FromView {
                 window_id: self.window_id,
                 view_id: self.view_id,
                 callback: Box::new(move |view, payload, app, window_id, view_id| {
                     if let Some(emitter_handle) = emitter_handle.upgrade(app) {
-                        let model = view.downcast_mut().expect("downcast is type safe");
-                        let payload = payload.downcast_ref().expect("downcast is type safe");
-                        let mut ctx = ViewContext::new(app, window_id, view_id);
-                        callback(model, emitter_handle, payload, &mut ctx);
+                        callback(
+                            downcast_entity(view),
+                            emitter_handle,
+                            downcast_event(payload),
+                            &mut ViewContext::new(app, window_id, view_id),
+                        );
                     }
                 }),
-            });
+            },
+        );
     }
 
     pub fn unsubscribe_to_view<V>(&mut self, handle: &ViewHandle<V>)
@@ -224,46 +227,8 @@ impl<'a, T: Entity> ViewContext<'a, T> {
         V: View,
         V::Event: 'static,
     {
-        let target_entity = handle.id();
-
-        // If we're currently emitting events for this entity, defer the unsubscribe.
-        if let Some(ref mut pending) = self.app.pending_unsubscribes
-            && pending.entity_id == target_entity
-        {
-            pending
-                .keys
-                .insert(SubscriptionKey::View(self.window_id, self.view_id));
-
-            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
-            if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                self.app.subscriptions.entry(target_entity)
-            {
-                entry.get_mut().retain(|subscription| match subscription {
-                    Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
-                    Subscription::FromView {
-                        window_id, view_id, ..
-                    } => *window_id != self.window_id || *view_id != self.view_id,
-                });
-
-                if entry.get().is_empty() {
-                    entry.remove();
-                }
-            }
-
-            return;
-        }
-
-        // Otherwise process immediately.
         self.app
-            .subscriptions
-            .entry(target_entity)
-            .or_default()
-            .retain(|subscription| match subscription {
-                Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
-                Subscription::FromView {
-                    window_id, view_id, ..
-                } => *window_id != self.window_id || *view_id != self.view_id,
-            });
+            .unsubscribe_view_from_entity(self.window_id, self.view_id, handle.id());
     }
 
     pub fn unsubscribe_to_model<E>(&mut self, handle: &ModelHandle<E>)
@@ -271,46 +236,8 @@ impl<'a, T: Entity> ViewContext<'a, T> {
         E: Entity,
         E::Event: 'static,
     {
-        let target_entity = handle.id();
-
-        // If we're currently emitting events for this entity, defer the unsubscribe.
-        if let Some(ref mut pending) = self.app.pending_unsubscribes
-            && pending.entity_id == target_entity
-        {
-            pending
-                .keys
-                .insert(SubscriptionKey::View(self.window_id, self.view_id));
-
-            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
-            if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                self.app.subscriptions.entry(target_entity)
-            {
-                entry.get_mut().retain(|subscription| match subscription {
-                    Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
-                    Subscription::FromView {
-                        window_id, view_id, ..
-                    } => *window_id != self.window_id || *view_id != self.view_id,
-                });
-
-                if entry.get().is_empty() {
-                    entry.remove();
-                }
-            }
-
-            return;
-        }
-
-        // Otherwise process immediately.
         self.app
-            .subscriptions
-            .entry(target_entity)
-            .or_default()
-            .retain(|subscription| match subscription {
-                Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
-                Subscription::FromView {
-                    window_id, view_id, ..
-                } => *window_id != self.window_id || *view_id != self.view_id,
-            })
+            .unsubscribe_view_from_entity(self.window_id, self.view_id, handle.id());
     }
 
     /// Prompt the user to pick file path(s) in the OS native file picker.
@@ -429,20 +356,21 @@ impl<'a, T: Entity> ViewContext<'a, T> {
         S: Entity,
         F: 'static + FnMut(&mut T, ModelHandle<S>, &mut ViewContext<T>),
     {
-        self.app
-            .observations
-            .entry(handle.id())
-            .or_default()
-            .push(Observation::FromView {
+        self.app.add_observation(
+            handle.id(),
+            Observation::FromView {
                 window_id: self.window_id,
                 view_id: self.view_id,
                 callback: Box::new(move |view, observed_id, app, window_id, view_id| {
-                    let view = view.downcast_mut().expect("downcast is type safe");
                     let observed = ModelHandle::new(observed_id, &app.ref_counts);
-                    let mut ctx = ViewContext::new(app, window_id, view_id);
-                    callback(view, observed, &mut ctx);
+                    callback(
+                        downcast_entity(view),
+                        observed,
+                        &mut ViewContext::new(app, window_id, view_id),
+                    );
                 }),
-            });
+            },
+        );
     }
 
     /// Notifies the framework that this view is dirty and needs to be
@@ -526,7 +454,7 @@ impl<'a, T: Entity> ViewContext<'a, T> {
                         &mut ViewContext::new(app, window_id, view_id),
                     );
                 }),
-                on_abort: Box::new(|_, _, _, _| {}),
+                on_abort: None,
             },
         )
     }
@@ -573,12 +501,12 @@ impl<'a, T: Entity> ViewContext<'a, T> {
                         &mut ViewContext::new(app, window_id, view_id),
                     );
                 }),
-                on_abort: Box::new(move |view, app, window_id, view_id| {
+                on_abort: Some(Box::new(move |view, app, window_id, view_id| {
                     on_abort(
                         downcast_entity(view),
                         &mut ViewContext::new(app, window_id, view_id),
                     );
-                }),
+                })),
             },
         )
     }

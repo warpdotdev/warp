@@ -10,8 +10,10 @@ use warp_errors::report_error;
 
 use crate::accessibility::AccessibilityContent;
 use crate::r#async::{SpawnableOutput, SpawnedFutureHandle, SpawnedLocalStream, Timer, executor};
-use crate::core::spawn::{SpawnCallbacks, downcast_entity, downcast_output, erase_output};
-use crate::core::{Observation, Subscription, SubscriptionKey, TaskCallback};
+use crate::core::spawn::{
+    SpawnCallbacks, downcast_entity, downcast_event, downcast_output, erase_output,
+};
+use crate::core::{Observation, Subscription, TaskCallback};
 use crate::windowing::WindowManager;
 use crate::{
     AppContext, Effect, Entity, EntityId, GetSingletonModelHandle, ModelAsRef, ModelHandle,
@@ -79,22 +81,22 @@ impl<'a, T: Entity> ModelContext<'a, T> {
             "a model must not subscribe to its own events"
         );
         let emitter_handle = handle.downgrade();
-        self.app
-            .subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromModel {
+        self.app.add_subscription(
+            handle.id(),
+            Subscription::FromModel {
                 model_id: self.model_id,
                 callback: Box::new(move |model, payload, app, model_id| {
                     if let Some(emitter_handle) = emitter_handle.upgrade(app) {
-                        let model = model.downcast_mut().expect("downcast is type safe");
-                        let payload: &<S as Entity>::Event =
-                            payload.downcast_ref().expect("downcast is type safe");
-                        let mut ctx = ModelContext::new(app, model_id);
-                        callback(model, emitter_handle, payload, &mut ctx);
+                        callback(
+                            downcast_entity(model),
+                            emitter_handle,
+                            downcast_event(payload),
+                            &mut ModelContext::new(app, model_id),
+                        );
                     }
                 }),
-            });
+            },
+        );
     }
 
     pub fn unsubscribe_from_model<E>(&mut self, handle: &ModelHandle<E>)
@@ -102,40 +104,8 @@ impl<'a, T: Entity> ModelContext<'a, T> {
         E: Entity,
         E::Event: 'static,
     {
-        let target_entity = handle.id();
-
-        // If we're currently emitting events for this entity, defer the unsubscribe.
-        if let Some(ref mut pending) = self.app.pending_unsubscribes
-            && pending.entity_id == target_entity
-        {
-            pending.keys.insert(SubscriptionKey::Model(self.model_id));
-
-            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
-            if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                self.app.subscriptions.entry(target_entity)
-            {
-                entry.get_mut().retain(|subscription| match subscription {
-                    Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
-                    Subscription::FromModel { model_id, .. } => *model_id != self.model_id,
-                });
-
-                if entry.get().is_empty() {
-                    entry.remove();
-                }
-            }
-
-            return;
-        }
-
-        // Otherwise process immediately.
         self.app
-            .subscriptions
-            .entry(target_entity)
-            .or_default()
-            .retain(|subscription| match subscription {
-                Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
-                Subscription::FromModel { model_id, .. } => *model_id != self.model_id,
-            })
+            .unsubscribe_model_from_entity(self.model_id, handle.id());
     }
 
     pub fn subscribe_to_view<V, F>(&mut self, handle: &ViewHandle<V>, mut callback: F)
@@ -145,21 +115,22 @@ impl<'a, T: Entity> ModelContext<'a, T> {
         F: 'static + FnMut(&mut T, ViewHandle<V>, &V::Event, &mut ModelContext<T>),
     {
         let emitter_handle = handle.downgrade();
-        self.app
-            .subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromModel {
+        self.app.add_subscription(
+            handle.id(),
+            Subscription::FromModel {
                 model_id: self.model_id,
                 callback: Box::new(move |model, payload, app, model_id| {
                     if let Some(emitter_handle) = emitter_handle.upgrade(app) {
-                        let model = model.downcast_mut().expect("downcast is type safe");
-                        let payload = payload.downcast_ref().expect("downcast is type safe");
-                        let mut ctx = ModelContext::new(app, model_id);
-                        callback(model, emitter_handle, payload, &mut ctx);
+                        callback(
+                            downcast_entity(model),
+                            emitter_handle,
+                            downcast_event(payload),
+                            &mut ModelContext::new(app, model_id),
+                        );
                     }
                 }),
-            });
+            },
+        );
     }
 
     pub fn unsubscribe_from_view<V>(&mut self, handle: &ViewHandle<V>)
@@ -167,40 +138,8 @@ impl<'a, T: Entity> ModelContext<'a, T> {
         V: View,
         V::Event: 'static,
     {
-        let target_entity = handle.id();
-
-        // If we're currently emitting events for this entity, defer the unsubscribe.
-        if let Some(ref mut pending) = self.app.pending_unsubscribes
-            && pending.entity_id == target_entity
-        {
-            pending.keys.insert(SubscriptionKey::Model(self.model_id));
-
-            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
-            if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                self.app.subscriptions.entry(target_entity)
-            {
-                entry.get_mut().retain(|subscription| match subscription {
-                    Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
-                    Subscription::FromModel { model_id, .. } => *model_id != self.model_id,
-                });
-
-                if entry.get().is_empty() {
-                    entry.remove();
-                }
-            }
-
-            return;
-        }
-
-        // Otherwise process immediately.
         self.app
-            .subscriptions
-            .entry(target_entity)
-            .or_default()
-            .retain(|subscription| match subscription {
-                Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
-                Subscription::FromModel { model_id, .. } => *model_id != self.model_id,
-            })
+            .unsubscribe_model_from_entity(self.model_id, handle.id());
     }
 
     pub fn emit(&mut self, payload: T::Event) {
@@ -231,19 +170,20 @@ impl<'a, T: Entity> ModelContext<'a, T> {
         S: Entity,
         F: 'static + FnMut(&mut T, ModelHandle<S>, &mut ModelContext<T>),
     {
-        self.app
-            .observations
-            .entry(handle.id())
-            .or_default()
-            .push(Observation::FromModel {
+        self.app.add_observation(
+            handle.id(),
+            Observation::FromModel {
                 model_id: self.model_id,
                 callback: Box::new(move |model, observed_id, app, model_id| {
-                    let model = model.downcast_mut().expect("downcast is type safe");
                     let observed = ModelHandle::new(observed_id, &app.ref_counts);
-                    let mut ctx = ModelContext::new(app, model_id);
-                    callback(model, observed, &mut ctx);
+                    callback(
+                        downcast_entity(model),
+                        observed,
+                        &mut ModelContext::new(app, model_id),
+                    );
                 }),
-            });
+            },
+        );
     }
 
     pub fn notify(&mut self) {
@@ -410,7 +350,7 @@ impl<'a, T: Entity> ModelContext<'a, T> {
                         &mut ModelContext::new(app, model_id),
                     );
                 }),
-                on_abort: Box::new(|_, _, _| {}),
+                on_abort: None,
             },
         )
     }
@@ -456,12 +396,12 @@ impl<'a, T: Entity> ModelContext<'a, T> {
                         &mut ModelContext::new(app, model_id),
                     );
                 }),
-                on_abort: Box::new(move |model, app, model_id| {
+                on_abort: Some(Box::new(move |model, app, model_id| {
                     on_abort(
                         downcast_entity(model),
                         &mut ModelContext::new(app, model_id),
                     );
-                }),
+                })),
             },
         )
     }

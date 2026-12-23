@@ -43,23 +43,15 @@ impl AppContext {
         T: crate::TuiView,
         F: FnOnce(&mut ViewContext<T>) -> T,
     {
-        let view_id = EntityId::new();
-        self.pending_flushes += 1;
+        let view_id = self.begin_add_entity();
         let mut ctx = ViewContext::new(self, window_id, view_id);
         let view = build_view(&mut ctx);
-        let window = self
-            .windows
-            .get_mut(&window_id)
-            .expect("Window does not exist");
-        window
-            .views
-            .insert(view_id, StoredView::Tui(Box::new(view)));
-        self.view_to_window.insert(view_id, window_id);
-        self.window_invalidations
-            .entry(window_id)
-            .or_default()
-            .updated
-            .insert(view_id);
+        self.insert_stored_view_and_register_parent(
+            window_id,
+            view_id,
+            StoredView::Tui(Box::new(view)),
+            None,
+        );
         let handle = ViewHandle::new(window_id, view_id, &self.ref_counts);
         self.flush_effects();
         handle
@@ -103,20 +95,15 @@ impl AppContext {
         V: TypedActionView + crate::TuiView,
         F: FnOnce(&mut ViewContext<V>) -> V,
     {
-        self.pending_flushes += 1;
-
-        let view_id = EntityId::new();
+        let view_id = self.begin_add_entity();
         let mut ctx = ViewContext::new(self, window_id, view_id);
         let view = build_view(&mut ctx);
-        let window = self
-            .windows
-            .get_mut(&window_id)
-            .expect("Window does not exist");
-        window
-            .views
-            .insert(view_id, StoredView::Tui(Box::new(view)));
-
-        self.register_typed_action_view_internal::<V>(window_id, view_id, parent_view_id)
+        self.finish_add_typed_action_view::<V>(
+            window_id,
+            view_id,
+            StoredView::Tui(Box::new(view)),
+            parent_view_id,
+        )
     }
 
     /// Creates a new TUI window with the view returned by `build_root_view` as

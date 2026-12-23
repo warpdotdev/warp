@@ -33,13 +33,13 @@ pub(super) enum SpawnCallbacks {
     Model {
         model_id: EntityId,
         on_resolve: Box<ModelResolveCallback>,
-        on_abort: Box<ModelAbortCallback>,
+        on_abort: Option<Box<ModelAbortCallback>>,
     },
     View {
         window_id: WindowId,
         view_id: EntityId,
         on_resolve: Box<ViewResolveCallback>,
-        on_abort: Box<ViewAbortCallback>,
+        on_abort: Option<Box<ViewAbortCallback>>,
     },
 }
 
@@ -58,11 +58,14 @@ pub(super) fn downcast_output<O: 'static>(output: ErasedOutput) -> O {
         .expect("the spawn entry point fixes the output type")
 }
 
-/// Recovers the typed entity inside a spawned future's callback.
+/// Recovers the typed entity inside a type-erased callback.
 pub(super) fn downcast_entity<T: 'static>(entity: &mut dyn Any) -> &mut T {
-    entity
-        .downcast_mut()
-        .expect("the spawn entry point fixes the entity type")
+    entity.downcast_mut().expect("downcast is type safe")
+}
+
+/// Recovers the typed event payload inside a type-erased subscription callback.
+pub(super) fn downcast_event<E: 'static>(payload: &dyn Any) -> &E {
+    payload.downcast_ref().expect("downcast is type safe")
 }
 
 /// Unpacks what the main thread received for a spawned future. Returns the output if the future
@@ -113,7 +116,11 @@ impl AppContext {
                 callback: Box::new(move |model, received, app, model_id| {
                     match resolved_output(received) {
                         Some(output) => on_resolve(model, output, app, model_id),
-                        None => on_abort(model, app, model_id),
+                        None => {
+                            if let Some(on_abort) = on_abort {
+                                on_abort(model, app, model_id);
+                            }
+                        }
                     }
                     let _ = done_tx.send(());
                 }),
@@ -129,7 +136,11 @@ impl AppContext {
                 callback: Box::new(move |view, received, app, window_id, view_id| {
                     match resolved_output(received) {
                         Some(output) => on_resolve(view, output, app, window_id, view_id),
-                        None => on_abort(view, app, window_id, view_id),
+                        None => {
+                            if let Some(on_abort) = on_abort {
+                                on_abort(view, app, window_id, view_id);
+                            }
+                        }
                     }
                     let _ = done_tx.send(());
                 }),

@@ -40,6 +40,19 @@ impl<T: Entity> ViewHandle<T> {
         }
     }
 
+    pub(in crate::core) fn from_upgraded(
+        window_id: WindowId,
+        view_id: EntityId,
+        ref_counts: Weak<Mutex<RefCounts>>,
+    ) -> Self {
+        Self {
+            window_id,
+            view_id,
+            view_type: PhantomData,
+            ref_counts,
+        }
+    }
+
     pub fn downgrade(&self) -> WeakViewHandle<T> {
         WeakViewHandle::new(self.view_id)
     }
@@ -110,10 +123,11 @@ impl<T> ViewHandle<T> {
     /// from the window where the view was originally created if the view has been
     /// transferred between windows.
     pub fn window_id(&self, app: &AppContext) -> WindowId {
-        app.view_to_window
-            .get(&self.view_id)
-            .copied()
-            .unwrap_or(self.window_id)
+        app.resolve_view_window_id(self.view_id, self.window_id)
+    }
+
+    pub(in crate::core) fn fallback_window_id(&self) -> WindowId {
+        self.window_id
     }
 
     pub fn id(&self) -> EntityId {
@@ -267,20 +281,10 @@ impl<T: Entity> WeakViewHandle<T> {
     }
 
     pub fn upgrade(&self, app: &AppContext) -> Option<ViewHandle<T>> {
-        // Look up the current window for this view
-        let window_id = app.view_to_window.get(&self.view_id).copied()?;
-
-        if app
-            .windows
-            .get(&window_id)
-            .and_then(|w| w.views.get(&self.view_id))
-            .is_some()
-            && !app.ref_counts.lock().is_view_dropped(self.view_id)
-        {
-            Some(ViewHandle::new(window_id, self.view_id, &app.ref_counts))
-        } else {
-            None
-        }
+        app.upgrade_view_id(self.view_id)
+            .map(|(window_id, ref_counts)| {
+                ViewHandle::from_upgraded(window_id, self.view_id, ref_counts)
+            })
     }
 
     pub fn id(&self) -> EntityId {

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::pin::pin;
 use std::rc::{self, Rc};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use anyhow::{Result, anyhow};
 use chrono::Utc;
@@ -21,10 +21,11 @@ use pathfinder_geometry::vector::Vector2F;
 use rustc_hash::FxHashMap;
 use warp_errors::report_error;
 
+use super::spawn::{ErasedOutput, downcast_event};
 use super::{
     ActionCallback, BlurContext, FocusContext, GlobalActionCallback, GlobalShortcut,
-    InvalidationCallback, Observation, PendingUnsubscribes, RefCounts, Subscription, TaskCallback,
-    TypedActionCallback, ViewType, autotracking,
+    InvalidationCallback, Observation, PendingUnsubscribes, RefCounts, Subscription,
+    SubscriptionKey, TaskCallback, TypedActionCallback, ViewType, autotracking,
 };
 use crate::accessibility::{AccessibilityVerbosity, ActionAccessibilityContent};
 use crate::actions::StandardAction;
@@ -1080,21 +1081,185 @@ impl AppContext {
             .insert(window_id, Box::new(callback));
     }
 
+    pub(in crate::core) fn add_observation(
+        &mut self,
+        observed_id: EntityId,
+        observation: Observation,
+    ) {
+        self.observations
+            .entry(observed_id)
+            .or_default()
+            .push(observation);
+    }
+
+    pub(in crate::core) fn add_subscription(
+        &mut self,
+        emitter_id: EntityId,
+        subscription: Subscription,
+    ) {
+        self.subscriptions
+            .entry(emitter_id)
+            .or_default()
+            .push(subscription);
+    }
+
+    pub(in crate::core) fn unsubscribe_model_from_entity(
+        &mut self,
+        subscriber_model_id: EntityId,
+        target_entity: EntityId,
+    ) {
+        // If we're currently emitting events for this entity, defer the unsubscribe.
+        if let Some(ref mut pending) = self.pending_unsubscribes
+            && pending.entity_id == target_entity
+        {
+            pending
+                .keys
+                .insert(SubscriptionKey::Model(subscriber_model_id));
+
+            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
+            if let std::collections::hash_map::Entry::Occupied(mut entry) =
+                self.subscriptions.entry(target_entity)
+            {
+                entry.get_mut().retain(|subscription| match subscription {
+                    Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
+                    Subscription::FromModel { model_id, .. } => *model_id != subscriber_model_id,
+                });
+
+                if entry.get().is_empty() {
+                    entry.remove();
+                }
+            }
+
+            return;
+        }
+
+        self.subscriptions
+            .entry(target_entity)
+            .or_default()
+            .retain(|subscription| match subscription {
+                Subscription::FromView { .. } | Subscription::FromApp { .. } => true,
+                Subscription::FromModel { model_id, .. } => *model_id != subscriber_model_id,
+            });
+    }
+
+    pub(in crate::core) fn unsubscribe_view_from_entity(
+        &mut self,
+        subscriber_window_id: WindowId,
+        subscriber_view_id: EntityId,
+        target_entity: EntityId,
+    ) {
+        // If we're currently emitting events for this entity, defer the unsubscribe.
+        if let Some(ref mut pending) = self.pending_unsubscribes
+            && pending.entity_id == target_entity
+        {
+            pending.keys.insert(SubscriptionKey::View(
+                subscriber_window_id,
+                subscriber_view_id,
+            ));
+
+            // Remove subscriptions created earlier in this emission so subscribe-then-unsubscribe ordering is preserved.
+            if let std::collections::hash_map::Entry::Occupied(mut entry) =
+                self.subscriptions.entry(target_entity)
+            {
+                entry.get_mut().retain(|subscription| match subscription {
+                    Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
+                    Subscription::FromView {
+                        window_id, view_id, ..
+                    } => *window_id != subscriber_window_id || *view_id != subscriber_view_id,
+                });
+
+                if entry.get().is_empty() {
+                    entry.remove();
+                }
+            }
+
+            return;
+        }
+
+        self.subscriptions
+            .entry(target_entity)
+            .or_default()
+            .retain(|subscription| match subscription {
+                Subscription::FromModel { .. } | Subscription::FromApp { .. } => true,
+                Subscription::FromView {
+                    window_id, view_id, ..
+                } => *window_id != subscriber_window_id || *view_id != subscriber_view_id,
+            });
+    }
+
+    pub(in crate::core) fn resolve_view_window_id(
+        &self,
+        view_id: EntityId,
+        fallback_window_id: WindowId,
+    ) -> WindowId {
+        self.view_to_window
+            .get(&view_id)
+            .copied()
+            .unwrap_or(fallback_window_id)
+    }
+
+    pub(in crate::core) fn upgrade_model_id(
+        &self,
+        model_id: EntityId,
+    ) -> Option<Weak<Mutex<RefCounts>>> {
+        if !self.models.contains_key(&model_id) {
+            return None;
+        }
+        let mut ref_counts = self.ref_counts.lock();
+        if ref_counts.is_model_dropped(model_id) {
+            return None;
+        }
+        ref_counts.inc_entity(model_id);
+        drop(ref_counts);
+        Some(Arc::downgrade(&self.ref_counts))
+    }
+
+    pub(in crate::core) fn upgrade_view_id(
+        &self,
+        view_id: EntityId,
+    ) -> Option<(WindowId, Weak<Mutex<RefCounts>>)> {
+        let window_id = self.view_to_window.get(&view_id).copied()?;
+        self.windows.get(&window_id)?.views.get(&view_id)?;
+        let mut ref_counts = self.ref_counts.lock();
+        if ref_counts.is_view_dropped(view_id) {
+            return None;
+        }
+        ref_counts.inc_entity(view_id);
+        drop(ref_counts);
+        Some((window_id, Arc::downgrade(&self.ref_counts)))
+    }
+
+    fn resolve_live_view_window_for_subscription(&self, entity_id: EntityId) -> Option<WindowId> {
+        let Some(current_window_id) = self.view_to_window.get(&entity_id).copied() else {
+            log::warn!(
+                "subscribe_to_view callback: view {entity_id:?} not found in view_to_window"
+            );
+            return None;
+        };
+        if !self.windows.contains_key(&current_window_id) {
+            log::warn!(
+                "subscribe_to_view callback: window {current_window_id:?} not found for view {entity_id:?}"
+            );
+            return None;
+        }
+        Some(current_window_id)
+    }
+
     /// Observes a [`ModelHandle`] for changes, calling `callback` whenever the model is invalidated.
     pub fn observe_model<S, F>(&mut self, handle: &ModelHandle<S>, mut callback: F)
     where
         S: Entity,
         F: 'static + FnMut(ModelHandle<S>, &mut AppContext),
     {
-        self.observations
-            .entry(handle.id())
-            .or_default()
-            .push(Observation::FromApp {
+        self.add_observation(
+            handle.id(),
+            Observation::FromApp {
                 callback: Box::new(move |observed_id, app| {
                     let model = ModelHandle::new(observed_id, &app.ref_counts);
                     callback(model, app)
                 }),
-            });
+            },
+        );
     }
 
     /// Subscribes to a [`ModelHandle`] for changes, calling `callback` with the emitted event whenever the model is invalidated.
@@ -1104,17 +1269,15 @@ impl AppContext {
         S::Event: 'static,
         F: 'static + FnMut(ModelHandle<S>, &S::Event, &mut AppContext),
     {
-        self.subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromApp {
+        self.add_subscription(
+            handle.id(),
+            Subscription::FromApp {
                 callback: Box::new(move |payload, app, entity_id| {
                     let model = ModelHandle::new(entity_id, &app.ref_counts);
-                    let payload: &<S as Entity>::Event =
-                        payload.downcast_ref().expect("downcast is type safe");
-                    callback(model, payload, app);
+                    callback(model, downcast_event(payload), app);
                 }),
-            });
+            },
+        );
     }
 
     /// Subscribes to a GUI or TUI [`ViewHandle`] for emitted events.
@@ -1129,27 +1292,20 @@ impl AppContext {
         S::Event: 'static,
         F: 'static + FnMut(ViewHandle<S>, &S::Event, &mut AppContext),
     {
-        self.subscriptions
-            .entry(handle.id())
-            .or_default()
-            .push(Subscription::FromApp {
+        self.add_subscription(
+            handle.id(),
+            Subscription::FromApp {
                 callback: Box::new(move |payload, app, entity_id| {
-                    let Some(current_window_id) = app.view_to_window.get(&entity_id).copied()
+                    let Some(current_window_id) =
+                        app.resolve_live_view_window_for_subscription(entity_id)
                     else {
-                        log::warn!("subscribe_to_view callback: view {entity_id:?} not found in view_to_window");
                         return;
                     };
-                    if !app.windows.contains_key(&current_window_id) {
-                        log::warn!("subscribe_to_view callback: window {current_window_id:?} not found for view {entity_id:?}");
-                        return;
-                    }
-
                     let view = ViewHandle::new(current_window_id, entity_id, &app.ref_counts);
-                    let payload: &<S as Entity>::Event =
-                        payload.downcast_ref().expect("downcast is type safe");
-                    callback(view, payload, app);
+                    callback(view, downcast_event(payload), app);
                 }),
-            });
+            },
+        );
     }
 
     #[cfg(feature = "test-util")]
@@ -1298,6 +1454,19 @@ impl AppContext {
         self.before_open_url_callback = Box::new(handler);
     }
 
+    fn insert_typed_action_handler(
+        &mut self,
+        action_type: ActionType,
+        view_type: ViewType,
+        handler: Box<TypedActionCallback>,
+    ) {
+        self.typed_actions
+            .entry(action_type)
+            .or_default()
+            .entry(view_type)
+            .or_insert(handler);
+    }
+
     /// Internal helper method to store the handler for a `TypedActionView` being registered
     ///
     /// Creates a handler which will dispatch to `TypedActionView::handle_action` for the given
@@ -1344,14 +1513,11 @@ impl AppContext {
             },
         );
 
-        // Insert the action handler for this view into the `typed_actions` hash
-        // We only need to do this once per View type, since the handler is the same for every
-        // instance.
-        self.typed_actions
-            .entry(ActionType::of::<V::Action>())
-            .or_default()
-            .entry(ViewType::of::<V>())
-            .or_insert(handler);
+        self.insert_typed_action_handler(
+            ActionType::of::<V::Action>(),
+            ViewType::of::<V>(),
+            handler,
+        );
     }
 
     pub fn add_action<S, V, T, F>(&mut self, name: S, mut handler: F)
@@ -2256,17 +2422,25 @@ impl AppContext {
             .default_keystroke_trigger_for_custom_action(custom_tag)
     }
 
+    pub(super) fn begin_add_entity(&mut self) -> EntityId {
+        self.pending_flushes += 1;
+        EntityId::new()
+    }
+
+    fn finish_add_model(&mut self, model_id: EntityId, model: Box<dyn AnyModel>) {
+        self.models.insert(model_id, model);
+        self.flush_effects();
+    }
+
     pub fn add_model<T, F>(&mut self, build_model: F) -> ModelHandle<T>
     where
         T: Entity,
         F: FnOnce(&mut ModelContext<T>) -> T,
     {
-        self.pending_flushes += 1;
-        let model_id = EntityId::new();
+        let model_id = self.begin_add_entity();
         let mut ctx = ModelContext::new(self, model_id);
         let model = build_model(&mut ctx);
-        self.models.insert(model_id, Box::new(model));
-        self.flush_effects();
+        self.finish_add_model(model_id, Box::new(model));
         ModelHandle::new(model_id, &self.ref_counts)
     }
 
@@ -3017,23 +3191,15 @@ impl AppContext {
         T: View,
         F: FnOnce(&mut ViewContext<T>) -> Option<T>,
     {
-        let view_id = EntityId::new();
-        self.pending_flushes += 1;
+        let view_id = self.begin_add_entity();
         let mut ctx = ViewContext::new(self, window_id, view_id);
         let handle = if let Some(view) = build_view(&mut ctx) {
-            if let Some(window) = self.windows.get_mut(&window_id) {
-                window
-                    .views
-                    .insert(view_id, StoredView::Gui(Box::new(view)));
-            } else {
-                panic!("Window does not exist");
-            }
-            self.view_to_window.insert(view_id, window_id);
-            self.window_invalidations
-                .entry(window_id)
-                .or_default()
-                .updated
-                .insert(view_id);
+            self.insert_stored_view_and_register_parent(
+                window_id,
+                view_id,
+                StoredView::Gui(Box::new(view)),
+                None,
+            );
             Some(ViewHandle::new(window_id, view_id, &self.ref_counts))
         } else {
             None
@@ -3091,40 +3257,31 @@ impl AppContext {
         V: TypedActionView + View,
         F: FnOnce(&mut ViewContext<V>) -> V,
     {
-        self.pending_flushes += 1;
-
-        // Build the view and insert it into the window `views` map
-        let view_id = EntityId::new();
+        let view_id = self.begin_add_entity();
         let mut ctx = ViewContext::new(self, window_id, view_id);
         let view = build_view(&mut ctx);
+        self.finish_add_typed_action_view::<V>(
+            window_id,
+            view_id,
+            StoredView::Gui(Box::new(view)),
+            parent_view_id,
+        )
+    }
+
+    pub(super) fn insert_stored_view_and_register_parent(
+        &mut self,
+        window_id: WindowId,
+        view_id: EntityId,
+        view: StoredView,
+        parent_view_id: Option<EntityId>,
+    ) {
         let window = self
             .windows
             .get_mut(&window_id)
             .expect("Window does not exist");
-        window
-            .views
-            .insert(view_id, StoredView::Gui(Box::new(view)));
-
-        self.register_typed_action_view_internal::<V>(window_id, view_id, parent_view_id)
-    }
-
-    /// Shared post-insert registration for typed-action views — both GUI and
-    /// (with the `tui` feature) TUI: records the view-to-window mapping and
-    /// optional structural parentage, registers the view type's action handler,
-    /// marks the view for redraw, and produces its handle.
-    fn register_typed_action_view_internal<V>(
-        &mut self,
-        window_id: WindowId,
-        view_id: EntityId,
-        parent_view_id: Option<EntityId>,
-    ) -> ViewHandle<V>
-    where
-        V: TypedActionView + Entity,
-    {
-        // Register in view_to_window mapping
+        window.views.insert(view_id, view);
         self.view_to_window.insert(view_id, window_id);
 
-        // If a parent view ID was provided, add the view as a child of the parent
         if let Some(parent_view_id) = parent_view_id {
             self.record_view_parent(window_id, view_id, parent_view_id);
             self.structural_child_to_parent
@@ -3135,16 +3292,29 @@ impl AppContext {
                 .insert(view_id);
         }
 
-        // Register the action handler for this view type (if it hasn't already been added)
-        self.add_typed_action::<V>();
-        // Mark the view as needing to be drawn
         self.window_invalidations
             .entry(window_id)
             .or_default()
             .updated
             .insert(view_id);
+    }
 
-        // Create the handle for managing the view lifetime
+    /// Shared post-build registration for typed-action views — both GUI and
+    /// (with the `tui` feature) TUI: inserts the view, records view-to-window
+    /// mapping and optional structural parentage, registers the view type's
+    /// action handler, marks the view for redraw, and produces its handle.
+    pub(super) fn finish_add_typed_action_view<V>(
+        &mut self,
+        window_id: WindowId,
+        view_id: EntityId,
+        view: StoredView,
+        parent_view_id: Option<EntityId>,
+    ) -> ViewHandle<V>
+    where
+        V: TypedActionView + Entity,
+    {
+        self.insert_stored_view_and_register_parent(window_id, view_id, view, parent_view_id);
+        self.add_typed_action::<V>();
         let handle = ViewHandle::new(window_id, view_id, &self.ref_counts);
         self.flush_effects();
         handle
@@ -4228,6 +4398,50 @@ impl AppContext {
         task_id
     }
 
+    fn spawn_stream_foreground(
+        &mut self,
+        rx: async_channel::Receiver<ErasedOutput>,
+        done_tx: futures::channel::oneshot::Sender<()>,
+    ) -> usize {
+        let task_id = post_inc(&mut self.next_task_id);
+        let app = self.weak_self.clone();
+        self.foreground
+            .spawn_boxed(
+                async move {
+                    let mut stream = pin!(rx);
+                    loop {
+                        match stream.next().await {
+                            Some(item) => {
+                                if let Some(app) = app.upgrade() {
+                                    let mut app = app.borrow_mut();
+
+                                    // If the entity that spawned the stream no longer exists,
+                                    // terminate the stream.
+                                    if app.relay_task_output(task_id, item).is_err() {
+                                        app.stream_completed(task_id);
+                                        break;
+                                    }
+                                } else {
+                                    break;
+                                }
+                            }
+                            None => {
+                                if let Some(app) = app.upgrade() {
+                                    let mut app = app.borrow_mut();
+                                    app.stream_completed(task_id);
+                                }
+                                let _ = done_tx.send(());
+                                break;
+                            }
+                        }
+                    }
+                }
+                .boxed_local(),
+            )
+            .detach();
+        task_id
+    }
+
     pub(super) fn spawn_stream_local<F>(
         &mut self,
         stream: F,
@@ -4239,7 +4453,7 @@ impl AppContext {
     {
         // Spawn a background task to poll the stream, and forward items to the
         // main thread (foreground executor).
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, rx) = async_channel::unbounded::<ErasedOutput>();
         self.background
             .spawn(async move {
                 let mut stream = pin!(stream);
@@ -4247,49 +4461,14 @@ impl AppContext {
                     // If we fail to send the item, the foreground task has dropped the receiver,
                     // meaning the entity that spawned the stream no longer exists, and we can
                     // stop polling the stream.
-                    if tx.send(item).await.is_err() {
+                    if tx.send(Box::new(item)).await.is_err() {
                         break;
                     }
                 }
             })
             .detach();
 
-        // Spawn a task on the foreground executor to invoke the provided on_item and on_done
-        // callbacks on the main thread.
-        let task_id = post_inc(&mut self.next_task_id);
-        let app = self.weak_self.clone();
-        self.foreground
-            .spawn(async move {
-                let mut stream = pin!(rx);
-                loop {
-                    match stream.next().await {
-                        Some(item) => {
-                            if let Some(app) = app.upgrade() {
-                                let mut app = app.borrow_mut();
-
-                                // If the entity that spawned the stream no longer exists, terminate
-                                // the stream.
-                                if app.relay_task_output(task_id, Box::new(item)).is_err() {
-                                    app.stream_completed(task_id);
-                                    break;
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                        None => {
-                            if let Some(app) = app.upgrade() {
-                                let mut app = app.borrow_mut();
-                                app.stream_completed(task_id);
-                            }
-                            let _ = done_tx.send(());
-                            break;
-                        }
-                    }
-                }
-            })
-            .detach();
-        task_id
+        self.spawn_stream_foreground(rx, done_tx)
     }
 
     /// Opens the file path using the default application configured to handle the given filetype.
@@ -4658,6 +4837,28 @@ impl AppContext {
         Ok(view)
     }
 
+    fn take_view_for_update_by_handle(
+        &mut self,
+        fallback_window_id: WindowId,
+        view_id: EntityId,
+    ) -> Result<(WindowId, StoredView), ViewUpdateError> {
+        let window_id = self.resolve_view_window_id(view_id, fallback_window_id);
+        let view = self.take_view_for_update(window_id, view_id)?;
+        Ok((window_id, view))
+    }
+
+    fn take_view_for_update_or_panic(
+        &mut self,
+        fallback_window_id: WindowId,
+        view_id: EntityId,
+    ) -> (WindowId, StoredView) {
+        match self.take_view_for_update_by_handle(fallback_window_id, view_id) {
+            Ok(pair) => pair,
+            Err(ViewUpdateError::WindowClosed) => panic!("Window does not exist"),
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+        }
+    }
+
     /// Restores a view removed by [`Self::take_view_for_update`] and flushes pending effects.
     fn finish_view_update(&mut self, window_id: WindowId, view_id: EntityId, view: StoredView) {
         if let Some(window) = self.windows.get_mut(&window_id) {
@@ -4694,10 +4895,11 @@ impl UpdateModel for AppContext {
         T: Entity,
         F: FnOnce(&mut T, &mut ModelContext<T>) -> S,
     {
-        let mut model = self.take_model_for_update(handle.id());
-        let mut ctx = ModelContext::new(self, handle.id());
+        let model_id = handle.id();
+        let mut model = self.take_model_for_update(model_id);
+        let mut ctx = ModelContext::new(self, model_id);
         let result = update(downcast_model_mut(&mut model), &mut ctx);
-        self.finish_model_update(handle.id(), model);
+        self.finish_model_update(model_id, model);
         result
     }
 }
@@ -4708,11 +4910,13 @@ impl UpdateView for AppContext {
         T: Entity,
         F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
     {
-        match self.try_update_view(handle, update) {
-            Ok(result) => result,
-            Err(ViewUpdateError::WindowClosed) => panic!("Window does not exist"),
-            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
-        }
+        let view_id = handle.id();
+        let (window_id, mut view) =
+            self.take_view_for_update_or_panic(handle.fallback_window_id(), view_id);
+        let mut ctx = ViewContext::new(self, window_id, view_id);
+        let result = update(downcast_view_mut(&mut view), &mut ctx);
+        self.finish_view_update(window_id, view_id, view);
+        result
     }
 
     fn try_update_view<T, F, S>(
@@ -4724,11 +4928,12 @@ impl UpdateView for AppContext {
         T: Entity,
         F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
     {
-        let window_id = handle.window_id(self);
-        let mut view = self.take_view_for_update(window_id, handle.id())?;
-        let mut ctx = ViewContext::new(self, window_id, handle.id());
+        let view_id = handle.id();
+        let (window_id, mut view) =
+            self.take_view_for_update_by_handle(handle.fallback_window_id(), view_id)?;
+        let mut ctx = ViewContext::new(self, window_id, view_id);
         let result = update(downcast_view_mut(&mut view), &mut ctx);
-        self.finish_view_update(window_id, handle.id(), view);
+        self.finish_view_update(window_id, view_id, view);
         Ok(result)
     }
 }
@@ -4915,19 +5120,63 @@ impl AsRef<AppContext> for AppContext {
     }
 }
 
+impl AppContext {
+    fn get_model_any(&self, model_id: EntityId, type_name: &'static str) -> &dyn Any {
+        if let Some(model) = self.models.get(&model_id) {
+            model.as_any()
+        } else {
+            panic!("circular model reference for model type {type_name}");
+        }
+    }
+
+    fn get_view_any(
+        &self,
+        fallback_window_id: WindowId,
+        view_id: EntityId,
+        type_name: &'static str,
+    ) -> &dyn Any {
+        let window_id = self.resolve_view_window_id(view_id, fallback_window_id);
+        if let Some(window) = self.windows.get(&window_id) {
+            if let Some(view) = window.views.get(&view_id) {
+                view.as_any()
+            } else {
+                panic!("circular view reference for view type {type_name}");
+            }
+        } else {
+            panic!("window does not exist");
+        }
+    }
+
+    fn try_get_view_any(
+        &self,
+        fallback_window_id: WindowId,
+        view_id: EntityId,
+    ) -> Option<&dyn Any> {
+        let window_id = self.resolve_view_window_id(view_id, fallback_window_id);
+        Some(self.windows.get(&window_id)?.views.get(&view_id)?.as_any())
+    }
+
+    fn get_singleton_model_handle_by_type(
+        &self,
+        type_id: TypeId,
+        type_name: &'static str,
+    ) -> &AnyModelHandle {
+        match self.singleton_models.get(&type_id) {
+            Some(model_handle) => model_handle,
+            None => {
+                panic!(
+                    "Cannot get singleton model of type {type_name:?} that was never registered"
+                );
+            }
+        }
+    }
+}
+
 impl ModelAsRef for AppContext {
     fn model<T: Entity>(&self, handle: &ModelHandle<T>) -> &T {
-        if let Some(model) = self.models.get(&handle.id()) {
-            model
-                .as_any()
-                .downcast_ref()
-                .expect("downcast should be type safe")
-        } else {
-            panic!(
-                "circular model reference for model type {}",
-                std::any::type_name::<T>()
-            );
-        }
+        self.get_model_any(handle.id(), std::any::type_name::<T>())
+            .downcast_ref()
+            .expect("downcast should be type safe")
     }
 }
 
@@ -4943,32 +5192,19 @@ impl ReadModel for AppContext {
 
 impl ViewAsRef for AppContext {
     fn view<T: 'static>(&self, handle: &ViewHandle<T>) -> &T {
-        let window_id = handle.window_id(self);
-        if let Some(window) = self.windows.get(&window_id) {
-            if let Some(view) = window.views.get(&handle.id()) {
-                view.as_any()
-                    .downcast_ref()
-                    .expect("downcast should be type safe")
-            } else {
-                panic!(
-                    "circular view reference for view type {}",
-                    std::any::type_name::<T>()
-                );
-            }
-        } else {
-            panic!("window does not exist");
-        }
+        self.get_view_any(
+            handle.fallback_window_id(),
+            handle.id(),
+            std::any::type_name::<T>(),
+        )
+        .downcast_ref()
+        .expect("downcast should be type safe")
     }
 
     /// Returns the backing view, or None if materializing the view would
     /// otherwise produce a circular view reference.
     fn try_view<T: 'static>(&self, handle: &ViewHandle<T>) -> Option<&T> {
-        let window_id = handle.window_id(self);
-        self.windows
-            .get(&window_id)?
-            .views
-            .get(&handle.id())?
-            .as_any()
+        self.try_get_view_any(handle.fallback_window_id(), handle.id())?
             .downcast_ref()
     }
 }
@@ -4985,18 +5221,10 @@ impl ReadView for AppContext {
 
 impl GetSingletonModelHandle for AppContext {
     fn get_singleton_model_handle<T: SingletonEntity>(&self) -> ModelHandle<T> {
-        match self.singleton_models.get(&std::any::TypeId::of::<T>()) {
-            Some(model_handle) => model_handle
-                .clone()
-                .downcast()
-                .expect("a registered singleton model should never have a refcount of 0"),
-            None => {
-                panic!(
-                    "Cannot get singleton model of type {:?} that was never registered",
-                    std::any::type_name::<T>()
-                );
-            }
-        }
+        self.get_singleton_model_handle_by_type(TypeId::of::<T>(), std::any::type_name::<T>())
+            .clone()
+            .downcast()
+            .expect("a registered singleton model should never have a refcount of 0")
     }
 }
 
@@ -5013,16 +5241,8 @@ impl AppContext {
     }
 
     pub(super) fn get_singleton_model_as_ref<T: SingletonEntity>(&self) -> &T {
-        match self.singleton_models.get(&std::any::TypeId::of::<T>()) {
-            Some(model_handle) => model_handle
-                .downcast_ref(self)
-                .expect("downcast should be type safe"),
-            None => {
-                panic!(
-                    "Cannot get singleton model of type {:?} that was never registered",
-                    std::any::type_name::<T>()
-                );
-            }
-        }
+        self.get_singleton_model_handle_by_type(TypeId::of::<T>(), std::any::type_name::<T>())
+            .downcast_ref(self)
+            .expect("downcast should be type safe")
     }
 }

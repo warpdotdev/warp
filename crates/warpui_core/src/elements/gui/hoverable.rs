@@ -204,11 +204,7 @@ impl HoverTimerType {
 }
 
 impl Hoverable {
-    pub fn new<F>(state: MouseStateHandle, build_child: F) -> Self
-    where
-        F: FnOnce(&MouseState) -> Box<dyn Element>,
-    {
-        let child = build_child(&state.lock().unwrap());
+    fn with_child(state: MouseStateHandle, child: Box<dyn Element>) -> Self {
         Self {
             child,
             state,
@@ -235,14 +231,17 @@ impl Hoverable {
         }
     }
 
-    /// Adds additional behavior on hover to any existing hover handler, instead
-    /// of replacing the existing handler.
-    pub fn additional_on_hover<F>(mut self, mut callback: F) -> Self
+    pub fn new<F>(state: MouseStateHandle, build_child: F) -> Self
     where
-        F: 'static + FnMut(bool, &mut EventContext, &AppContext, Vector2F),
+        F: FnOnce(&MouseState) -> Box<dyn Element>,
     {
+        let child = build_child(&state.lock().unwrap());
+        Self::with_child(state, child)
+    }
+
+    fn additional_on_hover_boxed(mut self, mut callback: HoverHandler) -> Self {
         let Some(mut hover_handler) = self.hover_handler else {
-            return self.on_hover(callback);
+            return self.on_hover_boxed(callback);
         };
 
         hover_handler = Box::new(move |is_hovered, ctx, app, pos| {
@@ -253,96 +252,148 @@ impl Hoverable {
         self
     }
 
-    /// Fires whenever [`MouseState::hovered`] changes.
-    pub fn on_hover<F>(mut self, callback: F) -> Self
-    where
-        F: 'static + FnMut(bool, &mut EventContext, &AppContext, Vector2F),
-    {
-        self.hover_handler = Some(Box::new(callback));
+    fn on_hover_boxed(mut self, callback: HoverHandler) -> Self {
+        self.hover_handler = Some(callback);
         self
     }
 
+    fn on_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.click_handler = Some(callback);
+        self
+    }
+
+    fn on_click_with_modifiers_boxed(mut self, callback: ClickWithModifiersHandler) -> Self {
+        self.click_with_modifiers_handler = Some(callback);
+        self
+    }
+
+    fn on_mouse_down_boxed(mut self, callback: ClickHandler) -> Self {
+        self.mouse_down_handler = Some(callback);
+        self
+    }
+
+    fn on_mouse_down_with_modifiers_boxed(
+        mut self,
+        callback: MouseDownWithModifiersHandler,
+    ) -> Self {
+        self.mouse_down_with_modifiers_handler = Some(callback);
+        self
+    }
+
+    fn on_double_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.double_click_handler = Some(callback);
+        self
+    }
+
+    fn on_middle_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.middle_click_handler = Some(callback);
+        self
+    }
+
+    fn on_right_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.right_click_handler = Some(callback);
+        self
+    }
+
+    fn on_back_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.back_click_handler = Some(callback);
+        self
+    }
+
+    fn on_forward_click_boxed(mut self, callback: ClickHandler) -> Self {
+        self.forward_click_handler = Some(callback);
+        self
+    }
+
+    /// Adds additional behavior on hover to any existing hover handler, instead
+    /// of replacing the existing handler.
+    pub fn additional_on_hover<F>(self, callback: F) -> Self
+    where
+        F: 'static + FnMut(bool, &mut EventContext, &AppContext, Vector2F),
+    {
+        self.additional_on_hover_boxed(Box::new(callback))
+    }
+
+    /// Fires whenever [`MouseState::hovered`] changes.
+    pub fn on_hover<F>(self, callback: F) -> Self
+    where
+        F: 'static + FnMut(bool, &mut EventContext, &AppContext, Vector2F),
+    {
+        self.on_hover_boxed(Box::new(callback))
+    }
+
     /// Fires when the mouse is released within the hoverable after it was pressed within the hoverable.
-    pub fn on_click<F>(mut self, callback: F) -> Self
+    pub fn on_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.click_handler = Some(Box::new(callback));
-        self
+        self.on_click_boxed(Box::new(callback))
     }
 
     /// Fires when the mouse is released within the hoverable after it was pressed
     /// within the hoverable. The callback also receives the keyboard modifiers
     /// (e.g. `shift`, `cmd`) held at click time, so callers can branch on
     /// modifier-clicks.
-    pub fn on_click_with_modifiers<F>(mut self, callback: F) -> Self
+    pub fn on_click_with_modifiers<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F, ModifiersState),
     {
-        self.click_with_modifiers_handler = Some(Box::new(callback));
-        self
+        self.on_click_with_modifiers_boxed(Box::new(callback))
     }
 
     /// Fires on `LeftMouseDown` (instead of on mouse up).
     /// Useful when an action should happen immediately on press (e.g. tab activation).
-    pub fn on_mouse_down<F>(mut self, callback: F) -> Self
+    pub fn on_mouse_down<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.mouse_down_handler = Some(Box::new(callback));
-        self
+        self.on_mouse_down_boxed(Box::new(callback))
     }
 
     /// Fires on `LeftMouseDown`, with the keyboard modifiers held at press time.
     /// Use this when you need both press-based timing (snappy activation,
     /// drag-implies-activate) and modifier-aware branching (e.g. shift/cmd-click
     /// extending a selection).
-    pub fn on_mouse_down_with_modifiers<F>(mut self, callback: F) -> Self
+    pub fn on_mouse_down_with_modifiers<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F, ModifiersState),
     {
-        self.mouse_down_with_modifiers_handler = Some(Box::new(callback));
-        self
+        self.on_mouse_down_with_modifiers_boxed(Box::new(callback))
     }
 
-    pub fn on_double_click<F>(mut self, callback: F) -> Self
+    pub fn on_double_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.double_click_handler = Some(Box::new(callback));
-        self
+        self.on_double_click_boxed(Box::new(callback))
     }
 
-    pub fn on_middle_click<F>(mut self, callback: F) -> Self
+    pub fn on_middle_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.middle_click_handler = Some(Box::new(callback));
-        self
+        self.on_middle_click_boxed(Box::new(callback))
     }
 
-    pub fn on_right_click<F>(mut self, callback: F) -> Self
+    pub fn on_right_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.right_click_handler = Some(Box::new(callback));
-        self
+        self.on_right_click_boxed(Box::new(callback))
     }
 
-    pub fn on_back_click<F>(mut self, callback: F) -> Self
+    pub fn on_back_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.back_click_handler = Some(Box::new(callback));
-        self
+        self.on_back_click_boxed(Box::new(callback))
     }
 
-    pub fn on_forward_click<F>(mut self, callback: F) -> Self
+    pub fn on_forward_click<F>(self, callback: F) -> Self
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, Vector2F),
     {
-        self.forward_click_handler = Some(Box::new(callback));
-        self
+        self.on_forward_click_boxed(Box::new(callback))
     }
 
     /// Sets a delay between the time that the mouse hovers

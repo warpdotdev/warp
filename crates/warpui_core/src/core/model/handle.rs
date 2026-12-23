@@ -32,6 +32,17 @@ impl<T: Entity> ModelHandle<T> {
         }
     }
 
+    pub(in crate::core) fn from_upgraded(
+        model_id: EntityId,
+        ref_counts: Weak<Mutex<RefCounts>>,
+    ) -> Self {
+        Self {
+            model_id,
+            model_type: PhantomData,
+            ref_counts,
+        }
+    }
+
     pub fn downgrade(&self) -> WeakModelHandle<T> {
         WeakModelHandle::new(self.model_id)
     }
@@ -218,13 +229,8 @@ impl<T: Entity> WeakModelHandle<T> {
     }
 
     pub fn upgrade(&self, app: &AppContext) -> Option<ModelHandle<T>> {
-        if app.models.contains_key(&self.model_id)
-            && !app.ref_counts.lock().is_model_dropped(self.model_id)
-        {
-            Some(ModelHandle::new(self.model_id, &app.ref_counts))
-        } else {
-            None
-        }
+        app.upgrade_model_id(self.model_id)
+            .map(|ref_counts| ModelHandle::from_upgraded(self.model_id, ref_counts))
     }
 }
 

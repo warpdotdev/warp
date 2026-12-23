@@ -62,15 +62,19 @@ impl TuiHoverable {
         }
     }
 
+    fn on_click_boxed(mut self, callback: ClickCallback) -> Self {
+        self.on_click = Some(callback);
+        self
+    }
+
     /// Registers `callback` to run on a left click — a `LeftMouseDown` that
     /// reaches this element unhandled by the child, followed by a
     /// `LeftMouseUp`, both within this element's area.
     pub fn on_click(
-        mut self,
+        self,
         callback: impl for<'a> FnMut(&mut TuiEventContext<'a>, &AppContext) + 'static,
     ) -> Self {
-        self.on_click = Some(Box::new(callback));
-        self
+        self.on_click_boxed(Box::new(callback))
     }
 
     /// Locks and returns the shared mouse state.
