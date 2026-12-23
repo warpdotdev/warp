@@ -12,7 +12,7 @@ use warp_util::remote_path::RemotePath;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::AppContext;
 
-use crate::warp_managed_paths_watcher::warp_managed_skill_dirs;
+use crate::warp_managed_skill_dirs;
 
 fn local_or_remote_path_for_repo_path(
     repo_id: &RepositoryIdentifier,

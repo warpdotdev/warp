@@ -1,0 +1,54 @@
+[package]
+name = "warp_ai_skills"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+local_fs = []
+test-util = []
+
+[dependencies]
+ai.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+cfg-if.workspace = true
+dirs.workspace = true
+dunce.workspace = true
+futures.workspace = true
+handlebars.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+remote_server.workspace = true
+repo_metadata.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+settings.workspace = true
+siphasher = "0.3.11"
+strum.workspace = true
+strum_macros.workspace = true
+thiserror.workspace = true
+walkdir = "2.3.2"
+warp_core.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+async-fs.workspace = true
+cloud_object_models.workspace = true
+command.workspace = true
+warp_cli.workspace = true
+watcher.workspace = true
+
+[dev-dependencies]
+repo_metadata = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+virtual-fs.workspace = true
+warp_core = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }
+
+[build-dependencies]
+anyhow.workspace = true

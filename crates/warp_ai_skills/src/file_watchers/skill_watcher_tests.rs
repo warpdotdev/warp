@@ -18,8 +18,7 @@ use warp_util::standardized_path::StandardizedPath;
 use warpui::App;
 
 use super::super::subscribers::SkillRepositoryMessage;
-use super::{SkillWatcher, parse_project_skill_contents};
-use crate::ai::skills::skill_manager::SkillWatcherEvent;
+use super::{SkillWatcher, SkillWatcherEvent, parse_project_skill_contents};
 
 /// Helper function for creating a single skill file
 fn create_skill_file(dir: &TempDir, name: &str, description: &str, content: &str) -> ParsedSkill {

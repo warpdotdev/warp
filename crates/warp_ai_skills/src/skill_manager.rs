@@ -14,14 +14,15 @@ use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
+#[cfg(any(test, feature = "test-util"))]
+use super::bundled::BundledSkillActivation;
 use super::bundled::{BundledSkill, BundledSkills};
 #[cfg(test)]
 use super::bundled::{
-    BundledSkillActivation, activation_for_bundled_skill, build_bundled_skill_context,
-    read_bundled_skills,
+    activation_for_bundled_skill, build_bundled_skill_context, read_bundled_skills,
 };
 use super::{ActiveSkillLookupError, SkillDescriptor, SkillManagerEvent, SkillPathQuery};
-use crate::ai::skills::skill_utils::SkillDeduplicator;
+use crate::skill_utils::SkillDeduplicator;
 
 pub struct SkillManager {
     /// Maps a directory path to the set of skill file paths defined in that directory.
@@ -194,8 +195,7 @@ impl SkillManager {
         // Apply icon overrides for well-known skill names (e.g. partner integrations).
         for skill in &mut skills {
             if skill.icon_override.is_none() {
-                skill.icon_override =
-                    crate::ai::skills::skill_utils::icon_override_for_skill_name(&skill.name);
+                skill.icon_override = crate::skill_utils::icon_override_for_skill_name(&skill.name);
             }
         }
 
@@ -265,6 +265,7 @@ impl SkillManager {
     /// Example: If `scope_dir` is `/code` and there are skills at:
     /// - `/code/repo-a/.agents/skills/deploy/SKILL.md`
     /// - `/code/repo-b/.agents/skills/test/SKILL.md`
+    ///
     /// Both will be returned.
     pub fn skill_paths_in_scope(&self, scope_dir: &Path) -> Vec<PathBuf> {
         let mut paths = HashSet::new();
@@ -448,7 +449,7 @@ impl SkillManager {
         self.bundled_skills.remove_remote(host_id);
     }
 
-    pub(crate) fn replace_remote_agent_context(
+    pub fn replace_remote_agent_context(
         &mut self,
         host_id: HostId,
         bundled_skills: Option<BundledSkill>,
@@ -468,13 +469,13 @@ impl SkillManager {
         }
     }
 
-    pub(crate) fn remove_remote_agent_context(&mut self, host_id: &HostId) {
+    pub fn remove_remote_agent_context(&mut self, host_id: &HostId) {
         self.remove_remote_bundled_skill(host_id);
         self.remove_remote_home_skills(host_id);
     }
 
     /// Replaces the home skills published by one remote host.
-    pub(crate) fn set_remote_home_skills(
+    pub fn set_remote_home_skills(
         &mut self,
         host_id: HostId,
         home_dir: LocalOrRemotePath,
@@ -485,11 +486,21 @@ impl SkillManager {
         self.handle_skills_added(skills);
     }
 
-    pub(crate) fn remove_remote_home_skills(&mut self, host_id: &HostId) {
+    pub fn remove_remote_home_skills(&mut self, host_id: &HostId) {
         let Some(home_dir) = self.remote_home_directories.remove(host_id) else {
             return;
         };
         self.remove_skills_for_directory(&home_dir);
+    }
+
+    pub fn handle_warp_managed_paths_update(
+        &mut self,
+        update: &repo_metadata::RepositoryUpdate,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.skill_watcher.update(ctx, |watcher, ctx| {
+            watcher.handle_warp_managed_paths_update(update, ctx);
+        });
     }
 
     fn home_directory_for_origin(
@@ -667,7 +678,7 @@ impl SkillManager {
     }
 
     /// Adds a skill to the skill manager for testing purposes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn add_skill_for_testing(&mut self, skill: ParsedSkill) {
         let path = skill.path.clone();
         let name = skill.name.clone();
@@ -676,7 +687,7 @@ impl SkillManager {
     }
 
     /// Adds a bundled skill to the skill manager for testing purposes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn add_bundled_skill_for_testing(
         &mut self,
         id: impl Into<String>,
@@ -687,7 +698,7 @@ impl SkillManager {
             .insert_local_for_testing(id, skill, activation);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn add_remote_bundled_skill_for_testing(
         &mut self,
         host_id: HostId,

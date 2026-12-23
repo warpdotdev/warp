@@ -15626,6 +15626,7 @@ dependencies = [
  "walkdir",
  "warp-command-signatures",
  "warp-workflows",
+ "warp_ai_skills",
  "warp_assets",
  "warp_channel_config",
  "warp_cli",
@@ -15717,6 +15718,44 @@ version = "0.1.0"
 source = "git+https://github.com/warpdotdev/workflows?rev=793a98ddda6ef19682aed66364faebd2829f0e01#793a98ddda6ef19682aed66364faebd2829f0e01"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "warp_ai_skills"
+version = "0.1.0"
+dependencies = [
+ "ai",
+ "anyhow",
+ "async-channel",
+ "async-fs",
+ "cfg-if",
+ "cloud_object_models",
+ "command",
+ "dirs 6.0.0",
+ "dunce",
+ "futures",
+ "handlebars",
+ "lazy_static",
+ "log",
+ "remote_server",
+ "repo_metadata",
+ "serde",
+ "serde_json",
+ "settings",
+ "siphasher 0.3.11",
+ "strum 0.27.1",
+ "strum_macros 0.27.1",
+ "tempfile",
+ "thiserror 2.0.17",
+ "virtual-fs",
+ "walkdir",
+ "warp_cli",
+ "warp_core",
+ "warp_errors",
+ "warp_features",
+ "warp_util",
+ "warpui",
+ "watcher",
 ]
 
 [[package]]

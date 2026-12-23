@@ -102,11 +102,7 @@ enum LegacyToTemplatableMCPConversionError {
     InstallationFailed,
 }
 
-/// An MCP server integration that Warp ships with bundled skills for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum McpIntegration {
-    Figma,
-}
+pub use warp_ai_skills::McpIntegration;
 
 impl TemplatableMCPServerManager {
     pub(crate) fn replace_runtime_environment(

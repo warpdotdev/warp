@@ -1,7 +1,6 @@
 use ::remote_server::proto::{BundledSkillMetadata, RemoteSkillProto, remote_skill_proto};
 
-use super::bundled::{BundledSkill, BundledSkillActivation};
-use crate::ai::mcp::McpIntegration;
+use super::bundled::{BundledSkill, BundledSkillActivation, McpIntegration};
 
 /// Stable wire identifier for an MCP integration in [`BundledSkillMetadata`].
 fn mcp_integration_wire_id(integration: McpIntegration) -> &'static str {
@@ -17,7 +16,7 @@ fn mcp_integration_wire_id(integration: McpIntegration) -> &'static str {
 /// conditions. TUI-only local skills are omitted because a remote daemon
 /// cannot expose client-local migration behavior. The result is sorted by
 /// skill path so pushes are deterministic across daemon restarts.
-pub(crate) fn bundled_skill_snapshot_protos(catalog: &BundledSkill) -> Vec<RemoteSkillProto> {
+pub fn bundled_skill_snapshot_protos(catalog: &BundledSkill) -> Vec<RemoteSkillProto> {
     let mut protos: Vec<RemoteSkillProto> = catalog
         .iter_definitions()
         .filter_map(|(id, skill, activation)| {

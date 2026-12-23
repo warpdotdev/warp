@@ -8,15 +8,20 @@ pub use telemetry::{SkillOpenOrigin, SkillTelemetryEvent};
 #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
 mod remote;
 #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
-pub(crate) use remote::bundled_skill_snapshot_protos;
+pub use remote::bundled_skill_snapshot_protos;
 #[cfg(feature = "local_fs")]
 mod bundled;
-#[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
-pub(crate) use bundled::{BundledSkill, BundledSkillActivation};
 #[cfg(feature = "local_fs")]
-pub(crate) use bundled::{
-    FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
+pub use bundled::{
+    BundledSkill, BundledSkillActivation, FACTORY_DEFERRED_REPOSITORIES_SKILL, McpIntegration,
+    McpIntegrationStatus, factory_deferred_repositories_skill_path,
 };
+
+pub fn warp_managed_skill_dirs() -> Vec<PathBuf> {
+    warp_core::paths::warp_home_skills_dir()
+        .into_iter()
+        .collect()
+}
 
 cfg_if::cfg_if! {
     if #[cfg(not(feature = "local_fs"))] {
@@ -59,10 +64,7 @@ mod global_skills;
 pub use global_skills::{filter_skills_by_spec, resolve_skill_repos};
 
 mod skill_utils;
-pub use skill_utils::{
-    icon_override_for_skill_name, list_skills_if_changed, render_skill_button,
-    skill_path_from_location,
-};
+pub use skill_utils::{icon_override_for_skill_name, skill_path_from_location};
 pub trait SkillPathQuery {
     fn to_skill_location(&self) -> LocalOrRemotePath;
 }

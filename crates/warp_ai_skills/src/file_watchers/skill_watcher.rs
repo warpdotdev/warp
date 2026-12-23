@@ -7,7 +7,11 @@ use ai::skills::{
     home_skills_path, parse_skill, parse_skill_content_at_location,
 };
 use async_channel::Sender;
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt as _};
+use remote_server::manager::RemoteServerManager;
+use remote_server::proto::{
+    FileContextProto, ReadFileContextFile, ReadFileContextRequest, file_context_proto,
+};
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::repository::{Repository, SubscriberId};
 use repo_metadata::{
@@ -26,13 +30,10 @@ use super::utils::{
     is_home_provider_path, is_home_skill_directory, is_skill_file, read_skills_from_directories,
     read_skills_from_files,
 };
-use crate::ai::remote_context_files::{
-    REMOTE_CONTEXT_MAX_BATCH_BYTES, REMOTE_CONTEXT_MAX_FILE_BYTES, read_remote_text_file_contents,
-};
-use crate::warp_managed_paths_watcher::{
-    WarpManagedPathsWatcher, WarpManagedPathsWatcherEvent, filter_repository_update_by_prefix,
-    warp_managed_skill_dirs,
-};
+use crate::warp_managed_skill_dirs;
+
+const REMOTE_CONTEXT_MAX_FILE_BYTES: u32 = 1024 * 1024;
+const REMOTE_CONTEXT_MAX_BATCH_BYTES: u32 = 5 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub enum SkillWatcherEvent {
@@ -135,12 +136,6 @@ impl SkillWatcher {
                     }
                 }
             });
-            ctx.subscribe_to_model(
-                &WarpManagedPathsWatcher::handle(ctx),
-                |me, _, event, ctx| {
-                    me.handle_warp_managed_paths_event(event, ctx);
-                },
-            );
         }
 
         // Subscribe to home directory skills via DirectoryWatcher.
@@ -980,12 +975,11 @@ impl SkillWatcher {
         }
     }
 
-    fn handle_warp_managed_paths_event(
+    pub(crate) fn handle_warp_managed_paths_update(
         &mut self,
-        event: &WarpManagedPathsWatcherEvent,
+        update: &RepositoryUpdate,
         ctx: &mut ModelContext<Self>,
     ) {
-        let WarpManagedPathsWatcherEvent::FilesChanged(update) = event;
         for skill_dir in warp_managed_skill_dirs() {
             if let Some(filtered_update) = filter_repository_update_by_prefix(update, &skill_dir) {
                 self.handle_repository_update(&filtered_update, ctx);
@@ -1047,6 +1041,127 @@ impl SkillWatcher {
             }
         });
     }
+}
+
+fn filter_repository_update_by_prefix(
+    update: &RepositoryUpdate,
+    prefix: &Path,
+) -> Option<RepositoryUpdate> {
+    let mut filtered = RepositoryUpdate {
+        commit_updated: update.commit_updated,
+        index_lock_detected: update.index_lock_detected,
+        remote_ref_updated: update.remote_ref_updated,
+        ..Default::default()
+    };
+
+    for target in &update.added {
+        if target.path.starts_with(prefix) {
+            filtered.added.insert(target.clone());
+        }
+    }
+    for target in &update.modified {
+        if target.path.starts_with(prefix) {
+            filtered.modified.insert(target.clone());
+        }
+    }
+    for target in &update.deleted {
+        if target.path.starts_with(prefix) {
+            filtered.deleted.insert(target.clone());
+        }
+    }
+    for (to_target, from_target) in &update.moved {
+        match (
+            to_target.path.starts_with(prefix),
+            from_target.path.starts_with(prefix),
+        ) {
+            (true, true) => {
+                filtered
+                    .moved
+                    .insert(to_target.clone(), from_target.clone());
+            }
+            (true, false) => {
+                filtered.added.insert(to_target.clone());
+            }
+            (false, true) => {
+                filtered.deleted.insert(from_target.clone());
+            }
+            (false, false) => {}
+        }
+    }
+
+    (!filtered.is_empty()).then_some(filtered)
+}
+
+fn read_remote_text_file_contents(
+    paths: Vec<LocalOrRemotePath>,
+    max_file_bytes: Option<u32>,
+    max_batch_bytes: Option<u32>,
+    ctx: &AppContext,
+) -> ProjectSkillContentsFuture {
+    let Some(first_path) = paths.first() else {
+        return futures::future::ready(Ok(Vec::new())).boxed();
+    };
+    let Some(first_remote) = first_path.as_remote() else {
+        return futures::future::ready(Err(anyhow::anyhow!("Expected remote context paths")))
+            .boxed();
+    };
+    if paths.iter().any(|path| {
+        path.as_remote()
+            .is_none_or(|remote| remote.host_id != first_remote.host_id)
+    }) {
+        return futures::future::ready(Err(anyhow::anyhow!(
+            "Remote context paths span multiple locations"
+        )))
+        .boxed();
+    }
+    let host_id = first_remote.host_id.clone();
+    let request = ReadFileContextRequest {
+        files: paths
+            .iter()
+            .filter_map(|path| {
+                let remote = path.as_remote()?;
+                Some(ReadFileContextFile {
+                    path: remote.path.as_str().to_string(),
+                    line_ranges: Vec::new(),
+                })
+            })
+            .collect(),
+        max_file_bytes,
+        max_batch_bytes,
+    };
+    let handle = RemoteServerManager::as_ref(ctx).host_request_handle(&host_id);
+    async move {
+        let response = handle.read_file_context(request).await?;
+        Ok(pair_remote_text_file_contents(
+            paths,
+            response.file_contexts,
+        ))
+    }
+    .boxed()
+}
+
+fn pair_remote_text_file_contents(
+    paths: Vec<LocalOrRemotePath>,
+    file_contexts: Vec<FileContextProto>,
+) -> Vec<(LocalOrRemotePath, String)> {
+    let content_by_path = file_contexts
+        .into_iter()
+        .filter_map(|file_context| {
+            let file_context_proto::Content::TextContent(content) = file_context.content? else {
+                return None;
+            };
+            Some((file_context.file_name, content))
+        })
+        .collect::<HashMap<_, _>>();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let content = content_by_path
+                .get(path.as_remote()?.path.as_str())?
+                .clone();
+            Some((path, content))
+        })
+        .collect()
 }
 
 fn read_project_skill_contents(
