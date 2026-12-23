@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -11,7 +12,7 @@ use warpui_core::r#async::Timer;
 use warpui_core::{App, ModelContext};
 
 use super::{
-    Repository, RepositorySubscriber, RepositorySubscription, RepositoryWatchMode,
+    PendingUpdate, Repository, RepositorySubscriber, RepositorySubscription, RepositoryWatchMode,
     TrackedRemoteRef, merge_repository_updates,
 };
 use crate::repositories::stub_git_repository;
@@ -180,7 +181,7 @@ fn tracked_remote_ref_path_uses_linked_worktree_common_git_dir() {
 
 #[test]
 fn merge_repository_updates_preserves_remote_ref_updates() {
-    let mut acc = RepositoryUpdate {
+    let initial = RepositoryUpdate {
         added: [TargetFile::new(PathBuf::from("/repo/file.txt"), false)].into(),
         ..Default::default()
     };
@@ -189,13 +190,75 @@ fn merge_repository_updates_preserves_remote_ref_updates() {
         ..Default::default()
     };
 
-    merge_repository_updates(&mut acc, &incoming);
+    let acc = merge_all(&[initial, incoming]);
 
     assert!(acc.remote_ref_updated);
     assert!(
         acc.added
             .contains(&TargetFile::new(PathBuf::from("/repo/file.txt"), false))
     );
+}
+
+fn file(path: &str) -> TargetFile {
+    TargetFile::new(PathBuf::from(path), false)
+}
+
+fn moved(to: &str, from: &str) -> RepositoryUpdate {
+    RepositoryUpdate {
+        moved: [(file(to), file(from))].into(),
+        ..Default::default()
+    }
+}
+
+fn deleted(path: &str) -> RepositoryUpdate {
+    RepositoryUpdate {
+        deleted: [file(path)].into(),
+        ..Default::default()
+    }
+}
+
+/// Merges `updates` one by one, checking the move source counts against `moved` after each.
+fn merge_all(updates: &[RepositoryUpdate]) -> RepositoryUpdate {
+    let mut pending = PendingUpdate::default();
+    for update in updates {
+        merge_repository_updates(&mut pending, update);
+        let mut counts = HashMap::new();
+        for from in pending.update.moved.values() {
+            *counts.entry(from.clone()).or_default() += 1;
+        }
+        assert_eq!(pending.move_sources.0, counts);
+    }
+    pending.update
+}
+
+#[test]
+fn merge_repository_updates_ignores_delete_of_pending_move_source() {
+    // `b` and `c` both come from `a`, which stays a move source once `b` is moved over.
+    let merged = merge_all(&[
+        moved("b", "a"),
+        moved("c", "a"),
+        moved("b", "x"),
+        moved("d", "c"),
+        deleted("a"),
+    ]);
+    assert_eq!(merged.moved[&file("d")], file("a"));
+    assert!(merged.deleted.is_empty());
+}
+
+#[test]
+fn merge_repository_updates_records_delete_once_move_is_gone() {
+    let added = RepositoryUpdate {
+        added: [file("b")].into(),
+        ..Default::default()
+    };
+    let modified = RepositoryUpdate {
+        modified: [file("b")].into(),
+        ..Default::default()
+    };
+    for cancel in [added, modified, moved("b", "x"), deleted("b")] {
+        let merged = merge_all(&[moved("b", "a"), cancel, deleted("a")]);
+        assert_eq!(merged.deleted, [file("a")].into());
+    }
 }
 
 #[test]

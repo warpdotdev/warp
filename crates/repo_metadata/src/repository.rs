@@ -18,7 +18,7 @@ use warpui_core::{Entity, ModelContext, ModelHandle};
 #[cfg(feature = "local_fs")]
 use crate::watcher::DirectoryWatcher;
 use crate::watcher::TaskQueue;
-use crate::{RepoMetadataError, RepositoryUpdate};
+use crate::{RepoMetadataError, RepositoryUpdate, TargetFile};
 #[cfg(feature = "local_fs")]
 use crate::{
     entry::{matches_gitignores, should_ignore_git_path},
@@ -574,8 +574,53 @@ impl Entity for Repository {
     type Event = ();
 }
 
+/// How many pending moves have each path as their source, so that a delete can be checked against
+/// them without scanning every move. Several destinations can share a source, hence a count.
+#[derive(Default)]
+struct MoveSources(HashMap<TargetFile, usize>);
+
+impl MoveSources {
+    fn insert_move(
+        &mut self,
+        moved: &mut HashMap<TargetFile, TargetFile>,
+        to: TargetFile,
+        from: TargetFile,
+    ) {
+        self.remove_move(moved, &to);
+        *self.0.entry(from.clone()).or_default() += 1;
+        moved.insert(to, from);
+    }
+
+    fn remove_move(
+        &mut self,
+        moved: &mut HashMap<TargetFile, TargetFile>,
+        to: &TargetFile,
+    ) -> Option<TargetFile> {
+        let from = moved.remove(to)?;
+        if let Some(count) = self.0.get_mut(&from) {
+            *count -= 1;
+            if *count == 0 {
+                self.0.remove(&from);
+            }
+        }
+        Some(from)
+    }
+}
+
+/// A coalesced update. `update.moved` must only be changed through `move_sources`.
+#[derive(Default)]
+struct PendingUpdate {
+    update: RepositoryUpdate,
+    move_sources: MoveSources,
+}
+
 /// Coalescing merge for RepositoryUpdate with normalization rules.
-fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpdate) {
+fn merge_repository_updates(pending: &mut PendingUpdate, incoming: &RepositoryUpdate) {
+    let PendingUpdate {
+        update: acc,
+        move_sources,
+    } = pending;
+
     // 1) Moves first
     for (to, from) in &incoming.moved {
         if acc.added.remove(from) {
@@ -588,18 +633,19 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
         }
 
         // Collapse chain: if `from` was a prior destination, pull its original source
-        let original_from = if let Some(prev_from) = acc.moved.remove(from) {
+        let original_from = if let Some(prev_from) = move_sources.remove_move(&mut acc.moved, from)
+        {
             prev_from
         } else {
             from.clone()
         };
-        acc.moved.insert(to.clone(), original_from);
+        move_sources.insert_move(&mut acc.moved, to.clone(), original_from);
     }
 
     // 2) Adds next
     for p in &incoming.added {
         acc.deleted.remove(p);
-        acc.moved.remove(p);
+        move_sources.remove_move(&mut acc.moved, p);
         acc.modified.remove(p);
         acc.added.insert(p.clone());
     }
@@ -610,7 +656,7 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
             continue;
         }
         acc.deleted.remove(p);
-        acc.moved.remove(p);
+        move_sources.remove_move(&mut acc.moved, p);
         acc.modified.insert(p.clone());
     }
 
@@ -624,13 +670,12 @@ fn merge_repository_updates(acc: &mut RepositoryUpdate, incoming: &RepositoryUpd
         acc.modified.remove(p);
 
         // Removing a move target => delete original source instead
-        if let Some(from) = acc.moved.remove(p) {
+        if let Some(from) = move_sources.remove_move(&mut acc.moved, p) {
             acc.deleted.insert(from);
             continue;
         }
         // Deleting the source of a recorded move is redundant; move already implies source removal
-        let is_from_of_some_move = acc.moved.values().any(|f| f == p);
-        if is_from_of_some_move {
+        if move_sources.0.contains_key(p) {
             continue;
         }
         acc.deleted.insert(p.clone());
@@ -650,7 +695,7 @@ pub struct BufferingRepositorySubscriber<S> {
 
 #[derive(Default)]
 struct BufferState {
-    pending: RepositoryUpdate,
+    pending: PendingUpdate,
     /// Monotonic counter incremented for each incoming update; used to implement true debounce.
     version: u64,
     /// Whether the background flusher loop is currently running.
@@ -715,7 +760,7 @@ where
                                 let mut st = state.lock().unwrap();
                                 if st.version == start_version {
                                     st.flush_handle = None;
-                                    Some(std::mem::take(&mut st.pending))
+                                    Some(std::mem::take(&mut st.pending).update)
                                 } else {
                                     // Newer update arrived during the wait; try waiting again.
                                     None
