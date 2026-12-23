@@ -16068,7 +16068,7 @@ dependencies = [
 [[package]]
 name = "warp_multi_agent_api"
 version = "0.0.0"
-source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=1493ff4edeca9b78cd07cb102a114c21f15f0166#1493ff4edeca9b78cd07cb102a114c21f15f0166"
+source = "git+https://github.com/warpdotdev/warp-proto-apis.git?rev=d7427a1b250a2a6dbc0a2a1ee9e898d8b196b6f0#d7427a1b250a2a6dbc0a2a1ee9e898d8b196b6f0"
 dependencies = [
  "prost",
  "prost-reflect",

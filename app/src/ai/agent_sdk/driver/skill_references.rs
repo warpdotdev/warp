@@ -10,9 +10,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ai::skills::{
-    SKILL_PROVIDER_DEFINITIONS, SkillGlobMatcher, SkillReferenceEntry, SkillReferenceFile,
-    SkillReferenceParseError, SkillSource, SkillSourceRef, is_skill_reference_file_name,
-    parse_code_forge, parse_skill, parse_skill_reference_file, read_skills, resolve_skills_dirs,
+    ReferencedSkillSource, SKILL_PROVIDER_DEFINITIONS, SkillGlobMatcher, SkillReferenceEntry,
+    SkillReferenceFile, SkillReferenceParseError, SkillSource, SkillSourceRef,
+    is_skill_reference_file_name, parse_code_forge, parse_skill, parse_skill_reference_file,
+    read_skills, resolve_skills_dirs,
 };
 use cloud_object_models::SourceRepo;
 use serde::Serialize;
@@ -330,7 +331,7 @@ impl AgentDriver {
             Ok(()) | Err(_) => None,
         };
         let checkouts = checkouts(sources, &batch, report.as_ref());
-        let (skill_dirs, report) = materialize(&discovery, &checkouts);
+        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &checkouts);
         log::info!(
             "Skill references: {} file(s), {} warning(s)",
             report.references.len(),
@@ -340,6 +341,7 @@ impl AgentDriver {
             .spawn(move |me, _| {
                 me.skill_dirs = skill_dirs;
                 me.skill_dirs_first_name_wins = true;
+                me.referenced_skill_sources = referenced_skill_sources;
             })
             .await;
         report
@@ -596,8 +598,13 @@ fn finished_head(dir: &Path, head: Option<&RepositoryHeadRef>) -> Option<String>
 fn materialize(
     discovery: &SkillReferenceDiscovery,
     checkouts: &HashMap<SourceIdentity, Checkout>,
-) -> (Vec<PathBuf>, SkillSourcesReport) {
+) -> (
+    Vec<PathBuf>,
+    SkillSourcesReport,
+    HashMap<PathBuf, ReferencedSkillSource>,
+) {
     let mut skill_dirs = Vec::new();
+    let mut referenced_skill_sources = HashMap::new();
     let mut claimed = HashSet::new();
     let mut references = Vec::new();
     let mut levels = discovery.levels.iter().peekable();
@@ -666,8 +673,8 @@ fn materialize(
                     .map(|reference| reference.value().to_owned()),
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
             });
-            let checkout_dir = match checkout {
-                Ok((dir, _)) => dir,
+            let (checkout_dir, resolved_sha) = match checkout {
+                Ok(checkout) => checkout,
                 Err(reason) => {
                     report.unresolved = file
                         .include
@@ -705,6 +712,25 @@ fn materialize(
                 match reason {
                     Some(reason) => report.unresolved.push(unresolve(&candidate.entry, reason)),
                     None => {
+                        if let (Some(code_forge), Some(resolved_sha)) =
+                            (file.source.code_forge, &resolved_sha)
+                        {
+                            referenced_skill_sources.insert(
+                                generated.join(&candidate.name).join(SKILL_FILE),
+                                ReferencedSkillSource {
+                                    repository: RepositoryIdentity {
+                                        code_forge,
+                                        repo_owner: file.source.owner.clone(),
+                                        repo_name: file.source.repo.clone(),
+                                    },
+                                    path: match candidate.rel_dir.as_str() {
+                                        "." => SKILL_FILE.to_owned(),
+                                        dir => format!("{dir}/{SKILL_FILE}"),
+                                    },
+                                    resolved_sha: resolved_sha.clone(),
+                                },
+                            );
+                        }
                         tier_names.insert(candidate.name.clone());
                         report.loaded.push(LoadedSkill {
                             name: candidate.name,
@@ -730,7 +756,11 @@ fn materialize(
             .unresolved
             .retain(|entry| seen.insert((entry.entry.clone(), entry.reason)));
     }
-    (skill_dirs, SkillSourcesReport { references })
+    (
+        skill_dirs,
+        SkillSourcesReport { references },
+        referenced_skill_sources,
+    )
 }
 
 /// A skill folder selected by an `include` entry.
