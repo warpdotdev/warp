@@ -1,15 +1,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use ai::llm_provider::LLMProvider;
-use cloud_object_models::{
-    ActionPermission, AgentModeCommandExecutionPredicate, CloudWorkflow, CloudWorkflowModel,
-    Workflow,
+use ai::llms::{
+    AvailableLLMs, LLMInfo, LLMModelHost, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
 };
-use cloud_objects::cloud_object::CloudObjectGuest;
-use cloud_objects::drive::sharing::{SharingAccessLevel, Subject, UserKind};
-use cloud_objects::ids::ClientId;
+use cloud_object_models::{ActionPermission, AgentModeCommandExecutionPredicate};
 use mockall::Sequence;
 use regex::Regex;
 use settings::{PrivatePreferences, PublicPreferences};
@@ -64,29 +62,15 @@ use warpui::{AddSingletonModel, App, Element, TypedActionView, View, ViewHandle,
 use warpui_extras::user_preferences;
 
 use super::*;
-use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
-use crate::ai::llms::{
-    AvailableLLMs, LLMInfo, LLMModelHost, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature,
-};
-use crate::auth::AuthManager;
-use crate::cloud_object::CloudObject;
-use crate::cloud_object::model::persistence::CloudModel;
-use crate::network::NetworkStatus;
-use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::team::{MockTeamClient, TeamClient};
-use crate::server::sync_queue::SyncQueue;
-use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{AISettings, CodeSettings, FocusedTerminalInfo};
-use crate::system::SystemStats;
-use crate::workspaces::gql_convert::{
-    PLACEHOLDER_WORKSPACE_UID, workspaces_metadata_response_from_gql,
-};
-use crate::workspaces::team::{DiscoverableWorkspace, Team, TeamMember, TeamVisibility};
-use crate::workspaces::team_tester::TeamTesterStatus;
-use crate::workspaces::update_manager::TeamUpdateManager;
-use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::workspaces::workspace::{
+use crate::client::{MockTeamClient, TeamClient};
+use crate::gql_convert::{PLACEHOLDER_WORKSPACE_UID, workspaces_metadata_response_from_gql};
+use crate::host::WorkspacesHostProvider;
+use crate::host::test_host::TestWorkspacesHost;
+use crate::team::{DiscoverableWorkspace, Team, TeamMember, TeamVisibility};
+use crate::team_tester::TeamTesterStatus;
+use crate::update_manager::TeamUpdateManager;
+use crate::user_workspaces::UserWorkspaces;
+use crate::workspace::{
     AdminEnablementSetting, ByoFirstPartyKey, ChargeUnit, EnforceableSetting,
     HostEnablementSetting, LinkSharingSettings, LlmHostSettings, ManagedByokByoePolicy,
     MultiAdminPolicy, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings, SplitListSetting,
@@ -103,14 +87,14 @@ fn initialize_app(
     resources: CachedResources,
     team_client: Arc<dyn TeamClient>,
     workspace_client: Arc<dyn WorkspaceClient>,
-) {
+) -> Arc<TestWorkspacesHost> {
     initialize_app_with_auth(
         app,
         resources,
         team_client,
         workspace_client,
         AuthStateProvider::new_for_test(),
-    );
+    )
 }
 
 fn initialize_app_with_auth(
@@ -119,13 +103,11 @@ fn initialize_app_with_auth(
     team_client: Arc<dyn TeamClient>,
     workspace_client: Arc<dyn WorkspaceClient>,
     auth_state_provider: AuthStateProvider,
-) {
-    // Add the necessary singleton models to the App
-    app.add_singleton_model(|_| NetworkStatus::new());
-    app.add_singleton_model(|_| SystemStats::new());
+) -> Arc<TestWorkspacesHost> {
+    let host = Arc::new(TestWorkspacesHost::default());
+    let host_for_provider = host.clone();
+    app.add_singleton_model(move |_| WorkspacesHostProvider::new(host_for_provider));
     app.add_singleton_model(TeamTesterStatus::new);
-    app.add_singleton_model(SyncQueue::mock);
-    app.add_singleton_model(CloudModel::mock);
     app.add_singleton_model(|ctx| {
         UserWorkspaces::mock(
             team_client.clone(),
@@ -134,13 +116,8 @@ fn initialize_app_with_auth(
             ctx,
         )
     });
-    app.add_singleton_model(|ctx| TeamUpdateManager::new(team_client.clone(), None, ctx));
-    app.add_singleton_model(UpdateManager::mock);
-    app.add_singleton_model(PrivacySettings::mock);
-    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+    app.add_singleton_model(|ctx| TeamUpdateManager::new(team_client.clone(), ctx));
     app.add_singleton_model(|_| auth_state_provider);
-    app.add_singleton_model(AuthManager::new_for_test);
-    app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
     app.add_singleton_model(|_| {
         PublicPreferences::new(Box::<user_preferences::in_memory::InMemoryPreferences>::default())
     });
@@ -148,19 +125,21 @@ fn initialize_app_with_auth(
         PrivatePreferences::new(Box::<user_preferences::in_memory::InMemoryPreferences>::default())
     });
 
-    app.add_singleton_model(CodeSettings::new_with_defaults);
-    app.add_singleton_model(AISettings::new_with_defaults);
-    app.add_singleton_model(FocusedTerminalInfo::new);
-
     // The start of polling is normally triggered by authentication completion, but
     // we need to do it manually for tests.
     TeamTesterStatus::handle(app).update(app, |team_tester, ctx| {
         team_tester.initiate_data_pollers(false, ctx);
     });
+    host
 }
 
-fn initialize_window_team_test_app(app: &mut App, workspaces: Vec<Workspace>) {
-    app.add_singleton_model(PrivacySettings::mock);
+fn initialize_window_team_test_app(
+    app: &mut App,
+    workspaces: Vec<Workspace>,
+) -> Arc<TestWorkspacesHost> {
+    let host = Arc::new(TestWorkspacesHost::default());
+    let host_for_provider = host.clone();
+    app.add_singleton_model(move |_| WorkspacesHostProvider::new(host_for_provider));
     app.add_singleton_model(|ctx| {
         UserWorkspaces::mock(
             Arc::new(MockTeamClient::new()),
@@ -169,17 +148,10 @@ fn initialize_window_team_test_app(app: &mut App, workspaces: Vec<Workspace>) {
             ctx,
         )
     });
+    host
 }
 
-fn register_ai_usage_model(app: &mut App) {
-    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
-    if app.models_of_type::<PrivatePreferences>().is_empty() {
-        app.update(crate::settings::init_and_register_user_preferences);
-    }
-    app.add_singleton_model(|ctx| {
-        AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client(), ctx)
-    });
-}
+fn register_ai_usage_model(_app: &mut App) {}
 
 #[test]
 fn test_loading_all_spaces_after_switching_from_offline() {
@@ -262,7 +234,7 @@ fn test_loading_all_spaces_after_switching_from_offline() {
                 })
             });
 
-        initialize_app(
+        let host = initialize_app(
             &mut app,
             CachedResources { workspaces: vec![] },
             Arc::new(team_client),
@@ -278,13 +250,15 @@ fn test_loading_all_spaces_after_switching_from_offline() {
         warpui::r#async::Timer::after(Duration::from_secs(1)).await;
 
         // Lets go offline
-        NetworkStatus::handle(&app).update(&mut app, |network_status, ctx| {
-            network_status.reachability_changed(false, ctx);
+        host.network_online.store(false, Ordering::SeqCst);
+        TeamUpdateManager::handle(&app).update(&mut app, |manager, ctx| {
+            manager.on_network_online_changed(false, ctx);
         });
 
         // Lets go back online
-        NetworkStatus::handle(&app).update(&mut app, |network_status, ctx| {
-            network_status.reachability_changed(true, ctx);
+        host.network_online.store(true, Ordering::SeqCst);
+        TeamUpdateManager::handle(&app).update(&mut app, |manager, ctx| {
+            manager.on_network_online_changed(true, ctx);
         });
 
         // Spend time waiting for the load to finish etc.
@@ -421,7 +395,7 @@ fn test_aws_bedrock_credentials_respect_user_setting() {
     });
 
     App::test((), |mut app| async move {
-        initialize_app(
+        let host = initialize_app(
             &mut app,
             CachedResources {
                 workspaces: vec![workspace],
@@ -431,11 +405,7 @@ fn test_aws_bedrock_credentials_respect_user_setting() {
         );
         let window_id = window_on_team(&mut app, &team);
 
-        AISettings::handle(&app).update(&mut app, |settings, ctx| {
-            let _ = settings
-                .aws_bedrock_credentials_enabled
-                .set_value(false, ctx);
-        });
+        host.aws_bedrock_user_enabled.store(false, Ordering::SeqCst);
 
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
@@ -472,7 +442,7 @@ fn test_aws_bedrock_credentials_enforced_by_admin() {
     });
 
     App::test((), |mut app| async move {
-        initialize_app(
+        let host = initialize_app(
             &mut app,
             CachedResources {
                 workspaces: vec![workspace],
@@ -482,11 +452,7 @@ fn test_aws_bedrock_credentials_enforced_by_admin() {
         );
         let window_id = window_on_team(&mut app, &team);
 
-        AISettings::handle(&app).update(&mut app, |settings, ctx| {
-            let _ = settings
-                .aws_bedrock_credentials_enabled
-                .set_value(false, ctx);
-        });
+        host.aws_bedrock_user_enabled.store(false, Ordering::SeqCst);
 
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
@@ -620,7 +586,7 @@ fn test_gemini_enterprise_credentials_respect_user_setting_honors_member_toggle(
     );
 
     App::test((), |mut app| async move {
-        initialize_app(
+        let host = initialize_app(
             &mut app,
             CachedResources {
                 workspaces: vec![workspace],
@@ -630,11 +596,8 @@ fn test_gemini_enterprise_credentials_respect_user_setting_honors_member_toggle(
         );
         let window_id = window_on_team(&mut app, &team);
 
-        AISettings::handle(&app).update(&mut app, |settings, ctx| {
-            let _ = settings
-                .gemini_enterprise_credentials_enabled
-                .set_value(true, ctx);
-        });
+        host.gemini_enterprise_user_enabled
+            .store(true, Ordering::SeqCst);
 
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
@@ -655,7 +618,7 @@ fn test_gemini_enterprise_credentials_enforced_by_admin() {
         workspace_with_gemini_enterprise_host(&team, true, HostEnablementSetting::Enforce);
 
     App::test((), |mut app| async move {
-        initialize_app(
+        let host = initialize_app(
             &mut app,
             CachedResources {
                 workspaces: vec![workspace],
@@ -665,11 +628,8 @@ fn test_gemini_enterprise_credentials_enforced_by_admin() {
         );
         let window_id = window_on_team(&mut app, &team);
 
-        AISettings::handle(&app).update(&mut app, |settings, ctx| {
-            let _ = settings
-                .gemini_enterprise_credentials_enabled
-                .set_value(false, ctx);
-        });
+        host.gemini_enterprise_user_enabled
+            .store(false, Ordering::SeqCst);
 
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
@@ -2322,11 +2282,11 @@ fn test_ai_autonomy_allowed_uses_the_scoped_team() {
             let scope_a = user_workspaces.team_context(&view_a, ctx);
             let scope_b = user_workspaces.team_context(&view_b, ctx);
             assert!(
-                is_agent_mode_autonomy_allowed(&scope_a, ctx),
+                user_workspaces.is_ai_autonomy_allowed(&scope_a),
                 "team A configures autonomy, so its window should allow autonomy"
             );
             assert!(
-                !is_agent_mode_autonomy_allowed(&scope_b, ctx),
+                !user_workspaces.is_ai_autonomy_allowed(&scope_b),
                 "team B configures no autonomy policy and the workspace tier does not allow it"
             );
         });
@@ -2352,7 +2312,7 @@ fn test_ai_autonomy_allowed_uses_the_workspace_tier_fallback() {
 
         app.read(|ctx| {
             let scope = UserWorkspaces::as_ref(ctx).team_context(&view, ctx);
-            assert!(is_agent_mode_autonomy_allowed(&scope, ctx));
+            assert!(UserWorkspaces::as_ref(ctx).is_ai_autonomy_allowed(&scope));
         });
     })
 }
@@ -2376,7 +2336,7 @@ fn test_ai_autonomy_falls_back_to_the_workspace_layer_with_no_teams() {
         app.read(|ctx| {
             let scope = UserWorkspaces::as_ref(ctx).team_context(&view, ctx);
             assert!(
-                is_agent_mode_autonomy_allowed(&scope, ctx),
+                UserWorkspaces::as_ref(ctx).is_ai_autonomy_allowed(&scope),
                 "a user with no teams reads the workspace layer, which is team-neutral for them"
             );
         });
@@ -3009,8 +2969,7 @@ fn test_spaces_for_window_orders_selected_team_shared_and_personal() {
     workspace.teams.push(selected_team.clone());
 
     App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-        app.add_singleton_model(CloudModel::mock);
+        let host = initialize_window_team_test_app(&mut app, vec![workspace]);
         app.add_singleton_model(|_| AuthStateProvider::new_for_test());
 
         let window_id = WindowId::new();
@@ -3018,33 +2977,8 @@ fn test_spaces_for_window_orders_selected_team_shared_and_personal() {
             user_workspaces.set_team_for_window(window_id, selected_team.uid, ctx);
         });
 
-        let current_user_uid = app.read(|ctx| {
-            AuthStateProvider::as_ref(ctx)
-                .get()
-                .user_id()
-                .expect("test user should be authenticated")
-        });
-        let mut shared_object = CloudWorkflow::new_local(
-            CloudWorkflowModel {
-                data: Workflow::new("shared workflow", "echo shared"),
-            },
-            Owner::User {
-                user_uid: UserUid::new("other-user"),
-            },
-            None,
-            ClientId::default(),
-        );
-        shared_object
-            .permissions_mut()
-            .guests
-            .push(CloudObjectGuest {
-                subject: Subject::User(UserKind::Account(current_user_uid)),
-                access_level: SharingAccessLevel::View,
-                source: None,
-            });
-        CloudModel::handle(&app).update(&mut app, |cloud_model, _| {
-            cloud_model.add_object(shared_object.id, shared_object);
-        });
+        host.has_directly_shared_objects
+            .store(true, Ordering::SeqCst);
 
         app.read(|ctx| {
             assert_eq!(
@@ -3253,16 +3187,6 @@ fn test_joining_team_moves_objects() {
         total_requests_used_since_last_refresh: 0,
     };
 
-    let shared_object = CloudWorkflow::new_local(
-        CloudWorkflowModel {
-            data: Workflow::new("shared workflow", "echo shared"),
-        },
-        Owner::Team { team_uid },
-        None,
-        ClientId::default(),
-    );
-    let object_id = shared_object.id;
-
     App::test((), |mut app| async move {
         initialize_app(
             &mut app,
@@ -3270,18 +3194,12 @@ fn test_joining_team_moves_objects() {
             Arc::new(MockTeamClient::new()),
             Arc::new(MockWorkspaceClient::new()),
         );
-        CloudModel::handle(&app).update(&mut app, |cloud_model, _| {
-            cloud_model.add_object(object_id, shared_object);
-        });
 
         // At first, the object is shared.
         app.read(|ctx| {
             assert!(!UserWorkspaces::as_ref(ctx).has_teams());
 
-            let space = CloudModel::as_ref(ctx)
-                .get_by_uid(&object_id.uid())
-                .unwrap()
-                .space(ctx);
+            let space = UserWorkspaces::as_ref(ctx).owner_to_space(Owner::Team { team_uid }, ctx);
             assert_eq!(space, Space::Shared);
         });
 
@@ -3292,10 +3210,7 @@ fn test_joining_team_moves_objects() {
 
         // This migrates the object into the team drive.
         app.read(|ctx: &AppContext| {
-            let space = CloudModel::as_ref(ctx)
-                .get_by_uid(&object_id.uid())
-                .unwrap()
-                .space(ctx);
+            let space = UserWorkspaces::as_ref(ctx).owner_to_space(Owner::Team { team_uid }, ctx);
             assert_eq!(space, Space::Team { team_uid });
         });
     })
@@ -3622,16 +3537,6 @@ fn test_leaving_team_moves_objects() {
         total_requests_used_since_last_refresh: 0,
     };
 
-    let shared_object = CloudWorkflow::new_local(
-        CloudWorkflowModel {
-            data: Workflow::new("shared workflow", "echo shared"),
-        },
-        Owner::Team { team_uid },
-        None,
-        ClientId::default(),
-    );
-    let object_id = shared_object.id;
-
     App::test((), |mut app| async move {
         initialize_app(
             &mut app,
@@ -3641,16 +3546,10 @@ fn test_leaving_team_moves_objects() {
             Arc::new(MockTeamClient::new()),
             Arc::new(MockWorkspaceClient::new()),
         );
-        CloudModel::handle(&app).update(&mut app, |cloud_model, _| {
-            cloud_model.add_object(object_id, shared_object);
-        });
 
         // At first, the object is in the team drive.
         app.read(|ctx| {
-            let space = CloudModel::as_ref(ctx)
-                .get_by_uid(&object_id.uid())
-                .unwrap()
-                .space(ctx);
+            let space = UserWorkspaces::as_ref(ctx).owner_to_space(Owner::Team { team_uid }, ctx);
             assert_eq!(space, Space::Team { team_uid });
         });
 
@@ -3661,10 +3560,7 @@ fn test_leaving_team_moves_objects() {
 
         // This migrates the object into the shared space.
         app.read(|ctx| {
-            let space = CloudModel::as_ref(ctx)
-                .get_by_uid(&object_id.uid())
-                .unwrap()
-                .space(ctx);
+            let space = UserWorkspaces::as_ref(ctx).owner_to_space(Owner::Team { team_uid }, ctx);
             assert_eq!(space, Space::Shared);
         });
     })
@@ -3821,7 +3717,6 @@ fn test_remove_user_from_workspace_refreshes_state_only_on_success() {
                     }
                 });
 
-            app.add_singleton_model(PrivacySettings::mock);
             app.add_singleton_model(|ctx| {
                 UserWorkspaces::mock(
                     Arc::new(MockTeamClient::new()),
@@ -3997,7 +3892,6 @@ fn test_remove_user_from_team_success_emits_success_event_and_refreshes_members(
                 })
             });
 
-        app.add_singleton_model(PrivacySettings::mock);
         app.add_singleton_model(|ctx| {
             UserWorkspaces::mock(
                 Arc::new(team_client),
@@ -4590,7 +4484,6 @@ fn test_join_workspace_from_discovery_with_team_forwards_target_and_updates_work
                     pricing_info: None,
                 })
             });
-        app.add_singleton_model(PrivacySettings::mock);
         app.add_singleton_model(|ctx| {
             UserWorkspaces::mock(
                 Arc::new(team_client),

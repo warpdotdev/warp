@@ -8,7 +8,7 @@ impl TeamTesterStatus {
         Self {}
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(ctx: &mut ModelContext<Self>) -> Self {
         Self::new(ctx)
     }

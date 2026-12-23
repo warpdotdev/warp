@@ -1,6 +1,6 @@
 //! Workspace-level billing/plan accessors: reads of `workspace.billing_metadata` (tier and
 //! policy entitlements) that hold regardless of which team a window has selected. See
-//! [`crate::workspaces::user_workspaces::team_workspace_settings`] for the workspace-vs-team
+//! [`crate::user_workspaces::team_workspace_settings`] for the workspace-vs-team
 //! two-layer model and the team-scoped policies that layer on top.
 
 use warp_core::channel::ChannelState;
@@ -9,11 +9,10 @@ use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::{AppContext, SingletonEntity};
 
 use super::UserWorkspaces;
-use crate::workspaces::team::Team;
-use crate::workspaces::workspace::{
+use crate::team::Team;
+use crate::workspace::{
     BillingMetadata, ChargeUnit, CustomerType, PurchaseAddOnCreditsPolicy, Workspace,
 };
-
 impl UserWorkspaces {
     pub fn current_workspace_billing_metadata(&self) -> Option<&BillingMetadata> {
         self.current_workspace()
@@ -197,9 +196,9 @@ impl UserWorkspaces {
     /// Whether the current workspace's plan manages BYOK/BYOE centrally.
     ///
     /// A workspace-level plan entitlement that turns on the team-scoped `team_byo` policy; see the
-    /// [`crate::workspaces::user_workspaces::team_workspace_settings`] module docs for the
+    /// [`crate::user_workspaces::team_workspace_settings`] module docs for the
     /// two-layer model.
-    pub(crate) fn is_managed_byok_byoe_enabled(&self) -> bool {
+    pub fn is_managed_byok_byoe_enabled(&self) -> bool {
         self.current_workspace_billing_metadata()
             .is_some_and(|billing| billing.is_managed_byok_byoe_enabled())
     }

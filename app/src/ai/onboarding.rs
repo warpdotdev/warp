@@ -11,14 +11,12 @@ use super::llms::{LLMInfo, LLMPreferences};
 use crate::pricing::PricingInfoModel;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
-impl From<&LLMInfo> for OnboardingModelInfo {
-    fn from(llm: &LLMInfo) -> Self {
-        Self {
-            id: llm.id.clone(),
-            title: llm.display_name.clone(),
-            icon: llm.provider.icon().unwrap_or(Icon::Agent),
-            is_default: false,
-        }
+fn onboarding_model_info_from_llm(llm: &LLMInfo) -> OnboardingModelInfo {
+    OnboardingModelInfo {
+        id: llm.id.clone(),
+        title: llm.display_name.clone(),
+        icon: llm.provider.icon().unwrap_or(Icon::Agent),
+        is_default: false,
     }
 }
 
@@ -34,7 +32,7 @@ pub fn build_onboarding_models(
     let models: Vec<OnboardingModelInfo> = prefs
         .get_base_llm_choices_for_agent_mode_for_team_uid(team_uid, app)
         .map(|llm| {
-            let mut info = OnboardingModelInfo::from(llm);
+            let mut info = onboarding_model_info_from_llm(llm);
             info.is_default = info.id == default_id;
             info
         })

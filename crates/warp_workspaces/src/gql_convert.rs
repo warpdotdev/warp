@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use ai::llms::{LLMModelHost, ModelsByFeature};
 use anyhow::{Result, anyhow, bail};
 use cloud_object_client::ObjectUpdateMessage;
 use cloud_object_models::{
@@ -58,37 +59,33 @@ use warp_graphql::workspace::{
 };
 use warp_server_auth::user_uid::UserUid;
 
+use super::bonus_grant::{BonusGrant, BonusGrantScope};
+use super::conversation_usage::ConversationUsageInfo;
+use super::object_action_history::object_action_history_from_gql;
 use super::team::{
     DiscoverableTeam, DiscoverableWorkspace, MembershipRole, Team, TeamMember, TeamVisibility,
 };
 use super::user_workspaces::WorkspacesMetadataResponse;
 use super::workspace::{
-    AIAutonomyPolicy, AddonCreditsSettings, AdminEnablementSetting, AiAutonomySettings,
+    AIAutonomyPolicy, AddonCreditsSettings, AdminEnablementSetting, AiAutonomySettings, AiOverages,
     AiPermissionsSettings, AmbientAgentsPolicy, BillingCycleUsageData, BillingCycleUsageEntry,
-    BillingCycleUsageSummary, BillingMetadata, ByoEndpointMetadata, ByoEndpointModelMetadata,
-    ByoFirstPartyKey, CloudConversationStorageSettings, CodebaseContextSettings, CustomerType,
-    DelinquencyStatus, EmailInvite, EnforceableSetting, EnterpriseSecretRegex,
-    HostEnablementSetting, InstanceShape, LinkSharingSettings, LlmSettings, MaxPriorCycles,
-    SandboxedAgentSettings, SecretRedactionSettings, SessionSharingPolicy, SharedNotebooksPolicy,
-    SharedWorkflowsPolicy, SplitListSetting, TeamAiAutonomySettings, TeamAiPermissionsSettings,
-    TeamByoSettings, TeamLinkSharingSettings, TeamSandboxedAgentSettings,
-    TeamSecretRedactionSettings, TeamSettings, TelemetryDataCollectionPolicy, TelemetrySettings,
-    Tier, UgcCollectionEnablementSetting, UgcCollectionSettings, UgcDataCollectionPolicy,
-    UsageBasedPricingPolicy, UsageVisibilityGranularity, UsageVisibilityPolicy, WarpAiPolicy,
-    Workspace, WorkspaceMember, WorkspaceMemberUsageInfo, WorkspaceSettings, WorkspaceSizePolicy,
+    BillingCycleUsageSummary, BillingMetadata, BonusGrantsPurchased, ByoApiKeyPolicy,
+    ByoEndpointMetadata, ByoEndpointModelMetadata, ByoEndpointPolicy, ByoFirstPartyKey, ChargeUnit,
+    CloudConversationStorageSettings, CodebaseContextPolicy, CodebaseContextSettings, CustomerType,
+    DelinquencyStatus, EmailInvite, EnforceableSetting, EnterpriseCreditsAutoReloadPolicy,
+    EnterprisePayAsYouGoPolicy, EnterpriseSecretRegex, HostEnablementSetting, InstanceShape,
+    LinkSharingSettings, LlmSettings, ManagedByokByoePolicy, MaxPriorCycles, MultiAdminPolicy,
+    NativeWorkspacesPolicy, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings,
+    SecretRedactionSettings, SessionSharingPolicy, SharedNotebooksPolicy, SharedWorkflowsPolicy,
+    SplitListSetting, TeamAiAutonomySettings, TeamAiPermissionsSettings, TeamByoSettings,
+    TeamLinkSharingSettings, TeamSandboxedAgentSettings, TeamSecretRedactionSettings, TeamSettings,
+    TelemetryDataCollectionPolicy, TelemetrySettings, Tier, UgcCollectionEnablementSetting,
+    UgcCollectionSettings, UgcDataCollectionPolicy, UsageBasedPricingPolicy,
+    UsageBasedPricingSettings, UsageVisibilityGranularity, UsageVisibilityPolicy, UserTier,
+    WarpAiPolicy, Workspace, WorkspaceMember, WorkspaceMemberUsageInfo, WorkspaceSettings,
+    WorkspaceSizePolicy, WorkspaceUid,
 };
-use crate::ai::blocklist::usage::conversation_usage_view::ConversationUsageInfo;
-use crate::ai::llms::ModelsByFeature;
-use crate::ai::{BonusGrant, BonusGrantScope};
 use crate::convert_to_server_experiment;
-use crate::server::experiments::ServerExperiment;
-use crate::server::graphql::schema::object_action_history_from_gql;
-use crate::workspaces::workspace::{
-    AiOverages, BonusGrantsPurchased, ByoApiKeyPolicy, ByoEndpointPolicy, ChargeUnit,
-    CodebaseContextPolicy, EnterpriseCreditsAutoReloadPolicy, EnterprisePayAsYouGoPolicy,
-    ManagedByokByoePolicy, MultiAdminPolicy, NativeWorkspacesPolicy, PurchaseAddOnCreditsPolicy,
-    UsageBasedPricingSettings, UserTier, WorkspaceUid,
-};
 
 pub const PLACEHOLDER_WORKSPACE_UID: &str = "NOT_A_REAL_WORKSPACE_UID";
 
@@ -978,24 +975,6 @@ impl ToPathBufs for Vec<String> {
         self.into_iter().map(PathBuf::from).collect()
     }
 }
-impl From<warp_graphql::workspace::LlmModelHost> for crate::ai::llms::LLMModelHost {
-    fn from(gql_host: warp_graphql::workspace::LlmModelHost) -> Self {
-        use warp_graphql::workspace::LlmModelHost as GqlLlmModelHost;
-        match gql_host {
-            GqlLlmModelHost::DirectApi => Self::DirectApi,
-            GqlLlmModelHost::AwsBedrock => Self::AwsBedrock,
-            GqlLlmModelHost::CustomEndpoint => Self::CustomEndpoint,
-            GqlLlmModelHost::GeminiEnterprise => Self::GeminiEnterprise,
-            GqlLlmModelHost::Other(value) => {
-                log::warn!(
-                    "Unknown LlmModelHost '{value}'. Make sure to update client GraphQL types!"
-                );
-                Self::Unknown
-            }
-        }
-    }
-}
-
 impl From<warp_graphql::workspace::LlmHostSettings> for super::workspace::LlmHostSettings {
     fn from(gql_settings: warp_graphql::workspace::LlmHostSettings) -> Self {
         Self {
@@ -1014,7 +993,7 @@ impl From<warp_graphql::workspace::LlmSettings> for LlmSettings {
     fn from(gql_settings: warp_graphql::workspace::LlmSettings) -> Self {
         let mut host_configs = std::collections::HashMap::new();
         for entry in gql_settings.host_configs {
-            let host: crate::ai::llms::LLMModelHost = entry.host.into();
+            let host: LLMModelHost = entry.host.into();
             if host_configs
                 .insert(host.clone(), entry.settings.into())
                 .is_some()

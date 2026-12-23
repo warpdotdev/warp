@@ -1122,7 +1122,7 @@ fn legacy_execution_launch_skips_bootstrap_and_reports_team_metadata_refresh_fai
             .expect_workspaces_metadata()
             .times(1..)
             .returning(|| Err(anyhow::anyhow!("workspace metadata unavailable")));
-        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), None, ctx));
+        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), ctx));
         let mut ai_client = MockAIClient::new();
         ai_client
             .expect_post_agent_run_client_event()
@@ -1217,7 +1217,7 @@ fn cloud_startup_refresh_applies_metadata_after_delayed_authorization() {
                 pricing_info: None,
             })
         });
-        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), None, ctx));
+        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), ctx));
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
         let foreground = runner.update(&mut app, |_, ctx| ctx.spawner());
 
@@ -1244,7 +1244,7 @@ fn ordinary_metadata_refresh_keeps_four_attempt_limit() {
             .expect_workspaces_metadata()
             .times(4)
             .returning(|| Err(anyhow::anyhow!("workspace metadata unavailable")));
-        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), None, ctx));
+        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), ctx));
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
         let foreground = runner.update(&mut app, |_, ctx| ctx.spawner());
 
@@ -1268,7 +1268,7 @@ fn cloud_startup_metadata_refresh_is_a_logged_out_noop() {
         app.add_singleton_model(|_| AuthStateProvider::new_logged_out_for_test());
         let mut team_client = MockTeamClient::new();
         team_client.expect_workspaces_metadata().never();
-        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), None, ctx));
+        app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), ctx));
         let runner = app.add_singleton_model(|_| AgentDriverRunner);
         let foreground = runner.update(&mut app, |_, ctx| ctx.spawner());
         let started = tokio::time::Instant::now();
@@ -1296,7 +1296,7 @@ fn dropping_cloud_startup_metadata_refresh_stops_retries() {
             Err(anyhow::anyhow!("workspace metadata unavailable"))
         });
         let manager =
-            app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), None, ctx));
+            app.add_singleton_model(|ctx| TeamUpdateManager::new(Arc::new(team_client), ctx));
         let refresh = manager.update(&mut app, |manager, ctx| {
             manager.refresh_workspace_metadata_with_retry(
                 WorkspaceMetadataRetryPolicy::TimeBudget(Duration::from_secs(30)),
@@ -1438,7 +1438,7 @@ fn agent_run_scope_resolves_a_team_scoped_task() {
     };
 
     assert_eq!(
-        HeadlessTeamScope::from_task_scope(&scope).team_uid(),
+        HeadlessTeamScope::from_team_scope_uid(scope.is_team(), scope.uid.as_str()).team_uid(),
         Some(owning_team_uid)
     );
 }
@@ -1450,7 +1450,10 @@ fn agent_run_scope_resolves_a_personal_task() {
         uid: "some-user-uid".to_string(),
     };
 
-    assert_eq!(HeadlessTeamScope::from_task_scope(&scope).team_uid(), None);
+    assert_eq!(
+        HeadlessTeamScope::from_team_scope_uid(scope.is_team(), scope.uid.as_str()).team_uid(),
+        None
+    );
 }
 
 #[test]
@@ -1460,7 +1463,10 @@ fn agent_run_scope_falls_back_to_personal_for_an_unparseable_team_uid() {
         uid: "not-a-valid-uid".to_string(),
     };
 
-    assert_eq!(HeadlessTeamScope::from_task_scope(&scope).team_uid(), None);
+    assert_eq!(
+        HeadlessTeamScope::from_team_scope_uid(scope.is_team(), scope.uid.as_str()).team_uid(),
+        None
+    );
 }
 
 #[test]

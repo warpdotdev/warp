@@ -259,7 +259,7 @@ fn bonus_grant_conversion_preserves_usage_cents() {
 mod pending_email_invites_conversion {
     use warp_graphql::workspace::EmailInvite as GqlEmailInvite;
 
-    use crate::workspaces::gql_convert::team_pending_email_invites_from_gql;
+    use crate::gql_convert::team_pending_email_invites_from_gql;
 
     fn gql_invite(email: &str, team_uid: Option<&str>) -> GqlEmailInvite {
         GqlEmailInvite {
@@ -316,10 +316,8 @@ mod team_settings_conversion {
     use cloud_object_models::{ActionPermission, ComputerUsePermission, WriteToPtyPermission};
     use warp_graphql::workspace as gqlws;
 
-    use crate::workspaces::gql_convert::team_settings_from_gql;
-    use crate::workspaces::workspace::{
-        AdminEnablementSetting, TeamSettings, UgcCollectionEnablementSetting,
-    };
+    use crate::gql_convert::team_settings_from_gql;
+    use crate::workspace::{AdminEnablementSetting, TeamSettings, UgcCollectionEnablementSetting};
 
     fn admin_info(
         value: gqlws::AdminEnablementSetting,
@@ -596,7 +594,7 @@ mod team_settings_conversion {
 mod team_visibility_conversion {
     use warp_graphql::workspace::TeamVisibility as GqlTeamVisibility;
 
-    use crate::workspaces::team::TeamVisibility;
+    use crate::team::TeamVisibility;
 
     #[test]
     fn maps_known_values() {

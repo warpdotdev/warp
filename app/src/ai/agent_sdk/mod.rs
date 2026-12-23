@@ -2044,10 +2044,9 @@ impl AgentDriverRunner {
                 let additional_source_repos = agent_config_snapshot
                     .and_then(|config| config.additional_source_repos)
                     .unwrap_or_default();
-                let task_team_scope = task_metadata
-                    .scope
-                    .as_ref()
-                    .map(HeadlessTeamScope::from_task_scope);
+                let task_team_scope = task_metadata.scope.as_ref().map(|scope| {
+                    HeadlessTeamScope::from_team_scope_uid(scope.is_team(), scope.uid.as_str())
+                });
                 (
                     task_metadata.parent_run_id,
                     task_metadata.conversation_id,

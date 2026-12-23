@@ -3,8 +3,6 @@ use async_trait::async_trait;
 use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
 use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
-#[cfg(test)]
-use mockall::{automock, predicate::*};
 use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::error::UserFacingErrorInterface;
 use warp_graphql::mutations::purchase_usage::{
@@ -27,6 +25,9 @@ use warp_graphql::queries::get_ai_overages_for_workspace::{
     GetAiOveragesForWorkspace, GetAiOveragesForWorkspaceVariables, UserResult,
 };
 use warp_server_auth::user_uid::UserUid;
+#[cfg(any(test, feature = "test-util"))]
+pub use warp_workspaces::client::MockWorkspaceClient;
+pub use warp_workspaces::client::{PurchaseUsageOutcome, WorkspaceClient};
 
 use super::ServerApi;
 use super::team::TeamClient;
@@ -34,48 +35,6 @@ use crate::workspaces::user_workspaces::{
     WorkspacesMetadataResponse, WorkspacesMetadataWithPricing,
 };
 use crate::workspaces::workspace::{AiOverages, WorkspaceUid};
-
-/// Outcome of a successful `purchaseUsage` mutation.
-pub enum PurchaseUsageOutcome {
-    /// The saved payment method was charged synchronously and usage was granted immediately.
-    /// Carries refreshed workspace metadata.
-    Completed(Box<WorkspacesMetadataResponse>),
-    /// There was no saved payment method to charge. The user must complete the purchase in the
-    /// browser at `checkout_url`; a webhook grants usage shortly after checkout completes.
-    CheckoutRequired { checkout_url: String },
-}
-
-#[cfg_attr(test, automock)]
-#[cfg_attr(not(target_family = "wasm"), async_trait)]
-#[cfg_attr(target_family = "wasm", async_trait(?Send))]
-pub trait WorkspaceClient: 'static + Send + Sync {
-    async fn generate_stripe_billing_portal_link(&self, team_uid: ServerId) -> Result<String>;
-    async fn remove_user_from_workspace(
-        &self,
-        user_uid: UserUid,
-        workspace_uid: WorkspaceUid,
-        entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn update_usage_based_pricing_settings(
-        &self,
-        team_uid: ServerId,
-        usage_based_pricing_enabled: bool,
-        max_monthly_spend_cents: Option<u32>,
-    ) -> Result<WorkspacesMetadataResponse>;
-
-    async fn refresh_ai_overages(&self) -> Result<AiOverages>;
-
-    async fn purchase_usage(&self, usage_cents: i32) -> Result<PurchaseUsageOutcome>;
-
-    async fn update_addon_credits_settings(
-        &self,
-        team_uid: ServerId,
-        auto_reload_enabled: Option<bool>,
-        max_monthly_spend_cents: Option<i32>,
-        selected_auto_reload_credit_denomination: Option<i32>,
-    ) -> Result<WorkspacesMetadataResponse>;
-}
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

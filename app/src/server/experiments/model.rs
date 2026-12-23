@@ -44,7 +44,7 @@ impl ServerExperiments {
         // For every experiment that the client isn't already part of,
         // perform the necessary logic to add them.
         for experiment in incoming.difference(&self.latest) {
-            experiment.on_added_to(ctx);
+            super::on_experiment_added(experiment, ctx);
         }
 
         self.cache_latest_state(incoming, ctx);

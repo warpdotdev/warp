@@ -1,0 +1,57 @@
+[package]
+name = "warp_workspaces"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+test-util = ["dep:mockall", "ai/test-util"]
+tui = []
+agent_mode_evals = []
+voice_input = []
+
+[dependencies]
+ai.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+cloud_object_client.workspace = true
+cloud_object_models.workspace = true
+cloud_objects.workspace = true
+cynic.workspace = true
+futures.workspace = true
+log.workspace = true
+mockall = { workspace = true, optional = true }
+ordered-float.workspace = true
+persistence.workspace = true
+regex.workspace = true
+secret_redaction.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_regex = "1.1.0"
+settings.workspace = true
+thiserror.workspace = true
+warp_core.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_graphql.workspace = true
+warp_server_auth.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { workspace = true, features = ["time"] }
+warp_cli.workspace = true
+
+[dev-dependencies]
+ai = { workspace = true, features = ["test-util"] }
+async-channel.workspace = true
+cloud_object_client = { workspace = true, features = ["test-util"] }
+cloud_object_models = { workspace = true, features = ["test-util"] }
+cloud_objects = { workspace = true, features = ["test-util"] }
+itertools.workspace = true
+mockall.workspace = true
+warp_features = { workspace = true, features = ["test-util"] }
+warp_server_auth = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }
+warpui_extras = { workspace = true, features = ["test-util"] }
