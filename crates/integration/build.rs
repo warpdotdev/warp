@@ -2,6 +2,9 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=CARGO_TARGET_TMPDIR");
+
     cargo_target_tmpdir();
 }
 
@@ -12,18 +15,17 @@ fn cargo_target_tmpdir() {
         Ok(path) => PathBuf::from(path),
         Err(_) => PathBuf::from(out_dir).join("tmp/"),
     };
-    fs::write(
-        dest_path,
-        format!(
-            "pub mod cargo_target_tmpdir {{
+    let contents = format!(
+        "pub mod cargo_target_tmpdir {{
     pub fn get() -> String {{
         r\"{}\".to_string()
     }}
 }}",
-            tmp_path
-                .to_str()
-                .expect("Should be able to convert the path to a string")
-        ),
-    )
-    .expect("Could not write code snippet");
+        tmp_path
+            .to_str()
+            .expect("Should be able to convert the path to a string")
+    );
+    if fs::read_to_string(&dest_path).ok().as_deref() != Some(&contents) {
+        fs::write(dest_path, contents).expect("Could not write code snippet");
+    }
 }

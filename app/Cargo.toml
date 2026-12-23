@@ -468,7 +468,6 @@ cc = "1.0"
 cfg_aliases.workspace = true
 sha2.workspace = true
 walkdir = "2.3.2"
-warp_util.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0"

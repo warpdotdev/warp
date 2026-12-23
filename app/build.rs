@@ -3,6 +3,7 @@
 // Windows).
 #![allow(clippy::disallowed_types)]
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -11,11 +12,44 @@ use anyhow::Result;
 use cfg_aliases::cfg_aliases;
 use sha2::Digest;
 use walkdir::WalkDir;
-use warp_util::assets::{
-    ASSETS_DIR, ASYNC_ASSETS_DIR, CONPTY_DLL_FILE, DXCOMPILER_DLL_FILE, DXIL_DLL_FILE,
-    OPEN_CONSOLE_EXE_FILE, REMOTE_ASSETS_DIR, WINDOWS_ASSETS_DIR,
-};
-use warp_util::path::app_target_dir;
+
+// Inlined from `warp_util::assets` and `warp_util::path` to avoid pulling `warp_util`'s
+// dependency tree into `app`'s host build-dependencies. Keep in sync with `crates/warp_util`.
+const ASSETS_DIR: &str = "assets";
+const ASYNC_ASSETS_DIR: &str = "async";
+const REMOTE_ASSETS_DIR: &str = "remote";
+const WINDOWS_ASSETS_DIR: &str = "windows";
+const CONPTY_DLL_FILE: &str = "conpty.dll";
+const OPEN_CONSOLE_EXE_FILE: &str = "OpenConsole.exe";
+const DXCOMPILER_DLL_FILE: &str = "dxcompiler.dll";
+const DXIL_DLL_FILE: &str = "dxil.dll";
+
+fn app_target_dir(profile: &str) -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace_dir = manifest_dir
+        .parent()
+        .expect("No parent was found for the manifest directory");
+    workspace_dir.join("target").join(profile)
+}
+
+fn hashed_asset_path(asset_path: &Path, sha256_hash: &[u8]) -> PathBuf {
+    let mut hash_str = String::with_capacity(sha256_hash.len() * 2);
+    for byte in sha256_hash {
+        write!(&mut hash_str, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    let mut new_name = asset_path
+        .file_stem()
+        .expect("Path should not be empty")
+        .to_os_string();
+    new_name.push("-");
+    new_name.push(hash_str);
+    if let Some(extension) = asset_path.extension() {
+        new_name.push(".");
+        new_name.push(extension);
+    }
+
+    asset_path.with_file_name(new_name)
+}
 
 fn main() -> Result<()> {
     cfg_aliases! {
@@ -63,7 +97,7 @@ fn main() -> Result<()> {
 
         // Copy the dock tile plugin to the output directory
         let profile = get_build_profile_name();
-        let target_dir = app_target_dir(&profile).expect("Failed to get app target directory");
+        let target_dir = app_target_dir(&profile);
         let plugin_src = Path::new("DockTilePlugin/WarpDockTilePlugin.docktileplugin");
         let plugin_dst = target_dir.join("WarpDockTilePlugin.docktileplugin");
 
@@ -132,8 +166,7 @@ fn main() -> Result<()> {
         let cargo_full_profile = env::var("CARGO_FULL_PROFILE")
             .or_else(|_| env::var("PROFILE"))
             .unwrap_or_else(|_| String::from("debug"));
-        let target_dir =
-            app_target_dir(&cargo_full_profile).expect("Could not get app target directory");
+        let target_dir = app_target_dir(&cargo_full_profile);
         copy_windows_assets(&target_dir);
 
         #[cfg(windows)]
@@ -397,7 +430,7 @@ fn copy_async_assets() {
                 let mut hasher = sha2::Sha256::new();
                 hasher.update(&contents);
                 let hash: [u8; 32] = hasher.finalize().into();
-                let new_relative_path = warp_util::assets::hashed_asset_path(
+                let new_relative_path = hashed_asset_path(
                     asset_path
                         .strip_prefix(&asset_dir)
                         .expect("asset in unexpected location"),

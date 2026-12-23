@@ -859,24 +859,12 @@ fn new_metal_buffer<T>(
 }
 
 mod shader {
-    #![allow(non_upper_case_globals)]
-    #![allow(non_camel_case_types)]
-    #![allow(non_snake_case)]
-    // Temporarily silence the warning coming from https://github.com/rust-lang/rust-bindgen/issues/1651
-    #![allow(unknown_lints)]
-
     use pathfinder_color::ColorF;
     use pathfinder_geometry::vector::{
         Vector2F as PathfinderVector2F, Vector4F as PathfinderVector4F,
     };
-    pub use shader_types::*;
 
-    mod shader_types {
-        // Bindgen deferences null pointers in generated test code, see:
-        // https://github.com/rust-lang/rust-bindgen/issues/1651
-        #![allow(deref_nullptr)]
-        include!(concat!(env!("OUT_DIR"), "/shader_types.rs"));
-    }
+    pub use super::super::shader_types::*;
 
     pub struct Vector2F(vector_float2);
     pub struct Vector4F(vector_float4);
@@ -1009,7 +997,7 @@ mod shader {
                 fade_start,
                 fade_end,
                 is_emoji: is_emoji as i32,
-                __bindgen_padding_0: Default::default(),
+                _padding: 0,
             }
         }
     }
