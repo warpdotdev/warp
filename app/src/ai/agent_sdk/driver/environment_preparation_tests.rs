@@ -19,6 +19,7 @@ fn request(owner: &str, repo: &str) -> CheckoutRequest {
         fetch_branch_only: false,
         expected_sha: None,
         remove_origin: false,
+        reuse_objects_from: None,
     }
 }
 

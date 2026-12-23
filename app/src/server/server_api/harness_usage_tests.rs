@@ -239,3 +239,16 @@ fn request_preparation_errors_are_retryable_without_retaining_diagnostics() {
     assert_eq!(error.kind, HarnessUsageErrorKind::Retryable);
     assert!(!format!("{error:?}").contains("private diagnostic"));
 }
+
+#[test]
+fn startup_accepts_execution_context_without_session_origin_capability() {
+    let prompt: ResolvedHarnessPrompt = serde_json::from_value(json!({
+        "prompt": "test",
+        "harness_usage": {"execution_id": 41}
+    }))
+    .unwrap();
+    assert_eq!(
+        prompt.harness_usage,
+        Some(HarnessUsageCapability { execution_id: 41 })
+    );
+}

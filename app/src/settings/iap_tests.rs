@@ -5,8 +5,8 @@ use warpui_extras::user_preferences::in_memory::InMemoryPreferences;
 use super::*;
 
 #[test]
-fn routing_is_default_off_device_local_and_persisted() {
-    assert!(!*IapRoutingEnabled::new(None));
+fn routing_is_default_on_device_local_and_persisted() {
+    assert!(*IapRoutingEnabled::new(None));
     assert!(IapRoutingEnabled::is_private());
     assert_eq!(IapRoutingEnabled::sync_to_cloud(), SyncToCloud::Never);
     warpui::App::test((), |mut app| async move {

@@ -40,6 +40,7 @@ fn hidden_command_parses_paths_and_traces_without_payload() {
         "a path/report.json",
         "--remove-origins-only",
         "--legacy-preparation",
+        "--managed-azure-devops-credentials",
     ])
     .unwrap();
     let Some(Command::CommandLine(command)) = args.command() else {
@@ -53,6 +54,7 @@ fn hidden_command_parses_paths_and_traces_without_payload() {
     assert_eq!(args.report_file, PathBuf::from("a path/report.json"));
     assert!(args.remove_origins_only);
     assert!(args.legacy_preparation);
+    assert!(args.managed_azure_devops_credentials);
     assert!(
         !Args::clap_command()
             .render_long_help()

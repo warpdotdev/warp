@@ -297,6 +297,7 @@ enum AdminEnablementSetting {
 
 """The harness that produced an agent conversation."""
 enum AgentHarness {
+  ANTIGRAVITY
   CLAUDE_CODE
   CODEX
   GEMINI
@@ -1116,6 +1117,22 @@ type CreateManagedMcpClientConfigOutput implements Response {
 }
 
 union CreateManagedMcpClientConfigResult = CreateManagedMcpClientConfigOutput | UserFacingError
+
+input CreateManagedMcpClientConfigsInput {
+  uids: [String!]!
+}
+
+type CreateManagedMcpClientConfigsOutput implements Response {
+  results: [CreateManagedMcpClientConfigItem!]!
+  responseContext: ResponseContext!
+}
+
+type CreateManagedMcpClientConfigItem {
+  uid: String!
+  result: CreateManagedMcpClientConfigResult!
+}
+
+union CreateManagedMcpClientConfigsResult = CreateManagedMcpClientConfigsOutput | UserFacingError
 
 input CreateNotebookInput {
   aiDocumentId: String
@@ -2573,6 +2590,15 @@ type ManagedSecretLlmProviderApiKeyValue {
   baseUrl: String
 }
 
+"""
+A managed secret value representing the credentials of a customer-owned integration
+app. The client secret and webhook secret are never exposed here - only the
+integration the credentials belong to is readable back.
+"""
+type ManagedSecretIntegrationAppCredentialValue {
+  integrationType: String!
+}
+
 """A raw, unencrypted managed secret value."""
 type ManagedSecretRawValue {
   value: String!
@@ -2591,12 +2617,13 @@ enum ManagedSecretType {
   AWS_ECR_CREDENTIAL
   DOCKER_REGISTRY
   DOTENVX
+  INTEGRATION_APP_CREDENTIAL
   OPENAI_API_KEY
   LLM_PROVIDER_API_KEY
   RAW_VALUE
 }
 
-union ManagedSecretValue = ManagedSecretAnthropicApiKeyValue | ManagedSecretAnthropicBedrockAccessKeyValue | ManagedSecretAnthropicBedrockApiKeyValue | ManagedSecretAwsEcrCredentialValue | ManagedSecretDockerRegistryValue | ManagedSecretOpenAiApiKeyValue | ManagedSecretLlmProviderApiKeyValue | ManagedSecretRawValue
+union ManagedSecretValue = ManagedSecretAnthropicApiKeyValue | ManagedSecretAnthropicBedrockAccessKeyValue | ManagedSecretAnthropicBedrockApiKeyValue | ManagedSecretAwsEcrCredentialValue | ManagedSecretDockerRegistryValue | ManagedSecretIntegrationAppCredentialValue | ManagedSecretOpenAiApiKeyValue | ManagedSecretLlmProviderApiKeyValue | ManagedSecretRawValue
 
 input ManagedSecretsInput {
   """Pagination cursor, currently unused."""
@@ -3033,28 +3060,32 @@ type PurchaseAddOnCreditsPolicy {
   pricePremiumBps: Int!
 }
 
-"""
-The purchase could not be charged synchronously because the customer has no
-saved payment method. The user must complete the purchase in the browser at
-`checkoutUrl`; credits are granted via webhook after checkout completes.
-"""
-type PurchaseAddonCreditsCheckoutOutput implements Response {
+"""Usage is granted after the payer completes hosted checkout."""
+type PurchaseUsageCheckoutOutput implements Response {
   checkoutUrl: String!
   responseContext: ResponseContext!
 }
 
-input PurchaseAddonCreditsInput {
-  credits: Int!
-  teamUid: ID
+input PurchaseUsageInput {
+  """Optional hosted checkout redirect on cancellation. Must be on an allowed web-app origin."""
+  cancelReturnUrl: String
+
+  """Requests auto-reload after hosted checkout. Requires permission to edit team settings."""
+  enableAutoReload: Boolean
+
+  """Optional hosted checkout redirect. Must be on an allowed web-app origin."""
+  successReturnUrl: String
+
+  """Usage to buy in US cents. Accepted amounts are 1000, 2000, 5000, and 10000."""
+  usageCents: Int!
 }
 
-"""The purchase was charged synchronously and credits were granted."""
-type PurchaseAddonCreditsOutput implements Response {
+type PurchaseUsageOutput implements Response {
   responseContext: ResponseContext!
   success: Boolean!
 }
 
-union PurchaseAddonCreditsResult = PurchaseAddonCreditsCheckoutOutput | PurchaseAddonCreditsOutput | UserFacingError
+union PurchaseUsageResult = PurchaseUsageCheckoutOutput | PurchaseUsageOutput | UserFacingError
 
 """
 The request contains a UTC timestamp of when the action occurred. The JSON data
@@ -3447,6 +3478,7 @@ type RootMutation {
   createFolder(input: CreateFolderInput!, requestContext: RequestContext!): CreateFolderResult!
   createGenericStringObject(input: CreateGenericStringObjectInput!, requestContext: RequestContext!): CreateGenericStringObjectResult!
   createManagedMcpClientConfig(input: CreateManagedMcpClientConfigInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigResult!
+  createManagedMcpClientConfigs(input: CreateManagedMcpClientConfigsInput!, requestContext: RequestContext!): CreateManagedMcpClientConfigsResult!
   createManagedSecret(input: CreateManagedSecretInput!, requestContext: RequestContext!): CreateManagedSecretResult!
   createNotebook(input: CreateNotebookInput!, requestContext: RequestContext!): CreateNotebookResult!
   createSimpleIntegration(input: CreateSimpleIntegrationInput!, requestContext: RequestContext!): CreateSimpleIntegrationResult!
@@ -3483,7 +3515,12 @@ type RootMutation {
   populateMerkleTreeCache(input: PopulateMerkleTreeCacheInput!, requestContext: RequestContext!): PopulateMerkleTreeCacheResult!
   prewarmedSandboxConfig(input: PrewarmedSandboxConfigInput!, requestContext: RequestContext!): PrewarmedSandboxConfigResult!
   provideNegativeFeedbackResponseForAiConversation(input: ProvideNegativeFeedbackResponseForAiConversationInput!, requestContext: RequestContext!): RequestsRefundedResult!
-  purchaseAddonCredits(input: PurchaseAddonCreditsInput!, requestContext: RequestContext!): PurchaseAddonCreditsResult!
+
+  """
+  Buys usage for the caller's only team, or creates a personal team if they have none.
+  Callers on multiple teams cannot use this mutation.
+  """
+  purchaseUsage(input: PurchaseUsageInput!, requestContext: RequestContext!): PurchaseUsageResult!
 
   """
   The generic API for recording an action (EXECUTED, OPENED, etc.) on some object.
@@ -4065,6 +4102,14 @@ type TaskAttachment {
 type TaskGitCredential {
   expiresAt: Time
   repositoryScope: String
+
+  """
+  The time after which the server replaces this credential. The replaced
+  credential stops working, so the holder must fetch again at this time.
+  Null when the server does not replace the credential on a schedule.
+  """
+  refreshAfter: Time
+
   """
   The email address associated with the token, if available.
   Null for service-account (installation) tokens.
@@ -5419,6 +5464,45 @@ type InferenceProviderClientConfigs {
   awsBedrock: AWSBedrockInferenceClientConfig
 }
 
+"""
+Skills that one Factory import selects from its shared source, at the commit
+the Factory applied.
+"""
+type FactoryImportedSkillReference {
+  """
+  The import file's path in the Factory definition.
+  """
+  importFile: String!
+  forge: CodeForge!
+  owner: String!
+  repo: String!
+  commitSha: String!
+  """
+  The ref the import names, or null for the source's default branch.
+  """
+  requestedRef: String
+  include: [FactorySkillSelector!]!
+  exclude: [FactorySkillSelector!]!
+}
+
+enum FactorySkillSelectorKind {
+  PATH
+  PATH_GLOB
+}
+
+type FactorySkillSelector {
+  kind: FactorySkillSelectorKind!
+  """
+  A skill folder path, or a glob over skill folder paths, relative to the
+  repository root.
+  """
+  value: String!
+  """
+  The selector as the import or its bundle wrote it.
+  """
+  label: String!
+}
+
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
   sessionLifecycleEvents: Boolean!
@@ -5435,6 +5519,11 @@ type ExecutionConfiguration {
   mcpServersJson: String!
   skills: [ExecutionSkillSpec!]!
   factorySkillDirs: [String!]!
+  """
+  Skills the Factory's imports select, in import file order. They load at the
+  Factory level after the Factory's own skills and skill reference files.
+  """
+  factorySkillReferences: [FactoryImportedSkillReference!]!
   factoryBranch: FactoryBranchExecutionConfig
   computerUseEnabled: Boolean!
   computerUseModelId: String
@@ -5522,6 +5611,7 @@ type SourceRepo {
 
 # Supplied only in a workload-authenticated startup response.
 type TaskGatewayConfiguration {
+  reasoningEffort: String
   version: Int!
   modelId: String!
   protocol: String!

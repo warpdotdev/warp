@@ -60,6 +60,7 @@ use crate::ai::agent_sdk::driver::harness::{HarnessKind, harness_kind};
 use crate::ai::agent_sdk::driver::hooks;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::agent_sdk::task_env_vars;
+use crate::ai::agent_sdk::test_support::EnvVarGuard;
 use crate::ai::blocklist::hooks::test_utils::{self, TestHooks, install_test_hooks};
 use crate::ai::blocklist::hooks::{HookRuntime, RunSurface};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -1516,7 +1517,13 @@ fn metadata_secret_collision_rejects_even_an_empty_injected_value() {
 fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
     // TODO: Audit that the environment access only happens in single-threaded code.
     unsafe { std::env::remove_var("ANTHROPIC_API_KEY") };
+    unsafe { std::env::remove_var("GEMINI_API_KEY") };
+    unsafe { std::env::remove_var("GOOGLE_API_KEY") };
     let secrets = HashMap::from([
+        (
+            "OPENROUTER".to_owned(),
+            ManagedSecretValue::llm_provider_api_key("openrouter", "openrouter-key", None),
+        ),
         (
             "GOOGLE".to_owned(),
             ManagedSecretValue::llm_provider_api_key("google", "google-key", None),
@@ -1529,10 +1536,16 @@ fn llm_provider_keys_only_enter_the_environment_for_env_backed_providers() {
 
     assert_eq!(
         build_secret_env_vars(&secrets, &HashMap::new()).unwrap(),
-        HashMap::from([(
-            OsString::from("ANTHROPIC_API_KEY"),
-            OsString::from("anthropic-key")
-        )])
+        HashMap::from([
+            (
+                OsString::from("ANTHROPIC_API_KEY"),
+                OsString::from("anthropic-key"),
+            ),
+            (
+                OsString::from("GEMINI_API_KEY"),
+                OsString::from("google-key"),
+            ),
+        ])
     );
 }
 
@@ -1775,6 +1788,27 @@ fn unregister_streamer_consumer_tolerates_closed_terminal_window() {
 
         driver.update(&mut app, |driver, ctx| {
             driver.unregister_streamer_consumer(ctx);
+        });
+    });
+}
+
+#[test]
+fn set_harness_commit_attribution_tolerates_closed_terminal_window() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let window_id = terminal_view.read(&app, |_, ctx| terminal_view.window_id(ctx));
+        let temp = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal_view, ctx);
+            AgentDriver::new_for_test(temp.path().to_path_buf(), terminal_driver, ctx)
+        });
+
+        app.update(|ctx| ctx.simulate_window_closed(window_id));
+
+        driver.update(&mut app, |driver, ctx| {
+            driver.set_harness_commit_attribution(false, ctx);
         });
     });
 }
@@ -4197,6 +4231,12 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
         else {
             panic!("expected an ACP harness");
         };
+        let setup_events = app.update(|ctx| {
+            SetupClientEventReporter::noop(
+                ServerApiProvider::as_ref(ctx).get_ai_client(),
+                ctx.background_executor().clone(),
+            )
+        });
         let runner = AgentDriver::prepare_harness(
             &AgentRunPrompt::ServerSide {
                 skill: None,
@@ -4205,6 +4245,7 @@ fn deferred_repository_semantic_acp_consumes_server_resolved_text_once() {
             &[],
             harness.as_ref(),
             &foreground,
+            &setup_events,
         )
         .await
         .unwrap();
@@ -4360,11 +4401,18 @@ fn deferred_repository_semantic_skill_publication_without_initial_inventory() {
                     else {
                         panic!("expected a third-party harness");
                     };
+                    let setup_events = app.update(|ctx| {
+                        SetupClientEventReporter::noop(
+                            ServerApiProvider::as_ref(ctx).get_ai_client(),
+                            ctx.background_executor().clone(),
+                        )
+                    });
                     let result = AgentDriver::prepare_harness(
                         &AgentRunPrompt::Local("do the task".into()),
                         &[],
                         harness.as_ref(),
                         &foreground,
+                        &setup_events,
                     )
                     .await;
                     if should_activate {
@@ -4554,6 +4602,75 @@ fn deferred_repository_runtime_rejects_relative_root() {
         });
     });
 }
+
+#[test]
+fn oz_post_exit_flush_delay_skips_sleep_after_positive_idle_window() {
+    assert_eq!(
+        super::oz_post_exit_flush_delay(Some(Duration::from_secs(60))),
+        None
+    );
+    assert_eq!(
+        super::oz_post_exit_flush_delay(Some(Duration::ZERO)),
+        Some(Duration::from_secs(1))
+    );
+    assert_eq!(
+        super::oz_post_exit_flush_delay(None),
+        Some(Duration::from_secs(1))
+    );
+}
+
+#[test]
+fn end_of_run_teardown_stops_shared_session_unless_retained_for_setup_failure() {
+    assert!(super::retains_shared_session_on_error(
+        &AgentDriverError::EnvironmentSetupFailed("setup failed".to_owned())
+    ));
+    assert!(!super::retains_shared_session_on_error(
+        &AgentDriverError::InvalidRuntimeState
+    ));
+
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        terminal.update(&mut app, |view, ctx| {
+            view.on_session_share_started(
+                session_sharing_protocol::common::ParticipantId::from("sharer-1".to_owned()),
+                warp_server_auth::user_uid::UserUid::new("user-1"),
+                crate::terminal::shared_session::SharedSessionScrollbackType::None,
+                session_sharing_protocol::common::SessionId::new(),
+                session_sharing_protocol::sharer::SessionSourceType::AmbientAgent { task_id: None },
+                ctx,
+            );
+        });
+        let stop_events = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop_events_for_sub = Arc::clone(&stop_events);
+        app.update(|ctx| {
+            ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                if matches!(
+                    event,
+                    crate::terminal::view::Event::StopSharingCurrentSession { .. }
+                ) {
+                    stop_events_for_sub.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        });
+
+        let root = TempDir::new().unwrap();
+        let driver = app.add_model(|ctx| {
+            let terminal_driver =
+                super::terminal::TerminalDriver::create_from_existing_view(terminal.clone(), ctx);
+            AgentDriver::new_for_test(root.path().to_path_buf(), terminal_driver, ctx)
+        });
+        let foreground = driver.update(&mut app, |_, ctx| ctx.spawner());
+
+        // Setup-failure retention keeps the shared session open.
+        AgentDriver::unregister_end_of_run_consumers(&foreground, false).await;
+        assert_eq!(stop_events.load(Ordering::SeqCst), 0);
+
+        // Normal completion stops sharing so session-sharing-server rejects late hot follow-ups.
+        AgentDriver::unregister_end_of_run_consumers(&foreground, true).await;
+        assert_eq!(stop_events.load(Ordering::SeqCst), 1);
+    });
+}
 #[test]
 #[serial_test::serial]
 fn openai_api_key_exports_only_api_key_not_base_url() {
@@ -4580,6 +4697,23 @@ fn openai_api_key_exports_only_api_key_not_base_url() {
         !env_vars.contains_key(&OsString::from("OPENAI_BASE_URL")),
         "OPENAI_BASE_URL should NOT be exported as an env var"
     );
+}
+
+#[test]
+#[serial_test::serial]
+fn google_llm_provider_api_key_exports_only_gemini_api_key() {
+    let _gemini = EnvVarGuard::remove("GEMINI_API_KEY");
+    let _google = EnvVarGuard::remove("GOOGLE_API_KEY");
+    let secrets = HashMap::from([(
+        "google-key".to_string(),
+        ManagedSecretValue::llm_provider_api_key("google", "test-gemini-key", None),
+    )]);
+    let env_vars = build_secret_env_vars(&secrets, &HashMap::new()).unwrap();
+    assert_eq!(
+        env_vars.get(&OsString::from("GEMINI_API_KEY")),
+        Some(&OsString::from("test-gemini-key")),
+    );
+    assert!(!env_vars.contains_key(&OsString::from("GOOGLE_API_KEY")));
 }
 
 #[test]

@@ -1,45 +1,97 @@
 //! Configures model and thinking settings through the ACP bridge.
 //!
-//! Every ACP session selects its model this way, from the settings the adapter advertises at
-//! `session/new`; the PTY transport keeps each CLI's own file/environment contract instead.
-//! A requested value the adapter does not offer fails the session rather than silently
-//! running on the adapter's default.
+//! Model and reasoning settings use each harness's declared configuration method.
 use anyhow::{Context as _, Result, anyhow};
 use cloud_object_models::HarnessModelConfig;
+use warp_cli::agent::Harness;
 
+use super::AcpHarness;
 use super::connection::AcpConnection;
 use super::protocol::{
     AcpAdvertisedSetting, AcpSetSettingParams, AcpSetSettingResponse,
     METHOD_SESSION_SET_CONFIG_OPTION, NewSessionResponse,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ConfigMethod {
+    Acp,
+    NativeConfig,
+    Unsupported,
+}
+
+impl ConfigMethod {
+    fn acp_setting_id<'a>(
+        self,
+        settings: &'a [AcpAdvertisedSetting],
+        category: &str,
+        value: &str,
+    ) -> Result<Option<&'a str>> {
+        match self {
+            Self::Acp => find_supported_setting_id(settings, category, value).map(Some),
+            Self::Unsupported => Err(anyhow!("Configuring {category} is unsupported")),
+            Self::NativeConfig => {
+                if settings
+                    .iter()
+                    .any(|setting| setting.category.as_deref() == Some(category))
+                {
+                    find_supported_setting_id(settings, category, value)?;
+                }
+                Ok(None)
+            }
+        }
+    }
+}
+
+pub(super) struct ModelConfigMethods {
+    pub(super) model: ConfigMethod,
+    pub(super) reasoning: ConfigMethod,
+}
+
+impl ModelConfigMethods {
+    fn requested_settings<'a>(
+        &self,
+        config: &'a HarnessModelConfig,
+    ) -> [(&'static str, ConfigMethod, Option<&'a str>); 2] {
+        [
+            (
+                "model",
+                self.model,
+                Some(config.model_id.as_str()).filter(|id| !id.is_empty() && *id != "default"),
+            ),
+            (
+                "thought_level",
+                self.reasoning,
+                config
+                    .reasoning_level
+                    .as_deref()
+                    .filter(|level| !level.is_empty()),
+            ),
+        ]
+    }
+}
+
 /// Applies requested model and thinking settings, updating the session's advertised settings.
 pub(super) async fn configure_model_and_thinking_through_acp(
     connection: &AcpConnection,
     session: &mut NewSessionResponse,
     model_config: Option<&HarnessModelConfig>,
+    harness: Harness,
 ) -> Result<()> {
     let Some(config) = model_config else {
         return Ok(());
     };
+    let methods = AcpHarness::model_config_methods(harness);
     // Changing the model can change which thinking levels the adapter offers.
-    for (category, value) in [
-        (
-            "model",
-            Some(config.model_id.as_str()).filter(|id| !id.is_empty() && *id != "default"),
-        ),
-        (
-            "thought_level",
-            config
-                .reasoning_level
-                .as_deref()
-                .filter(|level| !level.is_empty()),
-        ),
-    ] {
+    for (category, method, value) in methods.requested_settings(config) {
         let Some(value) = value else {
             continue;
         };
-        let setting_id = find_supported_setting_id(&session.config_options, category, value)?;
+        let Some(setting_id) = method
+            .acp_setting_id(&session.config_options, category, value)
+            .with_context(|| format!("Invalid {category} configuration for harness '{harness}'"))?
+        else {
+            continue;
+        };
         let response: AcpSetSettingResponse = connection
             .request(
                 METHOD_SESSION_SET_CONFIG_OPTION,
@@ -57,7 +109,6 @@ pub(super) async fn configure_model_and_thinking_through_acp(
 }
 
 /// Finds the adapter's selectable setting ID for a supported category/value pair.
-/// Returns an error if no advertised setting accepts the value.
 fn find_supported_setting_id<'a>(
     settings: &'a [AcpAdvertisedSetting],
     category: &str,

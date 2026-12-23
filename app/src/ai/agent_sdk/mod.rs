@@ -130,7 +130,7 @@ mod telemetry;
 mod test_support;
 mod text_layout;
 mod transport_report;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) mod verified_commit;
 
 /// Prints a non-blocking warning to stderr when the CLI is invoked with a team-scoped API key.
@@ -765,6 +765,8 @@ fn build_execution_task_and_options(
             workspace.factory_skill_dirs = Some(factory_skill_dirs);
             workspace.definition_skill_dirs = Some(definition_skill_dirs);
             workspace.factory_definition_sha = factory_definition_sha;
+            workspace.imported_skill_references =
+                execution_config::imported_skill_references(config.factory_skill_references);
             workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },
@@ -2554,6 +2556,7 @@ fn resolve_orchestration_harness_label() -> &'static str {
         Some(Harness::Gemini) => "gemini",
         Some(Harness::Pi) => "pi",
         Some(Harness::Codex) => "codex",
+        Some(Harness::Antigravity) => "antigravity",
         Some(Harness::Unknown) | None => "unknown",
     }
 }
@@ -2675,6 +2678,9 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
             FederateCommand::IssueGcpToken(_) => CliTelemetryEvent::FederateIssueGcpToken,
         },
         CliCommand::HarnessSupport(args) => match &args.command {
+            HarnessSupportCommand::SynthesizeNarration => {
+                CliTelemetryEvent::HarnessSupportNarration
+            }
             HarnessSupportCommand::Ping => CliTelemetryEvent::HarnessSupportPing,
             HarnessSupportCommand::ReportArtifact(report_args) => match &report_args.command {
                 ReportArtifactCommand::PullRequest(_) => {

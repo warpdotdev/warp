@@ -27,6 +27,234 @@ use super::super::environment_checkout_protocol::{
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::{CachedCheckout, attempt_cached_checkout};
 use super::{Git, capture, mirror_key, optional_mirror_root, run};
+
+#[test]
+fn managed_azure_checkout_fills_a_repo_credential_from_the_host_store() {
+    fixture_test(
+        "managed_azure_checkout_fills_a_repo_credential_from_the_host_store",
+        |fixture| {
+            unsafe {
+                std::env::set_var("HOME", &fixture.root);
+            }
+            git(
+                &fixture.root,
+                &[
+                    "config",
+                    "--global",
+                    "credential.https://dev.azure.com.useHttpPath",
+                    "true",
+                ],
+            );
+            git(
+                &fixture.root,
+                &["config", "--global", "credential.helper", "store"],
+            );
+            fs::write(
+                fixture.root.join(".git-credentials"),
+                "https://fixture:fixture-only-secret-not-a-real-token@dev.azure.com\n",
+            )
+            .unwrap();
+            let mut request = fixture.request("azure-source", None);
+            request.source.code_forge = RepositoryForge::AzureDevOps;
+            request.source.repo_owner = "org/project".to_owned();
+            let batch = fixture.batch(vec![request]);
+            let outcomes = [CheckoutOutcome {
+                request_index: 0,
+                failure: Some(CheckoutFailureKind::Clone),
+                diagnostics: String::new(),
+                duration_ms: 0,
+                resolved_head: None,
+            }];
+
+            let probe = |managed| {
+                block_on(Compat::new(super::collect_failure_identity(
+                    &batch, &outcomes, managed,
+                )))
+            };
+
+            let unmanaged = probe(false);
+            assert_eq!(unmanaged.credentials[0].username, None);
+            git(
+                &fixture.root,
+                &[
+                    "config",
+                    "--global",
+                    "credential.helper",
+                    "!f() { printf 'quit=true\\n'; }; f",
+                ],
+            );
+            let managed = probe(true);
+            assert_eq!(
+                managed.credentials[0].checkout_name.as_deref(),
+                Some("azure-source"),
+            );
+            assert_eq!(managed.credentials[0].username.as_deref(), Some("fixture"));
+            assert!(
+                !serde_json::to_string(&managed)
+                    .unwrap()
+                    .contains("fixture-only-secret-not-a-real-token")
+            );
+            assert_eq!(
+                git(
+                    &fixture.root,
+                    &[
+                        "config",
+                        "--global",
+                        "--get",
+                        "credential.https://dev.azure.com.useHttpPath"
+                    ],
+                ),
+                "true",
+            );
+        },
+    );
+}
+
+#[test]
+fn skill_sources_reuse_committed_objects_without_remote_pack_transfer() {
+    fixture_test(
+        "skill_sources_reuse_committed_objects_without_remote_pack_transfer",
+        |fixture| {
+            let old = git(&fixture.origin(), &["rev-parse", "main^"]);
+            git(
+                &fixture.origin(),
+                &["update-ref", "refs/heads/shared", &fixture.pinned()],
+            );
+            git(
+                &fixture.origin(),
+                &["update-ref", "refs/tags/shared", &fixture.base()],
+            );
+            git(
+                &fixture.origin(),
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.com",
+                    "tag",
+                    "-a",
+                    "-m",
+                    "tagged commit",
+                    "release",
+                    &old,
+                ],
+            );
+            let workspace = fixture.seed();
+            fs::write(workspace.join("README"), "edited by setup\n").unwrap();
+            fs::write(workspace.join("LOCAL"), "untracked\n").unwrap();
+            git(
+                &fixture.root,
+                &[
+                    "config",
+                    "--file",
+                    fixture.root.join("gitconfig").to_str().unwrap(),
+                    "uploadpack.packObjectsHook",
+                    "false",
+                ],
+            );
+            let cases = [
+                ("default", None, "main", fixture.base(), "current blob\n"),
+                (
+                    "branch",
+                    Some(RepositoryHeadRef::Branch("shared".into())),
+                    "HEAD",
+                    fixture.pinned(),
+                    "current blob\n",
+                ),
+                (
+                    "tag",
+                    Some(RepositoryHeadRef::Branch("release".into())),
+                    "HEAD",
+                    old.clone(),
+                    "old blob\n",
+                ),
+                (
+                    "pin",
+                    Some(RepositoryHeadRef::CommitSha(old.clone())),
+                    "HEAD",
+                    old,
+                    "old blob\n",
+                ),
+            ];
+            let requests = cases
+                .iter()
+                .map(|(name, head, _, _, _)| {
+                    let mut request = fixture.request(name, head.clone());
+                    request.reuse_objects_from = Some(workspace.clone());
+                    request
+                })
+                .collect();
+
+            let outcomes = checkout_batch(&fixture.batch(requests), None).unwrap();
+
+            assert_succeeded(&outcomes);
+            for (name, _, head, sha, readme) in cases {
+                let target = fixture.work().join(name);
+                assert_eq!(git(&target, &["rev-parse", "HEAD"]), sha);
+                assert_eq!(git(&target, &["rev-parse", "--abbrev-ref", "HEAD"]), head);
+                assert_eq!(fs::read_to_string(target.join("README")).unwrap(), readme);
+                assert!(!target.join("LOCAL").exists());
+                assert!(!target.join(".git/objects/info/alternates").exists());
+            }
+            assert_eq!(
+                fs::read_to_string(workspace.join("README")).unwrap(),
+                "edited by setup\n"
+            );
+            assert_eq!(git(&workspace, &["rev-parse", "HEAD"]), fixture.pinned());
+        },
+    );
+}
+
+#[test]
+fn skill_source_falls_back_when_the_branch_moves_past_workspace_objects() {
+    fixture_test(
+        "skill_source_falls_back_when_the_branch_moves_past_workspace_objects",
+        |fixture| {
+            fixture.prepare(fixture.request("workspace", None), false);
+            let old = fixture.base();
+            git(&fixture.seed(), &["push", "origin", "HEAD:refs/heads/main"]);
+            let workspace = fixture.work().join("workspace");
+            let mut request = fixture.request(
+                "skill-source",
+                Some(RepositoryHeadRef::Branch("main".into())),
+            );
+            request.reuse_objects_from = Some(workspace.clone());
+
+            let outcomes = checkout_batch(&fixture.batch(vec![request]), None).unwrap();
+
+            assert_succeeded(&outcomes);
+            let target = fixture.work().join("skill-source");
+            assert_eq!(git(&target, &["rev-parse", "HEAD"]), fixture.pinned());
+            assert_eq!(
+                fs::read_to_string(target.join("PINNED")).unwrap(),
+                "hidden object\n"
+            );
+            assert_eq!(git(&workspace, &["rev-parse", "HEAD"]), old);
+        },
+    );
+}
+
+#[test]
+fn skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision() {
+    fixture_test(
+        "skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision",
+        |fixture| {
+            fixture.prepare(fixture.request("workspace", None), false);
+            let mut request = fixture.request(
+                "skill-source",
+                Some(RepositoryHeadRef::CommitSha(fixture.base())),
+            );
+            request.reuse_objects_from = Some(fixture.work().join("workspace"));
+            fs::rename(fixture.origin(), fixture.root.join("unavailable")).unwrap();
+
+            let outcomes = checkout_batch(&fixture.batch(vec![request]), None).unwrap();
+
+            assert_eq!(outcomes[0].failure, Some(CheckoutFailureKind::Clone));
+            assert!(!fixture.work().join("skill-source").exists());
+        },
+    );
+}
+
 #[test]
 fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
     fixture_test(
@@ -44,6 +272,7 @@ fn strict_checkout_preserves_existing_work_and_reports_partial_success() {
                 remove_origins_only: false,
                 fail_if_target_exists: true,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request(
@@ -154,6 +383,7 @@ fn cleanup_only_preserves_refs_and_reports_failures_without_cloning() {
                 remove_origins_only: true,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request(
@@ -284,6 +514,7 @@ fn helper_report_times_every_checkout_and_omits_unresolved_heads() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request("empty", None),
@@ -318,9 +549,11 @@ fn helper_report_times_every_checkout_and_omits_unresolved_heads() {
 #[test]
 fn credential_identity_parser_rejects_malformed_or_ambiguous_usernames() {
     for output in [
-        "username=https://token@github.com\n",
-        "username=first\nusername=second\n",
+        "username=https://token@github.com\npassword=fixture-secret\n",
+        "username=first\nusername=second\npassword=fixture-secret\n",
         "password=fixture-secret\n",
+        "username=fixture\npassword=\n",
+        "username=fixture-secret\npassword=fixture-secret\n",
     ] {
         assert_eq!(super::git_credential_username(output), None);
     }
@@ -342,6 +575,7 @@ fn credential_identity_queries_discard_failed_output_and_time_out() {
             let config = fixture.root.join("gitconfig");
             let query = || {
                 block_on(Compat::new(super::identity_query(
+                    &Git::default(),
                     &fixture.work(),
                     &["credential", "fill"],
                     Some("protocol=https\nhost=github.com\n\n"),
@@ -359,6 +593,7 @@ fn credential_identity_queries_discard_failed_output_and_time_out() {
             );
             assert!(
                 block_on(Compat::new(super::identity_query(
+                    &Git::default(),
                     &fixture.work(),
                     &["identity-fixture"],
                     None
@@ -1363,6 +1598,7 @@ fn helper_writes_typed_failures_and_rejects_invalid_requests_before_work() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             let batch = fixture.batch(vec![
                 fixture.request("good", None),
@@ -1392,9 +1628,14 @@ fn helper_writes_typed_failures_and_rejects_invalid_requests_before_work() {
             assert_eq!(failures[0].failure, Some(CheckoutFailureKind::Checkout));
             assert_eq!(failures[1].request_index, 2);
             let identity = report.identity_diagnostics.as_ref().unwrap();
-            assert_eq!(identity.credentials.len(), 1);
-            assert_eq!(identity.credentials[0].host, "github.com");
-            assert_eq!(identity.credentials[0].username.as_deref(), Some("fixture"));
+            assert_eq!(identity.credentials.len(), 2);
+            for name in ["bad", "another-bad"] {
+                assert!(identity.credentials.iter().any(|credential| {
+                    credential.checkout_name.as_deref() == Some(name)
+                        && credential.host == "github.com"
+                        && credential.username.as_deref() == Some("fixture")
+                }));
+            }
             assert!(
                 !serde_json::to_string(&report)
                     .unwrap()
@@ -1584,6 +1825,7 @@ fn git_subprocesses_do_not_inherit_otlp_credentials() {
             .unwrap();
             assert_eq!(
                 block_on(Compat::new(super::identity_query(
+                    &Git::default(),
                     &fixture.work(),
                     &["check-otlp"],
                     None,
@@ -1623,6 +1865,7 @@ fn checkout_traces_report_operation_outcomes_without_request_details() {
                     remove_origins_only: false,
                     fail_if_target_exists: false,
                     legacy_preparation: false,
+                    managed_azure_devops_credentials: false,
                 };
                 let batch = fixture.batch(vec![
                     fixture.request("direct", None),
@@ -1738,6 +1981,7 @@ fn helper_without_handoff_keeps_checkout_working() {
             remove_origins_only: false,
             fail_if_target_exists: false,
             legacy_preparation: false,
+            managed_azure_devops_credentials: false,
         };
         fs::write(
             &args.requests_file,
@@ -1765,6 +2009,7 @@ fn helper_with_expired_handoff_keeps_checkout_working() {
                 remove_origins_only: false,
                 fail_if_target_exists: false,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             fs::write(
                 &args.requests_file,
@@ -1815,6 +2060,7 @@ fn execution_policy_helper_subprocess() {
         remove_origins_only: cleanup,
         fail_if_target_exists: strict,
         legacy_preparation: std::env::var_os("WARP_TEST_POLICY_LEGACY").is_some(),
+        managed_azure_devops_credentials: false,
     };
     let result = run(&args);
     match std::env::var("WARP_TEST_POLICY_EXPECT").unwrap().as_str() {
@@ -2047,6 +2293,7 @@ fn lazy_pins_verify_sha_origin_policy_and_never_fall_back() {
                 remove_origins_only: false,
                 fail_if_target_exists: true,
                 legacy_preparation: false,
+                managed_azure_devops_credentials: false,
             };
             fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
             assert!(run(&args).is_err());
@@ -2110,6 +2357,7 @@ fn failed_direct_clone_leaves_a_retryable_target() {
             remove_origins_only: false,
             fail_if_target_exists: false,
             legacy_preparation: false,
+            managed_azure_devops_credentials: false,
         };
         fs::write(fixture.root.join("cache/git-mirrors"), "").unwrap();
         fs::write(&args.requests_file, serde_json::to_vec(&batch).unwrap()).unwrap();
@@ -2216,6 +2464,7 @@ impl Fixture {
         CheckoutRequest {
             expected_sha: None,
             remove_origin: false,
+            reuse_objects_from: None,
 
             source: RepositoryIdentity {
                 code_forge: RepositoryForge::GitHub,

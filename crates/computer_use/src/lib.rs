@@ -15,6 +15,8 @@ mod recording_action_log;
 #[cfg(not(noop))]
 mod recording_metadata;
 #[cfg(not(noop))]
+mod recording_narration;
+#[cfg(not(noop))]
 mod recording_paths;
 #[cfg(not(noop))]
 mod recording_post_process;
@@ -39,8 +41,8 @@ pub use overlay::{
     ActionLogEntry, PointerEvent, PointerEventKind, is_meaningful_action_group, overlay_labels_for,
 };
 pub use pathfinder_geometry::vector::Vector2I;
-pub use recording_action_log::{ActionGroup, RecordingActionLog};
-pub use recording_prepare::{PreparedRecording, prepare_recording};
+pub use recording_action_log::{ActionGroup, NarrationCue, RecordingActionLog};
+pub use recording_prepare::{PreparedRecording, prepare_narrated_recording, prepare_recording};
 use serde::{Deserialize, Serialize};
 use serde_with::{DurationSecondsWithFrac, serde_as};
 use thiserror::Error;

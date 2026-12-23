@@ -1,9 +1,17 @@
-//! Bounded shutdown ladder for a third-party harness: `/exit`, a follow-up
-//! Enter, then a best-effort force-kill. Completes without waiting to prove
-//! the process exited. A harness waiting on user input skips straight to the
-//! force-kill, since typed text would answer whatever prompt is open.
+//! Bounded shutdown for a third-party harness.
+
+use std::time::Duration;
 
 use super::super::AgentDriverError;
+
+const FOLLOWUP_DELAY: Duration = Duration::from_secs(1);
+pub(crate) const FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GracefulExitStrategy {
+    FollowupThenForceKill,
+    WaitThenInterrupt,
+}
 
 /// How far the bounded harness-exit ladder has progressed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,21 +42,31 @@ pub(crate) enum ExitEscalationEvent {
 pub(crate) enum ExitEscalationAction {
     SendExit,
     SendFollowup,
+    SendFollowupAndFinish,
     ForceKillAndFinish,
     Finish,
     Ignore,
 }
 
-/// Decision table for the `/exit` → Enter → force-kill ladder.
+/// Decision table for bounded harness shutdown.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ExitEscalation {
     phase: ExitEscalationPhase,
+    strategy: GracefulExitStrategy,
 }
 
 impl ExitEscalation {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(strategy: GracefulExitStrategy) -> Self {
         Self {
             phase: ExitEscalationPhase::Running,
+            strategy,
+        }
+    }
+
+    pub(crate) fn followup_delay(&self) -> Duration {
+        match self.strategy {
+            GracefulExitStrategy::FollowupThenForceKill => FOLLOWUP_DELAY,
+            GracefulExitStrategy::WaitThenInterrupt => FOLLOWUP_DELAY + FORCE_KILL_DELAY,
         }
     }
 
@@ -90,10 +108,16 @@ impl ExitEscalation {
             (
                 ExitEscalationPhase::AwaitingGracefulExit,
                 ExitEscalationEvent::FollowupDeadlineElapsed,
-            ) => {
-                self.phase = ExitEscalationPhase::AwaitingFollowup;
-                ExitEscalationAction::SendFollowup
-            }
+            ) => match self.strategy {
+                GracefulExitStrategy::FollowupThenForceKill => {
+                    self.phase = ExitEscalationPhase::AwaitingFollowup;
+                    ExitEscalationAction::SendFollowup
+                }
+                GracefulExitStrategy::WaitThenInterrupt => {
+                    self.phase = ExitEscalationPhase::Done;
+                    ExitEscalationAction::SendFollowupAndFinish
+                }
+            },
             (
                 ExitEscalationPhase::AwaitingFollowup,
                 ExitEscalationEvent::ForceKillDeadlineElapsed,

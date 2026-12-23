@@ -49,6 +49,9 @@ pub struct CheckoutRequest {
     pub expected_sha: Option<String>,
     #[serde(default)]
     pub remove_origin: bool,
+    /// Optional object source for a legacy checkout after the forge confirms the revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_objects_from: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +107,8 @@ pub type ResolvedHeads = BTreeMap<String, String>;
 #[serde(deny_unknown_fields)]
 pub struct CloneFailureCredentialIdentity {
     pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_name: Option<String>,
     pub username: Option<String>,
 }
 
@@ -120,11 +125,11 @@ impl fmt::Display for CloneFailureIdentityDiagnostics {
         write!(formatter, "\nGit identity diagnostics:\n  Author: {author}")?;
         for credential in &self.credentials {
             let username = credential.username.as_deref().unwrap_or("unavailable");
-            write!(
-                formatter,
-                "\n  Credential username for {}: {username}",
-                credential.host
-            )?;
+            write!(formatter, "\n  Credential username for {}", credential.host)?;
+            if let Some(checkout_name) = &credential.checkout_name {
+                write!(formatter, " (checkout {checkout_name})")?;
+            }
+            write!(formatter, ": {username}")?;
         }
         Ok(())
     }
@@ -274,6 +279,11 @@ impl CheckoutRequest {
         }
         if self.fetch_branch_only && !matches!(self.head, Some(RepositoryHeadRef::Branch(_))) {
             return Err("branch-only checkout requires a branch");
+        }
+        if self.reuse_objects_from.as_ref().is_some_and(|path| {
+            !path.is_absolute() || self.fetch_branch_only || self.expected_sha.is_some()
+        }) {
+            return Err("invalid checkout object reuse request");
         }
         if let Some(expected) = &self.expected_sha {
             if !is_valid_git_object_id(expected) || self.head.is_none() {

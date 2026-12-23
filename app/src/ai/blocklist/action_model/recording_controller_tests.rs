@@ -26,6 +26,25 @@ fn active_controller(recording_id: &str, conversation_id: AIConversationId) -> R
     controller
 }
 
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn narration_requires_an_active_capture_owned_by_the_caller() {
+    let id = AIConversationId::new();
+    let mut controller = active_controller("recording", id);
+    assert!(
+        controller
+            .narrate(AIConversationId::new(), "unrelated")
+            .is_err()
+    );
+    controller.narrate(id, "Theme changed.").unwrap();
+    let RecordingState::Active(recording) = &controller.state else {
+        panic!()
+    };
+    assert_eq!(recording.action_log.narration().len(), 1);
+    let _claim = controller.claim_finalization_by_id("recording");
+    assert!(controller.narrate(id, "late").is_err());
+}
+
 #[test]
 fn finalization_is_shared_and_retained_until_consumed() {
     let conversation_id = AIConversationId::new();

@@ -49,6 +49,8 @@ fn request_params_with_ask_user_question_enabled(ask_user_question_enabled: bool
         supported_tools_override: None,
         parent_agent_id: None,
         agent_name: None,
+        #[cfg(not(target_family = "wasm"))]
+        native_first_turn_send: None,
     }
 }
 
@@ -219,4 +221,34 @@ fn remote_supported_tools_omit_search_codebase_when_remote_is_not_connected() {
 
     assert!(!supported_tools.contains(&api::ToolType::SearchCodebase));
     assert!(!supported_cli_agent_tools.contains(&api::ToolType::SearchCodebase));
+}
+
+#[test]
+fn supported_tools_gate_narration_behind_feature_flag_and_cloud_run() {
+    let _cu = FeatureFlag::AgentModeComputerUse.override_enabled(true);
+    let _rec = FeatureFlag::VideoRecording.override_enabled(true);
+    let _win_rec = FeatureFlag::WindowsVideoRecording.override_enabled(true);
+
+    let mut params = request_params_with_ask_user_question_enabled(false);
+    params.computer_use_enabled = true;
+    params.ambient_agent_task_id = Some("0195f7a4-5c3e-7000-8000-000000000001".parse().unwrap());
+
+    {
+        let _narration = FeatureFlag::ComputerUseNarration.override_enabled(false);
+        let tools = get_supported_tools(&params);
+        assert!(tools.contains(&api::ToolType::StartRecording));
+        assert!(tools.contains(&api::ToolType::StopRecording));
+        assert!(!tools.contains(&api::ToolType::Narrate));
+    }
+
+    {
+        let _narration = FeatureFlag::ComputerUseNarration.override_enabled(true);
+        let tools = get_supported_tools(&params);
+        assert!(tools.contains(&api::ToolType::Narrate));
+
+        params.ambient_agent_task_id = None;
+        let local_tools = get_supported_tools(&params);
+        assert!(local_tools.contains(&api::ToolType::StartRecording));
+        assert!(!local_tools.contains(&api::ToolType::Narrate));
+    }
 }

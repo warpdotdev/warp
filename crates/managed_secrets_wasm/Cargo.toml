@@ -7,7 +7,7 @@ publish.workspace = true
 edition = "2024"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 warp_managed_secrets.workspace = true

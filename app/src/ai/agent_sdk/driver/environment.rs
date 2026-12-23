@@ -137,7 +137,12 @@ pub(super) async fn run_shell_commands(
                     });
                 }
                 // Many installers recognize CI and avoid interactive prompts.
-                execute_command("export CI=true".to_string(), spawner).await?;
+                let shell_type = active_shell_type(spawner).await;
+                let set_ci = match shell_type {
+                    ShellType::PowerShell => "$env:CI = 'true'",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "export CI=true",
+                };
+                execute_command(set_ci.to_string(), spawner).await?;
                 for (index, command) in commands.into_iter().enumerate() {
                     let command_index = index + 1;
                     let mut command_for_error = command.clone();
@@ -177,7 +182,11 @@ pub(super) async fn run_shell_commands(
                     log::info!("Successfully completed {name} command #{command_index}");
                 }
                 // Keep the harness out of CI mode while retaining other shell exports.
-                execute_command("unset CI".to_string(), spawner).await?;
+                let unset_ci = match shell_type {
+                    ShellType::PowerShell => "Remove-Item Env:CI",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+                };
+                execute_command(unset_ci.to_string(), spawner).await?;
                 Ok(())
             }
             .await;
@@ -408,6 +417,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
+    pub imported_skill_references: Vec<super::ImportedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -548,6 +558,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -573,6 +584,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -663,6 +675,7 @@ pub(crate) fn prepare_environment(
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
+            imported_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -1038,7 +1051,7 @@ fn record_codebase_indexing(
 // doesn't recognize. Unlike `None`, a future server can assign the latter to
 // a real repository before this client updates, so callers must treat it as
 // an ordinary "can't clone this" outcome rather than an invariant violation.
-fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
+pub(super) fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
     match repo.code_forge {
         Some(CodeForge::GitHub) => Some(RepositoryForge::GitHub),
         Some(CodeForge::GitLab) => Some(RepositoryForge::GitLab),
@@ -1244,6 +1257,7 @@ fn build_checkout_helper_command(
     report_file: &Path,
     remove_origins_only: bool,
     legacy_preparation: bool,
+    managed_azure_devops_credentials: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1270,8 +1284,13 @@ fn build_checkout_helper_command(
     } else {
         ""
     };
+    let credentials = if managed_azure_devops_credentials {
+        " --managed-azure-devops-credentials"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{credentials}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1312,6 +1331,12 @@ fn read_checkout_report(path: &Path, request_count: usize) -> Option<CheckoutRep
                 .username
                 .as_deref()
                 .and_then(sanitize_git_credential_username);
+            if let Some(checkout_name) = &mut credential.checkout_name {
+                *checkout_name = failure_output::prepare_failure_output(
+                    checkout_name,
+                    CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+                );
+            }
         }
     }
     Some(report)
@@ -1385,6 +1410,7 @@ fn checkout_requests_batch(
                     fetch_branch_only: request.fetch_branch_only,
                     expected_sha: request.expected_sha.clone(),
                     remove_origin: false,
+                    reuse_objects_from: None,
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,
@@ -1456,6 +1482,9 @@ async fn execute_checkout_helper(
         &report_file,
         remove_origins_only,
         legacy_preparation,
+        !remove_origins_only
+            && cfg!(windows)
+            && git_credentials::has_managed_azure_devops_credentials(),
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1571,11 +1600,9 @@ fn merge_clone_failure_identity(
     if let Some(previous) = current.take() {
         latest.author = latest.author.or(previous.author);
         for credential in previous.credentials {
-            if let Some(updated) = latest
-                .credentials
-                .iter_mut()
-                .find(|updated| updated.host == credential.host)
-            {
+            if let Some(updated) = latest.credentials.iter_mut().find(|updated| {
+                updated.host == credential.host && updated.checkout_name == credential.checkout_name
+            }) {
                 if updated.username.is_none() {
                     updated.username = credential.username;
                 }

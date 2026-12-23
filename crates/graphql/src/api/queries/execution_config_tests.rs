@@ -8,8 +8,9 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
         let supports_assignment_commands = !supports_deferred_repositories;
         for supports_session_lifecycle_events in [false, true] {
-            let operation =
-                ExecutionBootstrap::build_with_capabilities(ExecutionBootstrapVariables {
+            let supports_factory_skill_references = supports_session_lifecycle_events;
+            let operation = ExecutionBootstrap::build_with_capabilities(
+                ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
                     supports_assignment_commands,
                     supports_deferred_repositories,
@@ -32,8 +33,10 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                             version: None,
                         },
                     },
-                })
-                .unwrap();
+                },
+                supports_factory_skill_references,
+            )
+            .unwrap();
             let query = operation.query;
             assert_eq!(query.matches("executionConfig(").count(), 1);
             assert!(query.contains("supportsDeferredRepositories: $supportsDeferredRepositories"));
@@ -88,6 +91,14 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     .any(|line| line.trim() == "sessionLifecycleEvents"),
                 supports_session_lifecycle_events
             );
+            // Servers released before this field reject a query that selects it.
+            for field in ["factorySkillReferences", "commitSha", "requestedRef"] {
+                assert_eq!(
+                    query.contains(field),
+                    supports_factory_skill_references,
+                    "{field}"
+                );
+            }
             for field in ["agentHookSources", "onAsk", "strict", "allowDeferred"] {
                 assert!(query.contains(field), "missing {field}");
             }
@@ -120,6 +131,33 @@ fn assignment_commands_are_optional_for_older_servers() {
     let config: super::ExecutionConfiguration =
         serde_json::from_value(configuration_json()).unwrap();
     assert_eq!(config.assignment_commands, None);
+}
+
+#[test]
+fn factory_skill_references_decode_and_are_optional_for_older_servers() {
+    let config: super::ExecutionConfiguration =
+        serde_json::from_value(configuration_json()).unwrap();
+    assert!(config.factory_skill_references.is_none());
+
+    let mut json = configuration_json();
+    json["factorySkillReferences"] = serde_json::json!([{
+        "importFile": "imports/slim.yaml",
+        "forge": "GITHUB",
+        "owner": "acme",
+        "repo": "shared",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567",
+        "requestedRef": null,
+        "include": [{"kind": "PATH_GLOB", "value": "components/skills/*", "label": "*"}],
+        "exclude": [],
+    }]);
+    let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
+    let [reference] = config.factory_skill_references.unwrap().try_into().unwrap();
+    assert_eq!(reference.import_file, "imports/slim.yaml");
+    assert_eq!(reference.forge, super::CodeForge::GitHub);
+    assert_eq!(
+        reference.include[0].kind,
+        super::FactorySkillSelectorKind::PathGlob
+    );
 }
 
 #[test]

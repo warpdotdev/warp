@@ -54,6 +54,7 @@ pub fn run(
     let runner = ctx.add_singleton_model(|_| HarnessSupportRunner);
 
     match args.command {
+        HarnessSupportCommand::SynthesizeNarration => synthesize_narration(ctx, runner),
         HarnessSupportCommand::Ping => ping(ctx, runner, task_id, global_options.output_format),
         HarnessSupportCommand::ReportArtifact(report_args) => report_artifact(
             ctx,
@@ -84,6 +85,40 @@ pub fn run(
             report_shutdown(ctx, runner, shutdown_args, global_options.output_format)
         }
     }
+}
+
+fn synthesize_narration(
+    ctx: &mut AppContext,
+    runner: ModelHandle<HarnessSupportRunner>,
+) -> Result<()> {
+    use std::io::{Read, Write};
+    let mut input = Vec::new();
+    std::io::stdin().take(65537).read_to_end(&mut input)?;
+    anyhow::ensure!(input.len() <= 65536, "Narration input too large");
+    let lines: Vec<String> =
+        serde_json::from_slice(&input).map_err(|_| anyhow::anyhow!("Invalid narration input"))?;
+    runner.update(ctx, |_, ctx| {
+        let server = ServerApiProvider::as_ref(ctx).get();
+        ctx.spawn(
+            async move { server.synthesize_narration(&lines).await },
+            |_, result, ctx| match result {
+                Ok(response) => {
+                    let mut out = std::io::stdout().lock();
+                    if serde_json::to_writer(&mut out, &response).is_err() || out.flush().is_err() {
+                        super::report_fatal_error(
+                            anyhow::anyhow!("Could not return narration"),
+                            ctx,
+                        );
+                        return;
+                    }
+                    drop(out);
+                    ctx.terminate_app(TerminationMode::ForceTerminate, None);
+                }
+                Err(_) => super::report_fatal_error(anyhow::anyhow!("Narration unavailable"), ctx),
+            },
+        );
+    });
+    Ok(())
 }
 
 /// Fetch the current run by ID and print its info.

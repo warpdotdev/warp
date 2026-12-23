@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use warp_core::channel::ChannelState;
 use warp_features::FeatureFlag;
 
 use super::{Availability, SlashCommandKind, SlashCommandSurfaces};
@@ -166,6 +167,20 @@ pub const THEME: StaticCommand = StaticCommand {
     argument: Some(Argument {
         hint_text: Some("<auto|light|dark>"),
         is_optional: false,
+        should_execute_on_selection: false,
+    }),
+};
+
+pub const IAP: StaticCommand = StaticCommand {
+    name: "/iap",
+    description: "Show or change IAP routing for staging requests",
+    kind: SlashCommandKind::Iap,
+    supported_surfaces: SlashCommandSurfaces::TuiOnly,
+    availability: Availability::ALWAYS,
+    auto_enter_ai_mode: false,
+    argument: Some(Argument {
+        hint_text: Some("<status|on|off>"),
+        is_optional: true,
         should_execute_on_selection: false,
     }),
 };
@@ -1096,6 +1111,10 @@ fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
     }
 
     commands.push(ORCHESTRATE.clone());
+
+    if ChannelState::iap_config().is_some() {
+        commands.push(IAP);
+    }
 
     if FeatureFlag::SettingsFile.is_enabled() && cfg!(feature = "local_fs") {
         commands.push(OPEN_SETTINGS_FILE);

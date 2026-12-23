@@ -161,18 +161,28 @@ pub(super) struct LoadSessionParams {
 /// Adapter-specific extension data on a request that opens a session.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SessionRequestMeta {
-    system_prompt: LaunchSystemPrompt,
+pub(super) enum SessionRequestMeta {
+    #[serde(rename = "systemPrompt")]
+    Claude(LaunchSystemPrompt),
+    #[serde(rename_all = "camelCase")]
+    Antigravity {
+        system_prompt: AntigravitySystemPrompt,
+    },
 }
 
 /// claude-agent-acp's system prompt options for one launch of a session.
 #[derive(Serialize, Clone)]
-struct LaunchSystemPrompt {
+pub(super) struct LaunchSystemPrompt {
     /// Text added after Claude Code's own system prompt.
     append: String,
     /// Whether Claude Code records the prompt with the session and reuses that record on every
     /// later launch, ignoring the prompt that launch was given.
     snapshot: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub(super) struct AntigravitySystemPrompt {
+    append: String,
 }
 
 impl SessionRequestMeta {
@@ -181,11 +191,16 @@ impl SessionRequestMeta {
     /// spec-level `systemPrompt` field cannot ask for that, and wins over this one when both
     /// are sent.
     pub(super) fn claude_system_prompt(text: String) -> Self {
-        Self {
-            system_prompt: LaunchSystemPrompt {
-                append: text,
-                snapshot: false,
-            },
+        Self::Claude(LaunchSystemPrompt {
+            append: text,
+            snapshot: false,
+        })
+    }
+
+    /// Passes `text` to `antigravity acp` via `_meta.antigravity.systemPrompt.append`.
+    pub(super) fn antigravity_system_prompt(text: String) -> Self {
+        Self::Antigravity {
+            system_prompt: AntigravitySystemPrompt { append: text },
         }
     }
 }
@@ -454,6 +469,9 @@ pub(super) enum SessionUpdate {
         content: ContentBlock,
         #[serde(default)]
         message_id: Option<String>,
+        /// Adapter-specific extension data.
+        #[serde(rename = "_meta", default)]
+        meta: Value,
     },
     #[serde(rename_all = "camelCase")]
     AgentThoughtChunk {

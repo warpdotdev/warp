@@ -3,6 +3,7 @@ use cynic::QueryBuilder;
 use super::{
     TaskGitCredentials, TaskGitCredentialsInput, TaskGitCredentialsLegacy,
     TaskGitCredentialsLegacyInput, TaskGitCredentialsLegacyVariables, TaskGitCredentialsVariables,
+    TaskGitCredentialsWithRefreshAfter,
 };
 use crate::request_context::{ClientContext, OsContext, RequestContext};
 
@@ -30,6 +31,28 @@ fn current_query_selects_partial_refresh_fields() {
         request_context: request_context(),
     });
 
+    assert!(operation.query.contains("failedHosts"));
+    assert!(operation.query.contains("credentials"));
+    assert!(!operation.query.contains("refreshAfter"));
+}
+
+#[test]
+fn refresh_after_query_selects_refresh_after_under_its_own_operation_name() {
+    let operation = TaskGitCredentialsWithRefreshAfter::build(TaskGitCredentialsVariables {
+        input: TaskGitCredentialsInput {
+            task_id: cynic::Id::new("task"),
+            workload_token: "token".to_string(),
+            accepts_partial_refresh: Some(true),
+            use_factory_repositories: None,
+        },
+        request_context: request_context(),
+    });
+
+    assert_eq!(
+        operation.operation_name.as_deref(),
+        Some("TaskGitCredentialsWithRefreshAfter")
+    );
+    assert!(operation.query.contains("refreshAfter"));
     assert!(operation.query.contains("failedHosts"));
     assert!(operation.query.contains("credentials"));
 }
@@ -61,5 +84,6 @@ fn legacy_query_omits_partial_refresh_fields() {
 
     assert!(!operation.query.contains("acceptsPartialRefresh"));
     assert!(!operation.query.contains("failedHosts"));
+    assert!(!operation.query.contains("refreshAfter"));
     assert!(operation.query.contains("credentials"));
 }

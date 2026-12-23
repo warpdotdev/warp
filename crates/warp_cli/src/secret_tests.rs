@@ -1,6 +1,9 @@
-use clap::Parser;
+use std::path::Path;
 
-use super::{CreateProvider, CreateSecretArgs, ListSecretsArgs, SecretCommand};
+use clap::Parser;
+use clap::error::ErrorKind;
+
+use super::{CreateProvider, CreateSecretArgs, LinearMethod, ListSecretsArgs, SecretCommand};
 
 #[derive(Debug, Parser)]
 struct TestSecret {
@@ -137,4 +140,161 @@ fn create_docker_registry_rejects_password_and_password_file() {
         "password.txt",
     ]);
     assert!(result.is_err());
+}
+
+#[test]
+fn create_linear_app_parses_minimal() {
+    let args = parse_create(&["create", "linear", "app", "LINEAR_APP"]);
+    let Some(CreateProvider::Linear(linear)) = &args.provider else {
+        panic!("expected linear provider subcommand");
+    };
+    let LinearMethod::App(linear_app) = &linear.method;
+
+    assert_eq!(linear_app.common.name, "LINEAR_APP");
+    assert!(linear_app.client_secret.is_none());
+    assert!(linear_app.client_secret_file.is_none());
+    assert!(linear_app.webhook_secret.is_none());
+    assert!(linear_app.webhook_secret_file.is_none());
+}
+
+#[test]
+fn create_linear_app_accepts_secret_flags() {
+    let args = parse_create(&[
+        "create",
+        "linear",
+        "app",
+        "LINEAR_APP",
+        "--client-secret",
+        "client-value",
+        "--webhook-secret",
+        "webhook-value",
+        "--personal",
+        "--description",
+        "Custom Linear app",
+    ]);
+    let Some(CreateProvider::Linear(linear)) = &args.provider else {
+        panic!("expected linear provider subcommand");
+    };
+    let LinearMethod::App(linear_app) = &linear.method;
+
+    assert_eq!(linear_app.client_secret.as_deref(), Some("client-value"));
+    assert_eq!(linear_app.webhook_secret.as_deref(), Some("webhook-value"));
+    assert!(linear_app.client_secret_file.is_none());
+    assert!(linear_app.webhook_secret_file.is_none());
+    assert!(linear_app.common.scope.personal);
+    assert_eq!(
+        linear_app.common.description.as_deref(),
+        Some("Custom Linear app")
+    );
+}
+
+#[test]
+fn create_linear_app_accepts_secret_files() {
+    let args = parse_create(&[
+        "create",
+        "linear",
+        "app",
+        "LINEAR_APP",
+        "--client-secret-file",
+        "client.txt",
+        "--webhook-secret-file",
+        "webhook.txt",
+        "--team",
+    ]);
+    let Some(CreateProvider::Linear(linear)) = &args.provider else {
+        panic!("expected linear provider subcommand");
+    };
+    let LinearMethod::App(linear_app) = &linear.method;
+
+    assert_eq!(linear_app.common.name, "LINEAR_APP");
+    assert!(linear_app.common.scope.is_team());
+    assert_eq!(
+        linear_app.client_secret_file.as_deref(),
+        Some(Path::new("client.txt"))
+    );
+    assert_eq!(
+        linear_app.webhook_secret_file.as_deref(),
+        Some(Path::new("webhook.txt"))
+    );
+    assert!(linear_app.client_secret.is_none());
+    assert!(linear_app.webhook_secret.is_none());
+}
+
+#[test]
+fn create_linear_requires_credential_type() {
+    let result = TestSecret::try_parse_from(["test", "create", "linear"]);
+    assert!(result.is_err());
+}
+
+#[test]
+fn create_linear_app_requires_name() {
+    let result = TestSecret::try_parse_from(["test", "create", "linear", "app"]);
+    assert!(result.is_err());
+}
+
+#[test]
+fn create_linear_rejects_unknown_credential_type() {
+    let result = TestSecret::try_parse_from(["test", "create", "linear", "unknown"]);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::InvalidSubcommand);
+}
+
+#[test]
+fn create_linear_app_rejects_integration_flag() {
+    let result = TestSecret::try_parse_from([
+        "test",
+        "create",
+        "linear",
+        "app",
+        "LINEAR_APP",
+        "--integration",
+        "linear",
+    ]);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::UnknownArgument);
+}
+
+#[test]
+fn create_linear_app_rejects_client_secret_and_file() {
+    let result = TestSecret::try_parse_from([
+        "test",
+        "create",
+        "linear",
+        "app",
+        "LINEAR_APP",
+        "--client-secret",
+        "value",
+        "--client-secret-file",
+        "secret.txt",
+    ]);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn create_linear_app_rejects_webhook_secret_and_file() {
+    let result = TestSecret::try_parse_from([
+        "test",
+        "create",
+        "linear",
+        "app",
+        "LINEAR_APP",
+        "--webhook-secret",
+        "value",
+        "--webhook-secret-file",
+        "secret.txt",
+    ]);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn create_linear_app_help_shows_credential_flags() {
+    let error =
+        TestSecret::try_parse_from(["test", "create", "linear", "app", "--help"]).unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::DisplayHelp);
+    let help = error.to_string();
+    assert!(help.contains("test create linear app"));
+    assert!(help.contains("--client-secret <CLIENT_SECRET>"));
+    assert!(help.contains("--client-secret-file <CLIENT_SECRET_FILE>"));
+    assert!(help.contains("--webhook-secret <WEBHOOK_SECRET>"));
+    assert!(help.contains("--webhook-secret-file <WEBHOOK_SECRET_FILE>"));
+    assert!(!help.contains("--integration"));
 }

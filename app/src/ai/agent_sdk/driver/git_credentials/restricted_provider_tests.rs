@@ -73,6 +73,7 @@ fn code_storage_refresh_rotates_token_without_touching_github() -> Result<()> {
                 token: "old-token".into(),
                 username: None,
                 email: None,
+                refresh_after: None,
             }])?;
 
             apply_partial_response(

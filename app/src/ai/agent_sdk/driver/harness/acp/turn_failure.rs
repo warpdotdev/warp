@@ -57,7 +57,12 @@ pub(super) fn read_prompt_error(
     let hint = match harness {
         Harness::Claude => claude_hint(error),
         Harness::Codex => codex_hint(error),
-        Harness::Gemini | Harness::Pi | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
+        Harness::Gemini
+        | Harness::Pi
+        | Harness::Antigravity
+        | Harness::Oz
+        | Harness::OpenCode
+        | Harness::Unknown => None,
     };
     hint.unwrap_or(PromptErrorReading::Failed(TurnFailure::TurnFailed))
 }

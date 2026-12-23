@@ -746,6 +746,7 @@ impl TryFrom<AIAgentActionResult> for api::request::input::user_inputs::user_inp
             AIAgentActionResultType::StartRecording(start_recording_result) => {
                 Some(start_recording_result.try_into()?)
             }
+            AIAgentActionResultType::Narrate(result) => Some(result.try_into()?),
             AIAgentActionResultType::StopRecording(stop_recording_result) => {
                 Some(stop_recording_result.try_into()?)
             }

@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use warp_cli::agent::HarnessTransport;
 use warpui::r#async::executor::Background;
 
-use super::{AcpActionEvent, OzRunTimelineEvent, SetupClientEventReporter, SetupScope, SetupStep};
+use super::{
+    AcpActionEvent, OzRunTimelineEvent, SetupClientEventReporter, SetupScope, SetupStep,
+    SetupTimestamp,
+};
 use crate::server::server_api::ai::MockAIClient;
 
 /// Expected scope classification for every setup step.
@@ -23,6 +26,7 @@ const EXPECTED: &[(SetupStep, SetupScope)] = &[
     (SetupStep::TerminalBootstrap, SetupScope::Agent),
     (SetupStep::CloudProviderSetup, SetupScope::Agent),
     (SetupStep::McpServerStartup, SetupScope::Agent),
+    (SetupStep::McpConfigResolution, SetupScope::Agent),
     (SetupStep::AgentProfileConfiguration, SetupScope::Agent),
     (SetupStep::GlobalSkillResolution, SetupScope::Agent),
     (SetupStep::GlobalSkillRepoClone, SetupScope::Agent),
@@ -74,6 +78,10 @@ const EXPECTED: &[(SetupStep, SetupScope)] = &[
     (SetupStep::AcpSessionOpen, SetupScope::Run),
     (SetupStep::AcpModelConfig, SetupScope::Run),
     (SetupStep::AcpBeginTurn, SetupScope::Run),
+    (SetupStep::EnvironmentVarsInitialize, SetupScope::Run),
+    (SetupStep::EnvironmentVarsHydrate, SetupScope::Run),
+    (SetupStep::RunHooks, SetupScope::Run),
+    (SetupStep::NativeSubtreePrepare, SetupScope::Run),
 ];
 
 #[test]
@@ -81,6 +89,49 @@ fn every_setup_step_has_its_expected_scope() {
     for (step, expected) in EXPECTED {
         assert_eq!(step.scope(), *expected, "unexpected scope for {step:?}");
     }
+}
+
+#[test]
+fn first_send_keeps_wall_boundaries_and_uses_monotonic_elapsed_time() {
+    let (mut reporter, rx) = recording_run_reporter(1);
+    let start = SetupTimestamp::now();
+    let sent = SetupTimestamp {
+        wall: start.wall - chrono::Duration::seconds(3),
+        monotonic: start.monotonic + Duration::from_millis(327),
+    };
+    reporter.set_shared_session_start(Some(start));
+    reporter.post_first_turn_send("setup_acp_first_prompt_send", sent);
+
+    let request = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(request["event_name"], "setup_acp_first_prompt_send");
+    assert_eq!(request["timestamp"], json!(sent.wall));
+    assert_eq!(request["payload"]["start_ts"], json!(start.wall));
+    assert_eq!(request["payload"]["finish_ts"], json!(sent.wall));
+    assert_eq!(request["payload"]["latency_ms"], 327);
+    assert_eq!(request["payload"]["monotonic"], true);
+}
+
+#[test]
+fn native_send_observer_posts_once_across_request_clones() {
+    let (mut reporter, rx) = recording_run_reporter(1..);
+    assert!(reporter.native_first_turn_send().is_none());
+    reporter.set_shared_session_start(Some(SetupTimestamp::now()));
+
+    let observer = reporter.native_first_turn_send().unwrap();
+    observer.clone().record();
+    observer.record();
+
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap()["event_name"],
+        "setup_native_first_turn_send"
+    );
+    let executor = reporter.background.clone();
+    drop(reporter);
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    drop(executor);
 }
 
 /// Guards against a new variant being added to [`SetupStep`] without being classified here.
@@ -273,7 +324,7 @@ fn payload_timeline_events_post_in_the_background_and_tolerate_rejection() {
 
 /// A run reporter whose client forwards every posted request, serialized, to the returned channel.
 fn recording_run_reporter(
-    expected_posts: usize,
+    expected_posts: impl Into<mockall::TimesRange>,
 ) -> (SetupClientEventReporter, mpsc::Receiver<Value>) {
     let (tx, rx) = mpsc::channel();
     let mut client = MockAIClient::new();

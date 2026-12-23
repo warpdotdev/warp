@@ -67,6 +67,13 @@ pub(super) fn startup_message(session_meta: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether an agent message chunk is a Pi extension's UI notification rather than model output.
+/// pi-acp has no other channel for `ctx.ui.notify` calls, such as pi-mcp-adapter's connection
+/// status lines, so it streams them as agent message chunks tagged with `_meta.piAcp.notify`.
+pub(super) fn is_notification(chunk_meta: &Value) -> bool {
+    chunk_meta.pointer("/piAcp/notify").is_some()
+}
+
 /// Writes Pi's per-run configuration into its agent directory and returns that directory.
 pub(super) fn prepare_pi_environment_config(
     harness_working_dir: &Path,
@@ -107,7 +114,13 @@ pub(super) fn prepare_pi_environment_config(
         )?;
     }
     if let Some(gateway) = gateway {
-        write_private_pi_json(&agent_dir, "models.json", &gateway_models(gateway)?)?;
+        let reasoning_level =
+            third_party_harness_model_config.and_then(|config| config.reasoning_level.as_deref());
+        write_private_pi_json(
+            &agent_dir,
+            "models.json",
+            &gateway_models(gateway, reasoning_level)?,
+        )?;
         write_private_pi_json(&agent_dir, "auth.json", &json!({}))?;
     } else {
         prepare_pi_credentials(&agent_dir, resolved_env_vars, resolved_secrets)?;
@@ -214,7 +227,8 @@ fn provider_credential(secret: &ManagedSecretValue) -> Option<(&str, &str, Optio
         | ManagedSecretValue::AnthropicBedrockAccessKey { .. }
         | ManagedSecretValue::AnthropicBedrockApiKey { .. }
         | ManagedSecretValue::DockerRegistry { .. }
-        | ManagedSecretValue::AwsEcrCredential { .. } => None,
+        | ManagedSecretValue::AwsEcrCredential { .. }
+        | ManagedSecretValue::IntegrationAppCredential { .. } => None,
     }
 }
 
@@ -346,15 +360,28 @@ fn pi_mcp_adapter_override(settings: &HarnessMcpSettings) -> Value {
     Value::Object(entry)
 }
 
-fn gateway_models(gateway: &ResolvedGateway) -> Result<Value> {
+fn gateway_models(gateway: &ResolvedGateway, reasoning_level: Option<&str>) -> Result<Value> {
     let api = match gateway.protocol {
         GatewayProtocol::AnthropicMessages => "anthropic-messages",
         GatewayProtocol::OpenAiResponses => "openai-responses",
         GatewayProtocol::OpenAiChatCompletions => "openai-completions",
     };
-    Ok(
-        json!({"providers":{"warp-gateway":{"baseUrl":gateway.base_url()?,"api":api,"apiKey":"$WARP_PI_GATEWAY_API_KEY","models":[{"id":gateway.model}]}}}),
-    )
+    let mut model = json!({"id": gateway.model});
+    if let Some(level) = reasoning_level.filter(|level| !level.is_empty()) {
+        model["reasoning"] = json!(true);
+        let effort = if level == "off" { "none" } else { level };
+        model["thinkingLevelMap"] = json!({(level): effort});
+        if matches!(gateway.protocol, GatewayProtocol::OpenAiChatCompletions) {
+            // Pi cannot infer reasoning support from an arbitrary gateway URL.
+            model["compat"] = json!({"supportsReasoningEffort": true});
+        }
+    }
+    Ok(json!({"providers":{"warp-gateway":{
+        "baseUrl":gateway.base_url()?,
+        "api":api,
+        "apiKey":"$WARP_PI_GATEWAY_API_KEY",
+        "models":[model]
+    }}}))
 }
 
 pub(super) fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {

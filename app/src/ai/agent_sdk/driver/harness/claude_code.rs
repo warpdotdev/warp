@@ -15,6 +15,7 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
+use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::{ShellType, shell_quote_arg};
@@ -377,7 +378,15 @@ impl ClaudeHarnessRunner {
             server_api,
             terminal_driver,
             state: Mutex::new(ClaudeRunnerState::Preexec),
-            persistence: HarnessPersistence::default(),
+            persistence: {
+                let persistence = HarnessPersistence::default();
+                persistence.set_session_origin(if preexisting_conversation_id.is_some() {
+                    HarnessSessionOrigin::Resumed
+                } else {
+                    HarnessSessionOrigin::Fresh
+                });
+                persistence
+            },
             session_id,
             harness_working_dir: harness_working_dir.to_path_buf(),
             parent_bridge,

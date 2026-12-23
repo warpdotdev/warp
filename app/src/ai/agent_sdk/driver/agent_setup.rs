@@ -164,6 +164,7 @@ impl AgentDriver {
                     mcp_startup::McpStartupMode::Standby,
                     task_id,
                     foreground,
+                    setup_events,
                 ),
             )
             .await;

@@ -4,7 +4,7 @@ use cloud_object_models::NotebookId;
 use cloud_objects::ids::ServerId;
 use futures::executor::block_on;
 use itertools::Itertools;
-use mockito::{Matcher, Mock, Server};
+use mockito::{Matcher, Mock, Request, Server};
 use serde_json::{Value, json};
 use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::{PlatformErrorInfo, PlatformErrorMessageFormat};
@@ -239,7 +239,7 @@ fn execution_bootstrap_fetches_config_secrets_and_attachments_once() {
                 .unwrap()
                 .remove("deferredRepositories");
         }
-        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","credential":{"type":"api_key","apiKey":"gateway-test-key"}});
+        response["data"]["taskSecrets"]["gateway"] = json!({"version":1,"modelId":"3d465513-3896-4a6f-b42a-e0d35911fed7","protocol":"OPENAI_RESPONSES","baseUrl":"https://gateway.example/v1","model":"deployment","reasoningEffort":null,"credential":{"type":"api_key","apiKey":"gateway-test-key"}});
         let request =
             mock_execution_bootstrap(response, "token-success", supports_deferred_repositories);
         let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
@@ -415,6 +415,174 @@ fn mark_agent_inputs_delivered_for_task_posts_batch_payload_and_skips_empty_batc
 }
 
 #[test]
+fn list_pending_agent_inputs_for_task_deserializes_mixed_items_empty_and_errors() {
+    use super::{PendingAgentInput, PendingLifecycleEventDetail, PendingLifecycleEventType};
+
+    let task_id: AmbientAgentTaskId = "550e8400-e29b-41d4-a716-446655440011".parse().unwrap();
+    let api = execution_bootstrap_server_api();
+
+    let mixed_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(
+                json!({
+                    "items": [
+                        {
+                            "type": "message",
+                            "id": "msg-1",
+                            "sender_run_id": "child-1",
+                            "subject": "Status",
+                            "body": "Working",
+                            "sent_at": "2026-12-01T00:00:00Z",
+                            "delegated_github_coauthor_user_uid": "user-1"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-1",
+                            "sender_run_id": "child-1",
+                            "event_type": "run_failed",
+                            "occurred_at": "2026-12-01T00:00:01Z",
+                            "detail": {
+                                "reason": "exit_nonzero",
+                                "error_message": "tests failed"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-2",
+                            "sender_run_id": "child-2",
+                            "event_type": "run_blocked",
+                            "occurred_at": "2026-12-01T00:00:02Z",
+                            "detail": {
+                                "blocked_action": "approve_command"
+                            }
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-3",
+                            "sender_run_id": "child-3",
+                            "event_type": "run_waited_on",
+                            "occurred_at": "2026-12-01T00:00:03Z"
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-4",
+                            "sender_run_id": "child-4",
+                            "event_type": "run_future_state",
+                            "occurred_at": "2026-12-01T00:00:04Z",
+                            "detail": {}
+                        },
+                        {
+                            "type": "lifecycle_event",
+                            "id": "evt-5",
+                            "sender_run_id": "child-5",
+                            "event_type": "run_idle",
+                            "occurred_at": "2026-12-01T00:00:05Z"
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .expect(1)
+            .create()
+    };
+
+    let items = block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).unwrap();
+    assert_eq!(
+        items,
+        vec![
+            PendingAgentInput::Message {
+                id: "msg-1".into(),
+                sender_run_id: "child-1".into(),
+                subject: "Status".into(),
+                body: "Working".into(),
+                sent_at: "2026-12-01T00:00:00Z".into(),
+                delegated_github_coauthor_user_uid: Some("user-1".into()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-1".into(),
+                sender_run_id: "child-1".into(),
+                event_type: PendingLifecycleEventType::Failed,
+                occurred_at: "2026-12-01T00:00:01Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: Some("exit_nonzero".into()),
+                    error_message: Some("tests failed".into()),
+                    blocked_action: None,
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-2".into(),
+                sender_run_id: "child-2".into(),
+                event_type: PendingLifecycleEventType::Blocked,
+                occurred_at: "2026-12-01T00:00:02Z".into(),
+                detail: Some(PendingLifecycleEventDetail {
+                    reason: None,
+                    error_message: None,
+                    blocked_action: Some("approve_command".into()),
+                }),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-3".into(),
+                sender_run_id: "child-3".into(),
+                event_type: PendingLifecycleEventType::WaitedOn,
+                occurred_at: "2026-12-01T00:00:03Z".into(),
+                detail: None,
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-4".into(),
+                sender_run_id: "child-4".into(),
+                event_type: PendingLifecycleEventType::Other("run_future_state".into()),
+                occurred_at: "2026-12-01T00:00:04Z".into(),
+                detail: Some(PendingLifecycleEventDetail::default()),
+            },
+            PendingAgentInput::LifecycleEvent {
+                id: "evt-5".into(),
+                sender_run_id: "child-5".into(),
+                event_type: PendingLifecycleEventType::Succeeded,
+                occurred_at: "2026-12-01T00:00:05Z".into(),
+                detail: None,
+            },
+        ]
+    );
+    mixed_request.assert();
+
+    let empty_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "50".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(200)
+            .with_body(r#"{"items":[]}"#)
+            .expect(1)
+            .create()
+    };
+    let empty = block_on(api.list_pending_agent_inputs_for_task(&task_id, 50)).unwrap();
+    assert!(empty.is_empty());
+    empty_request.assert();
+
+    let error_request = {
+        let mut server = warp_core::channel::ChannelState::mock_server();
+        server
+            .mock("GET", "/api/v1/harness-support/pending-inputs")
+            .match_query(Matcher::UrlEncoded("limit".into(), "100".into()))
+            .match_header(CLOUD_AGENT_ID_HEADER, task_id.to_string().as_str())
+            .match_header(AMBIENT_WORKLOAD_TOKEN_HEADER, "test-workload-token")
+            .with_status(503)
+            .expect(1)
+            .create()
+    };
+    assert!(block_on(api.list_pending_agent_inputs_for_task(&task_id, 100)).is_err());
+    error_request.assert();
+}
+
+#[test]
 fn execution_bootstrap_preserves_secret_errors_with_task_configuration() {
     let mut response = execution_bootstrap_response();
     response["data"]["taskSecrets"] = json!({
@@ -475,6 +643,12 @@ fn mock_git_credentials(input: Value, response: Value, operation: &str) -> Mock 
         .create()
 }
 
+fn unknown_refresh_after_response() -> Value {
+    json!({"errors": [{
+        "message": "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+    }]})
+}
+
 #[test]
 fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
     for use_factory_repositories in [false, true] {
@@ -494,7 +668,7 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
                     "credentials": [],
                     "failedHosts": []
                 }}}),
-                "TaskGitCredentials",
+                "TaskGitCredentialsWithRefreshAfter",
             );
             let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
                 "task-one".into(),
@@ -511,14 +685,122 @@ fn git_credentials_keep_repository_scope_for_bootstrap_and_partial_refresh() {
 }
 
 #[test]
-fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+fn git_credentials_read_the_refresh_time_of_each_credential() {
     let request = mock_git_credentials(
         json!({
             "taskId": "task-one",
             "workloadToken": "token-request",
-            "acceptsPartialRefresh": false,
-            "useFactoryRepositories": true
+            "acceptsPartialRefresh": true
         }),
+        json!({"data": {"taskGitCredentials": {
+            "__typename": "TaskGitCredentialsOutput",
+            "credentials": [
+                {
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com",
+                    "refreshAfter": "2027-01-01T01:00:00Z"
+                },
+                {
+                    "token": "gitlab-token",
+                    "username": null,
+                    "email": null,
+                    "host": "gitlab.com",
+                    "refreshAfter": null
+                }
+            ],
+            "failedHosts": []
+        }}}),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+
+    let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+        "task-one".into(),
+        "token-request".into(),
+        true,
+        false,
+    ))
+    .unwrap();
+    let refresh_times = response
+        .credentials
+        .iter()
+        .map(|credential| (credential.host.as_str(), credential.refresh_after))
+        .collect_vec();
+    assert_eq!(
+        refresh_times,
+        [
+            (
+                "github.com",
+                Some(Utc.with_ymd_and_hms(2027, 1, 1, 1, 0, 0).unwrap())
+            ),
+            ("gitlab.com", None),
+        ]
+    );
+    request.assert();
+}
+
+#[test]
+fn git_credentials_fall_back_when_the_refresh_time_is_not_deployed() {
+    for use_factory_repositories in [false, true] {
+        let mut input = json!({
+            "taskId": "task-one",
+            "workloadToken": "token-request",
+            "acceptsPartialRefresh": true
+        });
+        if use_factory_repositories {
+            input["useFactoryRepositories"] = json!(true);
+        }
+        let refresh_after_request = mock_git_credentials(
+            input.clone(),
+            unknown_refresh_after_response(),
+            "TaskGitCredentialsWithRefreshAfter",
+        );
+        let fallback = mock_git_credentials(
+            input,
+            json!({"data": {"taskGitCredentials": {
+                "__typename": "TaskGitCredentialsOutput",
+                "credentials": [{
+                    "token": "github-token",
+                    "username": "creator",
+                    "email": "creator@example.com",
+                    "host": "github.com"
+                }],
+                "failedHosts": []
+            }}}),
+            "TaskGitCredentials",
+        );
+
+        let response = block_on(execution_bootstrap_server_api().get_task_git_credentials(
+            "task-one".into(),
+            "token-request".into(),
+            true,
+            use_factory_repositories,
+        ))
+        .unwrap();
+        assert_eq!(response.credentials.len(), 1);
+        assert_eq!(response.credentials[0].host, "github.com");
+        assert_eq!(response.credentials[0].refresh_after, None);
+        refresh_after_request.assert();
+        fallback.assert();
+    }
+}
+
+#[test]
+fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": false,
+        "useFactoryRepositories": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
+    let request = mock_git_credentials(
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -546,18 +828,25 @@ fn factory_git_credentials_do_not_fall_back_after_schema_errors() {
         panic!("expected the credential schema request error");
     };
     assert!(error.to_string().contains("failedHosts"));
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
 
 #[test]
 fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
+    let input = json!({
+        "taskId": "task-one",
+        "workloadToken": "token-request",
+        "acceptsPartialRefresh": true
+    });
+    let refresh_after_request = mock_git_credentials(
+        input.clone(),
+        unknown_refresh_after_response(),
+        "TaskGitCredentialsWithRefreshAfter",
+    );
     let request = mock_git_credentials(
-        json!({
-            "taskId": "task-one",
-            "workloadToken": "token-request",
-            "acceptsPartialRefresh": true
-        }),
+        input,
         json!({"errors": [{
             "message": "Cannot query field \"failedHosts\" on type \"TaskGitCredentialsOutput\""
         }]}),
@@ -580,6 +869,7 @@ fn legacy_git_credentials_keep_partial_refresh_schema_fallback() {
     ))
     .unwrap();
     assert!(response.credentials.is_empty());
+    refresh_after_request.assert();
     request.assert();
     fallback.assert();
 }
@@ -2176,7 +2466,297 @@ fn unknown_git_credential_schema_error_matches_undeployed_partial_refresh_fields
             "Unknown argument \"acceptsPartialRefresh\" on field \"taskGitCredentials\""
         ))
     ));
+    assert!(is_unknown_git_credential_schema_error(
+        &TaskGitCredentialsError::Request(anyhow::anyhow!(
+            "Cannot query field \"refreshAfter\" on type \"TaskGitCredential\""
+        ))
+    ));
     assert!(!is_unknown_git_credential_schema_error(
         &TaskGitCredentialsError::Request(anyhow::anyhow!("Failed to fetch task git credentials"))
     ));
+}
+
+#[cfg(unix)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(256)
+}
+
+#[cfg(windows)]
+fn non_zero_exit_status() -> std::process::ExitStatus {
+    use std::os::windows::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(1)
+}
+
+#[test]
+fn task_git_credentials_request_error_preserves_sanitized_category_without_leaking_secrets() {
+    use warp_graphql::client::GraphQLError;
+    use warp_isolation_platform::IsolationPlatformError;
+    use warp_server_client::HttpStatusError;
+    use warp_server_client::auth::UserAuthenticationError;
+    use warp_server_client::graphql_helpers::AUTH_REJECTED_MESSAGE;
+
+    let secret = "super-secret-token-value";
+    let cases: Vec<(anyhow::Error, &str)> = vec![
+        (
+            IsolationPlatformError::NoIsolationPlatformDetected.into(),
+            "Failed to fetch task git credentials (no isolation platform detected)",
+        ),
+        (
+            anyhow::Error::from(IsolationPlatformError::GenericWorkloadTokenMissing)
+                .context("Failed to get ambient agent workload token"),
+            "Failed to fetch task git credentials (workload token missing)",
+        ),
+        (
+            IsolationPlatformError::CommandUnavailable {
+                command: format!("/private/{secret}/nsc"),
+                source: std::io::Error::from(std::io::ErrorKind::NotFound),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command unavailable)",
+        ),
+        (
+            IsolationPlatformError::CommandFailed {
+                command: format!("/private/{secret}/nsc"),
+                status: non_zero_exit_status(),
+            }
+            .into(),
+            "Failed to fetch task git credentials (workload token command failed)",
+        ),
+        (
+            IsolationPlatformError::Other(anyhow::anyhow!("token={secret}")).into(),
+            "Failed to fetch task git credentials (workload token issuance failed)",
+        ),
+        (
+            GraphQLError::StagingAccessBlocked.into(),
+            "Failed to fetch task git credentials (staging access blocked)",
+        ),
+        (
+            GraphQLError::IapChallengeBlocked.into(),
+            "Failed to fetch task git credentials (IAP challenge blocked)",
+        ),
+        (
+            GraphQLError::AnonymousSessionRejected.into(),
+            "Failed to fetch task git credentials (anonymous session rejected)",
+        ),
+        (
+            GraphQLError::HttpError {
+                status: http::StatusCode::BAD_GATEWAY,
+                body: format!("upstream body with {secret}"),
+            }
+            .into(),
+            "Failed to fetch task git credentials (HTTP 502)",
+        ),
+        (
+            HttpStatusError::new(503, format!("service unavailable {secret}")).into(),
+            "Failed to fetch task git credentials (HTTP 503)",
+        ),
+        (
+            anyhow::anyhow!(AUTH_REJECTED_MESSAGE),
+            "Failed to fetch task git credentials (authentication rejected)",
+        ),
+        (
+            UserAuthenticationError::MissingStateParameter.into(),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("internal detail {secret}")
+                .context("Failed to get access token for GraphQL request"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing authentication credentials"),
+            "Failed to fetch task git credentials (access token unavailable)",
+        ),
+        (
+            anyhow::anyhow!("missing response data for TaskGitCredentials: {secret}"),
+            "Failed to fetch task git credentials (GraphQL response missing data)",
+        ),
+        (
+            anyhow::anyhow!("Unknown taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("Unknown restricted taskGitCredentials response"),
+            "Failed to fetch task git credentials (unknown GraphQL response)",
+        ),
+        (
+            anyhow::anyhow!("token={secret} https://internal.example/secret"),
+            "Failed to fetch task git credentials",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let rendered = TaskGitCredentialsError::Request(source).to_string();
+        assert_eq!(rendered, expected);
+        assert!(!rendered.contains(secret));
+    }
+}
+
+#[test]
+fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_urls() {
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use warp_graphql::client::GraphQLError;
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let timeout_client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(100))
+            .no_proxy()
+            .build()
+            .unwrap();
+
+        let build_err = client
+            .get("://invalid-url?token=secret-build")
+            .build()
+            .unwrap_err();
+        let build_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(build_err).into())
+                .to_string();
+        assert_eq!(
+            build_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!build_msg.contains("secret-build"));
+
+        let direct_build_err = client
+            .get("://invalid-url?token=secret-direct")
+            .build()
+            .unwrap_err();
+        let direct_msg = TaskGitCredentialsError::Request(
+            anyhow::Error::from(direct_build_err)
+                .context("Failed to get access token for GraphQL request"),
+        )
+        .to_string();
+        assert_eq!(
+            direct_msg,
+            "Failed to fetch task git credentials (HTTP request build error)"
+        );
+        assert!(!direct_msg.contains("secret-direct"));
+
+        // Bind a port and immediately drop the listener to trigger a connection-refused error.
+        let closed_port = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let connect_err = client
+            .get(format!("http://127.0.0.1:{closed_port}/secret-connect"))
+            .send()
+            .await
+            .unwrap_err();
+        let connect_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(connect_err).into())
+                .to_string();
+        assert_eq!(
+            connect_msg,
+            "Failed to fetch task git credentials (HTTP connection error)"
+        );
+        assert!(!connect_msg.contains("secret-connect"));
+        assert!(!connect_msg.contains("127.0.0.1"));
+
+        // Hold an accepted TCP socket open without replying to trigger a request timeout.
+        let stall_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stall_port = stall_listener.local_addr().unwrap().port();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let accept_thread = std::thread::spawn(move || {
+            let _conn = stall_listener.accept().ok();
+            let _ = release_rx.recv();
+        });
+        let timeout_err = timeout_client
+            .get(format!("http://127.0.0.1:{stall_port}/secret-timeout"))
+            .send()
+            .await
+            .unwrap_err();
+        drop(release_tx);
+        let _ = accept_thread.join();
+        let timeout_msg =
+            TaskGitCredentialsError::Request(GraphQLError::RequestError(timeout_err).into())
+                .to_string();
+        assert_eq!(
+            timeout_msg,
+            "Failed to fetch task git credentials (HTTP request timeout)"
+        );
+        assert!(!timeout_msg.contains("secret-timeout"));
+
+        let mut server = Server::new_async().await;
+        let _mock = server
+            .mock("GET", "/secret-decode")
+            .with_status(200)
+            .with_body("not-json-secret-body")
+            .create_async()
+            .await;
+        let decode_err = client
+            .get(format!("{}/secret-decode", server.url()))
+            .send()
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_err();
+        let decode_msg =
+            TaskGitCredentialsError::Request(GraphQLError::ResponseError(decode_err).into())
+                .to_string();
+        assert_eq!(
+            decode_msg,
+            "Failed to fetch task git credentials (HTTP response decode error)"
+        );
+        assert!(!decode_msg.contains("secret-decode"));
+        assert!(!decode_msg.contains("not-json-secret-body"));
+    });
+}
+
+#[test]
+fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
+    let query_selects_references = |request: &Request| {
+        let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("factorySkillReferences")
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let rejected = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
+        .match_request(query_selects_references)
+        .with_status(200)
+        .with_body(
+            json!({"errors": [{
+                "message": "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"."
+            }]})
+            .to_string(),
+        )
+        .expect(1)
+        .create();
+    let accepted = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".into(),
+            "ExecutionBootstrap".into(),
+        ))
+        .match_request(move |request| !query_selects_references(request))
+        .with_status(200)
+        .with_body(execution_bootstrap_response().to_string())
+        .expect(1)
+        .create();
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-success".into(),
+        false,
+    ))
+    .unwrap();
+
+    assert!(data.config.factory_skill_references.is_none());
+    rejected.assert();
+    accepted.assert();
 }
