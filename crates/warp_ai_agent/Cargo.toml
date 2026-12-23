@@ -1,0 +1,72 @@
+[package]
+name = "warp_ai_agent"
+authors.workspace = true
+version = "0.1.0"
+edition = "2024"
+description = "Core AI agent types, task store, API conversions, YAML export, and redaction for Warp"
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+local_tty = []
+test-util = []
+
+[dependencies]
+ai.workspace = true
+ai_types.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+channel_versions.workspace = true
+chrono.workspace = true
+cloud_object_models.workspace = true
+computer_use.workspace = true
+field_mask.workspace = true
+hashbrown.workspace = true
+http.workspace = true
+http_client.workspace = true
+indexmap = { version = "2.0.2", features = ["serde"] }
+itertools.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+markdown_parser.workspace = true
+mermaid_to_svg.workspace = true
+parking_lot.workspace = true
+pathfinder_color.workspace = true
+persistence.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+reqwest-eventsource.workspace = true
+rmcp.workspace = true
+secret_redaction.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+session-sharing-protocol.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+url.workspace = true
+uuid.workspace = true
+vec1.workspace = true
+warp_ai_skills.workspace = true
+warp_cli.workspace = true
+warp_cli_agent_sessions.workspace = true
+warp_core.workspace = true
+warp_editor.workspace = true
+warp_errors = { workspace = true, features = ["reqwest-errors"] }
+warp_features.workspace = true
+warp_multi_agent_api.workspace = true
+warp_terminal.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+hyper.workspace = true
+
+[dev-dependencies]
+ai = { workspace = true, features = ["test-util"] }
+warp_core = { workspace = true, features = ["test-util"] }
+warp_features = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }

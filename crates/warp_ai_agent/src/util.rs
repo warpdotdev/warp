@@ -16,7 +16,7 @@ use super::{
     AIAgentTextSection, AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram,
     AgentOutputTable, ProgrammingLanguage,
 };
-use crate::code::editor_management::CodeSource;
+use crate::CodeSource;
 
 lazy_static! {
     /// Markdown prefix for code blocks. Matches on triple backticks followed by a language.

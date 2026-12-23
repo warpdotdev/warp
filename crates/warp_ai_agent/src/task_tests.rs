@@ -8,12 +8,12 @@ use prost_types::FieldMask;
 use warp_multi_agent_api as api;
 
 use super::{ExtractMessagesError, Task, TaskMessageContext, UpdateTaskError};
-use crate::ai::agent::{
+use crate::test_util::{
+    create_api_subtask, create_api_task, create_message, create_subagent_tool_call_message,
+};
+use crate::{
     AIAgentActionResult, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
     AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
-};
-use crate::test_util::ai_agent_tasks::{
-    create_api_subtask, create_api_task, create_message, create_subagent_tool_call_message,
 };
 
 /// Creates a Task backed by server data from the given api::Task.

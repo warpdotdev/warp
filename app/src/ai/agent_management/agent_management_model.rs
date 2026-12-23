@@ -521,28 +521,6 @@ pub enum AgentManagementEvent {
     AllNotificationsMarkedRead,
 }
 
-impl ConversationStatus {
-    /// Returns true if the updating the conversation with this status should trigger some
-    /// notification to the user.
-    ///
-    /// Exhaustive match so a new `ConversationStatus` variant forces a
-    /// deliberate decision about whether it should fire a notification.
-    pub fn should_trigger_notification(&self) -> bool {
-        match self {
-            ConversationStatus::Success
-            | ConversationStatus::Blocked { .. }
-            | ConversationStatus::Error => true,
-            // Streaming hasn't reached a notable state; a recovering or
-            // yielded conversation is still active; user-cancellations are
-            // self-evident.
-            ConversationStatus::InProgress
-            | ConversationStatus::TransientError
-            | ConversationStatus::WaitingForEvents
-            | ConversationStatus::Cancelled => false,
-        }
-    }
-}
-
 fn is_terminal_view_visible(terminal_view_id: EntityId, app: &AppContext) -> bool {
     let Some(active_id) = active_focused_terminal_id(app) else {
         return false;

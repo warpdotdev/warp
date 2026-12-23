@@ -10,7 +10,7 @@ use warp_util::hashed::Hashed;
 use super::task::Task;
 use super::task::helper::{MessageExt, ToolCallExt};
 use super::{AIAgentExchange, AIAgentExchangeId, AIAgentOutputMessageType, MessageId};
-use crate::ai::agent::{AIAgentContext, AIAgentInput};
+use crate::{AIAgentContext, AIAgentInput};
 #[derive(Debug, Clone)]
 struct ExchangeRef {
     task_id: TaskId,
@@ -403,7 +403,7 @@ impl TaskStore {
     }
 
     /// Rebuilds the linearized index from scratch using DFS traversal.
-    pub(super) fn rebuild_exchange_index(&mut self) {
+    pub fn rebuild_exchange_index(&mut self) {
         self.exchanges = Self::build_exchange_index(&self.tasks, self.root_task_id.key());
     }
 

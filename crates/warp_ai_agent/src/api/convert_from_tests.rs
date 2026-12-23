@@ -9,7 +9,7 @@ use super::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
     convert_api_question,
 };
-use crate::ai::agent::{AIAgentActionType, AIAgentOutputMessageType};
+use crate::{AIAgentActionType, AIAgentOutputMessageType};
 
 fn upload_artifact_tool_call_message(path: &str, description: &str) -> api::Message {
     api::Message {
@@ -134,7 +134,7 @@ fn extract_file_artifact_created(
     let AIAgentOutputMessageType::ArtifactCreated(artifact) = output_message.message else {
         panic!("expected artifact created output message");
     };
-    let crate::ai::agent::ArtifactCreatedData::File {
+    let crate::ArtifactCreatedData::File {
         filepath,
         filename,
         description,

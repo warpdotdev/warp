@@ -17,14 +17,10 @@
 
 use std::fmt;
 
-#[cfg(any(test, feature = "local_tty", not(target_family = "wasm")))]
 use base64::Engine as _;
-#[cfg(any(test, feature = "local_tty", not(target_family = "wasm")))]
 use prost::Message as _;
 use serde_json::Value;
-#[cfg(any(test, feature = "local_tty"))]
 use session_sharing_protocol::common::ProfileData;
-#[cfg(any(test, feature = "local_tty", not(target_family = "wasm")))]
 use warp_errors::report_error;
 use warp_multi_agent_api as api;
 use warp_multi_agent_api::external_message::Platform;
@@ -48,8 +44,7 @@ impl BaseUserQuery {
     /// a valid `Request.Input.UserQuery`; a partially decoded query is never returned. A payload
     /// that does not decode means warp-server and this client disagree on the encoding, which
     /// is a bug on one side, so it is reported rather than only logged.
-    #[cfg(any(test, feature = "local_tty", not(target_family = "wasm")))]
-    pub(crate) fn decode_b64(encoded: &str) -> Option<Self> {
+    pub fn decode_b64(encoded: &str) -> Option<Self> {
         let bytes = match base64::engine::general_purpose::STANDARD.decode(encoded) {
             Ok(bytes) => bytes,
             Err(err) => {
@@ -71,7 +66,7 @@ impl BaseUserQuery {
         }
     }
 
-    pub(crate) fn from_proto(query: api::request::input::UserQuery) -> Self {
+    pub fn from_proto(query: api::request::input::UserQuery) -> Self {
         Self(Box::new(query))
     }
 
@@ -81,8 +76,7 @@ impl BaseUserQuery {
     /// the sharer only observes them, so the resolution is `CLIENT_SESSION` and no team is
     /// claimed. A viewer whose profile is unknown gets an explicit `ServerSynthesized` origin,
     /// so the query is never attributed to the sharer as if they had typed it.
-    #[cfg(any(test, feature = "local_tty"))]
-    pub(crate) fn for_viewer(profile: Option<&ProfileData>) -> Self {
+    pub fn for_viewer(profile: Option<&ProfileData>) -> Self {
         let Some(profile) = profile.filter(|profile| !profile.firebase_uid.is_empty()) else {
             return Self::unattributed("shared_session_author_unavailable");
         };
@@ -103,7 +97,7 @@ impl BaseUserQuery {
     /// A query whose author cannot be established, marked with a `ServerSynthesized` origin
     /// naming `reason` so warp-server neither treats it as fresh local input nor leaves it
     /// looking like the sharer's own.
-    pub(crate) fn unattributed(reason: &str) -> Self {
+    pub fn unattributed(reason: &str) -> Self {
         Self::from_proto(api::request::input::UserQuery {
             origin: Some(api::UserQueryOrigin {
                 variant: Some(api::user_query_origin::Variant::ServerSynthesized(
@@ -120,7 +114,7 @@ impl BaseUserQuery {
     /// message, and nothing else) so a restored or live input keeps who was behind it when it
     /// is sent again. `None` when the message carries no attribution: historical queries stay
     /// unattributed rather than being re-stamped as the current user's.
-    pub(crate) fn from_message(query: &api::message::UserQuery) -> Option<Self> {
+    pub fn from_message(query: &api::message::UserQuery) -> Option<Self> {
         if query.origin.is_none() && query.author.is_none() && query.source_message.is_none() {
             return None;
         }
@@ -133,7 +127,7 @@ impl BaseUserQuery {
     }
 
     /// Whether the server issued this query as an agent-message wake.
-    pub(crate) fn is_agent_message_wake(&self) -> bool {
+    pub fn is_agent_message_wake(&self) -> bool {
         matches!(
             self.0
                 .origin
@@ -145,16 +139,12 @@ impl BaseUserQuery {
 
     /// The query text, or `None` when the server left it empty and only duplicated it into
     /// `AgentPromptRequest::prompt`.
-    pub(crate) fn query(&self) -> Option<&str> {
+    pub fn query(&self) -> Option<&str> {
         (!self.0.query.is_empty()).then_some(self.0.query.as_str())
     }
 
     /// Formats this query's identity for a third-party model without changing CLI controls.
-    pub(crate) fn format_third_party_prompt(
-        &self,
-        prompt: &str,
-        commit_attribution: bool,
-    ) -> String {
+    pub fn format_third_party_prompt(&self, prompt: &str, commit_attribution: bool) -> String {
         let prompt = self.query().unwrap_or(prompt);
         let trimmed = prompt.trim_start();
         if !commit_attribution
@@ -275,7 +265,7 @@ impl BaseUserQuery {
     }
 
     /// The mode the server set, or `None` when it left the field unset.
-    pub(crate) fn user_query_mode(&self) -> Option<UserQueryMode> {
+    pub fn user_query_mode(&self) -> Option<UserQueryMode> {
         self.0
             .mode
             .as_ref()
@@ -283,7 +273,7 @@ impl BaseUserQuery {
     }
 
     /// The agent the server named, or `None` when it left the field unspecified.
-    pub(crate) fn intended_agent(&self) -> Option<AgentType> {
+    pub fn intended_agent(&self) -> Option<AgentType> {
         AgentType::try_from(self.0.intended_agent)
             .ok()
             .filter(|agent| *agent != AgentType::Unknown)
@@ -297,7 +287,7 @@ impl BaseUserQuery {
     /// prefix is stripped into the mode), unless the server classified the mode differently,
     /// in which case the text is kept verbatim so the prefix is neither lost nor doubled when
     /// the mode is rendered back in front of it.
-    pub(crate) fn seed_input_fields(
+    pub fn seed_input_fields(
         &self,
         client_query: String,
         client_mode: UserQueryMode,
@@ -319,7 +309,7 @@ impl BaseUserQuery {
     }
 
     /// The decoded query, cloned so the outgoing request's user query can be written over it.
-    pub(crate) fn to_proto(&self) -> api::request::input::UserQuery {
+    pub fn to_proto(&self) -> api::request::input::UserQuery {
         (*self.0).clone()
     }
 }
@@ -340,7 +330,7 @@ impl fmt::Debug for BaseUserQuery {
 }
 
 /// The origin of a query a person typed in a Warp client.
-pub(crate) fn warp_client_origin() -> api::UserQueryOrigin {
+pub fn warp_client_origin() -> api::UserQueryOrigin {
     api::UserQueryOrigin {
         variant: Some(api::user_query_origin::Variant::WarpClient(
             api::user_query_origin::WarpClient {},

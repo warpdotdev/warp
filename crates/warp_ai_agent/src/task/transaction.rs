@@ -8,7 +8,7 @@ use super::Task;
 /// Messages are assumed to be only updated during the same transaction
 /// in which they were added, so we can clean up message by simply
 /// deleting them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Transaction {
     saved_tasks: HashMap<TaskId, SavedTask>,
 }

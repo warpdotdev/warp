@@ -517,7 +517,10 @@ impl PassiveSuggestionsModel {
             block.agent_view_visibility().agent_view_conversation_id()
         };
         let block_context =
-            BlockContext::from_completed_block(block_completed, &self.terminal_model);
+            <BlockContext as crate::ai::block_context::BlockContextAppExt>::from_completed_block(
+                block_completed,
+                &self.terminal_model,
+            );
 
         // If passive code diffs are enabled, check for any files that were read.
         #[cfg(feature = "local_fs")]

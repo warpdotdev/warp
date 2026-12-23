@@ -19,19 +19,17 @@ use api::ask_user_question::question::QuestionType;
 use warp_core::channel::ChannelState;
 use warp_multi_agent_api as api;
 
-use crate::ai::agent::api::convert_conversation::{
-    convert_input_context, convert_tool_call_result_to_input,
-};
-use crate::ai::agent::comment::CodeReview;
-use crate::ai::agent::todos::AIAgentTodoList;
-use crate::ai::agent::util::parse_markdown_into_text_and_code_sections;
-use crate::ai::agent::{
+use crate::api::convert_conversation::{convert_input_context, convert_tool_call_result_to_input};
+use crate::comment::CodeReview;
+use crate::todos::AIAgentTodoList;
+use crate::util::parse_markdown_into_text_and_code_sections;
+use crate::{
     AIAgentAction, AIAgentAttachment, AIAgentInput, AIAgentOutputMessage, AIAgentText, AIAgentTodo,
     ArtifactCreatedData, BaseUserQuery, CloneRepositoryURL, InvokeSkillUserQuery, MessageId,
     SubagentCall, SubagentType, SuggestedAgentModeWorkflow, SuggestedRule, Suggestions,
     SummarizationType, TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
+    sanitized_basename,
 };
-use crate::ai::artifact_download::sanitized_basename;
 
 impl TryFrom<api::Attachment> for AIAgentAttachment {
     type Error = anyhow::Error;
@@ -68,7 +66,7 @@ fn convert_read_skill(
 }
 
 /// Converts proto UserQueryMode to the internal UserQueryMode type
-pub(crate) fn convert_user_query_mode(mode: Option<&api::UserQueryMode>) -> UserQueryMode {
+pub fn convert_user_query_mode(mode: Option<&api::UserQueryMode>) -> UserQueryMode {
     let Some(mode) = mode else {
         return UserQueryMode::default();
     };
@@ -564,7 +562,7 @@ impl ConvertAPIMessageToClientOutputMessage for api::Message {
                 let messages = messages_received_from_agents
                     .messages
                     .into_iter()
-                    .map(|msg| crate::ai::agent::ReceivedMessageDisplay {
+                    .map(|msg| crate::ReceivedMessageDisplay {
                         message_id: msg.message_id,
                         sender_agent_id: msg.sender_agent_id,
                         addresses: msg.addresses,

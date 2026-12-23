@@ -7,7 +7,7 @@ use warp_multi_agent_api::user_query_origin::Variant;
 use warp_multi_agent_api::{AgentType, IdentityResolution};
 
 use super::BaseUserQuery;
-use crate::ai::agent::UserQueryMode;
+use crate::UserQueryMode;
 
 type QueryMutation = fn(&mut api::request::input::UserQuery);
 

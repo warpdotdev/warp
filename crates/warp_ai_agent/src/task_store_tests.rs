@@ -7,13 +7,13 @@ use chrono::Local;
 use uuid::Uuid;
 
 use super::TaskStore;
-use crate::ai::agent::task::Task;
-use crate::ai::agent::{
+use crate::task::Task;
+use crate::test_util::{create_api_task, create_subagent_tool_call_message};
+use crate::{
     AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentOutputStatus, FinishedAIAgentOutput, MessageId, Shared,
     SubagentCall,
 };
-use crate::test_util::ai_agent_tasks::{create_api_task, create_subagent_tool_call_message};
 
 fn create_test_exchange() -> AIAgentExchange {
     AIAgentExchange {
@@ -58,7 +58,7 @@ fn create_exchange_with_subagent_call(subtask_id: &TaskId) -> AIAgentExchange {
             id: MessageId::new(Uuid::new_v4().to_string()),
             message: AIAgentOutputMessageType::Subagent(SubagentCall {
                 task_id: subtask_id.to_string(),
-                subagent_type: crate::ai::agent::SubagentType::Unknown,
+                subagent_type: crate::SubagentType::Unknown,
             }),
             citations: vec![],
         }],
@@ -66,7 +66,6 @@ fn create_exchange_with_subagent_call(subtask_id: &TaskId) -> AIAgentExchange {
         server_output_id: None,
         api_metadata_bytes: None,
         suggestions: None,
-        telemetry_events: vec![],
         model_info: None,
         request_cost: None,
     };

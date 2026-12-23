@@ -6,14 +6,14 @@ use ai::agent::action_result::{
 };
 use secret_redaction::redact_secrets;
 
-use crate::ai::agent::{
+use crate::{
     AIAgentAttachment, AIAgentContext, AIAgentInput, BlockContext, PassiveSuggestionResultType,
     PassiveSuggestionTrigger,
 };
 
 /// Redact secrets in-place for all user-provided text fields inside the inputs that will be
 /// sent to the server.
-pub(crate) fn redact_inputs(inputs: &mut [AIAgentInput]) {
+pub fn redact_inputs(inputs: &mut [AIAgentInput]) {
     for input in inputs.iter_mut() {
         match input {
             AIAgentInput::UserQuery {
@@ -73,16 +73,14 @@ pub(crate) fn redact_inputs(inputs: &mut [AIAgentInput]) {
                 for comment in review_comments.comments.iter_mut() {
                     redact_secrets(&mut comment.content);
                     match &mut comment.target {
-                        crate::code_review::comments::AttachedReviewCommentTarget::Line {
+                        crate::review_comments::AttachedReviewCommentTarget::Line {
                             content,
                             ..
                         } => {
                             redact_secrets(&mut content.content);
                         }
-                        crate::code_review::comments::AttachedReviewCommentTarget::File {
-                            ..
-                        }
-                        | crate::code_review::comments::AttachedReviewCommentTarget::General => {}
+                        crate::review_comments::AttachedReviewCommentTarget::File { .. }
+                        | crate::review_comments::AttachedReviewCommentTarget::General => {}
                     }
                 }
 
@@ -376,7 +374,7 @@ fn redact_attachment(attachment: &mut AIAgentAttachment) {
         AIAgentAttachment::DriveObject { payload, .. } => {
             if let Some(drive_payload) = payload {
                 match drive_payload {
-                    crate::ai::agent::DriveObjectPayload::Workflow {
+                    crate::DriveObjectPayload::Workflow {
                         name,
                         description,
                         command,
@@ -385,13 +383,11 @@ fn redact_attachment(attachment: &mut AIAgentAttachment) {
                         redact_secrets(description);
                         redact_secrets(command);
                     }
-                    crate::ai::agent::DriveObjectPayload::Notebook { title, content } => {
+                    crate::DriveObjectPayload::Notebook { title, content } => {
                         redact_secrets(title);
                         redact_secrets(content);
                     }
-                    crate::ai::agent::DriveObjectPayload::GenericStringObject {
-                        payload, ..
-                    } => {
+                    crate::DriveObjectPayload::GenericStringObject { payload, .. } => {
                         redact_secrets(payload);
                     }
                 }

@@ -8,8 +8,8 @@ use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
 use warp_terminal::model::BlockId;
 
-use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::{
+use crate::base_user_query::warp_client_origin;
+use crate::{
     AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
     RunningCommand, UserQueryMode,
 };
@@ -516,7 +516,7 @@ fn cli_agent_user_query_keeps_a_seeded_intended_agent() {
 
 #[test]
 fn mcp_context_servers_carry_their_identity_alongside_the_installation_id() {
-    use crate::ai::agent::{MCPContext, MCPServer};
+    use crate::{MCPContext, MCPServer};
 
     let server = |id: &str, name: &str, warp_id: &str| MCPServer {
         id: id.to_string(),

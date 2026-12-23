@@ -24,121 +24,30 @@ use ai::agent::action_result::{
 use ai::document::{AIDocumentId, AIDocumentVersion};
 use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillPathOrigin};
-use ai_types::{AIConversationId, TaskId, WarpAiExecutionContext, WarpAiOsContext};
+use ai_types::{TaskId, WarpAiExecutionContext, WarpAiOsContext};
 use chrono::{DateTime, Local, TimeZone};
-use persistence::model::AgentConversationData;
 use warp_core::command::ExitCode;
 use warp_multi_agent_api as api;
 use warp_multi_agent_api::ask_user_question_result::answer_item::Answer as AskUserQuestionAnswer;
 use warp_terminal::model::{BlockId, BlockIndex};
 
-use crate::ai::agent::api::convert_from::{
+use crate::api::convert_from::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
     convert_user_query_mode,
 };
-use crate::ai::agent::conversation::{
-    AIConversation, ServerAIConversationMetadata, update_todo_list_from_todo_op,
-};
-use crate::ai::agent::todos::AIAgentTodoList;
-use crate::ai::agent::{
+use crate::conversation_types::update_todo_list_from_todo_op;
+use crate::todos::AIAgentTodoList;
+use crate::{
     AIAgentActionResult, AIAgentContext, AIAgentExchange, AIAgentExchangeId, AIAgentInput,
-    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputStatus, BaseUserQuery, CancellationReason,
-    CloneRepositoryURL, FinishedAIAgentOutput, ImageContext, OutputModelInfo, PassiveCodeDiffEntry,
-    PassiveSuggestionResultType, PassiveSuggestionTrigger, ServerOutputId, Shared,
-    ShellCommandCompletedTrigger, UserQueryMode,
+    AIAgentOutput, AIAgentOutputMessage, AIAgentOutputStatus, BaseUserQuery, BlockContext,
+    CancellationReason, CloneRepositoryURL, FinishedAIAgentOutput, ImageContext, OutputModelInfo,
+    PassiveCodeDiffEntry, PassiveSuggestionResultType, PassiveSuggestionTrigger, ServerOutputId,
+    Shared, ShellCommandCompletedTrigger, UserQueryMode,
 };
-use crate::ai::block_context::BlockContext;
-
-/// How to restore a conversation from the cloud.
-pub enum RestorationMode {
-    /// Continue the same conversation (use the same server ID).
-    Continue,
-    /// Fork from the original conversation.
-    #[allow(dead_code)]
-    Fork,
-}
-
-/// Converts a cloud ConversationData to an AIConversation.
-/// The `metadata` contains all server-side information about the conversation, including usage data.
-/// `restoration_mode` controls how the server metadata is handled - we should only keep the metadata when continuing, not forking
-pub fn convert_conversation_data_to_ai_conversation(
-    conversation_id: AIConversationId,
-    conversation_data: &api::ConversationData,
-    metadata: ServerAIConversationMetadata,
-    restoration_mode: RestorationMode,
-) -> Option<AIConversation> {
-    let usage_metadata = Some(metadata.usage.clone());
-
-    let agent_conversation_data = match restoration_mode {
-        RestorationMode::Fork => AgentConversationData {
-            server_conversation_token: None,
-            conversation_usage_metadata: usage_metadata,
-            reverted_action_ids: None,
-            forked_from_server_conversation_token: Some(
-                metadata.server_conversation_token.as_str().to_string(),
-            ),
-            // If we fork, new conversation, artifacts don't carry over
-            artifacts_json: None,
-            parent_agent_id: None,
-            agent_name: None,
-            orchestration_harness_type: None,
-            parent_conversation_id: None,
-            is_remote_child: false,
-            root_task_is_optimistic: None,
-            run_id: None,
-            autoexecute_override: None,
-            last_event_sequence: None,
-            pinned: false,
-            use_warp_credits_instead_of_chatgpt: false,
-        },
-        RestorationMode::Continue => AgentConversationData {
-            server_conversation_token: Some(
-                metadata.server_conversation_token.as_str().to_string(),
-            ),
-            conversation_usage_metadata: usage_metadata,
-            reverted_action_ids: None,
-            forked_from_server_conversation_token: None,
-            artifacts_json: serde_json::to_string(&metadata.artifacts).ok(),
-            parent_agent_id: None,
-            agent_name: None,
-            orchestration_harness_type: None,
-            parent_conversation_id: None,
-            is_remote_child: false,
-            root_task_is_optimistic: None,
-            run_id: metadata
-                .ambient_agent_task_id
-                .map(|task_id| task_id.to_string()),
-            autoexecute_override: None,
-            last_event_sequence: None,
-            pinned: false,
-            use_warp_credits_instead_of_chatgpt: false,
-        },
-    };
-
-    match AIConversation::new_restored(
-        conversation_id,
-        conversation_data.tasks.clone(),
-        Some(agent_conversation_data),
-    ) {
-        Ok(mut conversation) => {
-            // Set the server metadata only if we're continuing
-            // If we're forking, this should be treated as a brand new conversation that doesn't have server metadata yet.
-            // After the first request, server metadata will be populated.
-            if matches!(restoration_mode, RestorationMode::Continue) {
-                conversation.set_server_metadata(metadata);
-            }
-            Some(conversation)
-        }
-        Err(e) => {
-            log::warn!("Failed to convert ConversationData to AIConversation: {e:?}");
-            None
-        }
-    }
-}
 
 /// Converts InputContext from the API to the application type `Arc<[AIAgentContext]>`
 #[allow(clippy::single_range_in_vec_init)]
-pub(crate) fn convert_input_context(context: Option<&api::InputContext>) -> Arc<[AIAgentContext]> {
+pub fn convert_input_context(context: Option<&api::InputContext>) -> Arc<[AIAgentContext]> {
     let Some(context) = context else {
         return Arc::new([]);
     };
@@ -475,7 +384,7 @@ impl ConvertToExchanges for &api::Task {
                             let user_query = invoke_skill
                                 .user_query
                                 .clone()
-                                .map(|user_query| crate::ai::agent::InvokeSkillUserQuery {
+                                .map(|user_query| crate::InvokeSkillUserQuery {
                                     base: BaseUserQuery::from_message(&user_query),
                                     query: user_query.query,
                                     // Restored conversations currently do not hydrate invoke-skill
@@ -571,7 +480,7 @@ impl ConvertToExchanges for &api::Task {
 /// `document_versions` tracks the latest version per document for CreateDocuments and EditDocuments results.
 /// Each new document (CreateDocuments) starts at the default version; edits increment the specific document's version.
 #[allow(clippy::single_range_in_vec_init)]
-pub(crate) fn convert_tool_call_result_to_input(
+pub fn convert_tool_call_result_to_input(
     task_id: &TaskId,
     tool_call_result: &api::message::ToolCallResult,
     tool_call_map: &HashMap<String, &api::message::ToolCall>,
@@ -1652,11 +1561,10 @@ pub(crate) fn convert_tool_call_result_to_input(
                     #[allow(deprecated)]
                     let model_id = launched.resolved_model_id.clone();
                     #[allow(deprecated)]
-                    let harness_type =
-                        crate::ai::agent::api::convert_from::convert_run_agents_harness(
-                            launched.resolved_harness.as_ref(),
-                        )
-                        .unwrap_or_default();
+                    let harness_type = crate::api::convert_from::convert_run_agents_harness(
+                        launched.resolved_harness.as_ref(),
+                    )
+                    .unwrap_or_default();
                     RunAgentsResult::Launched {
                         model_id,
                         harness_type,
@@ -2025,7 +1933,6 @@ fn create_exchange_from_messages(
         api_metadata_bytes: None,
         server_output_id: server_output_id.map(|id| ServerOutputId::new(id.to_owned())),
         suggestions: None,
-        telemetry_events: vec![],
         model_info: model_used.map(|model| OutputModelInfo {
             model_id: model.model_id.clone().into(),
             display_name: model.model_display_name.clone(),
@@ -2104,7 +2011,7 @@ fn create_exchange_from_messages(
 }
 
 /// Compute the time to first token for an exchange from a sequence of server messages.
-pub(crate) fn compute_time_to_first_token_ms_from_messages<'a, I>(
+pub fn compute_time_to_first_token_ms_from_messages<'a, I>(
     start_time: DateTime<Local>,
     messages: I,
 ) -> Option<i64>
@@ -2244,7 +2151,7 @@ fn convert_passive_suggestion_result_to_input(
         context,
     })
 }
-pub(crate) fn proto_timestamp_to_local_datetime(seconds: i64, nanos: i32) -> DateTime<Local> {
+pub fn proto_timestamp_to_local_datetime(seconds: i64, nanos: i32) -> DateTime<Local> {
     let nanos = if nanos < 0 { 0 } else { nanos as u32 };
 
     Local
@@ -2253,9 +2160,9 @@ pub(crate) fn proto_timestamp_to_local_datetime(seconds: i64, nanos: i32) -> Dat
         .unwrap_or_else(|| Local.timestamp_opt(0, 0).unwrap())
 }
 
-impl From<String> for crate::ai::agent::MessageId {
+impl From<String> for crate::MessageId {
     fn from(s: String) -> Self {
-        crate::ai::agent::MessageId(s)
+        crate::MessageId(s)
     }
 }
 

@@ -11,16 +11,15 @@ use warp_editor::render::model::LineCount;
 use warp_multi_agent_api::{FileContent, FileContentLineRange};
 use warp_terminal::shell::ShellType;
 
-use crate::ai::agent::{
+use crate::api::AIApiError;
+use crate::{
     AIAgentAttachment, AIAgentContext, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AgentOutputImage,
-    AgentOutputImageLayout, AgentOutputMermaidDiagram, ChatGPTSubscriptionErrorAction,
-    ChatGPTSubscriptionErrorActionKind, CurrentHead, DiffBase, DiffSetHunk,
-    DocumentContentAttachmentSource, DriveObjectPayload, FormattedTextWrapper, ImageContext,
-    MessageId, ProgrammingLanguage, RenderableAIError, TransientNetworkErrorKind,
+    AgentOutputImageLayout, AgentOutputMermaidDiagram, BlockContext,
+    ChatGPTSubscriptionErrorAction, ChatGPTSubscriptionErrorActionKind, CurrentHead, DiffBase,
+    DiffSetHunk, DocumentContentAttachmentSource, DriveObjectPayload, FormattedTextWrapper,
+    ImageContext, MessageId, ProgrammingLanguage, RenderableAIError, TransientNetworkErrorKind,
 };
-use crate::ai::block_context::BlockContext;
-use crate::server::server_api::AIApiError;
 
 fn to_range(range: Range<u32>) -> Option<FileContentLineRange> {
     Some(FileContentLineRange {

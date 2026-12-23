@@ -1,6 +1,5 @@
 use super::AIAgentTodoId;
-use crate::ai::agent::AIAgentTodo;
-pub(crate) mod popup;
+use crate::AIAgentTodo;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AIAgentTodoList {

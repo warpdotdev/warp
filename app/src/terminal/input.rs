@@ -7354,10 +7354,12 @@ impl Input {
         };
         let context = execution_context_for_session(&session);
         let completer_data = self.completer_data();
-        let block_context = Some(BlockContext::from_completed_block(
-            &block_completed,
-            &self.model,
-        ));
+        let block_context = Some(
+            <BlockContext as crate::ai::block_context::BlockContextAppExt>::from_completed_block(
+                &block_completed,
+                &self.model,
+            ),
+        );
         let previous_result = self.last_intelligent_autosuggestion_result.take();
         self.next_command_model.update(ctx, |model, ctx| {
             model.generate_next_command_suggestion(

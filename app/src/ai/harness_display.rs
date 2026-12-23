@@ -10,8 +10,7 @@ use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::{Fill as WarpThemeFill, WarpTheme};
 
-use crate::ai::agent::conversation::AIAgentHarness;
-use crate::ai::blocklist::CLAUDE_ORANGE;
+use super::blocklist::CLAUDE_ORANGE;
 use crate::terminal::cli_agent::{GEMINI_BLUE, OPENAI_COLOR, OPENCODE_COLOR};
 
 /// User-visible display name for a [`Harness`].
@@ -80,27 +79,5 @@ pub fn icon_fill_on_circle(harness: Harness, theme: &WarpTheme) -> WarpThemeFill
         Harness::Pi | Harness::Antigravity | Harness::Unknown => {
             theme.main_text_color(internal_colors::fg_overlay_2(theme))
         }
-    }
-}
-
-/// Map [`AIAgentHarness`] (from `ServerAIConversationMetadata`) to the
-/// canonical [`Harness`].
-impl From<AIAgentHarness> for Harness {
-    fn from(harness: AIAgentHarness) -> Self {
-        match harness {
-            AIAgentHarness::Oz => Harness::Oz,
-            AIAgentHarness::ClaudeCode => Harness::Claude,
-            AIAgentHarness::Gemini => Harness::Gemini,
-            AIAgentHarness::Pi => Harness::Pi,
-            AIAgentHarness::Antigravity => Harness::Antigravity,
-            AIAgentHarness::Codex => Harness::Codex,
-            AIAgentHarness::Unknown => Harness::Unknown,
-        }
-    }
-}
-
-impl PartialEq<Harness> for AIAgentHarness {
-    fn eq(&self, other: &Harness) -> bool {
-        Harness::from(*self) == *other
     }
 }

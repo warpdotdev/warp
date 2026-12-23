@@ -8,13 +8,12 @@ use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
 use warp_multi_agent_api as api;
 
-use crate::ai::agent::base_user_query::warp_client_origin;
-use crate::ai::agent::{
+use crate::base_user_query::warp_client_origin;
+use crate::{
     AIAgentActionResult, AIAgentAttachment, AIAgentContext, AIAgentInput, BaseUserQuery,
-    DriveObjectPayload, MCPContext, PassiveSuggestionResultType, PassiveSuggestionTrigger,
-    RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
+    BlockContext, DriveObjectPayload, MCPContext, PassiveSuggestionResultType,
+    PassiveSuggestionTrigger, RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
 };
-use crate::ai::block_context::BlockContext;
 
 fn local_datetime_to_timestamp(timestamp: DateTime<Local>) -> prost_types::Timestamp {
     prost_types::Timestamp {
@@ -55,7 +54,7 @@ impl TryFrom<StaticQueryType> for api::request::input::query_with_canned_respons
     }
 }
 
-pub(super) fn convert_input(
+pub fn convert_input(
     mut inputs: Vec<AIAgentInput>,
 ) -> Result<api::request::Input, ConvertToAPITypeError> {
     if inputs.is_empty() {
@@ -1009,7 +1008,7 @@ fn convert_mcp_tool(tool: rmcp::model::Tool) -> Option<api::request::mcp_context
 /// rather than misattributed; so does an empty id (local and ad-hoc servers). `display_name` is
 /// left unset: `MCPContext.MCPServer.name` carries it, and warp-server fills it in when it copies
 /// the identity onto tool calls.
-pub(crate) fn mcp_server_identity(warp_id: &str) -> Option<api::McpServerIdentity> {
+pub fn mcp_server_identity(warp_id: &str) -> Option<api::McpServerIdentity> {
     if warp_id.is_empty() {
         return None;
     }
@@ -1108,7 +1107,7 @@ impl From<BlockContext> for api::ExecutedShellCommand {
 
 /// Tries to convert a [`serde_json::Value`] to a [`prost_types::Value`].
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
-pub(crate) fn serde_json_to_prost(value: serde_json::Value) -> Result<prost_types::Value, String> {
+pub fn serde_json_to_prost(value: serde_json::Value) -> Result<prost_types::Value, String> {
     use std::collections::BTreeMap;
 
     use prost_types::value::Kind::*;

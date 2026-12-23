@@ -263,6 +263,13 @@ pub struct BlocklistAIActionModel {
     ambient_agent_task_id: Option<ai_types::AmbientAgentTaskId>,
 }
 
+impl warp_ai_agent::ActionResultLookup for BlocklistAIActionModel {
+    fn get_action_result(&self, action_id: &AIAgentActionId) -> Option<&AIAgentActionResult> {
+        self.get_action_result(action_id)
+            .map(|result| result.as_ref())
+    }
+}
+
 impl BlocklistAIActionModel {
     pub fn new(
         terminal_model: Arc<FairMutex<TerminalModel>>,

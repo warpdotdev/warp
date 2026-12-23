@@ -23,13 +23,13 @@ use super::api::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, user_inputs_from_messages,
 };
 use super::comment::CodeReview;
-use super::conversation::{context_in_exchanges, update_todo_list_from_todo_op};
+use super::conversation_types::{context_in_exchanges, update_todo_list_from_todo_op};
 use super::{
     AIAgentContext, AIAgentExchange, AIAgentExchangeId, AIAgentOutput, AIAgentOutputMessage,
     AIAgentOutputStatus, MaybeAIAgentOutputMessage, MessageId, MessageToAIAgentOutputMessageError,
     Shared,
 };
-use crate::AIAgentTodoList;
+use crate::todos::AIAgentTodoList;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateTaskError {
@@ -78,9 +78,9 @@ pub enum UpgradeOptimisticTaskError {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct SubagentParams {
-    pub(super) tool_call_id: String,
-    pub(super) call: api::message::tool_call::Subagent,
+pub struct SubagentParams {
+    pub tool_call_id: String,
+    pub call: api::message::tool_call::Subagent,
 }
 
 #[derive(Debug, Clone)]
@@ -93,22 +93,22 @@ mod optimistic {
     use warp_terminal::model::BlockId;
 
     #[derive(Debug, Clone)]
-    pub(super) struct CLIAgentSubtask {
-        pub(super) block_id: BlockId,
+    pub struct CLIAgentSubtask {
+        pub block_id: BlockId,
     }
 
     #[derive(Debug, Clone)]
-    pub(super) enum Task {
+    pub enum Task {
         Root,
         CLIAgent(CLIAgentSubtask),
     }
 
     impl Task {
-        pub(super) fn is_root(&self) -> bool {
+        pub fn is_root(&self) -> bool {
             matches!(self, Task::Root)
         }
 
-        pub(super) fn is_cli_subagent(&self) -> bool {
+        pub fn is_cli_subagent(&self) -> bool {
             matches!(self, Task::CLIAgent(..))
         }
     }
@@ -137,14 +137,14 @@ pub struct Task {
     exchanges: Vec<AIAgentExchange>,
 }
 #[derive(Clone, Copy)]
-pub(super) struct TaskMessageContext<'a> {
-    pub(super) current_todo_list: Option<&'a AIAgentTodoList>,
-    pub(super) active_code_review: Option<&'a CodeReview>,
-    pub(super) skill_path_origin: &'a SkillPathOrigin,
+pub struct TaskMessageContext<'a> {
+    pub current_todo_list: Option<&'a AIAgentTodoList>,
+    pub active_code_review: Option<&'a CodeReview>,
+    pub skill_path_origin: &'a SkillPathOrigin,
 }
 
 impl Task {
-    pub(super) fn new_optimistic_root() -> Self {
+    pub fn new_optimistic_root() -> Self {
         Self {
             id: TaskId::new(Uuid::new_v4().to_string()),
             data: TaskImpl::Optimistic(optimistic::Task::Root),
@@ -152,7 +152,7 @@ impl Task {
         }
     }
 
-    pub(super) fn new_optimistic_cli_agent_subtask(block_id: BlockId) -> Self {
+    pub fn new_optimistic_cli_agent_subtask(block_id: BlockId) -> Self {
         Self {
             id: TaskId::new(Uuid::new_v4().to_string()),
             data: TaskImpl::Optimistic(optimistic::Task::CLIAgent(optimistic::CLIAgentSubtask {
@@ -163,7 +163,7 @@ impl Task {
     }
 
     #[allow(clippy::unwrap_in_result)]
-    pub(super) fn into_server_created_task(
+    pub fn into_server_created_task(
         mut self,
         task: api::Task,
         parent_task: Option<&api::Task>,
@@ -230,7 +230,7 @@ impl Task {
         Ok(self)
     }
 
-    pub(super) fn new_restored_root(
+    pub fn new_restored_root(
         task: api::Task,
         restored_exchanges: impl Iterator<Item = AIAgentExchange>,
     ) -> Self {
@@ -247,7 +247,7 @@ impl Task {
         }
     }
 
-    pub(super) fn new_subtask(
+    pub fn new_subtask(
         subtask: api::Task,
         parent_task: &api::Task,
         existing_exchange: &AIAgentExchange,
@@ -317,7 +317,7 @@ impl Task {
         me
     }
 
-    pub(super) fn new_restored_subtask(
+    pub fn new_restored_subtask(
         subtask: api::Task,
         parent_task: &api::Task,
         restored_exchanges: Vec<AIAgentExchange>,
@@ -346,7 +346,7 @@ impl Task {
     /// messages. The parent_task should already contain the replacement messages
     /// (including the subagent call referencing this subtask) so that we can look
     /// up the subagent_params.
-    pub(super) fn new_moved_messages_subtask(subtask: api::Task, parent_task: &api::Task) -> Self {
+    pub fn new_moved_messages_subtask(subtask: api::Task, parent_task: &api::Task) -> Self {
         let subagent_call_and_id = parent_task.messages.iter().find_map(|message| {
             let tool_call = message.tool_call()?;
             let subagent_call = tool_call.subagent()?;
@@ -365,7 +365,7 @@ impl Task {
         }
     }
 
-    pub(super) fn subagent_params(&self) -> Option<&SubagentParams> {
+    pub fn subagent_params(&self) -> Option<&SubagentParams> {
         self.data
             .server_data()
             .and_then(|data| data.subagent_params.as_ref())
@@ -394,7 +394,7 @@ impl Task {
         }
     }
 
-    pub(super) fn append_new_exchange(
+    pub fn append_new_exchange(
         &mut self,
         existing_exchange: &AIAgentExchange,
     ) -> AIAgentExchangeId {
@@ -519,10 +519,7 @@ impl Task {
             .find(|exchange| exchange.id == exchange_id)
     }
 
-    pub(super) fn exchange_mut(
-        &mut self,
-        exchange_id: AIAgentExchangeId,
-    ) -> Option<&mut AIAgentExchange> {
+    pub fn exchange_mut(&mut self, exchange_id: AIAgentExchangeId) -> Option<&mut AIAgentExchange> {
         self.exchanges
             .iter_mut()
             .find(|exchange| exchange.id == exchange_id)
@@ -544,7 +541,7 @@ impl Task {
         self.try_get_source().ok()
     }
 
-    pub(super) fn source_for_persistence(&self) -> Option<api::Task> {
+    pub fn source_for_persistence(&self) -> Option<api::Task> {
         match &self.data {
             TaskImpl::Server(server_data) => Some(server_data.source.clone()),
             // Optimistic root tasks have a client-generated UUID and no
@@ -595,21 +592,21 @@ impl Task {
             .filter(|pwd| !pwd.is_empty())
     }
 
-    pub(super) fn update_description(&mut self, description: String) {
+    pub fn update_description(&mut self, description: String) {
         let Ok(source) = self.try_get_source_mut() else {
             return;
         };
         source.description = description;
     }
 
-    pub(super) fn update_task_server_data(&mut self, new_server_data: String) {
+    pub fn update_task_server_data(&mut self, new_server_data: String) {
         let Ok(source) = self.try_get_source_mut() else {
             return;
         };
         source.server_data = new_server_data;
     }
 
-    pub(super) fn append_exchange(&mut self, exchange: AIAgentExchange) {
+    pub fn append_exchange(&mut self, exchange: AIAgentExchange) {
         self.exchanges.push(exchange);
     }
 
@@ -627,7 +624,7 @@ impl Task {
         Ok(source)
     }
 
-    pub(super) fn add_messages(
+    pub fn add_messages(
         &mut self,
         messages: Vec<api::Message>,
         exchange_id: AIAgentExchangeId,
@@ -654,7 +651,7 @@ impl Task {
     /// which may predate the current response stream (e.g. the server swapping an earlier
     /// screenshot's inline bytes for a stored ref). Only a genuinely new message requires
     /// `current_stream_exchange_id`, the exchange the current stream added for this task.
-    pub(super) fn upsert_message(
+    pub fn upsert_message(
         &mut self,
         message: api::Message,
         current_stream_exchange_id: Option<AIAgentExchangeId>,
@@ -747,7 +744,7 @@ impl Task {
         Ok((exchange_id, &source.messages[idx]))
     }
 
-    pub(super) fn append_to_message_content(
+    pub fn append_to_message_content(
         &mut self,
         message: api::Message,
         exchange_id: AIAgentExchangeId,
@@ -788,10 +785,7 @@ impl Task {
         Ok(&source.messages[idx])
     }
 
-    pub(super) fn remove_exchange(
-        &mut self,
-        exchange_id: AIAgentExchangeId,
-    ) -> Option<AIAgentExchange> {
+    pub fn remove_exchange(&mut self, exchange_id: AIAgentExchangeId) -> Option<AIAgentExchange> {
         if let Some(index) = self
             .exchanges
             .iter()
@@ -804,7 +798,7 @@ impl Task {
     }
 
     /// Truncates all exchanges starting from the given exchange ID (inclusive).
-    pub(super) fn truncate_exchanges_from(&mut self, from_exchange_id: AIAgentExchangeId) {
+    pub fn truncate_exchanges_from(&mut self, from_exchange_id: AIAgentExchangeId) {
         if let Some(index) = self
             .exchanges
             .iter()
@@ -816,14 +810,14 @@ impl Task {
 
     /// Assigns fresh exchange IDs to all exchanges in this task.
     /// Used when forking conversations to avoid ID collisions with persisted blocks.
-    pub(super) fn reassign_exchange_ids(&mut self) {
+    pub fn reassign_exchange_ids(&mut self) {
         for exchange in &mut self.exchanges {
             exchange.id = AIAgentExchangeId::new();
         }
     }
 
     /// Removes messages with the given IDs from the task source.
-    pub(super) fn remove_messages(&mut self, message_ids: &HashSet<MessageId>) {
+    pub fn remove_messages(&mut self, message_ids: &HashSet<MessageId>) {
         match self.try_get_source_mut() {
             Ok(source) => {
                 source
@@ -846,7 +840,7 @@ impl Task {
     /// Note: This only modifies the task's proto message list. It does NOT modify
     /// the exchange's client representation, so the UI remains unchanged during a
     /// live session.
-    pub(super) fn splice_messages(
+    pub fn splice_messages(
         &mut self,
         first_message_id: &str,
         last_message_id: &str,

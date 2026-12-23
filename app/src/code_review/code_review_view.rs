@@ -3246,12 +3246,13 @@ impl CodeReviewView {
                 };
                 let base = self.get_diff_base(ctx).ok();
                 let head = self.get_current_head(ctx);
-                let comment_with_file_context = AttachedReviewComment::from_editor_review_comment(
-                    comment.clone(),
-                    file_location,
-                    base,
-                    head,
-                );
+                let comment_with_file_context =
+                    crate::code_review::comments::attached_review_comment_from_editor(
+                        comment.clone(),
+                        file_location,
+                        base,
+                        head,
+                    );
                 self.update_review_comment(comment_with_file_context, ctx);
                 ctx.notify();
             }

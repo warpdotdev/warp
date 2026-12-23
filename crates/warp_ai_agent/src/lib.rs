@@ -1,19 +1,24 @@
-pub(crate) mod conversation;
-pub(crate) mod conversation_driver;
-pub(crate) mod conversation_yaml;
-pub(crate) mod todos;
-
-pub(crate) mod api;
-pub(crate) mod base_user_query;
-pub(crate) mod comment;
-pub(crate) mod icons;
-pub(crate) mod linearization;
-pub(crate) mod redaction;
-pub(crate) mod request_metadata;
-pub(crate) mod task;
-mod task_store;
-pub(super) mod telemetry;
-pub(super) mod util;
+pub mod api;
+pub mod base_user_query;
+pub mod block_context;
+pub mod code_source;
+pub mod comment;
+pub mod conversation_driver;
+pub mod conversation_types;
+pub mod conversation_yaml;
+pub mod editor_line;
+pub mod icons;
+pub mod linearization;
+pub mod redaction;
+pub mod request_metadata;
+pub mod review_comments;
+pub mod task;
+pub mod task_store;
+pub mod telemetry;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_util;
+pub mod todos;
+pub mod util;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
@@ -22,9 +27,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::agent::AIAgentCitation;
-use ai::agent::action::*;
-use ai::agent::action_result::*;
+pub use ai::agent::AIAgentCitation;
+pub use ai::agent::action::*;
+pub use ai::agent::action_result::*;
 use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 use ai::llm_id::LLMId;
 use ai::skills::{ParsedSkill, SkillDescriptor};
@@ -32,9 +37,8 @@ use ai_types::{
     AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType, TaskId, WarpAiExecutionContext,
 };
 use chrono::{DateTime, Local, TimeDelta};
-use cloud_object_models::SuggestedLoggingId;
+pub use cloud_object_models::SuggestedLoggingId;
 use comment::ReviewComment;
-use derivative::Derivative;
 use markdown_parser::{FormattedTable, FormattedText, FormattedTextInline, parse_markdown};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -48,17 +52,53 @@ use warp_multi_agent_api::{AgentEvent, AgentType, diff_hunk as diff_hunk_api};
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellType;
 
-pub use self::api::{MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError};
-pub use self::base_user_query::BaseUserQuery;
-use crate::TelemetryEvent;
-use crate::ai::block_context::BlockContext;
-use crate::ai::blocklist::block::view_impl::output::are_all_text_sections_empty;
-use crate::code::editor_management::CodeSource;
-use crate::code_review::comments::{
-    AttachedReviewComment as CodeReviewComment, ReviewCommentBatch,
+use self::api::{AIApiError, DeserializationError};
+pub use self::api::{
+    MaybeAIAgentOutputMessage, MessageToAIAgentOutputMessageError, ServerConversationToken,
 };
-use crate::search::slash_command_menu::static_commands::commands;
-use crate::server::server_api::{AIApiError, DeserializationError};
+pub use self::base_user_query::BaseUserQuery;
+pub use self::block_context::BlockContext;
+pub use self::code_source::CodeSource;
+pub use self::conversation_types::{
+    AIAgentConversationFormat, AIAgentHarness, AIAgentSerializedBlockFormat,
+    AIConversationAutoexecuteMode, ConversationStatus, ConversationUsageTotals, RecordingSpanInfo,
+    RecordingSpanStatus, RestoreConversationError, StatusColorStyle, SubagentTaskNotFound,
+    TaskSyncMode, TodoStatus,
+};
+use self::review_comments::AttachedReviewComment as CodeReviewComment;
+
+pub const PLAN_COMMAND_NAME: &str = "/plan";
+pub const ORCHESTRATE_COMMAND_NAME: &str = "/orchestrate";
+
+/// If `query` starts with the given command `name` followed by a space,
+/// returns the remainder of the query. Otherwise returns `None`.
+pub fn strip_command_prefix(query: &str, name: &str) -> Option<String> {
+    query
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix(' '))
+        .map(|rest| rest.to_string())
+}
+
+pub fn sanitized_basename(path_or_filename: &str) -> Option<String> {
+    let file_name = std::path::Path::new(path_or_filename)
+        .file_name()?
+        .to_str()?;
+    if file_name.is_empty() {
+        return None;
+    }
+    Some(file_name.to_string())
+}
+
+pub fn are_all_text_sections_empty(text_sections: &[AIAgentTextSection]) -> bool {
+    text_sections
+        .iter()
+        .all(|section: &AIAgentTextSection| section.is_empty())
+}
+
+/// Lookup seam for action results stored outside the conversation transcript.
+pub trait ActionResultLookup {
+    fn get_action_result(&self, action_id: &AIAgentActionId) -> Option<&AIAgentActionResult>;
+}
 
 /// A server supplied ID for a specific AI generated output.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
@@ -318,7 +358,7 @@ impl<T: Clone + std::fmt::Debug> Shared<T> {
         }
     }
 
-    fn get_mut(&self) -> impl DerefMut<Target = T> + '_ {
+    pub fn get_mut(&self) -> impl DerefMut<Target = T> + '_ {
         self.value.write()
     }
 }
@@ -411,9 +451,10 @@ impl AIAgentOutputStatus {
 
 // This value is the cost of a single request.
 // It is returned as part of the final response chunk from the agent.
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialOrd, Derivative)]
-#[derivative(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Deserialize, Serialize, PartialOrd)]
 pub struct RequestCost(f64);
+
+impl Eq for RequestCost {}
 
 impl RequestCost {
     pub fn new(value: f64) -> Self {
@@ -452,8 +493,7 @@ impl std::fmt::Display for RequestCost {
 }
 
 /// The AI output received in response to a user prompt/query.
-#[derive(Clone, Default, Derivative)]
-#[derivative(Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct AIAgentOutput {
     pub messages: Vec<AIAgentOutputMessage>,
 
@@ -474,11 +514,6 @@ pub struct AIAgentOutput {
 
     /// Information about the model that generated this output.
     pub model_info: Option<OutputModelInfo>,
-
-    /// Telemetry events related to the AI Agent Output that we want to send after completion.
-    #[derivative(Debug = "ignore")]
-    #[derivative(PartialEq = "ignore")]
-    pub telemetry_events: Vec<TelemetryEvent>,
 
     /// The number of requests that the request cost.
     pub request_cost: Option<RequestCost>,
@@ -593,10 +628,7 @@ impl AIAgentOutput {
 
     /// Format this output for copying to clipboard.
     /// This extracts all content (text, code, and action results) with proper formatting.
-    pub fn format_for_copy(
-        &self,
-        action_model: Option<&crate::ai::blocklist::BlocklistAIActionModel>,
-    ) -> String {
+    pub fn format_for_copy(&self, action_model: Option<&dyn ActionResultLookup>) -> String {
         let mut result = Vec::new();
         let mut last_was_action = false;
 
@@ -1561,7 +1593,7 @@ impl AIAgentActionResult {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub(crate) struct FormattedTextLineWrapper {
+pub struct FormattedTextLineWrapper {
     /// The raw text with the Markdown formatting syntax stripped.
     /// This is needed for find & link/secret detection.
     stripped_text: String,
@@ -1582,7 +1614,7 @@ impl FormattedTextLineWrapper {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct FormattedTextWrapper {
+pub struct FormattedTextWrapper {
     /// Private to prevent direct mutation that would desync the cached `formatted_text` Arc.
     lines: Vec<FormattedTextLineWrapper>,
     formatted_text: Arc<FormattedText>,
@@ -1631,7 +1663,7 @@ impl From<FormattedText> for FormattedTextWrapper {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct AgentOutputText {
-    pub(crate) formatted_lines: Option<FormattedTextWrapper>,
+    pub formatted_lines: Option<FormattedTextWrapper>,
     /// The raw text with the Markdown formatting syntax. This is needed for restoring the
     /// Markdown formatting when reopening warp.
     markdown_text: String,
@@ -2950,9 +2982,9 @@ pub enum UserQueryMode {
 }
 
 pub fn extract_user_query_mode(query: String) -> (String, UserQueryMode) {
-    if let Some(query) = commands::strip_command_prefix(&query, commands::PLAN_NAME) {
+    if let Some(query) = strip_command_prefix(&query, PLAN_COMMAND_NAME) {
         (query, UserQueryMode::Plan)
-    } else if let Some(query) = commands::strip_command_prefix(&query, commands::ORCHESTRATE_NAME) {
+    } else if let Some(query) = strip_command_prefix(&query, ORCHESTRATE_COMMAND_NAME) {
         (query, UserQueryMode::Orchestrate)
     } else {
         (query, UserQueryMode::Normal)
@@ -2969,8 +3001,8 @@ pub fn extract_user_query_mode(query: String) -> (String, UserQueryMode) {
 pub fn display_user_query_with_mode(mode: UserQueryMode, query: &str) -> String {
     match mode {
         UserQueryMode::Normal => query.to_owned(),
-        UserQueryMode::Plan => format!("{} {query}", commands::PLAN.name),
-        UserQueryMode::Orchestrate => format!("{} {query}", commands::ORCHESTRATE.name),
+        UserQueryMode::Plan => format!("{PLAN_COMMAND_NAME} {query}"),
+        UserQueryMode::Orchestrate => format!("{ORCHESTRATE_COMMAND_NAME} {query}"),
     }
 }
 
@@ -3156,17 +3188,11 @@ pub struct ReceivedMessageInput {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentReviewCommentBatch {
-    /// The review comments in this batch. Uses `code_review::comments::ReviewComment`
+    /// The review comments in this batch. Uses `review_comments::AttachedReviewComment`
     /// because it contains full target information needed for API conversion and UI rendering.
     pub comments: Vec<CodeReviewComment>,
     /// All diff hunks that have comments in this batch attached to them, grouped by file name.
     pub diff_set: HashMap<String, Vec<DiffSetHunk>>,
-}
-
-impl AgentReviewCommentBatch {
-    pub fn review_comments(&self) -> ReviewCommentBatch {
-        ReviewCommentBatch::from_comments(self.comments.clone())
-    }
 }
 
 /// A simple struct that holds a URL to be used for the CloneRepository input.
@@ -3548,23 +3574,16 @@ impl AIAgentExchange {
     }
 
     /// Format the output part of this exchange for copying to clipboard.
-    pub fn format_output_for_copy(
-        &self,
-        action_model: Option<&crate::ai::blocklist::BlocklistAIActionModel>,
-    ) -> String {
+    pub fn format_output_for_copy(&self, action_model: Option<&dyn ActionResultLookup>) -> String {
         match self.output_status.output() {
             Some(output) => output.get().format_for_copy(action_model),
             None => String::new(),
         }
     }
 
-    /// Format the entire exchange (both input and output) for copying to clipboard.
-    /// Always adds USER: and AGENT: labels.
+    /// Format this entire exchange (input and output) for copying to clipboard.
     /// If `skip_agent_label` is true, skips the AGENT: label (for consecutive agent outputs).
-    pub fn format_for_copy(
-        &self,
-        action_model: Option<&crate::ai::blocklist::BlocklistAIActionModel>,
-    ) -> String {
+    pub fn format_for_copy(&self, action_model: Option<&dyn ActionResultLookup>) -> String {
         let input_text = self.format_input_for_copy();
         let output_text = self.format_output_for_copy(action_model);
         let has_user_input = !input_text.is_empty();

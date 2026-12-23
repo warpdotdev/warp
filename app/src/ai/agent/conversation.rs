@@ -12,24 +12,25 @@ use indexmap::IndexMap;
 use itertools::Itertools as _;
 use persistence::model::{
     AgentConversationData, ChargedUsageTotals, ContextWindowSegment, ConversationUsageMetadata,
-    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, PersistedAutoexecuteMode, ToolUsageMetadata,
+    ModelTokenUsage, PRIMARY_AGENT_CATEGORY, ToolUsageMetadata,
 };
 use vec1::{Size0Error, Vec1};
+pub use warp_ai_agent::conversation_types::{
+    AIAgentConversationFormat, AIAgentHarness, AIAgentSerializedBlockFormat,
+    AIConversationAutoexecuteMode, ConversationStatus, ConversationUsageTotals, RecordingSpanInfo,
+    RecordingSpanStatus, RestoreConversationError, StatusColorStyle, SubagentTaskNotFound,
+    TaskSyncMode, TodoStatus, context_in_exchanges, update_todo_list_from_todo_op,
+};
 use warp_cli::agent::Harness;
 use warp_core::command::ExitCode;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::send_telemetry_from_ctx;
-use warp_core::ui::appearance::Appearance;
-use warp_core::ui::icons::Icon;
-use warp_core::ui::theme::WarpTheme;
-use warp_core::ui::theme::color::internal_colors;
 use warp_errors::report_error;
 use warp_features::FeatureFlag;
 use warp_multi_agent_api::response_event::stream_finished;
 use warp_multi_agent_api::response_event::stream_finished::TokenUsage;
 use warp_multi_agent_api::{self as api};
 use warp_terminal::model::BlockId;
-use warpui::color::ColorU;
 use warpui::{AppContext, EntityId, ModelContext, SingletonEntity};
 
 use super::api::ServerConversationToken;
@@ -43,19 +44,16 @@ use super::task::{
 use super::task_store::TaskStore;
 use super::{
     AIAgentAction, AIAgentActionResultType, AIAgentActionType, AIAgentContext, AIAgentExchange,
-    AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus, AIAgentTodo,
-    AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo, RenderableAIError,
-    RequestCost, ServerOutputId, Shared, StartRecordingResult, StopRecordingResult,
-    SuggestedLoggingId, Suggestions,
+    AIAgentExchangeId, AIAgentInput, AIAgentOutputStatus, AIAgentTodo, AIAgentTodoId,
+    FinishedAIAgentOutput, MessageId, OutputModelInfo, RenderableAIError, RequestCost,
+    ServerOutputId, Shared, StartRecordingResult, StopRecordingResult, SuggestedLoggingId,
+    Suggestions,
 };
 use crate::ai::agent::api::convert_conversation::{
     ConvertToExchanges, compute_time_to_first_token_ms_from_messages,
     proto_timestamp_to_local_datetime,
 };
 use crate::ai::agent::comment::CodeReview;
-use crate::ai::agent::icons::{
-    failed_icon, gray_stop_icon, in_progress_icon, succeeded_icon, yellow_stop_icon,
-};
 use crate::ai::agent::linearization::compute_task_depths;
 use crate::ai::agent::request_metadata::{
     InferenceUsageType, LegacyCharges, RequestMetadataRecord, RequestModelCharge,
@@ -79,54 +77,6 @@ use crate::terminal::model::block::{
     AgentInteractionMetadata, AgentViewVisibility, SerializedAIMetadata, SerializedBlock,
 };
 use crate::{BlocklistAIHistoryModel, GlobalResourceHandlesProvider};
-/// How a conversation's status should synchronize to the server `ai_tasks` row via
-/// `LocalAgentTaskSyncModel` (REMOTE-2661).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TaskSyncMode {
-    /// Ordinary conversation: its status drives the task's state and status message.
-    #[default]
-    Normal,
-    /// A debug conversation bootstrapped into a retained setup-failure session. Its
-    /// conversation ID is still reported, but its status must never construct a new task
-    /// status message — the original failure record is preserved. Defense in depth: the
-    /// server independently guards this by comparing the active execution ID.
-    PreserveTerminalSetupFailure,
-}
-
-impl TaskSyncMode {
-    /// Whether conversation status updates should be suppressed from constructing a new task
-    /// state or status message for this conversation.
-    pub fn suppresses_task_lifecycle_updates(self) -> bool {
-        matches!(self, TaskSyncMode::PreserveTerminalSetupFailure)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TodoStatus {
-    Pending,
-    InProgress,
-    Completed,
-    Cancelled,
-    Stopped,
-}
-
-impl TodoStatus {
-    pub fn is_cancelled(&self) -> bool {
-        matches!(self, TodoStatus::Cancelled)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordingSpanInfo {
-    pub recording_id: String,
-    pub status: RecordingSpanStatus,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecordingSpanStatus {
-    Active,
-    Captured,
-}
 
 /// The wire counters are `uint64` while the persisted and displayed usage rows
 /// are `u32`, so an oversized count saturates instead of wrapping to a small
@@ -210,47 +160,6 @@ fn footer_model_token_usage(
         .collect()
 }
 
-/// Conversation usage totals for compact displays (e.g. the TUI footer's
-/// usage entry).
-///
-/// A projection computed on demand from existing conversation state — named
-/// so the underlying types don't leak through `tui_export`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ConversationUsageTotals {
-    /// Total credits spent (inference + platform), from the server's
-    /// cumulative usage metadata — the same number the GUI's usage footer
-    /// shows as "Credits spent (total)" and the conversation details panel
-    /// shows as "Credits used".
-    pub credits_spent: f32,
-    /// The server's cumulative snapshot of what the customer was billed, in US
-    /// cents. `None` means the server did not establish one; it must not be
-    /// rendered as `$0.00`.
-    pub billed_cost_in_cents: Option<f32>,
-    /// Whether the conversation has reported any usage. Derived from the
-    /// contents of the usage metadata (not its mere presence), so a restored
-    /// conversation that never ran a request keeps the footer entry hidden,
-    /// while a restored legacy conversation with real usage but an unknown
-    /// historical cost still shows it.
-    pub has_usage: bool,
-    /// Cumulative per-category charged-usage breakdown (input/output/
-    /// cache-read/cache-write cost + token counts) for the whole
-    /// conversation so far, from `ConversationUsageMetadata.total_charges`.
-    /// `None` when the server didn't provide it (flag off, or a legacy
-    /// conversation).
-    pub charged_usage: Option<ChargedUsageTotals>,
-}
-
-impl ConversationUsageTotals {
-    /// Cost billed to the customer so far, in US cents: the summed per-turn charges when the
-    /// server streamed them, otherwise the GraphQL billed total. `None` when neither is known;
-    /// the provider cost is never a substitute.
-    pub fn total_cost_in_cents(&self) -> Option<f32> {
-        self.charged_usage
-            .map(|usage| usage.total_cost_in_cents())
-            .or(self.billed_cost_in_cents)
-    }
-}
-
 /// Whether persisted or server usage metadata carries evidence that the
 /// conversation actually incurred usage. Metadata presence alone is not
 /// enough: the local persistence path always writes a (possibly all-default)
@@ -293,16 +202,6 @@ struct AddedExchange {
     task_id: TaskId,
     exchange_id: AIAgentExchangeId,
 }
-
-#[derive(thiserror::Error, Debug)]
-pub enum RestoreConversationError {
-    #[error("Restored conversation has no root task")]
-    NoRootTask,
-}
-
-#[derive(thiserror::Error, Debug)]
-#[error("Subagent task not found")]
-pub struct SubagentTaskNotFound;
 
 /// An Agent Mode conversation.
 #[derive(Debug, Clone)]
@@ -1975,7 +1874,8 @@ impl AIConversation {
     ) -> String {
         let mut result = Vec::new();
         for exchange in self.all_exchanges() {
-            let formatted_exchange = exchange.format_for_copy(action_model);
+            let formatted_exchange = exchange
+                .format_for_copy(action_model.map(|m| m as &dyn warp_ai_agent::ActionResultLookup));
             if !formatted_exchange.is_empty() {
                 result.push(formatted_exchange);
             }
@@ -4810,42 +4710,6 @@ fn parse_orchestration_harness_type(value: &str) -> Harness {
         .unwrap_or(Harness::Unknown)
 }
 
-pub(super) fn update_todo_list_from_todo_op(
-    todo_lists: &mut Vec<AIAgentTodoList>,
-    op: api::message::update_todos::Operation,
-) {
-    use api::message::update_todos::Operation;
-
-    match op {
-        Operation::CreateTodoList(create_todo_list) => {
-            todo_lists.push(
-                AIAgentTodoList::default().with_pending_items(
-                    create_todo_list
-                        .initial_todos
-                        .into_iter()
-                        .map(Into::into)
-                        .collect(),
-                ),
-            );
-        }
-        Operation::UpdatePendingTodos(update_pending_todos) => {
-            let updated_todo_list = todo_lists.pop().unwrap_or_default().with_pending_items(
-                update_pending_todos
-                    .updated_pending_todos
-                    .into_iter()
-                    .map(Into::into)
-                    .collect(),
-            );
-            todo_lists.push(updated_todo_list);
-        }
-        Operation::MarkTodosCompleted(completed_items) => {
-            if let Some(todo_list) = todo_lists.last_mut() {
-                todo_list.mark_todos_complete(completed_items.todo_ids);
-            }
-        }
-    }
-}
-
 pub(super) fn update_comment_from_comment_operation(
     current_comment_state: &mut CodeReview,
     op: api::message::update_review_comments::Operation,
@@ -4957,33 +4821,6 @@ pub enum UpdateConversationError {
     NoPendingRequest,
 }
 
-/// The harness that produced an agent conversation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AIAgentHarness {
-    Oz,
-    ClaudeCode,
-    Gemini,
-    Pi,
-    Antigravity,
-    Codex,
-    Unknown,
-}
-
-/// Describes the format of the conversation transcript data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AIAgentSerializedBlockFormat {
-    JsonV1,
-}
-
-/// Describes the format capabilities of a conversation.
-#[derive(Debug, Clone)]
-pub struct AIAgentConversationFormat {
-    /// Whether there is a Warp MAA task list available for this conversation.
-    pub has_task_list: bool,
-    /// The format of the TUI serialized block, if available.
-    pub block_snapshot: Option<AIAgentSerializedBlockFormat>,
-}
-
 /// Metadata for an AI conversation, containing all information from the GraphQL API
 /// except the full task list data.
 #[derive(Debug, Clone)]
@@ -5016,258 +4853,6 @@ pub struct ServerAIConversationMetadata {
 
     /// Artifacts (plans, PRs) created during this conversation.
     pub artifacts: Vec<Artifact>,
-}
-
-/// Returns an iterator over `AIAgentContext`s attached to inputs in the given `exchanges`, in the
-/// same order in which they appeared.
-pub(super) fn context_in_exchanges<'a>(
-    exchanges: impl Iterator<Item = &'a AIAgentExchange> + 'a,
-) -> impl Iterator<Item = &'a AIAgentContext> + 'a {
-    exchanges.flat_map(|exchange| {
-        exchange
-            .input
-            .iter()
-            .filter_map(AIAgentInput::context)
-            .flatten()
-    })
-}
-
-impl AIAgentExchange {
-    /// Returns an error if the output was already initialized.
-    pub(super) fn init_output(
-        &mut self,
-        server_output_id: ServerOutputId,
-    ) -> Result<(), UpdateTaskError> {
-        match &mut self.output_status {
-            AIAgentOutputStatus::Streaming { output } => {
-                if let Some(shared_output) = output {
-                    // We expect to initialize output that has already been initialized if we retry
-                    // after receiving a StreamInit event but before receiving any ClientActions.
-                    shared_output.get_mut().server_output_id = Some(server_output_id);
-                } else {
-                    *output = Some(Shared::new(AIAgentOutput {
-                        messages: vec![],
-                        citations: vec![],
-                        server_output_id: Some(server_output_id),
-                        api_metadata_bytes: None,
-                        suggestions: None,
-                        telemetry_events: vec![],
-                        model_info: None,
-                        request_cost: None,
-                    }));
-                }
-                Ok(())
-            }
-            AIAgentOutputStatus::Finished { .. } => Err(UpdateTaskError::OutputAlreadyFinished),
-        }
-    }
-
-    fn update_suggestions(&self, suggestions: api::Suggestions) {
-        if let AIAgentOutputStatus::Streaming {
-            output: Some(output),
-        } = &self.output_status
-        {
-            let mut output = output.get_mut();
-            output.suggestions = Some(suggestions.into());
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum AIConversationAutoexecuteMode {
-    #[default]
-    RespectUserSettings,
-    RunToCompletion,
-}
-
-impl AIConversationAutoexecuteMode {
-    pub fn is_autoexecute_any_action(&self) -> bool {
-        matches!(self, AIConversationAutoexecuteMode::RunToCompletion)
-    }
-}
-
-impl From<PersistedAutoexecuteMode> for AIConversationAutoexecuteMode {
-    fn from(value: PersistedAutoexecuteMode) -> Self {
-        match value {
-            PersistedAutoexecuteMode::RespectUserSettings => Self::RespectUserSettings,
-            PersistedAutoexecuteMode::RunToCompletion => Self::RunToCompletion,
-        }
-    }
-}
-
-impl From<AIConversationAutoexecuteMode> for PersistedAutoexecuteMode {
-    fn from(value: AIConversationAutoexecuteMode) -> Self {
-        match value {
-            AIConversationAutoexecuteMode::RespectUserSettings => Self::RespectUserSettings,
-            AIConversationAutoexecuteMode::RunToCompletion => Self::RunToCompletion,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub enum StatusColorStyle {
-    /// Foreground-blend colors (`ansi_fg`) used by the regular status badge.
-    Standard,
-    /// Background-blend colors (`ansi_bg`) used by the cloud overlay badge.
-    Cloud,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ConversationStatus {
-    /// Agent is running.
-    InProgress,
-
-    /// The last turn of the agent finished with success.
-    Success,
-
-    /// The last turn of the agent completed with error.
-    Error,
-
-    /// The last turn failed transiently and an automatic recovery (retry or resume)
-    /// is pending. Non-terminal: returns to `InProgress` when the recovery request
-    /// sends, or falls to `Error` if recovery is exhausted.
-    TransientError,
-
-    /// The last turn of the agent was cancelled by the user.
-    Cancelled,
-
-    /// The last turn of the agent resulted in an action whose execution is blocked by the user.
-    Blocked { blocked_action: String },
-
-    /// Agent yielded via wait_for_events and is listening for inbound
-    /// input. Quiescent but not terminal.
-    WaitingForEvents,
-}
-
-impl From<&warp_cli_agent_sessions::CLIAgentSessionStatus> for ConversationStatus {
-    fn from(status: &warp_cli_agent_sessions::CLIAgentSessionStatus) -> Self {
-        use warp_cli_agent_sessions::CLIAgentSessionStatus;
-        match status {
-            CLIAgentSessionStatus::InProgress => ConversationStatus::InProgress,
-            CLIAgentSessionStatus::Success => ConversationStatus::Success,
-            CLIAgentSessionStatus::Failed { .. } => ConversationStatus::Error,
-            CLIAgentSessionStatus::Blocked { message, .. } => ConversationStatus::Blocked {
-                blocked_action: message.clone().unwrap_or_default(),
-            },
-            CLIAgentSessionStatus::Cancelled => ConversationStatus::Cancelled,
-        }
-    }
-}
-
-impl std::fmt::Display for ConversationStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConversationStatus::InProgress => write!(f, "In progress"),
-            ConversationStatus::Success => write!(f, "Done"),
-            ConversationStatus::Error => write!(f, "Error"),
-            ConversationStatus::TransientError => write!(f, "Reconnecting"),
-            ConversationStatus::Cancelled => write!(f, "Cancelled"),
-            ConversationStatus::Blocked { .. } => write!(f, "Blocked"),
-            ConversationStatus::WaitingForEvents => write!(f, "Waiting"),
-        }
-    }
-}
-
-impl ConversationStatus {
-    pub fn render_icon(&self, appearance: &Appearance) -> warpui::elements::Icon {
-        match self {
-            ConversationStatus::InProgress => in_progress_icon(appearance),
-            ConversationStatus::Success => succeeded_icon(appearance),
-            ConversationStatus::Blocked { .. } => yellow_stop_icon(appearance),
-            ConversationStatus::Error => failed_icon(appearance),
-            // Recovery pending: keep the in-progress treatment rather than an error one.
-            ConversationStatus::TransientError => in_progress_icon(appearance),
-            ConversationStatus::Cancelled => gray_stop_icon(appearance),
-            ConversationStatus::WaitingForEvents => in_progress_icon(appearance),
-        }
-    }
-
-    pub fn status_icon_and_color(
-        &self,
-        theme: &WarpTheme,
-        color_style: StatusColorStyle,
-    ) -> (Icon, ColorU) {
-        match self {
-            ConversationStatus::InProgress => (
-                Icon::ClockLoader,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_magenta(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_magenta(),
-                },
-            ),
-            ConversationStatus::Success => (
-                Icon::Check,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_green(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_green(),
-                },
-            ),
-            ConversationStatus::Error => (
-                Icon::Triangle,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_red(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_red(),
-                },
-            ),
-            ConversationStatus::TransientError => (
-                Icon::ClockLoader,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_yellow(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_yellow(),
-                },
-            ),
-            ConversationStatus::Cancelled => (Icon::StopFilled, internal_colors::neutral_5(theme)),
-            ConversationStatus::Blocked { .. } => (
-                Icon::StopFilled,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_yellow(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_yellow(),
-                },
-            ),
-            ConversationStatus::WaitingForEvents => (
-                Icon::ClockLoader,
-                match color_style {
-                    StatusColorStyle::Standard => theme.ansi_fg_magenta(),
-                    StatusColorStyle::Cloud => theme.ansi_bg_magenta(),
-                },
-            ),
-        }
-    }
-
-    pub fn is_in_progress(&self) -> bool {
-        matches!(self, ConversationStatus::InProgress)
-    }
-
-    /// True while a transient failure is being automatically recovered.
-    pub fn is_transient_error(&self) -> bool {
-        matches!(self, ConversationStatus::TransientError)
-    }
-
-    pub fn is_blocked(&self) -> bool {
-        matches!(self, ConversationStatus::Blocked { .. })
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        matches!(self, ConversationStatus::Cancelled)
-    }
-
-    /// True iff the run is finished and cannot resume on its own.
-    pub fn is_done(&self) -> bool {
-        matches!(
-            self,
-            ConversationStatus::Success | ConversationStatus::Error | ConversationStatus::Cancelled
-        )
-    }
-
-    /// True iff the agent has yielded via `wait_for_events` and is listening
-    /// for inbound input.
-    pub fn is_waiting_for_events(&self) -> bool {
-        matches!(self, ConversationStatus::WaitingForEvents)
-    }
-
-    pub fn is_error(&self) -> bool {
-        matches!(self, ConversationStatus::Error)
-    }
 }
 
 #[cfg(test)]
