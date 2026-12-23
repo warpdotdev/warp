@@ -153,7 +153,7 @@ where
     // Keep attempts and backoff in one future so cancellation also stops subsequent retries.
     async move {
         loop {
-            let result = attempt()
+            let result = Box::pin(attempt())
                 .with_timeout(attempt_timeout)
                 .await
                 .context("Timed out waiting for shared session reconnect confirmation")

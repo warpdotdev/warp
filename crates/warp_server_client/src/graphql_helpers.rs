@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use anyhow::{Result, anyhow};
+use cynic::GraphQlError as CynicGraphQlError;
 use http::StatusCode;
 use instant::Duration;
 use warp_errors::report_error;
@@ -66,10 +67,7 @@ where
     O: Operation<QF> + Send + 'a,
 {
     Box::pin(async move {
-        let mut options = base_client.graphql_request_options(timeout).await?;
-        options
-            .headers
-            .insert(TEAM_UID_HEADER.to_string(), team_uid);
+        let options = team_scoped_request_options(base_client, timeout, team_uid).await?;
         send_graphql_request_with_options(base_client, operation, options).await
     })
 }
@@ -85,54 +83,63 @@ where
     O: Operation<QF> + Send + 'a,
 {
     Box::pin(async move {
-        anyhow::ensure!(!task_id.trim().is_empty(), "Task ID is required");
-        let mut options = base_client.graphql_request_options(timeout).await?;
-        anyhow::ensure!(
-            !options.headers.contains_key(PREWARMED_SANDBOX_ID_HEADER)
-                && !options
-                    .headers
-                    .contains_key(PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER),
-            "A standby request cannot be scoped to a run"
-        );
-        options.headers.extend(
-            base_client
-                .ambient_headers(AmbientHeaderPolicy::for_task(task_id))
-                .await?,
-        );
+        let options = task_scoped_request_options(base_client, timeout, task_id).await?;
         send_graphql_request_with_options(base_client, operation, options).await
     })
 }
 
-pub(crate) async fn send_graphql_request_with_options<QF, O>(
+async fn team_scoped_request_options(
     base_client: &BaseClient,
-    operation: O,
-    options: RequestOptions,
-) -> Result<QF>
-where
-    O: Operation<QF> + Send,
-{
-    let operation_name = operation.operation_name().map(Cow::into_owned);
-    let response = match operation
-        .send_request(base_client.owned_http_client(), options)
-        .await
-    {
-        Ok(response) => response,
-        Err(GraphQLError::StagingAccessBlocked) => {
+    timeout: Option<Duration>,
+    team_uid: String,
+) -> Result<RequestOptions> {
+    let mut options = base_client.graphql_request_options(timeout).await?;
+    options
+        .headers
+        .insert(TEAM_UID_HEADER.to_string(), team_uid);
+    Ok(options)
+}
+
+async fn task_scoped_request_options(
+    base_client: &BaseClient,
+    timeout: Option<Duration>,
+    task_id: String,
+) -> Result<RequestOptions> {
+    anyhow::ensure!(!task_id.trim().is_empty(), "Task ID is required");
+    let mut options = base_client.graphql_request_options(timeout).await?;
+    anyhow::ensure!(
+        !options.headers.contains_key(PREWARMED_SANDBOX_ID_HEADER)
+            && !options
+                .headers
+                .contains_key(PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER),
+        "A standby request cannot be scoped to a run"
+    );
+    options.headers.extend(
+        base_client
+            .ambient_headers(AmbientHeaderPolicy::for_task(task_id))
+            .await?,
+    );
+    Ok(options)
+}
+
+fn handle_graphql_request_error(base_client: &BaseClient, err: GraphQLError) -> anyhow::Error {
+    match err {
+        GraphQLError::StagingAccessBlocked => {
             let _ = base_client.send_auth_event(AuthEvent::StagingAccessBlocked);
-            anyhow::bail!(GraphQLError::StagingAccessBlocked);
+            anyhow!(GraphQLError::StagingAccessBlocked)
         }
-        Err(GraphQLError::IapChallengeBlocked) => {
+        GraphQLError::IapChallengeBlocked => {
             let _ = base_client.send_auth_event(AuthEvent::IapChallengeReceived);
-            anyhow::bail!(GraphQLError::IapChallengeBlocked);
+            anyhow!(GraphQLError::IapChallengeBlocked)
         }
-        Err(GraphQLError::AnonymousSessionRejected) => {
+        GraphQLError::AnonymousSessionRejected => {
             if !base_client.is_auth_refresh_allowed() {
-                anyhow::bail!(AUTH_REJECTED_MESSAGE);
+                return anyhow!(AUTH_REJECTED_MESSAGE);
             }
             let _ = base_client.send_auth_event(AuthEvent::NeedsReauth);
-            anyhow::bail!(GraphQLError::AnonymousSessionRejected);
+            anyhow!(GraphQLError::AnonymousSessionRejected)
         }
-        Err(err) => {
+        err => {
             let auth_rejected = match &err {
                 GraphQLError::HttpError { status, .. } => is_auth_rejection_status(*status),
                 GraphQLError::AnonymousSessionRejected => true,
@@ -142,13 +149,19 @@ where
                 | GraphQLError::ResponseError(_) => false,
             };
             if !base_client.is_auth_refresh_allowed() && auth_rejected {
-                anyhow::bail!(AUTH_REJECTED_MESSAGE);
+                return anyhow!(AUTH_REJECTED_MESSAGE);
             }
-            anyhow::bail!(err);
+            anyhow!(err)
         }
-    };
+    }
+}
 
-    if let Some(errors) = response.errors.as_ref() {
+fn handle_graphql_response_errors(
+    base_client: &BaseClient,
+    operation_name: Option<&str>,
+    errors: Option<&[CynicGraphQlError]>,
+) -> Result<()> {
+    if let Some(errors) = errors {
         warp_core::safe_error!(
             safe: ("graphql response for {:?} had errors", operation_name),
             full: ("graphql response for {:?} had errors {:?}", operation_name, errors)
@@ -168,31 +181,56 @@ where
             }
         }
     }
+    Ok(())
+}
+
+fn missing_response_data_error(
+    operation_name: Option<&str>,
+    errors: Option<&[CynicGraphQlError]>,
+) -> anyhow::Error {
+    let operation_label = operation_name.unwrap_or("unknown GraphQL operation");
+    let error_messages = errors
+        .map(|errors| {
+            errors
+                .iter()
+                .filter_map(|error| {
+                    let message = error.message.trim();
+                    (!message.is_empty()).then(|| message.to_string())
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .filter(|messages| !messages.is_empty());
+    match error_messages {
+        Some(messages) => {
+            anyhow!("missing response data for {operation_label}: {messages}")
+        }
+        None => anyhow!("missing response data for {operation_label}"),
+    }
+}
+
+pub(crate) async fn send_graphql_request_with_options<QF, O>(
+    base_client: &BaseClient,
+    operation: O,
+    options: RequestOptions,
+) -> Result<QF>
+where
+    O: Operation<QF> + Send,
+{
+    let operation_name = operation.operation_name().map(Cow::into_owned);
+    let response = operation
+        .send_request(base_client.owned_http_client(), options)
+        .await
+        .map_err(|err| handle_graphql_request_error(base_client, err))?;
+
+    handle_graphql_response_errors(
+        base_client,
+        operation_name.as_deref(),
+        response.errors.as_deref(),
+    )?;
 
     response.data.ok_or_else(|| {
-        let operation_label = operation_name
-            .as_deref()
-            .unwrap_or("unknown GraphQL operation");
-        let error_messages = response
-            .errors
-            .as_ref()
-            .map(|errors| {
-                errors
-                    .iter()
-                    .filter_map(|error| {
-                        let message = error.message.trim();
-                        (!message.is_empty()).then(|| message.to_string())
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .filter(|messages| !messages.is_empty());
-        match error_messages {
-            Some(messages) => {
-                anyhow!("missing response data for {operation_label}: {messages}")
-            }
-            None => anyhow!("missing response data for {operation_label}"),
-        }
+        missing_response_data_error(operation_name.as_deref(), response.errors.as_deref())
     })
 }
 

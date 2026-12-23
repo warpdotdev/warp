@@ -13,15 +13,34 @@ use warpui_core::{
     UpdateModel,
 };
 
-use crate::manager::{SettingsEvent, SettingsManager};
+use crate::manager::{
+    ClearFn, EqualsFn, IsSyncableFn, LoadFn, SettingsEvent, SettingsManager, UpdateFn,
+};
 use crate::{Setting, SupportedPlatforms, SyncToCloud};
+
+type SubscribeFn = Box<dyn FnOnce(&mut ModelContext<SettingsManager>)>;
+
+fn parse_json_value(serialized: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(serialized).ok()
+}
+
+fn parse_json_value_strict(serialized: &str) -> Result<serde_json::Value> {
+    Ok(serde_json::from_str::<serde_json::Value>(serialized)?)
+}
+
+fn parse_strict_error(storage_key: &'static str) -> anyhow::Error {
+    anyhow!("Failed to parse value for {storage_key}")
+}
+
+fn serialize_file_json(value: &serde_json::Value) -> String {
+    serde_json::to_string(value).expect("default file value should serialize")
+}
 
 /// Parses a serialized setting value. Tries the settings-file representation
 /// first (which handles snake_case enums and other file forms), then falls
 /// back to plain serde for cloud sync values.
 fn parse_value<V: SettingsValue + DeserializeOwned>(serialized: &str) -> Option<V> {
-    serde_json::from_str::<serde_json::Value>(serialized)
-        .ok()
+    parse_json_value(serialized)
         .and_then(|json_val| V::from_file_value(&json_val))
         .or_else(|| serde_json::from_str(serialized).ok())
 }
@@ -32,17 +51,16 @@ fn parse_value_strict<V: SettingsValue + DeserializeOwned>(
     serialized: &str,
     storage_key: &'static str,
 ) -> Result<V> {
-    let json_val = serde_json::from_str::<serde_json::Value>(serialized)?;
+    let json_val = parse_json_value_strict(serialized)?;
     V::from_file_value(&json_val)
         .or_else(|| serde_json::from_str(serialized).ok())
-        .ok_or_else(|| anyhow!("Failed to parse value for {}", storage_key))
+        .ok_or_else(|| parse_strict_error(storage_key))
 }
 
 /// Serializes a default value in its stored form and in its settings-file form.
 fn serialize_default<V: Serialize + SettingsValue>(default: &V) -> (String, String) {
     let serialized = serde_json::to_string(default).expect("default should serialize");
-    let file_serialized = serde_json::to_string(&default.to_file_value())
-        .expect("default file value should serialize");
+    let file_serialized = serialize_file_json(&default.to_file_value());
     (serialized, file_serialized)
 }
 
@@ -139,6 +157,113 @@ pub fn register_setting_events<S, C>(
     );
 }
 
+fn emit_local_preferences_updated(
+    storage_key: &'static str,
+    sync_to_cloud: SyncToCloud,
+    ctx: &mut ModelContext<SettingsManager>,
+) {
+    ctx.emit(SettingsEvent::LocalPreferencesUpdated {
+        storage_key: storage_key.to_string(),
+        sync_to_cloud,
+    });
+}
+
+fn parse_update_error(storage_key: &'static str) -> anyhow::Error {
+    anyhow!("Failed to parse updated value for setting {storage_key}: Not updating")
+}
+
+fn parse_load_error(storage_key: &'static str) -> anyhow::Error {
+    anyhow!("Failed to parse loaded value for setting {storage_key}: Not loading")
+}
+
+fn build_group_callbacks<G>(
+    settings_group: ModelHandle<G>,
+    storage_key: &'static str,
+    sync_to_cloud: SyncToCloud,
+    apply_clear: fn(&mut G, &mut ModelContext<G>) -> Result<()>,
+    current_value_is_syncable: fn(&G) -> bool,
+) -> (SubscribeFn, ClearFn, IsSyncableFn)
+where
+    G: Entity,
+    G::Event: 'static,
+{
+    let settings_group_reset = settings_group.clone();
+    let settings_group_is_syncable = settings_group.clone();
+    let subscribe: SubscribeFn = Box::new(move |ctx| {
+        ctx.subscribe_to_model(&settings_group, move |_manager, _, _, ctx| {
+            emit_local_preferences_updated(storage_key, sync_to_cloud, ctx);
+        });
+    });
+    let clear_fn: ClearFn = Box::new(move |ctx| settings_group_reset.update(ctx, apply_clear));
+    let is_syncable_fn: IsSyncableFn =
+        Box::new(move |ctx| current_value_is_syncable(settings_group_is_syncable.as_ref(ctx)));
+    (subscribe, clear_fn, is_syncable_fn)
+}
+
+fn build_value_callbacks<G, V>(
+    settings_group: ModelHandle<G>,
+    storage_key: &'static str,
+    apply_set: fn(&mut G, V, bool, &mut ModelContext<G>) -> Result<()>,
+    apply_load: fn(&mut G, V, bool, &mut ModelContext<G>) -> Result<()>,
+) -> (UpdateFn, LoadFn)
+where
+    G: Entity,
+    V: SettingsValue + DeserializeOwned + 'static,
+{
+    let settings_group_load = settings_group.clone();
+    let update_fn: UpdateFn = Box::new(move |value, from_cloud_sync, ctx| {
+        let Some(value) = parse_value::<V>(&value) else {
+            return Err(parse_update_error(storage_key));
+        };
+        settings_group.update(ctx, |settings_group, ctx| {
+            apply_set(settings_group, value, from_cloud_sync, ctx)
+        })
+    });
+    let load_fn: LoadFn = Box::new(move |value, explicitly_set, ctx| {
+        let Some(value) = parse_value::<V>(&value) else {
+            return Err(parse_load_error(storage_key));
+        };
+        settings_group_load.update(ctx, |settings_group, ctx| {
+            apply_load(settings_group, value, explicitly_set, ctx)
+        })
+    });
+    (update_fn, load_fn)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_register_setting<C>(
+    metadata: SettingMetadata,
+    subscribe: SubscribeFn,
+    update_fn: UpdateFn,
+    clear_fn: ClearFn,
+    load_fn: LoadFn,
+    equals_fn: EqualsFn,
+    is_syncable_fn: IsSyncableFn,
+    ctx: &mut C,
+) where
+    C: GetSingletonModelHandle + AddSingletonModel + UpdateModel,
+{
+    SettingsManager::handle(ctx).update(ctx, |manager, ctx| {
+        subscribe(ctx);
+        manager.register_setting(
+            metadata.storage_key,
+            metadata.sync_to_cloud,
+            metadata.supported_platforms,
+            metadata.serialized_default_value,
+            metadata.file_serialized_default_value,
+            metadata.hierarchy,
+            metadata.toml_key,
+            metadata.max_table_depth,
+            metadata.is_private,
+            update_fn,
+            clear_fn,
+            load_fn,
+            equals_fn,
+            is_syncable_fn,
+        );
+    });
+}
+
 /// The shared registration body. Generic only over the group model, the
 /// value type, and the context, so settings that share those types share one
 /// compiled instantiation.
@@ -154,62 +279,27 @@ fn register_setting_events_impl<G, V, C>(
     V: SettingsValue + DeserializeOwned + 'static,
     C: GetSingletonModelHandle + AddSingletonModel + UpdateModel,
 {
-    SettingsManager::handle(ctx).update(ctx, |manager, ctx| {
-        let storage_key = metadata.storage_key;
-        let sync_to_cloud = metadata.sync_to_cloud;
-        // Propagate per settings change events through the SettingsManager.
-        ctx.subscribe_to_model(&settings_group, move |_manager, _, _, ctx| {
-            ctx.emit(SettingsEvent::LocalPreferencesUpdated {
-                storage_key: storage_key.to_string(),
-                sync_to_cloud,
-            });
-        });
-        // Register callbacks for updating individual settings model by storage key.
-        let settings_group_update_clone = settings_group.clone();
-        let settings_group_reset_clone = settings_group.clone();
-        let settings_group_load_clone = settings_group.clone();
-        let settings_group_is_syncable_clone = settings_group.clone();
-        manager.register_setting(
-            metadata.storage_key,
-            metadata.sync_to_cloud,
-            metadata.supported_platforms,
-            metadata.serialized_default_value,
-            metadata.file_serialized_default_value,
-            metadata.hierarchy,
-            metadata.toml_key,
-            metadata.max_table_depth,
-            metadata.is_private,
-            Box::new(move |value, from_cloud_sync, ctx| {
-                let Some(value) = parse_value::<V>(&value) else {
-                    return Err(anyhow!(
-                        "Failed to parse updated value for setting {}: Not updating",
-                        storage_key
-                    ));
-                };
-                settings_group_update_clone.update(ctx, |settings_group, ctx| {
-                    (callbacks.apply_set)(settings_group, value, from_cloud_sync, ctx)
-                })
-            }),
-            Box::new(move |ctx| {
-                settings_group_reset_clone.update(ctx, |settings_group, ctx| {
-                    (callbacks.apply_clear)(settings_group, ctx)
-                })
-            }),
-            Box::new(move |value, explicitly_set, ctx| {
-                let Some(value) = parse_value::<V>(&value) else {
-                    return Err(anyhow!(
-                        "Failed to parse loaded value for setting {}: Not loading",
-                        storage_key
-                    ));
-                };
-                settings_group_load_clone.update(ctx, |settings_group, ctx| {
-                    (callbacks.apply_load)(settings_group, value, explicitly_set, ctx)
-                })
-            }),
-            Box::new(equals),
-            Box::new(move |ctx| {
-                (callbacks.current_value_is_syncable)(settings_group_is_syncable_clone.as_ref(ctx))
-            }),
-        );
-    });
+    let (subscribe, clear_fn, is_syncable_fn) = build_group_callbacks(
+        settings_group.clone(),
+        metadata.storage_key,
+        metadata.sync_to_cloud,
+        callbacks.apply_clear,
+        callbacks.current_value_is_syncable,
+    );
+    let (update_fn, load_fn) = build_value_callbacks(
+        settings_group,
+        metadata.storage_key,
+        callbacks.apply_set,
+        callbacks.apply_load,
+    );
+    finish_register_setting(
+        metadata,
+        subscribe,
+        update_fn,
+        clear_fn,
+        load_fn,
+        Box::new(equals),
+        is_syncable_fn,
+        ctx,
+    );
 }

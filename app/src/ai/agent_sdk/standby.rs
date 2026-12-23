@@ -143,7 +143,7 @@ async fn prepare_and_wait(
 
     let clock = StandbyClock::default();
     let assigned_driver = Mutex::new(None);
-    let result = run_lifecycle(
+    let result = Box::pin(run_lifecycle(
         &generation,
         expires_at,
         async {
@@ -151,13 +151,13 @@ async fn prepare_and_wait(
                 api.as_ref(),
                 &sandbox_id,
                 &generation,
-                prepare(
+                Box::pin(prepare(
                     &foreground,
                     config,
                     supports_deferred_repositories,
                     &setup_events,
                     preparation_registration,
-                )
+                ))
                 .await,
             )
             .await
@@ -191,22 +191,22 @@ async fn prepare_and_wait(
         async {
             let git = async {
                 if renewal_config.standby_renewal {
-                    renew_configuration_credentials(
+                    Box::pin(renew_configuration_credentials(
                         api.clone(),
                         renewal_config,
                         &owner,
                         registration,
                         supports_deferred_repositories,
-                    )
+                    ))
                     .await
                 } else if mode == GitHubCredentialMode::RestrictedInstallation {
-                    renew_standby_credentials(
+                    Box::pin(renew_standby_credentials(
                         api.as_ref(),
                         &owner,
                         expires_at,
                         supports_deferred_repositories,
                         &clock,
-                    )
+                    ))
                     .await
                 } else {
                     future::pending().await
@@ -215,7 +215,7 @@ async fn prepare_and_wait(
             futures::try_join!(supervisor, git)?;
             Ok(())
         },
-    )
+    ))
     .await;
     if assigned_driver.lock().unwrap().is_none() {
         if result.is_err() {
@@ -593,7 +593,7 @@ async fn wait_for_assignment<P>(
     clock: &StandbyClock,
     stop_renewal: future::AbortHandle,
 ) -> anyhow::Result<Option<(P, Assignment)>> {
-    let preparation = preparation.fuse();
+    let preparation = Box::pin(preparation).fuse();
     futures::pin_mut!(preparation);
     let mut prepared = None;
     let mut held: Option<Assignment> = None;
@@ -654,15 +654,25 @@ async fn wait_in_standby<'a, P>(
 ) -> anyhow::Result<Option<(P, Assignment)>> {
     let (event_tx, events) = async_channel::unbounded();
     let (stop_renewal, cancellation) = future::AbortHandle::new_pair();
-    let transport = maintain_standby_connection(generation, connect, event_tx, clock).fuse();
-    let waiting = wait_for_assignment(generation, preparation, &events, clock, stop_renewal).fuse();
+    let transport = Box::pin(maintain_standby_connection(
+        generation, connect, event_tx, clock,
+    ))
+    .fuse();
+    let waiting = Box::pin(wait_for_assignment(
+        generation,
+        preparation,
+        &events,
+        clock,
+        stop_renewal,
+    ))
+    .fuse();
     let expiry = (clock.sleep)(wait_window(expires_at, (clock.now)())).fuse();
-    let renewal = async {
+    let renewal = Box::pin(async {
         match future::Abortable::new(renewal, cancellation).await {
             Ok(result) => result,
             Err(_) => future::pending().await,
         }
-    }
+    })
     .fuse();
     futures::pin_mut!(transport, waiting, expiry, renewal);
     futures::select_biased! {
@@ -727,14 +737,14 @@ async fn run_lifecycle<'a, P, R>(
     clock: &StandbyClock,
     renewal: impl Future<Output = anyhow::Result<()>>,
 ) -> anyhow::Result<()> {
-    let Some((prepared, assignment)) = wait_in_standby(
+    let Some((prepared, assignment)) = Box::pin(wait_in_standby(
         generation,
         expires_at,
         preparation,
         &mut connect,
         clock,
         renewal,
-    )
+    ))
     .await?
     else {
         return Ok(());
@@ -755,7 +765,7 @@ async fn run_lifecycle<'a, P, R>(
     let delivered = {
         let confirm = restricted::with_expiry(
             &task_owner,
-            confirm_delivery(&execution_id, &mut connect, clock),
+            Box::pin(confirm_delivery(&execution_id, &mut connect, clock)),
         )
         .fuse();
         let window = (clock.sleep)(DELIVERY_CONFIRMATION_WINDOW).fuse();

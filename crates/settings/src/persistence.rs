@@ -62,6 +62,109 @@ pub(crate) fn preferences_for(is_private: bool, ctx: &AppContext) -> &dyn UserPr
     }
 }
 
+enum RawStoredValue {
+    SettingsFile(serde_json::Value),
+    UserDefaults(String),
+}
+
+fn read_raw_stored_value(
+    preferences: &dyn UserPreferences,
+    location: &StorageLocation,
+) -> Option<RawStoredValue> {
+    let value = preferences
+        .read_value_with_hierarchy(location.key_in(preferences), location.hierarchy)
+        .unwrap_or_default()?;
+
+    if preferences.is_settings_file() {
+        match serde_json::from_str::<serde_json::Value>(&value)
+            .context("Failed to parse JSON for setting")
+        {
+            Ok(json_value) => Some(RawStoredValue::SettingsFile(json_value)),
+            Err(err) => {
+                report_error!(err, extra: { "setting" => location.storage_key });
+                preferences.inhibit_writes_for_key(location.toml_key, location.hierarchy);
+                None
+            }
+        }
+    } else {
+        Some(RawStoredValue::UserDefaults(value))
+    }
+}
+
+fn log_loaded_value(location: &StorageLocation, from_settings_file: bool, val: &dyn Debug) {
+    if from_settings_file {
+        log::debug!(
+            "Loaded {} from settings file; value: {:?}",
+            location.setting_name,
+            val
+        );
+    } else {
+        log::debug!(
+            "Loaded {} from user defaults; value: {:?}",
+            location.setting_name,
+            val
+        );
+    }
+}
+
+fn report_file_value_parse_error(preferences: &dyn UserPreferences, location: &StorageLocation) {
+    report_error!(
+        "Failed to parse file value for setting",
+        extra: { "setting" => location.storage_key }
+    );
+    preferences.inhibit_writes_for_key(location.toml_key, location.hierarchy);
+}
+
+fn report_stored_value_parse_error(err: serde_json::Error, location: &StorageLocation) {
+    let err = anyhow::Error::new(err).context("Failed to parse stored value for setting");
+    report_error!(err, extra: { "setting" => location.storage_key });
+}
+
+fn serialization_error(err: serde_json::Error, storage_key: &'static str) -> anyhow::Error {
+    anyhow::Error::new(err).context(format!("Failed to write {storage_key} to storage"))
+}
+
+fn serialize_file_value(value: &serde_json::Value, storage_key: &'static str) -> Result<String> {
+    serde_json::to_string(value).map_err(|err| serialization_error(err, storage_key))
+}
+
+fn read_stored_value_for_comparison(
+    preferences: &dyn UserPreferences,
+    location: &StorageLocation,
+) -> Result<Option<RawStoredValue>> {
+    let key = location.key_in(preferences);
+    let Some(stored) = preferences.read_value_with_hierarchy(key, location.hierarchy)? else {
+        return Ok(None);
+    };
+    if preferences.is_settings_file() {
+        Ok(serde_json::from_str::<serde_json::Value>(&stored)
+            .ok()
+            .map(RawStoredValue::SettingsFile))
+    } else {
+        Ok(Some(RawStoredValue::UserDefaults(stored)))
+    }
+}
+
+fn write_value_to_storage(
+    preferences: &dyn UserPreferences,
+    location: &StorageLocation,
+    value: String,
+) {
+    let key = location.key_in(preferences);
+    log::debug!(
+        "Writing new value of {} to storage; key: {}; value: {:?}",
+        location.setting_name,
+        key,
+        value
+    );
+    let _ = preferences.write_value_with_hierarchy(
+        key,
+        value,
+        location.hierarchy,
+        location.max_table_depth,
+    );
+}
+
 /// Reads a setting's value from the given preferences, returning `None` if the value is not set
 /// or could not be parsed.
 pub(crate) fn read_stored_value<V>(
@@ -71,55 +174,28 @@ pub(crate) fn read_stored_value<V>(
 where
     V: DeserializeOwned + Debug + SettingsValue,
 {
-    let value = preferences
-        .read_value_with_hierarchy(location.key_in(preferences), location.hierarchy)
-        .unwrap_or_default()?;
-
-    // For the settings file, use the SettingsValue trait.
-    if preferences.is_settings_file() {
-        let json_value = match serde_json::from_str::<serde_json::Value>(&value)
-            .context("Failed to parse JSON for setting")
-        {
-            Ok(v) => v,
-            Err(err) => {
-                report_error!(err, extra: { "setting" => location.storage_key });
-                preferences.inhibit_writes_for_key(location.toml_key, location.hierarchy);
-                return None;
-            }
-        };
-        match V::from_file_value(&json_value) {
+    match read_raw_stored_value(preferences, location)? {
+        // For the settings file, use the SettingsValue trait.
+        RawStoredValue::SettingsFile(json_value) => match V::from_file_value(&json_value) {
             Some(val) => {
-                log::debug!(
-                    "Loaded {} from settings file; value: {:?}",
-                    location.setting_name,
-                    val
-                );
-                return Some(val);
+                log_loaded_value(location, true, &val);
+                Some(val)
             }
             None => {
-                report_error!(
-                    "Failed to parse file value for setting",
-                    extra: { "setting" => location.storage_key }
-                );
-                preferences.inhibit_writes_for_key(location.toml_key, location.hierarchy);
-                return None;
+                report_file_value_parse_error(preferences, location);
+                None
             }
-        }
-    }
-
-    match serde_json::from_str(&value).context("Failed to parse stored value for setting") {
-        Ok(val) => {
-            log::debug!(
-                "Loaded {} from user defaults; value: {:?}",
-                location.setting_name,
-                val
-            );
-            Some(val)
-        }
-        Err(err) => {
-            report_error!(err, extra: { "setting" => location.storage_key });
-            None
-        }
+        },
+        RawStoredValue::UserDefaults(value) => match serde_json::from_str(&value) {
+            Ok(val) => {
+                log_loaded_value(location, false, &val);
+                Some(val)
+            }
+            Err(err) => {
+                report_stored_value_parse_error(err, location);
+                None
+            }
+        },
     }
 }
 
@@ -133,20 +209,13 @@ pub(crate) fn write_stored_value<V>(
 where
     V: Serialize + DeserializeOwned + PartialEq + Debug + SettingsValue,
 {
-    let key = location.key_in(preferences);
-
     // For the settings file, use the SettingsValue trait.
     let value = if preferences.is_settings_file() {
         let file_value = new_value.to_file_value();
-        serde_json::to_string(&file_value).context(format!(
-            "Failed to write {} to storage",
-            location.storage_key
-        ))?
+        serialize_file_value(&file_value, location.storage_key)?
     } else {
-        serde_json::to_string(new_value).context(format!(
-            "Failed to write {} to storage",
-            location.storage_key
-        ))?
+        serde_json::to_string(new_value)
+            .map_err(|err| serialization_error(err, location.storage_key))?
     };
 
     // Compare semantically by deserializing the stored value back into
@@ -154,31 +223,15 @@ where
     // spurious writes caused by serialization differences (key ordering,
     // null-vs-missing fields, formatting) that don't represent actual
     // value changes.
-    let stored_value_matches = preferences
-        .read_value_with_hierarchy(key, location.hierarchy)?
-        .as_deref()
-        .and_then(|stored| {
-            if preferences.is_settings_file() {
-                let json_value = serde_json::from_str::<serde_json::Value>(stored).ok()?;
-                return V::from_file_value(&json_value);
-            }
-            serde_json::from_str::<V>(stored).ok()
+    let stored_value_matches = read_stored_value_for_comparison(preferences, location)?
+        .and_then(|raw| match raw {
+            RawStoredValue::SettingsFile(json_value) => V::from_file_value(&json_value),
+            RawStoredValue::UserDefaults(stored) => serde_json::from_str::<V>(&stored).ok(),
         })
         .is_some_and(|stored_val| &stored_val == new_value);
 
     if !stored_value_matches {
-        log::debug!(
-            "Writing new value of {} to storage; key: {}; value: {:?}",
-            location.setting_name,
-            key,
-            value
-        );
-        let _ = preferences.write_value_with_hierarchy(
-            key,
-            value,
-            location.hierarchy,
-            location.max_table_depth,
-        );
+        write_value_to_storage(preferences, location, value);
         Ok(true)
     } else {
         Ok(false)
