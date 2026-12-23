@@ -8,6 +8,7 @@ license.workspace = true
 [[bin]]
 name = "evaluate"
 path = "src/bin/evaluate.rs"
+test = false
 
 [features]
 onnx_candle = [
