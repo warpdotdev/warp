@@ -236,6 +236,13 @@ pub unsafe fn from_native(
                     click_count: native_event.clickCount() as u32,
                 })
             }
+            NSEventType::RightMouseUp => window_height.map(|window_height| Event::RightMouseUp {
+                position: vec2f(
+                    native_event.locationInWindow().x as f32,
+                    window_height - native_event.locationInWindow().y as f32,
+                ),
+                modifiers,
+            }),
             NSEventType::ScrollWheel => window_height.map(|window_height| Event::ScrollWheel {
                 position: vec2f(
                     native_event.locationInWindow().x as f32,

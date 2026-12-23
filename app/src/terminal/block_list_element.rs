@@ -1410,10 +1410,10 @@ impl BlockListElement {
         )
     }
 
-    fn right_mouse_down(
+    fn right_mouse_button(
         &self,
         position: Vector2F,
-        modifiers: &ModifiersState,
+        mouse_state: MouseState,
         ctx: &mut EventContext,
         app: &AppContext,
     ) -> bool {
@@ -1421,15 +1421,13 @@ impl BlockListElement {
             return false;
         }
 
-        let shift = modifiers.shift;
-        let position_in_terminal_view = self.position_in_terminal_view(position);
-
+        let shift = mouse_state.modifiers().shift;
         let blocklist_point = self.coord_to_point(
             SnackbarPoint::within_snackbar(position),
             ClampingMode::ClampToGridIfWithinBlock,
         );
 
-        let (block_index, mouse_owned_by_running_app) = {
+        let (block_index, grid_point) = {
             let model = self.model.lock();
             let viewport = self.viewport_state_after_layout(model.block_list());
             let block_index =
@@ -1437,32 +1435,24 @@ impl BlockListElement {
             let on_long_running_block = block_index
                 .and_then(|index| model.block_list().block_at(index))
                 .is_some_and(|block| block.is_active_and_long_running());
-            let mouse_owned_by_running_app =
-                on_long_running_block && !should_intercept_mouse(&model, shift, app);
-            (block_index, mouse_owned_by_running_app)
-        };
-
-        // When a long-running app underneath owns the mouse (mouse reporting enabled), forward
-        // the raw right-click to it instead of pasting or showing our own context menu, the same
-        // way left mouse down/up/drag/scroll do for this block under the same condition.
-        if mouse_owned_by_running_app {
-            let model = self.model.lock();
-            let viewport = self.viewport_state_after_layout(model.block_list());
-            let within_block = blocklist_point.and_then(|point| {
-                viewport
-                    .block_list_point_to_grid_point(point)
+            let grid_point = if on_long_running_block && !should_intercept_mouse(&model, shift, app)
+            {
+                blocklist_point
+                    .and_then(|point| viewport.block_list_point_to_grid_point(point))
                     .map(|within_block| point_from_first_visible_row(&viewport, within_block))
-            });
-            drop(model);
-
-            if let Some(grid_point) = within_block {
-                let mouse_state =
-                    MouseState::new(MouseButton::Right, MouseAction::Pressed, *modifiers);
-                ctx.dispatch_typed_action(TerminalAction::AltMouseAction(
-                    mouse_state.set_point(grid_point),
-                ));
-                return true;
-            }
+            } else {
+                None
+            };
+            (block_index, grid_point)
+        };
+        if let Some(grid_point) = grid_point {
+            ctx.dispatch_typed_action(TerminalAction::AltMouseAction(
+                mouse_state.set_point(grid_point),
+            ));
+            return true;
+        }
+        if !matches!(mouse_state.action(), MouseAction::Pressed) {
+            return false;
         }
 
         // A bare right-click pastes when the setting is enabled.
@@ -1471,6 +1461,7 @@ impl BlockListElement {
             return true;
         }
 
+        let position_in_terminal_view = self.position_in_terminal_view(position);
         if self.is_mouse_position_within_selection(position) {
             ctx.dispatch_typed_action(TerminalAction::BlockListContextMenu(
                 BlockListMenuSource::RegularTextRightClick {
@@ -4490,6 +4481,7 @@ impl Element for BlockListElement {
                         | Event::LeftMouseDragged { .. }
                         | Event::MiddleMouseDown { .. }
                         | Event::RightMouseDown { .. }
+                        | Event::RightMouseUp { .. }
                         | Event::BackMouseDown { .. }
                         | Event::ForwardMouseDown { .. }
                 ) && self.pane_state.is_focused()
@@ -4515,6 +4507,7 @@ impl Element for BlockListElement {
                 | Event::LeftMouseDown { .. }
                 | Event::LeftMouseUp { .. }
                 | Event::RightMouseDown { .. }
+                | Event::RightMouseUp { .. }
                 | Event::KeyDown { .. }
                 | Event::TypedCharacters { .. }
                 | Event::ScrollWheel { .. }
@@ -4666,15 +4659,28 @@ impl Element for BlockListElement {
                 cmd,
                 shift,
                 ..
-            } if !handled => self.right_mouse_down(
+            } if !handled => self.right_mouse_button(
                 *position,
-                &ModifiersState {
-                    alt: false,
-                    cmd: *cmd,
-                    shift: *shift,
-                    ctrl: false,
-                    func: false,
-                },
+                MouseState::new(
+                    MouseButton::Right,
+                    MouseAction::Pressed,
+                    ModifiersState {
+                        alt: false,
+                        cmd: *cmd,
+                        shift: *shift,
+                        ctrl: false,
+                        func: false,
+                    },
+                ),
+                ctx,
+                app,
+            ),
+            Event::RightMouseUp {
+                position,
+                modifiers,
+            } if !handled => self.right_mouse_button(
+                *position,
+                MouseState::new(MouseButton::Right, MouseAction::Released, *modifiers),
                 ctx,
                 app,
             ),

@@ -520,6 +520,9 @@ void init_warp_nswindow(NSWindow<WarpWindowProtocol> *window, bool testMode, boo
         case NSEventTypeRightMouseDown:
             [self.contentView rightMouseDown:event];
             break;
+        case NSEventTypeRightMouseUp:
+            [self.contentView rightMouseUp:event];
+            break;
         default:
             [super sendEvent:event];
             break;

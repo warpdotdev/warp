@@ -748,17 +748,19 @@ pub(super) async fn run_step(
                             },
                             step_data_map,
                         );
-                        app.update(|ctx| {
-                            (window.callbacks().event_callback)(
-                                Event::RightMouseDown {
-                                    position: center,
-                                    cmd: false,
-                                    shift: false,
-                                    click_count: 1,
-                                },
-                                ctx,
-                            )
-                        });
+                        let mouse_down = Event::RightMouseDown {
+                            position: center,
+                            cmd: false,
+                            shift: false,
+                            click_count: 1,
+                        };
+                        let mouse_up = Event::RightMouseUp {
+                            position: center,
+                            modifiers: Default::default(),
+                        };
+                        for event in [mouse_down, mouse_up] {
+                            app.update(|ctx| (window.callbacks().event_callback)(event, ctx));
+                        }
                         record_overlay_kind(
                             overlay::OverlayKind::MouseUp {
                                 x: center.x(),
@@ -1048,10 +1050,12 @@ fn record_overlay_event_for_event(event: &Event, step_data_map: &mut StepDataMap
             x: position.x(),
             y: position.y(),
         }),
-        Event::LeftMouseUp { position, .. } => Some(overlay::OverlayKind::MouseUp {
-            x: position.x(),
-            y: position.y(),
-        }),
+        Event::LeftMouseUp { position, .. } | Event::RightMouseUp { position, .. } => {
+            Some(overlay::OverlayKind::MouseUp {
+                x: position.x(),
+                y: position.y(),
+            })
+        }
         Event::KeyDown { keystroke, .. } => {
             let text = overlay::keystroke_display_text(keystroke);
             Some(overlay::OverlayKind::KeyPress { display_text: text })
