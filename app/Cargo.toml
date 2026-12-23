@@ -13,6 +13,10 @@ license.workspace = true
 [lib]
 name = "warp"
 path = "src/lib.rs"
+# `cargo nextest` invokes `cargo test --no-run` without `--lib`, which compiles the non-test `warp`
+# library in parallel with the `warp` test harness whenever `doctest` is enabled. Disabling doctests
+# on the app crate avoids that ~10+ GB RSS duplicate compilation while library crates keep doctests.
+doctest = false
 
 # We define separate targets for each channel (stable, preview, dev) so that we can
 # bundle with its own icon, app name, and channel-specific configuration (such as
