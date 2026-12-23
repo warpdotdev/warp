@@ -434,7 +434,7 @@ use crate::terminal::bootstrap::init_subshell_command;
 use crate::terminal::cli_agent_sessions::event::{
     CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event,
 };
-use crate::terminal::cli_agent_sessions::listener::{CLIAgentSessionListener, is_agent_supported};
+use crate::terminal::cli_agent_sessions::listener::is_agent_supported;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::cli_agent_sessions::plugin_manager::{PluginModalKind, plugin_manager_for};
 use crate::terminal::cli_agent_sessions::{
@@ -14156,7 +14156,12 @@ impl TerminalView {
         let view_id = self.view_id;
         let agent = notification.agent;
         let listener = ctx.add_model(|ctx| {
-            CLIAgentSessionListener::new(view_id, agent, &model_events_handle, ctx)
+            crate::terminal::cli_agent_sessions::new_session_listener(
+                view_id,
+                agent,
+                &model_events_handle,
+                ctx,
+            )
         });
         let remote_host = self.active_session_remote_host(ctx);
         let should_auto_toggle_input = agent.supports_cli_agent_footer()
@@ -14357,7 +14362,7 @@ impl TerminalView {
                 history_model.update_conversation_status(
                     self.view_id,
                     conversation_id,
-                    status.to_conversation_status(),
+                    ConversationStatus::from(status),
                     ctx,
                 );
             });

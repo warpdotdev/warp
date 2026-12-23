@@ -233,6 +233,7 @@ url = { workspace = true, features = ["serde"] }
 urlocator.workspace = true
 uuid.workspace = true
 warp_cli.workspace = true
+warp_cli_agent_sessions.workspace = true
 variant_count = "1.1.0"
 vec1.workspace = true
 version-compare.workspace = true
@@ -448,6 +449,7 @@ mockito.workspace = true
 serial_test = "0.8.0"
 sum_tree = { workspace = true, features = ["test-util"] }
 virtual-fs.workspace = true
+warp_cli_agent_sessions = { workspace = true, features = ["test-util"] }
 warp_completer = { workspace = true, features = ["test-util"] }
 warp_core = { workspace = true, features = ["test-util"] }
 warp_editor = { workspace = true, features = ["test-util"] }

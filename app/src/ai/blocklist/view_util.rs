@@ -43,14 +43,7 @@ pub static ATTACH_AS_AGENT_MODE_CONTEXT_TEXT: LazyLock<&'static str> =
 /// Label we use for the the command palette action to create a new local Warp Agent pane.
 pub static NEW_AGENT_PANE_LABEL: LazyLock<&'static str> = LazyLock::new(|| "New Agent Pane");
 
-/// Claude/Anthropic brand color (official brand orange #D97757).
-/// Reference: https://github.com/anthropics/skills/blob/main/skills/brand-guidelines/SKILL.md
-pub const CLAUDE_ORANGE: ColorU = ColorU {
-    r: 0xD9,
-    g: 0x77,
-    b: 0x57,
-    a: 0xFF,
-};
+pub use warp_cli_agent_sessions::cli_agent::CLAUDE_ORANGE;
 
 /// Returns the color to be used for various AI signifiers
 /// input with AI mode).

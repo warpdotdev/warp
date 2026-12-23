@@ -381,7 +381,7 @@ impl TerminalView {
         let detected = self.active_block_session_id().and_then(|session_id| {
             self.sessions.read(ctx, |sessions, _| {
                 let session = sessions.get(session_id)?;
-                CLIAgent::detect(
+                crate::terminal::cli_agent::detect_cli_agent(
                     &command,
                     Some(session.shell_family().escape_char()),
                     Some(session.aliases()),
@@ -1092,7 +1092,7 @@ impl TerminalView {
             sessions_model.open_input(
                 view_id,
                 entrypoint,
-                previous_input_config,
+                previous_input_config.into(),
                 previous_was_lock_set_with_empty_buffer,
                 true,
                 ctx,

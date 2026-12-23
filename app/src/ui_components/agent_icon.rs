@@ -83,7 +83,7 @@ pub(crate) fn terminal_view_agent_icon_variant(
         cli_session: cli_agent_session.map(|session| CLISessionInputs {
             agent: session.agent,
             has_listener: session.listener.is_some(),
-            status: session.status.to_conversation_status(),
+            status: ConversationStatus::from(&session.status),
             supports_rich_status: session.supports_rich_status(),
         }),
         selected_third_party_cli_agent: terminal_view

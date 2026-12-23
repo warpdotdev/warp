@@ -104,7 +104,7 @@ use super::input_mode_policy::{InputModePolicyHandle, PolicyConfigUpdate};
 use crate::input_classifier::InputClassifierModel;
 use crate::settings::{AISettings, AISettingsChangedEvent, InputBoxType, InputSettings};
 use crate::terminal::cli_agent_sessions::{
-    CLIAgentInputState, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
+    CLIAgentInputConfig, CLIAgentInputState, CLIAgentSessionsModel, CLIAgentSessionsModelEvent,
 };
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::{History, TerminalModel};
@@ -199,6 +199,24 @@ impl From<InputConfig> for InputMode {
     }
 }
 
+impl From<InputConfig> for CLIAgentInputConfig {
+    fn from(config: InputConfig) -> Self {
+        Self {
+            input_type: config.input_type,
+            is_locked: config.is_locked,
+        }
+    }
+}
+
+impl From<CLIAgentInputConfig> for InputConfig {
+    fn from(config: CLIAgentInputConfig) -> Self {
+        Self {
+            input_type: config.input_type,
+            is_locked: config.is_locked,
+        }
+    }
+}
+
 /// Terminal-surface-scoped model responsible for managing AI input state.
 #[derive(Clone)]
 pub struct BlocklistAIInputModel {
@@ -266,7 +284,7 @@ impl BlocklistAIInputModel {
                 } = previous_input_state
                 {
                     me.restore_input_config(
-                        *previous_input_config,
+                        (*previous_input_config).into(),
                         *previous_was_lock_set_with_empty_buffer,
                         ctx,
                     );

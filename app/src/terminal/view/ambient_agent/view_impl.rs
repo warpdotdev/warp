@@ -634,7 +634,9 @@ impl TerminalView {
             };
             block.command_with_secrets_obfuscated(false)
         };
-        let Some(cli_agent) = CLIAgent::detect(&command, None, None, ctx) else {
+        let Some(cli_agent) =
+            crate::terminal::cli_agent::detect_cli_agent(&command, None, None, ctx)
+        else {
             return false;
         };
         let Some(ambient_agent_view_model) = self.ambient_agent_view_model.as_ref() else {

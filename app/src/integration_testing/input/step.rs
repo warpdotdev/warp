@@ -55,7 +55,8 @@ pub fn open_cli_agent_rich_input(tab_index: usize) -> TestStep {
                         InputConfig {
                             input_type: InputType::AI,
                             is_locked: true,
-                        },
+                        }
+                        .into(),
                         false,
                         false,
                         ctx,

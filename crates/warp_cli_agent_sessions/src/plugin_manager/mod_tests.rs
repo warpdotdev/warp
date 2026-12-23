@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use super::{compare_versions, plugin_manager_for};
-use crate::terminal::CLIAgent;
+use crate::CLIAgent;
 
 #[test]
 fn returns_manager_for_claude() {

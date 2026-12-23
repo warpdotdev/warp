@@ -9,11 +9,10 @@ use super::event::{
     CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event,
 };
 use super::{
-    BlockedSource, CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentSession,
-    CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
+    BlockedSource, CLIAgent, CLIAgentInputConfig as InputConfig, CLIAgentInputEntrypoint,
+    CLIAgentInputState, CLIAgentSession, CLIAgentSessionContext, CLIAgentSessionStatus,
+    CLIAgentSessionsModel,
 };
-use crate::ai::blocklist::InputConfig;
-use crate::terminal::CLIAgent;
 
 #[test]
 fn parse_stop_notification() {

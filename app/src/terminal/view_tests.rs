@@ -72,7 +72,6 @@ use crate::terminal::block_list_viewport::{ClampingMode, ScrollLines};
 use crate::terminal::cli_agent_sessions::event::{
     CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType,
 };
-use crate::terminal::cli_agent_sessions::listener::CLIAgentSessionListener;
 use crate::terminal::cli_agent_sessions::{
     CLIAgentInputEntrypoint, CLIAgentInputState, CLIAgentRichInputCloseReason, CLIAgentSession,
     CLIAgentSessionContext, CLIAgentSessionStatus, CLIAgentSessionsModel,
@@ -9025,7 +9024,7 @@ fn submit_with_plugin_and_auto_toggle_keeps_rich_input_open() {
         terminal.update(&mut app, |view, ctx| {
             // Create a session with a plugin listener and should_auto_toggle_input.
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Claude,
                     &view.model_events_handle,
@@ -9080,7 +9079,7 @@ fn submit_with_plugin_but_auto_toggle_off_respects_auto_dismiss() {
 
         terminal.update(&mut app, |view, ctx| {
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Claude,
                     &view.model_events_handle,
@@ -9135,7 +9134,7 @@ fn status_blocked_auto_closes_rich_input() {
 
         terminal.update(&mut app, |view, ctx| {
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Claude,
                     &view.model_events_handle,
@@ -9212,7 +9211,7 @@ fn status_in_progress_auto_opens_rich_input_after_blocked() {
 
         terminal.update(&mut app, |view, ctx| {
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Claude,
                     &view.model_events_handle,
@@ -9311,7 +9310,7 @@ fn codex_status_change_does_not_auto_open_rich_input() {
 
         terminal.update(&mut app, |view, ctx| {
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Codex,
                     &view.model_events_handle,
@@ -9647,7 +9646,7 @@ fn manual_dismiss_disables_auto_toggle_for_session() {
 
         terminal.update(&mut app, |view, ctx| {
             let listener = ctx.add_model(|ctx| {
-                CLIAgentSessionListener::new(
+                crate::terminal::cli_agent_sessions::new_session_listener(
                     view.view_id,
                     CLIAgent::Claude,
                     &view.model_events_handle,
@@ -10677,7 +10676,7 @@ fn single_general_review_comment(content: &str) -> AgentReviewCommentBatch {
 fn set_warp_tui_session(view: &mut TerminalView, ctx: &mut ViewContext<TerminalView>) {
     view.model.lock().simulate_long_running_block("warp", "");
     assert_eq!(
-        CLIAgent::detect("warp", None, None, ctx),
+        crate::terminal::cli_agent::detect_cli_agent("warp", None, None, ctx),
         Some(CLIAgent::WarpTui)
     );
 
@@ -10787,7 +10786,10 @@ fn active_cli_agent_ignores_non_tui_long_running_command() {
         });
 
         terminal.read(&app, |view, ctx| {
-            assert_eq!(CLIAgent::detect("vim", None, None, ctx), None);
+            assert_eq!(
+                crate::terminal::cli_agent::detect_cli_agent("vim", None, None, ctx),
+                None
+            );
             assert_eq!(
                 view.active_cli_agent(ctx),
                 None,

@@ -1,12 +1,9 @@
 use warp_features::FeatureFlag;
-use warpui::{EntityId, ModelContext, ModelHandle, SingletonEntity};
+use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use super::{CLIAgentEvent, CLIAgentSessionsModel};
-use crate::terminal::CLIAgent;
-use crate::terminal::cli_agent_sessions::event::{
-    CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event,
-};
-use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
+use crate::CLIAgent;
+use crate::event::{CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType, parse_event};
 
 /// Per-agent handler that filters and transforms parsed CLI agent events.
 /// Each CLI agent can have a different implementation depending on which events
@@ -172,10 +169,11 @@ impl warpui::Entity for CLIAgentSessionListener {
 }
 
 impl CLIAgentSessionListener {
-    pub fn new(
+    pub fn new<E: Entity>(
         terminal_view_id: EntityId,
         agent: CLIAgent,
-        model_event_dispatcher: &ModelHandle<ModelEventDispatcher>,
+        event_source: &ModelHandle<E>,
+        extract_notification: impl Fn(&E::Event) -> Option<(Option<&str>, &str)> + 'static,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         let handler =
@@ -184,16 +182,13 @@ impl CLIAgentSessionListener {
         // Subscribe to subsequent OSC events from this terminal's PTY.
         // Parsing is delegated to the handler's `try_parse`; the handler's
         // `handle_event` then filters/transforms the result.
-        ctx.subscribe_to_model(model_event_dispatcher, move |me, _, event, ctx| {
-            if let ModelEvent::PluggableNotification { title, body } = event {
+        ctx.subscribe_to_model(event_source, move |me, _, event, ctx| {
+            if let Some((title, body)) = extract_notification(event) {
                 let view_id = me.terminal_view_id;
                 let plugin_already_active = CLIAgentSessionsModel::as_ref(ctx)
                     .session(view_id)
                     .is_some_and(|session| session.received_rich_notification);
-                let Some(parsed) =
-                    me.inner
-                        .try_parse(title.as_deref(), body, plugin_already_active)
-                else {
+                let Some(parsed) = me.inner.try_parse(title, body, plugin_already_active) else {
                     return;
                 };
                 if let Some(event) = me.inner.handle_event(parsed) {

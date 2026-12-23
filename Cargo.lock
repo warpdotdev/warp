@@ -15630,6 +15630,7 @@ dependencies = [
  "warp_assets",
  "warp_channel_config",
  "warp_cli",
+ "warp_cli_agent_sessions",
  "warp_completer",
  "warp_core",
  "warp_editor",
@@ -15799,6 +15800,35 @@ dependencies = [
  "warp_features",
  "warp_util",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "warp_cli_agent_sessions"
+version = "0.1.0"
+dependencies = [
+ "ai",
+ "anyhow",
+ "async-trait",
+ "command",
+ "dirs 6.0.0",
+ "enum-iterator",
+ "input_classifier",
+ "log",
+ "pathfinder_color",
+ "serde",
+ "serde_json",
+ "serial_test",
+ "smol_str",
+ "tempfile",
+ "toml_edit 0.25.6+spec-1.1.0",
+ "warp_cli",
+ "warp_completer",
+ "warp_core",
+ "warp_errors",
+ "warp_features",
+ "warp_terminal",
+ "warp_util",
+ "warpui",
 ]
 
 [[package]]
