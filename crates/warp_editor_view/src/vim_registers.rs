@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use settings::Setting as _;
 use vim::vim::MotionType;
 use warpui::clipboard::ClipboardContent;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::settings::AppEditorSettings;
+use crate::host::EditorHostModel;
 
 /// Wraps the actual text that was copied as well as the motion type. That is needed because
 /// linewise motions need to be pasted on their own line, NOT at the cursor position.
@@ -35,9 +34,9 @@ impl VimRegisters {
 impl VimRegisters {
     /// The registers * and + are special registers that go to the system clipboard.
     fn points_to_system_clipboard(register_name: char, app: &AppContext) -> bool {
-        let unnamed_system_clipboard = *AppEditorSettings::as_ref(app)
-            .vim_unnamed_system_clipboard
-            .value();
+        let unnamed_system_clipboard = EditorHostModel::current(app)
+            .settings(app)
+            .vim_unnamed_system_clipboard;
         register_name == '*'
             || register_name == '+'
             || (unnamed_system_clipboard && register_name == '"')

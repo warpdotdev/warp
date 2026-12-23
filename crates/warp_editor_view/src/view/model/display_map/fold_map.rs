@@ -11,7 +11,7 @@ use warpui::{AppContext, ModelHandle};
 use super::super::buffer::{AnchorRangeExt, TextSummary};
 use super::buffer::StylizedChar;
 use super::{Anchor, Buffer, DisplayPoint, Edit, Point, ToCharOffset, buffer};
-use crate::util::extensions::SliceExt as _;
+use crate::util::SliceExt as _;
 
 pub struct FoldMap {
     buffer: ModelHandle<Buffer>,

@@ -15,8 +15,8 @@ use warpui::color::ColorU;
 use warpui::{App, ModelHandle};
 
 use super::*;
-use crate::editor::soft_wrap::ClampDirection;
-use crate::editor::tests::RandomCharIter;
+use crate::soft_wrap::ClampDirection;
+use crate::tests::RandomCharIter;
 
 fn visible_text_styles(buffer: &Buffer) -> Vec<Option<TextStyle>> {
     buffer

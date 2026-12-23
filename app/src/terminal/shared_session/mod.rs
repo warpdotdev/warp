@@ -10,7 +10,6 @@ use warpui::{AppContext, WindowId, id};
 
 use super::model::block::SerializedBlock;
 use super::{GridType, TerminalModel};
-use crate::editor::{InteractionState, ReplicaId};
 
 pub mod ai_agent;
 pub mod manager;
@@ -416,28 +415,6 @@ impl From<session_sharing_protocol::common::GridType> for GridType {
             session_sharing_protocol::common::GridType::Rprompt => Self::Rprompt,
             session_sharing_protocol::common::GridType::Output => Self::Output,
             session_sharing_protocol::common::GridType::PromptAndCommand => Self::PromptAndCommand,
-        }
-    }
-}
-
-impl From<ReplicaId> for session_sharing_protocol::common::InputReplicaId {
-    fn from(value: ReplicaId) -> Self {
-        value.to_string().into()
-    }
-}
-
-impl From<session_sharing_protocol::common::InputReplicaId> for ReplicaId {
-    fn from(value: session_sharing_protocol::common::InputReplicaId) -> Self {
-        ReplicaId::new(value)
-    }
-}
-
-impl From<&Role> for InteractionState {
-    fn from(value: &Role) -> InteractionState {
-        match value {
-            Role::Reader => InteractionState::Selectable,
-            Role::Executor => InteractionState::Editable,
-            Role::Full => InteractionState::Editable,
         }
     }
 }

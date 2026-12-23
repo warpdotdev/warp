@@ -40,7 +40,7 @@ use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::context_chips::ContextChipKind;
 use crate::drive::sharing::ShareableObject;
-use crate::editor::{InteractionState, ReplicaId};
+use crate::editor::{EditorViewAppExt as _, InteractionState, ReplicaId};
 use crate::menu::{Event as MenuEvent, MenuItem, MenuItemFields};
 use crate::server::telemetry::SharingDialogSource;
 use crate::settings::InputModeSettings;

@@ -247,6 +247,7 @@ warp_features.workspace = true
 warp_core.workspace = true
 warp_errors = { workspace = true, features = ["reqwest-errors"] }
 warp_editor.workspace = true
+warp_editor_view.workspace = true
 warp_graphql.workspace = true
 warp_search_core.workspace = true
 warp_server_auth.workspace = true
@@ -453,6 +454,7 @@ warp_cli_agent_sessions = { workspace = true, features = ["test-util"] }
 warp_completer = { workspace = true, features = ["test-util"] }
 warp_core = { workspace = true, features = ["test-util"] }
 warp_editor = { workspace = true, features = ["test-util"] }
+warp_editor_view = { workspace = true, features = ["test-util"] }
 warp_server_client = { workspace = true, features = ["test-util"] }
 warp_server_auth = { workspace = true, features = ["test-util"] }
 warp_terminal = { workspace = true, features = ["test-util"] }
@@ -874,7 +876,7 @@ skip_login = ["warp_server_client/skip_login"]
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = ["warp_assets/standalone", "warp_core/standalone"]
 prompt_suggestions_via_maa = []
-voice_input = ["dep:voice_input"]
+voice_input = ["dep:voice_input", "warp_editor_view/voice_input"]
 tab_close_button_on_left = []
 test-util = [
     "cloud_object_client/test-util",
@@ -882,6 +884,7 @@ test-util = [
     "http_client/test-util",
     "warp_ai_skills/test-util",
     "warp_core/test-util",
+    "warp_editor_view/test-util",
     "warp_terminal/test-util",
     "ai/test-util",
     "warp_server_client/test-util",

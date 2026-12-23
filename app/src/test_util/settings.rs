@@ -144,5 +144,12 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
     app.update(|ctx| {
         // Add settings models that are backed by secure storage, not user preferences.
         ctx.add_singleton_model(ai::api_keys::ApiKeyManager::new);
+        if !ctx.has_singleton_model::<warp_editor_view::EditorHostModel>() {
+            ctx.add_singleton_model(|_| {
+                warp_editor_view::EditorHostModel::new(std::sync::Arc::new(
+                    crate::editor::AppEditorHost,
+                ))
+            });
+        }
     });
 }

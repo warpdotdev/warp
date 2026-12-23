@@ -88,6 +88,7 @@ warp_cli_agent_sessions = { path = "crates/warp_cli_agent_sessions" }
 warp_completer = { path = "crates/warp_completer" }
 warp_core = { path = "crates/warp_core" }
 warp_editor = { path = "crates/editor" }
+warp_editor_view = { path = "crates/warp_editor_view" }
 warp_errors = { path = "crates/warp_errors" }
 warp_features = { path = "crates/warp_features" }
 warp_files = { path = "crates/warp_files" }

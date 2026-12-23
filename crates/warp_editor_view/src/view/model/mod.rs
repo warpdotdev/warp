@@ -46,7 +46,7 @@ use warpui::{AppContext, Entity, ModelAsRef, ModelContext, ModelHandle, Singleto
 
 use self::buffer::Peer;
 use super::{PlainTextEditorViewAction, SelectionInsertion, ValidInputType, movement};
-use crate::editor::RangeExt;
+use crate::RangeExt;
 use crate::vim_registers::VimRegisters;
 
 lazy_static! {

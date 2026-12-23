@@ -5,7 +5,7 @@ use warpui::keymap::Keystroke;
 use warpui::platform::WindowStyle;
 
 use super::initialize_app;
-use crate::editor::{DisplayPoint, EditorOptions, EditorView};
+use crate::{DisplayPoint, EditorOptions, EditorView};
 
 #[test]
 fn test_set_marked_text() {

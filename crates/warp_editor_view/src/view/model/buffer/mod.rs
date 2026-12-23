@@ -46,7 +46,7 @@ use super::selections::{
     AsSelection, LocalSelections, MarkedTextState, RemoteSelection, RemoteSelections, Selection,
 };
 use super::{EditorSnapshot, LocalSelection};
-use crate::editor::{CursorColors, PlainTextEditorViewAction};
+use crate::{CursorColors, PlainTextEditorViewAction};
 
 #[cfg_attr(test, derive(Clone))]
 pub struct Buffer {
@@ -1544,7 +1544,7 @@ impl Buffer {
     pub(super) fn selections_for_replica(&self, replica: ReplicaId) -> Vec<Range<CharOffset>> {
         use itertools::Either;
 
-        use crate::editor::RangeExt;
+        use crate::RangeExt;
 
         let selections = if replica == self.replica_id() {
             Either::Left(

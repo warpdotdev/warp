@@ -234,7 +234,7 @@ use crate::editor::{
     AttachedImage as AttachedImageRawData, AutosuggestionLocation, AutosuggestionType,
     BaselinePositionComputationMethod, CommandXRayAnchor, CrdtOperation, CursorColors,
     DisplayPoint, EditOrigin, EditorAction, EditorDecoratorElements, EditorOptions, EditorSnapshot,
-    EditorView, Event as EditorEvent, ImageContextOptions, InteractionState,
+    EditorView, EditorViewAppExt as _, Event as EditorEvent, ImageContextOptions, InteractionState,
     MAX_IMAGES_PER_CONVERSATION, PathTransformerFn, PlainTextEditorViewAction,
     PropagateAndNoOpEscapeKey, PropagateAndNoOpNavigationKeys, PropagateHorizontalNavigationKeys,
     ReplicaId, TextColors, TextRun, default_cursor_colors, position_id_for_cached_point,
@@ -11647,7 +11647,10 @@ impl Input {
                     });
                 }
             }
-            EditorEvent::AcceptAIContextMenuItem(action) => {
+            EditorEvent::AcceptAIContextMenuItem(payload) => {
+                let Some(action) = payload.0.downcast_ref::<AIContextMenuSearchableAction>() else {
+                    return;
+                };
                 // Handle different action types
                 match action {
                     AIContextMenuSearchableAction::InsertText { text } => {

@@ -32,7 +32,6 @@ use warpui::text_selection_utils::{
     NewlineTickParams, calculate_tick_width, create_newline_tick_rect,
     selection_crosses_newline_row_based,
 };
-use warpui::ui_components::components::UiComponent;
 use warpui::{AppContext, SingletonEntity, TaskId, ViewHandle};
 
 use super::super::soft_wrap::{
@@ -44,13 +43,12 @@ use super::{
     CursorColors, DisplayPoint, DrawableSelection, EditorAction, LocalDrawableSelectionData,
     ReplicaId, ScrollState, SelectAction, position_id_for_cached_point, position_id_for_cursor,
 };
-use crate::editor::accept_autosuggestion_keybinding_view::{
-    AUTOSUGGESTION_HINT_MINIMUM_HEIGHT, AcceptAutosuggestionKeybinding,
-};
-use crate::editor::autosuggestion_ignore_view::AutosuggestionIgnore;
-use crate::editor::position_id_for_first_cursor;
-use crate::editor::view::AutosuggestionLocation;
-use crate::settings::CursorDisplayType;
+use crate::autosuggestion_ignore_view::AutosuggestionIgnore;
+use crate::cursor_settings::CursorDisplayType;
+use crate::position_id_for_first_cursor;
+use crate::view::AutosuggestionLocation;
+
+pub const AUTOSUGGESTION_HINT_MINIMUM_HEIGHT: f32 = 12.;
 
 // Similar to the terminal::model::ansi::CursorShape, this Editor Element has different cursor
 // shapes. However, this element doesn't implement all the same variants, so we don't share that
@@ -166,8 +164,7 @@ struct CursorData {
 pub struct RemoteDrawableSelectionData {
     pub colors: CursorColors,
     pub should_draw_cursors: bool,
-    // In contrast to [`super:: RemoteDrawableSelectionData`], the avatar is converted to an element to ensure it can be laid out.
-    pub avatar: Box<dyn Element>,
+    pub avatar: Option<Box<dyn Element>>,
 }
 
 impl From<super::RemoteDrawableSelectionData> for RemoteDrawableSelectionData {
@@ -175,7 +172,7 @@ impl From<super::RemoteDrawableSelectionData> for RemoteDrawableSelectionData {
         Self {
             colors: value.colors,
             should_draw_cursors: value.should_draw_cursors,
-            avatar: value.avatar.build().finish(),
+            avatar: value.avatar,
         }
     }
 }
@@ -868,11 +865,11 @@ impl EditorElement {
                     cursor.origin.y() - cursor_height,
                 );
                 // New layer is started so avatars are rendered over text and prompt
-                ctx.scene.start_layer(warpui::ClipBounds::None);
-                drawable_selections_data
-                    .avatar
-                    .paint(avatar_origin, ctx, app);
-                ctx.scene.stop_layer();
+                if let Some(avatar) = drawable_selections_data.avatar.as_mut() {
+                    ctx.scene.start_layer(warpui::ClipBounds::None);
+                    avatar.paint(avatar_origin, ctx, app);
+                    ctx.scene.stop_layer();
+                }
             }
 
             if let Some(element) = voice_input_icon {
@@ -1126,7 +1123,7 @@ impl EditorElement {
                     }
                 } else if let Some(VimMode::Visual(motion_type)) = self.vim_mode {
                     // If we're in Vim visual mode, render the visual mode selection which isn't
-                    // the same as the [`crate::editor::view::Selection`].
+                    // the same as the [`crate::view::Selection`].
                     let Some(visual_tail) = vim_visual_tails.get(i) else {
                         continue;
                     };
@@ -1449,7 +1446,7 @@ impl EditorElement {
     /// Adds icons used in the input editor but not other editors.
     pub fn with_input_editor_icons(
         mut self,
-        accept_autosuggestion_keybinding: &ViewHandle<AcceptAutosuggestionKeybinding>,
+        accept_autosuggestion_shortcut_icon: Option<Box<dyn Element>>,
         autosuggestion_ignore: &ViewHandle<AutosuggestionIgnore>,
         show_autosuggestion_keybinding_hint: bool,
         show_autosuggestion_ignore_button: bool,
@@ -1463,8 +1460,7 @@ impl EditorElement {
             && self.view_snapshot.line_height_ratio >= 1.
         {
             if show_autosuggestion_keybinding_hint {
-                self.autosuggestion_shortcut_icon =
-                    Some(ChildView::new(accept_autosuggestion_keybinding).finish());
+                self.autosuggestion_shortcut_icon = accept_autosuggestion_shortcut_icon;
             }
             if show_autosuggestion_ignore_button
                 && FeatureFlag::AllowIgnoringInputSuggestions.is_enabled()
@@ -1518,7 +1514,7 @@ impl EditorElement {
     #[cfg(feature = "voice_input")]
     pub fn with_voice_input_cursor_icon(self, element: Box<dyn Element>) -> Self {
         // If voice input is not active, don't render the icon.
-        if !self.view_snapshot.voice_input_state.is_active() {
+        if !self.view_snapshot.voice_input_active {
             return self;
         }
         Self {
@@ -1739,14 +1735,16 @@ impl Element for EditorElement {
         // Layout all avatars
         let avatar_size = view_snapshot.cursor_avatar_size() + 2.; // 2. to account for border on both sides
         for drawable_selections_data in self.remote_selections_data.values_mut() {
-            drawable_selections_data.avatar.layout(
-                SizeConstraint::new(
-                    vec2f(avatar_size, avatar_size),
-                    vec2f(avatar_size, avatar_size),
-                ),
-                ctx,
-                app,
-            );
+            if let Some(avatar) = drawable_selections_data.avatar.as_mut() {
+                avatar.layout(
+                    SizeConstraint::new(
+                        vec2f(avatar_size, avatar_size),
+                        vec2f(avatar_size, avatar_size),
+                    ),
+                    ctx,
+                    app,
+                );
+            }
         }
 
         if let Some(element) = self.voice_input_cursor_icon.as_mut() {
