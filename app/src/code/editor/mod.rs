@@ -8,6 +8,8 @@ use pathfinder_geometry::vector::Vector2F;
 use warp_ai_agent::editor_line::EditorLineLocation;
 use warp_ai_agent::review_comments::{CommentId, CommentOrigin};
 use warp_code_editor::find::view::CodeEditorFind;
+#[cfg(feature = "integration_tests")]
+pub use warp_code_editor::goto_line;
 use warp_code_editor::host::{
     CodeEditorButtonBridge, CodeEditorFindOption, CodeEditorHost, CodeEditorSettingsSnapshot,
     CommentEditorBridge,
