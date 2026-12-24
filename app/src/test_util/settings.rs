@@ -151,5 +151,12 @@ pub fn initialize_settings_for_tests_with_mode_and_headlessness(
                 ))
             });
         }
+        if !ctx.has_singleton_model::<warp_code_editor::CodeEditorHostModel>() {
+            ctx.add_singleton_model(|_| {
+                warp_code_editor::CodeEditorHostModel::new(std::sync::Arc::new(
+                    crate::code::editor::AppCodeEditorHost,
+                ))
+            });
+        }
     });
 }

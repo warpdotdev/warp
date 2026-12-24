@@ -9,10 +9,10 @@ use ai::diff_validation::DiffDelta;
 use lazy_static::lazy_static;
 use num_traits::SaturatingSub;
 use pathfinder_geometry::vector::vec2f;
-use settings::Setting as _;
 use string_offset::CharOffset;
 use vec1::{Vec1, vec1};
 use vim::vim::{Direction, InsertPosition, VimMode, VimModel, VimState, VimSubscriber};
+use warp_ai_agent::review_comments::{CommentId, CommentOrigin};
 use warp_core::platform::SessionPlatform;
 use warp_core::ui::appearance::Appearance;
 use warp_editor::content::buffer::{
@@ -32,6 +32,7 @@ use warp_editor::render::model::{
     ExpansionType, LineCount, ParagraphStyles, RichTextStyles,
 };
 use warp_editor::search::{MATCH_FILL, SELECTED_MATCH_FILL, SearchEvent, Searcher};
+use warp_editor_view::InteractionState;
 use warp_features::FeatureFlag;
 use warp_util::content_version::ContentVersion;
 use warp_util::standardized_path::StandardizedPath;
@@ -54,31 +55,25 @@ use warpui::{
     SingletonEntity, View, ViewContext, ViewHandle, WeakViewHandle, WindowId,
 };
 
-use crate::code::editor::EditorReviewComment;
-use crate::code::editor::comment_editor::{CommentEditor, CommentEditorEvent};
-use crate::code::editor::comments::PendingComment;
-use crate::code::editor::diff::DiffStatus;
-use crate::code::editor::element::{
+use crate::comments::{CommentEditorEvent, PendingComment};
+use crate::diff::DiffStatus;
+use crate::element::{
     AddAsContextButton, CommentButton, EditorWrapper, EditorWrapperStateHandle, GutterHoverTarget,
     GutterRange, InnerEditor, LineNumberConfig, RevertHunkButton,
 };
-use crate::code::editor::find::view::{CodeEditorFind as Find, Event as FindViewEvent};
-use crate::code::editor::goto_line::view::{Event as GoToLineEvent, GoToLineView};
-use crate::code::editor::line::EditorLineLocation;
-use crate::code::editor::model::{
+use crate::find::view::{CodeEditorFind as Find, Event as FindViewEvent};
+use crate::goto_line::view::{Event as GoToLineEvent, GoToLineView};
+use crate::host::{CodeEditorHostModel, CommentEditorBridge};
+use crate::line::EditorLineLocation;
+use crate::model::{
     CodeEditorModel, CodeEditorModelEvent, HoverableLink, LineBound, StableEditorLine,
 };
-use crate::code::editor::nav_bar::{NavBar, NavBarBehavior, NavBarEvent};
-use crate::code::editor::scroll::{ScrollPosition, ScrollTrigger, ScrollWheelBehavior};
-use crate::code::{
-    NoopCommentEditorProvider, NoopFindReferencesCardProvider, ShowCommentEditorProvider,
-    ShowFindReferencesCardProvider,
+use crate::nav_bar::{NavBar, NavBarBehavior, NavBarEvent};
+use crate::scroll::{ScrollPosition, ScrollTrigger, ScrollWheelBehavior};
+use crate::{
+    CodeEditorLineNumberMode, EditorReviewComment, FindDirection, NoopCommentEditorProvider,
+    NoopFindReferencesCardProvider, ShowCommentEditorProvider, ShowFindReferencesCardProvider,
 };
-use crate::code_review::comments::{CommentId, CommentOrigin};
-use crate::editor::InteractionState;
-use crate::notebooks::editor::rich_text_styles;
-use crate::settings::{AppEditorSettings, CodeEditorLineNumberMode, FontSettings};
-use crate::view_components::find::FindDirection;
 
 mod actions;
 pub(super) use actions::CodeEditorViewAction;
@@ -271,7 +266,7 @@ pub struct CodeEditorView {
     vim_model: ModelHandle<VimModel>,
     // Track the most recent Vim search direction to determine how to cycle (n/N) thereafter.
     last_search_direction: Direction,
-    active_comment_editor: ViewHandle<CommentEditor>,
+    active_comment_editor: Option<Box<dyn CommentEditorBridge>>,
     /// TODO: maybe turn into a map for fast UUID or range lookup
     comment_locations: Vec<SavedComment>,
     /// Save position of the comment button rendered within this code editor view.
@@ -296,22 +291,16 @@ impl CodeEditorView {
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         let appearance_handle = Appearance::handle(ctx);
-        let font_settings_handle = FontSettings::handle(ctx);
-        let initial_styles = code_text_styles(
+        let host = CodeEditorHostModel::current(ctx);
+        let initial_styles = host.code_text_styles(
             appearance_handle.as_ref(ctx),
-            font_settings_handle.as_ref(ctx),
             render_options.line_height_override,
+            ctx,
         );
         ctx.subscribe_to_model(&appearance_handle, |me, _, _, ctx| {
             me.handle_appearance_or_font_change(ctx);
         });
-        ctx.subscribe_to_model(&font_settings_handle, |me, _, _, ctx| {
-            me.handle_appearance_or_font_change(ctx);
-        });
-        let app_editor_settings_handle = AppEditorSettings::handle(ctx);
-        ctx.subscribe_to_model(&app_editor_settings_handle, |_, _, _, ctx| {
-            ctx.notify();
-        });
+        host.subscribe_code_editor_view(ctx);
 
         let model = ctx.add_model(|ctx| {
             CodeEditorModel::new(
@@ -360,7 +349,7 @@ impl CodeEditorView {
         ctx.subscribe_to_model(&vim_model, Self::handle_vim_event);
 
         // Ensure CodeEditorView starts in Normal mode when Vim keybindings are enabled.
-        if supports_vim_mode && AppEditorSettings::as_ref(ctx).vim_mode_enabled() {
+        if supports_vim_mode && host.settings(ctx).vim_mode_enabled {
             vim_model.update(ctx, |vim_model, ctx| {
                 if let Ok(escape) = Keystroke::parse("escape") {
                     vim_model.keypress(&escape, ctx);
@@ -373,11 +362,7 @@ impl CodeEditorView {
         });
 
         let comment_model = model.as_ref(ctx).comments().clone();
-        let comment_editor =
-            ctx.add_typed_action_view(|ctx| CommentEditor::new(ctx, comment_model));
-        ctx.subscribe_to_view(&comment_editor, |me, _, event, ctx| {
-            me.handle_comment_editor_event(event, ctx);
-        });
+        let comment_editor = host.create_comment_editor(comment_model, ctx);
 
         Self {
             searcher,
@@ -495,7 +480,7 @@ impl CodeEditorView {
         self
     }
 
-    pub(crate) fn disable_find_and_replace(mut self) -> Self {
+    pub fn disable_find_and_replace(mut self) -> Self {
         self.find_bar = None;
         self
     }
@@ -933,17 +918,17 @@ impl CodeEditorView {
         true
     }
 
-    pub(crate) fn with_can_show_diff_ui(mut self, can_show_diff_ui: bool) -> Self {
+    pub fn with_can_show_diff_ui(mut self, can_show_diff_ui: bool) -> Self {
         self.display_options.can_show_diff_ui = can_show_diff_ui;
         self
     }
 
-    pub(crate) fn with_show_line_numbers(mut self, show_line_numbers: bool) -> Self {
+    pub fn with_show_line_numbers(mut self, show_line_numbers: bool) -> Self {
         self.display_options.show_line_numbers = show_line_numbers;
         self
     }
 
-    pub(crate) fn with_horizontal_scrollbar_appearance(
+    pub fn with_horizontal_scrollbar_appearance(
         mut self,
         scrollbar_appearance: ScrollableAppearance,
     ) -> Self {
@@ -951,11 +936,11 @@ impl CodeEditorView {
         self
     }
 
-    pub(crate) fn starting_line_number(&self) -> Option<usize> {
+    pub fn starting_line_number(&self) -> Option<usize> {
         self.display_options.starting_line_number
     }
 
-    pub(crate) fn set_starting_line_number(&mut self, starting_line_number: Option<usize>) {
+    pub fn set_starting_line_number(&mut self, starting_line_number: Option<usize>) {
         self.display_options.starting_line_number = starting_line_number;
     }
 
@@ -1141,7 +1126,7 @@ impl CodeEditorView {
         }
     }
 
-    fn handle_comment_editor_event(
+    pub fn handle_comment_editor_event(
         &mut self,
         event: &CommentEditorEvent,
         ctx: &mut ViewContext<Self>,
@@ -1237,14 +1222,16 @@ impl CodeEditorView {
         let appearance = Appearance::as_ref(ctx);
         let theme = appearance.theme();
         if self.display_options.show_line_numbers {
-            let editor_settings = AppEditorSettings::as_ref(ctx);
+            let line_number_mode = CodeEditorHostModel::current(ctx)
+                .settings(ctx)
+                .line_number_mode;
             Some(LineNumberConfig {
                 font_family: appearance.monospace_font_family(),
                 font_size: appearance.monospace_font_size(),
                 text_color: theme.sub_text_color(theme.background()).into(),
                 highlight_text_color: theme.main_text_color(theme.background()).into(),
                 starting_line_number: self.display_options.starting_line_number,
-                mode: *editor_settings.code_editor_line_number_mode.value(),
+                mode: line_number_mode,
                 active_line_number: self.active_cursor_line_for_line_numbers(ctx),
                 active_cursor_is_visible: self.is_focused(ctx) && self.is_editable(ctx),
             })
@@ -1288,9 +1275,9 @@ impl CodeEditorView {
                 self.reset_for_editing_change();
                 self.vim_maybe_enforce_cursor_line_cap(ctx);
                 ctx.emit(CodeEditorEvent::SelectionChanged);
-                if *AppEditorSettings::as_ref(ctx)
-                    .code_editor_line_number_mode
-                    .value()
+                if CodeEditorHostModel::current(ctx)
+                    .settings(ctx)
+                    .line_number_mode
                     == CodeEditorLineNumberMode::Relative
                 {
                     // Repaint relative line-number gutters when the cursor origin changes.
@@ -1375,11 +1362,11 @@ impl CodeEditorView {
     }
 
     /// Handles [`Appearance`] changes by updating the render model.
-    fn handle_appearance_or_font_change(&mut self, ctx: &mut ViewContext<Self>) {
-        let new_styles = code_text_styles(
+    pub fn handle_appearance_or_font_change(&mut self, ctx: &mut ViewContext<Self>) {
+        let new_styles = CodeEditorHostModel::current(ctx).code_text_styles(
             Appearance::as_ref(ctx),
-            FontSettings::as_ref(ctx),
             self.display_options.line_height_override,
+            ctx,
         );
         self.model.update(ctx, move |model, ctx| {
             model.handle_appearance_or_font_change(new_styles, ctx);
@@ -2000,7 +1987,10 @@ impl CodeEditorView {
     }
 
     pub fn vim_mode_enabled(&self, ctx: &AppContext) -> bool {
-        self.supports_vim_mode && AppEditorSettings::as_ref(ctx).vim_mode_enabled()
+        self.supports_vim_mode
+            && CodeEditorHostModel::current(ctx)
+                .settings(ctx)
+                .vim_mode_enabled
     }
 
     pub fn enter_vim_normal_mode(&mut self, ctx: &mut ViewContext<Self>) {
@@ -2171,16 +2161,15 @@ impl CodeEditorView {
             return;
         }
 
-        self.active_comment_editor
-            .update(ctx, |comment_editor, ctx| {
-                comment_editor.reopen_saved_comment(
-                    id,
-                    Some(location.clone()),
-                    comment_text,
-                    origin,
-                    ctx,
-                );
-            });
+        if let Some(comment_editor) = &self.active_comment_editor {
+            comment_editor.reopen_saved_comment(
+                id,
+                Some(location.clone()),
+                comment_text,
+                origin,
+                ctx,
+            );
+        }
 
         self.model.update(ctx, |editor_model, ctx| {
             editor_model.reopen_comment_line(id, location, comment_text, origin, ctx);
@@ -2206,7 +2195,9 @@ impl View for CodeEditorView {
         let editable = self.is_editable(app);
 
         let focused = self.is_focused(app);
-        let blink_cursors = AppEditorSettings::as_ref(app).cursor_blink_enabled();
+        let blink_cursors = CodeEditorHostModel::current(app)
+            .settings(app)
+            .cursor_blink_enabled;
 
         let display_options = DisplayOptions {
             debug_bounds: false,
@@ -2394,9 +2385,11 @@ impl View for CodeEditorView {
                     None => true,
                 };
 
-                if should_render_comment_editor {
+                if should_render_comment_editor
+                    && let Some(comment_editor) = &self.active_comment_editor
+                {
                     stack.add_positioned_child(
-                        ChildView::new(&self.active_comment_editor).finish(),
+                        comment_editor.render(),
                         OffsetPositioning::offset_from_parent(
                             vec2f(0., vertical_offset.as_f32()),
                             ParentOffsetBounds::ParentByPosition,
@@ -2459,12 +2452,11 @@ impl View for CodeEditorView {
     }
 }
 
-pub fn code_text_styles(
+pub fn apply_code_text_style_overrides(
+    mut styling: RichTextStyles,
     appearance: &Appearance,
-    font_settings: &FontSettings,
     line_height_override: Option<f32>,
 ) -> RichTextStyles {
-    let mut styling = rich_text_styles(appearance, font_settings);
     let theme = appearance.theme();
     styling.base_text = ParagraphStyles {
         font_size: appearance.monospace_font_size(),

@@ -20,22 +20,22 @@ use warp_editor::multiline::{AnyMultilineString, LF, MultilineStr, MultilineStri
 use warp_editor::render::model::{Decoration, LineCount, LineDecoration};
 use warpui::{Entity, ModelContext};
 
-use super::super::DiffResult;
-use crate::code::editor::line::EditorLineLocation;
-use crate::code::editor::line_iterator::LineIterator;
+use crate::DiffResult;
+use crate::line::EditorLineLocation;
+use crate::line_iterator::LineIterator;
 
 const OVERLAY_ALPHA: u8 = 56;
 const INLINE_OVERLAY_ALPHA: u8 = 71;
 
 /// Get the theme-appropriate add color
-pub(crate) fn add_color(appearance: &Appearance) -> ColorU {
+pub fn add_color(appearance: &Appearance) -> ColorU {
     AnsiColorIdentifier::Green
         .to_ansi_color(&appearance.theme().terminal_colors().normal)
         .into()
 }
 
 /// Get the theme-appropriate remove color
-pub(crate) fn remove_color(appearance: &Appearance) -> ColorU {
+pub fn remove_color(appearance: &Appearance) -> ColorU {
     AnsiColorIdentifier::Red
         .to_ansi_color(&appearance.theme().terminal_colors().normal)
         .into()
@@ -91,7 +91,7 @@ pub enum DiffModelEvent {
 
 /// Computes the unified diff (3 context lines, git style) and line stats
 /// between two contents.
-pub(crate) async fn compute_unified_diff(
+pub async fn compute_unified_diff(
     base: &MultilineStr<LF>,
     new: &MultilineStr<LF>,
     file_name: &str,
@@ -263,6 +263,7 @@ pub enum RenderableDiffHunk {
 }
 
 /// Model that tracks the line-by-line diff status of the editor content.
+#[derive(Default)]
 pub struct DiffModel {
     /// Store base in an Arc to avoid cloning the underlying data on every content change.
     base: Option<Arc<MultilineString<LF>>>,

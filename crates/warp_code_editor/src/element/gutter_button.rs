@@ -1,3 +1,4 @@
+use pathfinder_color::ColorU;
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;
@@ -6,21 +7,16 @@ use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::MouseState;
 
-use crate::view_components::action_button::{
-    ActionButtonTheme, DisabledSecondaryTheme, SecondaryTheme,
-};
-
 /// A button rendered within the gutter of the editor.
 pub(super) trait GutterButton {
     /// The icon color for the gutter.
     fn icon_color(&self, mouse_state: &MouseState, appearance: &Appearance) -> Fill {
         let button_background = self.background_color(mouse_state, appearance);
 
-        let is_hovered = mouse_state.is_hovered();
-        let color = if self.is_enabled() {
-            SecondaryTheme.text_color(is_hovered, Some(button_background), appearance)
+        let color: ColorU = if self.is_enabled() {
+            appearance.theme().foreground().into()
         } else {
-            DisabledSecondaryTheme.text_color(is_hovered, Some(button_background), appearance)
+            internal_colors::neutral_5(appearance.theme())
         };
 
         let contrast_shifted_color = color.on_background(

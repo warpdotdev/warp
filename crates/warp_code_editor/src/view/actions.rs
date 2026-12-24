@@ -8,12 +8,16 @@ use std::ops::Range;
 use lazy_static::lazy_static;
 use rangemap::RangeSet;
 use string_offset::CharOffset;
+use vim::vim::VimMode;
+use warp_ai_agent::review_comments::CommentId;
 use warp_editor::content::version::BufferVersion;
 use warp_editor::editor::{EmbeddedItemModel, RunnableCommandModel, TextDecoration};
 use warp_editor::model::{CoreEditorModel, PlainTextEditorModel};
 use warp_editor::render::element::RichTextAction;
 use warp_editor::render::model::{ExpansionType, LineCount, Location};
 use warp_editor::selection::{TextDirection, TextUnit};
+use warp_editor_view::InteractionState;
+use warp_editor_view::util::cmd_or_ctrl_shift;
 use warp_features::FeatureFlag;
 use warp_util::user_input::UserInput;
 use warpui::actions::StandardAction;
@@ -23,14 +27,10 @@ use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystr
 use warpui::units::Pixels;
 use warpui::{AppContext, TypedActionView, ViewContext, WeakViewHandle};
 
-use crate::cmd_or_ctrl_shift;
-use crate::code::editor::line::EditorLineLocation;
-use crate::code::editor::model::CodeEditorModel;
-use crate::code::editor::view::{CodeEditorEvent, CodeEditorView, VimMode};
-use crate::code_review::comments::CommentId;
-use crate::editor::InteractionState;
-use crate::notebooks::editor::model::word_unit;
-use crate::util::bindings::CustomAction;
+use crate::host::{CodeEditorCustomActions, word_unit};
+use crate::line::EditorLineLocation;
+use crate::model::CodeEditorModel;
+use crate::view::{CodeEditorEvent, CodeEditorView};
 
 /// Limit the keybindings that conflict with the Agent Mode embedded editor.
 const NON_EDITABLE_KEYMAP_CONTEXT: &str = "NonEditableKeymapContext";
@@ -41,13 +41,13 @@ lazy_static! {
     static ref CLOSING_SYMBOLS: HashSet<char> = AUTOCOMPLETE_SYMBOLS.values().cloned().collect();
 }
 
-pub fn init(app: &mut AppContext) {
+pub fn init(custom_actions: CodeEditorCustomActions, app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
     let text_entry = id!("CodeEditorView") & !id!("IMEOpen");
     // We use this to disable some keybindings that would conflict with the Agent Mode embedded editor.
     let editable_state = text_entry.clone() & !id!(NON_EDITABLE_KEYMAP_CONTEXT);
-    app.register_fixed_bindings([
+    let mut fixed_bindings = vec![
         FixedBinding::new(
             "enter",
             CodeEditorViewAction::Enter,
@@ -233,58 +233,73 @@ pub fn init(app: &mut AppContext) {
             CodeEditorViewAction::ToggleDiffNav(None),
             text_entry.clone(),
         ),
-        FixedBinding::custom(
-            CustomAction::Copy,
-            CodeEditorViewAction::Copy,
-            "Copy",
-            text_entry.clone(),
-        ),
         // Bindings for paste require the StandardAction and CustomAction binding to work on all platforms.
-        FixedBinding::custom(
-            CustomAction::Paste,
-            CodeEditorViewAction::Paste,
-            "Paste",
-            text_entry.clone(),
-        ),
         FixedBinding::standard(
             StandardAction::Paste,
             CodeEditorViewAction::Paste,
             text_entry.clone(),
         ),
-        #[cfg(windows)]
-        FixedBinding::custom(
-            CustomAction::WindowsPaste,
+        FixedBinding::new("escape", CodeEditorViewAction::Escape, text_entry.clone()),
+    ];
+    if let Some(tag) = custom_actions.copy {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            CodeEditorViewAction::Copy,
+            "Copy",
+            text_entry.clone(),
+        ));
+    }
+    if let Some(tag) = custom_actions.paste {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
             CodeEditorViewAction::Paste,
             "Paste",
             text_entry.clone(),
-        ),
-        #[cfg(windows)]
-        FixedBinding::custom(
-            CustomAction::WindowsCopy,
+        ));
+    }
+    #[cfg(windows)]
+    if let Some(tag) = custom_actions.windows_paste {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            CodeEditorViewAction::Paste,
+            "Paste",
+            text_entry.clone(),
+        ));
+    }
+    #[cfg(windows)]
+    if let Some(tag) = custom_actions.windows_copy {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
             CodeEditorViewAction::WindowsCtrlC,
             "Copy",
             text_entry.clone(),
-        ),
-        FixedBinding::custom(
-            CustomAction::Cut,
+        ));
+    }
+    if let Some(tag) = custom_actions.cut {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
             CodeEditorViewAction::Cut,
             "Cut",
             text_entry.clone(),
-        ),
-        FixedBinding::custom(
-            CustomAction::Undo,
+        ));
+    }
+    if let Some(tag) = custom_actions.undo {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
             CodeEditorViewAction::Undo,
             "Undo",
             text_entry.clone(),
-        ),
-        FixedBinding::custom(
-            CustomAction::Redo,
+        ));
+    }
+    if let Some(tag) = custom_actions.redo {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
             CodeEditorViewAction::Redo,
             "Redo",
             text_entry.clone(),
-        ),
-        FixedBinding::new("escape", CodeEditorViewAction::Escape, text_entry.clone()),
-    ]);
+        ));
+    }
+    app.register_fixed_bindings(fixed_bindings);
 
     // Bind Ctrl-R to Redo when in Vim normal mode.
     app.register_fixed_bindings([FixedBinding::new(
@@ -446,13 +461,18 @@ pub fn init(app: &mut AppContext) {
         )
         .with_context_predicate(text_entry.clone())
         .with_mac_key_binding("shift-ctrl-N"),
-        EditableBinding::new(
-            "editor_view:select_all",
-            "Select all",
-            CodeEditorViewAction::SelectAll,
-        )
-        .with_context_predicate(text_entry.clone())
-        .with_custom_action(CustomAction::SelectAll),
+        {
+            let mut binding = EditableBinding::new(
+                "editor_view:select_all",
+                "Select all",
+                CodeEditorViewAction::SelectAll,
+            )
+            .with_context_predicate(text_entry.clone());
+            if let Some(tag) = custom_actions.select_all {
+                binding = binding.with_custom_action(tag);
+            }
+            binding
+        },
         EditableBinding::new(
             "editor:select_to_line_start",
             "Select to start of line",
@@ -594,25 +614,31 @@ pub fn init(app: &mut AppContext) {
     .with_key_binding("ctrl-[")]);
 
     // Editable Find Bar keybindings
-    app.register_editable_bindings([EditableBinding::new(
+    let mut find_binding = EditableBinding::new(
         "code_editor:find",
         "Find in code editor",
         CodeEditorViewAction::ShowFindBar,
     )
     .with_key_binding(cmd_or_ctrl_shift("f"))
-    .with_custom_action(CustomAction::Find)
     .with_context_predicate(text_entry.clone() & id!("FindBarAvailable"))
-    .with_enabled(|| FeatureFlag::CodeFindReplace.is_enabled())]);
+    .with_enabled(|| FeatureFlag::CodeFindReplace.is_enabled());
+    if let Some(tag) = custom_actions.find {
+        find_binding = find_binding.with_custom_action(tag);
+    }
+    app.register_editable_bindings([find_binding]);
 
     // Editable Go to Line keybinding
-    app.register_editable_bindings([EditableBinding::new(
+    let mut goto_line_binding = EditableBinding::new(
         "editor_view:go_to_line",
         "Go to line",
         CodeEditorViewAction::ShowGoToLine,
     )
     .with_key_binding("ctrl-g") // Matches VSCode; editor-scoped via text_entry predicate
-    .with_custom_action(CustomAction::GoToLine)
-    .with_context_predicate(text_entry.clone())]);
+    .with_context_predicate(text_entry.clone());
+    if let Some(tag) = custom_actions.go_to_line {
+        goto_line_binding = goto_line_binding.with_custom_action(tag);
+    }
+    app.register_editable_bindings([goto_line_binding]);
 }
 
 #[derive(Debug, Clone)]
@@ -1091,7 +1117,9 @@ impl TypedActionView for CodeEditorView {
                     });
                     ctx.emit(CodeEditorEvent::CommentEditorOpened);
 
-                    ctx.focus(&self.active_comment_editor);
+                    if let Some(comment_editor) = &self.active_comment_editor {
+                        comment_editor.focus(ctx);
+                    }
                     ctx.notify();
                 }
             }

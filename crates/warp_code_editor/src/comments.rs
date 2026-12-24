@@ -1,10 +1,10 @@
 use chrono::{DateTime, Local};
-use warpui::{Entity, ModelContext};
-
-use crate::code::editor::line::EditorLineLocation;
-use crate::code_review::comments::{
+use warp_ai_agent::review_comments::{
     AttachedReviewComment, AttachedReviewCommentTarget, CommentId, CommentOrigin, LineDiffContent,
 };
+use warpui::{Entity, ModelContext};
+
+use crate::line::EditorLineLocation;
 
 #[derive(Debug, Clone)]
 pub enum PendingCommentEvent {
@@ -95,4 +95,17 @@ impl TryFrom<AttachedReviewComment> for EditorReviewComment {
             _ => Err(()),
         }
     }
+}
+#[derive(Debug)]
+pub enum CommentEditorEvent {
+    ContentChanged,
+    CommentSaved {
+        id: Option<CommentId>,
+        comment_text: String,
+        line: Option<EditorLineLocation>,
+    },
+    CloseEditor,
+    DeleteComment {
+        id: CommentId,
+    },
 }

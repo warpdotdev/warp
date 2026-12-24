@@ -28,6 +28,7 @@ use vim::{
     vim_inner_block, vim_inner_line, vim_inner_paragraph, vim_inner_quote, vim_inner_word,
     vim_word_iterator_from_offset,
 };
+use warp_ai_agent::review_comments::{CommentId, CommentOrigin, LineDiffContent};
 use warp_core::platform::SessionPlatform;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_core::ui::appearance::Appearance;
@@ -55,6 +56,7 @@ use warp_editor::render::model::{
     UpdateDecorationAfterLayout, WidthSetting,
 };
 use warp_editor::selection::{SelectionMode, SelectionModel, TextDirection, TextUnit};
+use warp_editor_view::InteractionState;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::elements::{
     AnchorPair, OffsetPositioning, OffsetType, PositionedElementOffsetBounds, PositioningAxis,
@@ -65,17 +67,14 @@ use warpui::text::point::Point;
 use warpui::units::{IntoPixels, Pixels};
 use warpui::{AppContext, Entity, ModelAsRef, ModelContext, ModelHandle, SingletonEntity};
 
-use super::super::DiffResult;
 use super::comments::{EditorCommentsModel, PendingComment, PendingCommentEvent};
 use super::diff::{
     DiffModel, DiffModelEvent, DiffStatus, RenderableDiffHunk, add_inline_overlay_color,
 };
 use super::line::EditorLineLocation;
-use crate::code::editor::line_iterator::LineIterator;
-use crate::code_review::comments::{CommentId, CommentOrigin, LineDiffContent};
-use crate::editor::InteractionState;
-use crate::notebooks::editor::model::word_unit;
-use crate::util::link_detection::get_word_range_at_offset;
+use crate::host::word_unit;
+use crate::line_iterator::LineIterator;
+use crate::{DiffResult, get_word_range_at_offset};
 
 /// An opaque handle to a stable line in the editor content, suitable for scroll
 /// position preservation. Contains an internal anchor that tracks through

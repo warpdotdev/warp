@@ -244,6 +244,7 @@ warp-workflows.workspace = true
 warp_ai_agent.workspace = true
 warp_assets.workspace = true
 warp_channel_config.workspace = true
+warp_code_editor.workspace = true
 warp_completer.workspace = true
 warp_features.workspace = true
 warp_core.workspace = true
@@ -911,6 +912,7 @@ terminal_lifecycle_recovery = []
 # Feature enabled only when app is compiled for integration tests.
 integration_tests = [
     "warp_cli/integration_tests",
+    "warp_code_editor/integration_tests",
     "warpui/integration_tests",
     "warpui/test-util",
     "warp_core/integration_tests",

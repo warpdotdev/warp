@@ -9,14 +9,14 @@ use warp_editor::content::buffer::{
 use warp_editor::model::{CoreEditorModel, PlainTextEditorModel};
 use warp_editor::render::model::AutoScrollMode;
 use warp_editor::selection::{TextDirection, TextUnit};
+use warp_editor_view::vim_registers::{RegisterContent, VimRegisters};
 use warpui::units::IntoPixels;
 use warpui::{SingletonEntity, ViewContext};
 
 use super::{CodeEditorEvent, CodeEditorView};
-use crate::code::editor::find::view::Event as FindViewEvent;
-use crate::code::editor::model::{CaseTransform, CodeEditorModel, LineBound};
-use crate::view_components::find::FindDirection;
-use crate::vim_registers::{RegisterContent, VimRegisters};
+use crate::FindDirection;
+use crate::find::view::Event as FindViewEvent;
+use crate::model::{CaseTransform, CodeEditorModel, LineBound};
 
 fn selected_text_for_vim_register(
     model: &CodeEditorModel,

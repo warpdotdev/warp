@@ -5,23 +5,21 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_editor::model::CoreEditorModel;
+use warp_editor_view::InteractionState;
 use warpui::elements::{
     Align, Border, ConstrainedBox, Container, CrossAxisAlignment, Flex, MouseStateHandle,
     ParentElement, Shrinkable,
 };
-use warpui::presenter::ChildView;
 use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::units::IntoPixels;
 use warpui::{
     AppContext, Element, Entity, ModelHandle, SingletonEntity, TypedActionView, View, ViewContext,
-    ViewHandle,
 };
 
 use super::model::{CodeEditorModel, CodeEditorModelEvent};
-use crate::editor::InteractionState;
-use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme};
-use crate::view_components::find::FIND_BAR_PADDING;
+use crate::find::view::FIND_BAR_PADDING;
+use crate::host::{CodeEditorButtonBridge, CodeEditorHostModel};
 
 const NAV_BAR_HEIGHT: f32 = 40.;
 const NAV_BAR_ICON_SIZE: f32 = 16.;
@@ -59,8 +57,8 @@ pub struct NavBar {
     model: ModelHandle<CodeEditorModel>,
     behavior: NavBarBehavior,
     mouse_state_handles: MouseStateHandles,
-    up_label_button: ViewHandle<ActionButton>,
-    down_label_button: ViewHandle<ActionButton>,
+    up_label_button: Box<dyn CodeEditorButtonBridge>,
+    down_label_button: Box<dyn CodeEditorButtonBridge>,
 }
 
 impl NavBar {
@@ -71,19 +69,20 @@ impl NavBar {
             }
         });
 
-        let up_label_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("Previous", NakedTheme)
-                .with_size(ButtonSize::InlineActionHeader)
-                .with_icon(Icon::ArrowUp)
-                .on_click(|ctx| ctx.dispatch_typed_action(NavBarAction::NavigateUp))
-        });
+        let host = CodeEditorHostModel::current(ctx);
+        let up_label_button = host.create_nav_bar_button(
+            "Previous",
+            Icon::ArrowUp,
+            Box::new(|ctx| ctx.dispatch_typed_action(NavBarAction::NavigateUp)),
+            ctx,
+        );
 
-        let down_label_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("Next", NakedTheme)
-                .with_size(ButtonSize::InlineActionHeader)
-                .with_icon(Icon::ArrowDown)
-                .on_click(|ctx| ctx.dispatch_typed_action(NavBarAction::NavigateDown))
-        });
+        let down_label_button = host.create_nav_bar_button(
+            "Next",
+            Icon::ArrowDown,
+            Box::new(|ctx| ctx.dispatch_typed_action(NavBarAction::NavigateDown)),
+            ctx,
+        );
 
         Self {
             model,
@@ -227,13 +226,13 @@ impl NavBar {
     }
 
     fn render_nav_label(&self, up: bool) -> Box<dyn Element> {
-        let button_handle = if up {
+        let button = if up {
             &self.up_label_button
         } else {
             &self.down_label_button
         };
 
-        Container::new(Align::new(ChildView::new(button_handle).finish()).finish())
+        Container::new(Align::new(button.render()).finish())
             .with_padding_right(16.)
             .finish()
     }
