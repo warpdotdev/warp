@@ -1532,14 +1532,18 @@ fn write_fake_gcloud_for_iap_token(dir: &std::path::Path) -> String {
 }
 
 #[cfg(unix)]
-fn add_gated_iap_manager(app: &mut App) -> futures::channel::oneshot::Sender<Option<String>> {
+fn add_gated_iap_manager(
+    app: &mut App,
+) -> (futures::channel::oneshot::Sender<Option<String>>, Arc<IapState>) {
     use std::cell::RefCell;
 
     let (path_tx, path_rx) = futures::channel::oneshot::channel::<Option<String>>();
     let path_rx = RefCell::new(Some(path_rx));
+    let iap_state = Arc::new(IapState::new(&test_iap_config()));
+    let iap_state_for_manager = iap_state.clone();
     app.add_singleton_model(move |ctx| {
         IapManager::new(
-            Some(Arc::new(IapState::new(&test_iap_config()))),
+            Some(iap_state_for_manager),
             Box::new(move |_| match path_rx.borrow_mut().take() {
                 Some(rx) => Box::pin(async move { rx.await.ok().flatten() }),
                 None => Box::pin(futures::future::pending()),
@@ -1548,7 +1552,7 @@ fn add_gated_iap_manager(app: &mut App) -> futures::channel::oneshot::Sender<Opt
             ctx,
         )
     });
-    path_tx
+    (path_tx, iap_state)
 }
 
 #[test]
@@ -1632,10 +1636,12 @@ fn execute_after_iap_access_ignores_invalid_state_changes_and_fails_on_access_un
 #[cfg(unix)]
 #[test]
 fn execute_after_iap_access_runs_once_after_deferred_token_load() {
+    use warpui::r#async::FutureExt as _;
+
     App::test((), |mut app| async move {
         let dir = tempfile::TempDir::new().unwrap();
         let fake_path = write_fake_gcloud_for_iap_token(dir.path());
-        let path_tx = add_gated_iap_manager(&mut app);
+        let (path_tx, _) = add_gated_iap_manager(&mut app);
 
         let executions = Arc::new(AtomicUsize::new(0));
         let executions_clone = executions.clone();
@@ -1658,7 +1664,11 @@ fn execute_after_iap_access_runs_once_after_deferred_token_load() {
         assert_eq!(executions.load(Ordering::SeqCst), 0);
 
         path_tx.send(Some(fake_path)).unwrap();
-        done_rx.await.unwrap();
+        done_rx
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .expect("deferred execution should run once IAP token loads")
+            .unwrap();
 
         assert_eq!(executions.load(Ordering::SeqCst), 1);
         assert!(app.read(|ctx| IapManager::as_ref(ctx).has_valid_token()));
@@ -1676,10 +1686,12 @@ fn execute_after_iap_access_runs_once_after_deferred_token_load() {
 #[cfg(unix)]
 #[test]
 fn execute_after_iap_access_reports_deferred_execution_error() {
+    use warpui::r#async::FutureExt as _;
+
     App::test((), |mut app| async move {
         let dir = tempfile::TempDir::new().unwrap();
         let fake_path = write_fake_gcloud_for_iap_token(dir.path());
-        let path_tx = add_gated_iap_manager(&mut app);
+        let (path_tx, _) = add_gated_iap_manager(&mut app);
         let (ran_tx, ran_rx) = futures::channel::oneshot::channel();
 
         app.update(|ctx| {
@@ -1691,7 +1703,11 @@ fn execute_after_iap_access_reports_deferred_execution_error() {
         .unwrap();
 
         path_tx.send(Some(fake_path)).unwrap();
-        ran_rx.await.unwrap();
+        ran_rx
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .expect("deferred execution should run once IAP token loads")
+            .unwrap();
 
         let err = app
             .termination_result()
@@ -1731,12 +1747,15 @@ fn login_waits_for_iap_access_without_cached_credentials() {
 #[test]
 fn login_requests_device_code_once_after_deferred_iap_readiness() {
     use warp_server_client::auth::{MockAuthClient, UserAuthenticationError};
+    use warpui::r#async::FutureExt as _;
 
     use crate::auth::auth_manager::AuthManager;
 
     App::test((), |mut app| async move {
         let dir = tempfile::TempDir::new().unwrap();
         let fake_path = write_fake_gcloud_for_iap_token(dir.path());
+        let (path_tx, iap_state) = add_gated_iap_manager(&mut app);
+        let iap_state_for_mock = iap_state.clone();
 
         let (device_code_tx, mut device_code_rx) = futures::channel::oneshot::channel();
         let device_code_requests = Arc::new(AtomicUsize::new(0));
@@ -1746,8 +1765,9 @@ fn login_requests_device_code_once_after_deferred_iap_readiness() {
             .expect_request_device_code()
             .times(1)
             .return_once(move || {
+                let iap_ready_at_request = iap_state_for_mock.get_cached().is_some();
                 device_code_requests_for_mock.fetch_add(1, Ordering::SeqCst);
-                let _ = device_code_tx.send(());
+                let _ = device_code_tx.send(iap_ready_at_request);
                 Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
                     "stop after device code request"
                 )))
@@ -1759,7 +1779,6 @@ fn login_requests_device_code_once_after_deferred_iap_readiness() {
         app.add_singleton_model(move |ctx| {
             AuthManager::new(server_api, Arc::new(auth_client), ctx)
         });
-        let path_tx = add_gated_iap_manager(&mut app);
 
         app.update(|ctx| launch_command(ctx, CliCommand::Login, GlobalOptions::default()))
             .unwrap();
@@ -1774,9 +1793,17 @@ fn login_requests_device_code_once_after_deferred_iap_readiness() {
         assert_eq!(device_code_rx.try_recv().unwrap(), None);
 
         path_tx.send(Some(fake_path)).unwrap();
-        device_code_rx.await.unwrap();
+        let iap_ready_at_request = device_code_rx
+            .with_timeout(Duration::from_secs(5))
+            .await
+            .expect("login should request a device code once IAP access is ready")
+            .expect("device code signal sender should not be dropped");
 
-        assert!(app.read(|ctx| IapManager::as_ref(ctx).has_valid_token()));
+        assert!(
+            iap_ready_at_request,
+            "device code request should observe a valid IAP token when dispatched"
+        );
+        assert!(iap_state.get_cached().is_some());
         assert_eq!(device_code_requests.load(Ordering::SeqCst), 1);
 
         IapManager::handle(&app).update(&mut app, |_, ctx| {
