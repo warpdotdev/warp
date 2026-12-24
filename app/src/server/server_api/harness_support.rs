@@ -22,7 +22,7 @@ mod publication;
 use ai_types::AmbientAgentTaskId;
 pub use publication::HarnessUsageCapability;
 #[cfg(test)]
-pub use publication::{HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus};
+pub use publication::{HarnessUsageErrorKind, HarnessUsagePublicationStatus};
 #[cfg(test)]
 use publication::{error_from_request_preparation_error, parse_harness_usage_retry_after};
 use warp_agent_sdk_env::snapshot_api::SnapshotClient;
