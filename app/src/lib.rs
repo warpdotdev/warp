@@ -2846,13 +2846,14 @@ pub(crate) fn app_callbacks(
                 // end the session may never arrive. Stopping commits the buffered audio for
                 // transcription so the partial transcript is preserved and inserted rather than
                 // silently discarded.
-                let stop_key_voice_input = matches!(
-                    voice_input::VoiceInput::as_ref(ctx).state(),
-                    voice_input::VoiceInputState::Listening {
-                        enabled_from: voice_input::VoiceInputToggledFrom::Key { .. },
-                        ..
-                    }
-                );
+                let stop_key_voice_input =
+                    if let voice_input::VoiceInputState::Listening { enabled_from, .. } =
+                        voice_input::VoiceInput::as_ref(ctx).state()
+                    {
+                        voice_input::should_commit_on_focus_loss(enabled_from)
+                    } else {
+                        false
+                    };
                 if stop_key_voice_input {
                     ctx.dispatch_global_action("root_view:stop_voice_input", &());
                 }
