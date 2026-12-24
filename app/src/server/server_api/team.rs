@@ -51,7 +51,7 @@ use warp_graphql::queries::get_workspaces_metadata_for_user::{
     GetWorkspacesMetadataForUser, GetWorkspacesMetadataForUserVariables, PricingInfoResult,
 };
 use warp_server_auth::user_uid::UserUid;
-#[cfg(any(test, feature = "test-util"))]
+#[cfg(test)]
 pub use warp_workspaces::client::MockTeamClient;
 pub use warp_workspaces::client::TeamClient;
 

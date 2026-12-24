@@ -25,7 +25,7 @@ use warp_graphql::queries::get_ai_overages_for_workspace::{
     GetAiOveragesForWorkspace, GetAiOveragesForWorkspaceVariables, UserResult,
 };
 use warp_server_auth::user_uid::UserUid;
-#[cfg(any(test, feature = "test-util"))]
+#[cfg(test)]
 pub use warp_workspaces::client::MockWorkspaceClient;
 pub use warp_workspaces::client::{PurchaseUsageOutcome, WorkspaceClient};
 
