@@ -6,7 +6,11 @@ use warp_errors::report_error;
 use crate::llm_id::LLMId;
 use crate::llm_provider::LLMProvider;
 
-const CUSTOM_ROUTER_PREFIX: &str = "custom-router:";
+/// The shared `config_key` namespace prefix for all custom model routers.
+/// Both local (YAML-authored) and cloud/team (server-synced) routers live under
+/// this prefix: local routers use `custom-router:local:` and cloud/team routers
+/// use `custom-router:cloud:`.
+pub const CUSTOM_ROUTER_PREFIX: &str = "custom-router:";
 
 /// Key for cached LLM metadata in user preferences.
 ///

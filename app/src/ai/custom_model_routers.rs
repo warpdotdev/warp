@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use ai::llm_id::LLMId;
 use ai::llm_provider::LLMProvider;
+pub use ai::llms::CUSTOM_ROUTER_PREFIX;
 /// Nested proto types live under the snake_cased parent message module, exactly
 /// like `custom_model_providers::{CustomModelProvider, CustomModel}`.
 use api::request::settings::custom_model_routers as proto;
@@ -22,11 +23,6 @@ use serde::{Deserialize, Serialize};
 use warp_multi_agent_api as api;
 
 use super::llms::{LLMContextWindow, LLMInfo, LLMUsageMetadata};
-/// The shared `config_key` namespace prefix for all custom model routers.
-/// Both local (YAML-authored) and cloud/team (server-synced) routers live under
-/// this prefix: local routers use `custom-router:local:` and cloud/team routers
-/// use `custom-router:cloud:`. Use [`is_custom_router_id`] to match either.
-pub const CUSTOM_ROUTER_PREFIX: &str = "custom-router:";
 
 /// The `config_key` prefix for local (YAML-authored) custom model routers.
 pub const LOCAL_CUSTOM_ROUTER_PREFIX: &str = "custom-router:local:";

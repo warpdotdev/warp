@@ -29,6 +29,9 @@ pub enum ServerExperiment {
     MacosRunnersExperiment,
     /// A test-only experiment.
     /// Does not correspond to a real server-side experiment.
+    /// Kept un-gated because Cargo unifies `warp_workspaces/test-util` onto `warp` (lib) during
+    /// `--tests` builds while `warp` (lib) itself has neither `cfg(test)` nor `feature = "test-util"`,
+    /// making exhaustive matching in `app` impossible if this variant were feature-gated.
     #[doc(hidden)]
     TestExperiment,
 }

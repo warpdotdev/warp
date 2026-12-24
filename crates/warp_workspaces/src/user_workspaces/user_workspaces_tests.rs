@@ -151,8 +151,6 @@ fn initialize_window_team_test_app(
     host
 }
 
-fn register_ai_usage_model(_app: &mut App) {}
-
 #[test]
 fn test_loading_all_spaces_after_switching_from_offline() {
     let _flag = FeatureFlag::KnowledgeSidebar.override_enabled(true);
@@ -4228,7 +4226,6 @@ fn current_team_names(user_workspaces: &UserWorkspaces) -> Vec<String> {
 fn test_team_switcher_drops_teams_the_admin_is_not_a_member_of() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         // The server hands a workspace admin every team in the workspace, but only
         // the team they actually joined is one they can operate as in the client.
@@ -4258,7 +4255,6 @@ fn test_team_switcher_drops_teams_the_admin_is_not_a_member_of() {
 fn test_team_switcher_keeps_every_team_the_user_is_a_member_of() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         let mut workspace = gql_workspace("workspace_uid123456789", None);
         workspace.teams = vec![
@@ -4290,7 +4286,6 @@ fn test_team_switcher_keeps_every_team_the_user_is_a_member_of() {
 fn test_teamless_user_falls_back_to_workspace_settings() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         // A workspace admin who joined none of the workspace's teams is teamless
         // in the client, so the workspace's own settings supply their defaults.
@@ -4321,7 +4316,6 @@ fn test_teamless_user_falls_back_to_workspace_settings() {
 fn test_member_team_settings_win_over_workspace_settings() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         let mut workspace = gql_workspace("workspace_uid123456789", None);
         workspace.settings.llm_settings.enabled = true;
@@ -4543,7 +4537,6 @@ fn test_workspace_open_teams_survive_metadata_conversion() {
 fn test_user_level_policy_survives_placeholder_filtering_for_teamless_users() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         // The real conversion path: a teamless user's ONLY workspace is the
         // placeholder, which must stay filtered out of `workspaces`, while
@@ -4601,7 +4594,6 @@ fn test_user_level_policy_survives_placeholder_filtering_for_teamless_users() {
 fn test_billing_unit_falls_back_to_the_user_level_tier_for_teamless_users() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         let response = workspaces_metadata_response_from_gql(
             gql_user_with_tier(
@@ -4632,7 +4624,6 @@ fn test_billing_unit_falls_back_to_the_user_level_tier_for_teamless_users() {
 fn test_workspace_tier_decides_the_billing_unit_over_the_user_level_tier() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         let mut dollars_workspace = gql_workspace("workspace_uid123456789", None);
         dollars_workspace.billing_metadata.tier.charge_unit = GqlChargeUnit::Cents;
@@ -4678,7 +4669,6 @@ fn test_workspace_tier_decides_the_billing_unit_over_the_user_level_tier() {
 fn test_workspace_policy_wins_over_user_level_policy() {
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![]);
-        register_ai_usage_model(&mut app);
 
         let standard_policy = GqlPurchaseAddOnCreditsPolicy {
             enabled: true,

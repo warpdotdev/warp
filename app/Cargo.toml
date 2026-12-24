@@ -902,6 +902,7 @@ integration_tests = [
     "warp_core/integration_tests",
     "warp_terminal/integration_tests",
     "warp_server_client/integration_tests",
+    "warp_workspaces/integration_tests",
     "ai/test-util",
 ]
 traces = []

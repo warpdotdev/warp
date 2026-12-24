@@ -1507,7 +1507,11 @@ impl UserWorkspaces {
 
     /// Updates whether or not session sharing is enabled based on the current team's tier policy.
     pub fn update_session_sharing_enablement(&self, ctx: &AppContext) {
-        if cfg!(any(test, feature = "test-util")) {
+        if cfg!(any(
+            test,
+            feature = "test-util",
+            feature = "integration_tests"
+        )) {
             return;
         }
 
