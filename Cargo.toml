@@ -574,6 +574,13 @@ core-foundation = { git = "https://github.com/servo/core-foundation-rs", rev = "
 core-foundation-sys = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
 core-graphics = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
 core-text = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
+# Pinned to the head of 1Password/arboard#261, which makes the X11 backend serve
+# text under the `text/plain;charset=utf-8` and `text/plain;charset=UTF-8`
+# targets that it already advertises. Without it, text copied in Warp pastes as
+# nothing in Chromium-based apps on GNOME Wayland, where arboard falls back to
+# X11. The bug is still present in the latest release (3.7.0). Switch back to
+# the crates.io version once a release contains the fix.
+arboard = { git = "https://github.com/1Password/arboard", rev = "a7e55607b717f1aef7a080ace19cfb9daf1a28fb" }
 objc = { git = "https://github.com/warpdotdev/rust-objc.git", rev = "5b656827fa9f863ef0eb22e444a3fedac009e78a" }
 pathfinder_simd = { git = "https://github.com/warpdotdev/pathfinder.git", rev = "34128a129ca6aee168fbc5060a4f21b4f7e486a9" }
 yaml-rust = { git = "https://github.com/warpdotdev/yaml-rust.git", rev = "51684719d0102ca85ff4b21cec39877a0c669e19" }
