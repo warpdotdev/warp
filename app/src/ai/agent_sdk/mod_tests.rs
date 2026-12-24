@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::future::Future;
 use std::sync::Arc;
@@ -22,19 +23,22 @@ use warp_cli::artifact::{
 };
 use warp_cli::mcp::MCPSpec;
 use warp_cli::task::{MessageCommand, MessageSendArgs, MessageWatchArgs, TaskCommand};
-use warp_cli::{Args, CliCommand, Command};
+use warp_cli::{Args, CliCommand, Command, GlobalOptions};
+use warp_core::channel::IapConfig;
 use warp_core::telemetry::TelemetryEvent;
 use warp_features::FeatureFlag;
 use warp_graphql::ai::AgentTaskState;
 use warp_graphql::client::GraphQLError;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::user::{PrincipalType, User};
+use warp_server_client::iap::{IapManager, IapManagerEvent, IapState};
 use warpui::{App, SingletonEntity, WindowId};
 
 use super::driver::agent_setup::configured_skills::selected_execution_skills;
 use super::{
     AgentDriverRunner, CommandAuthentication, command_authentication, command_requires_auth,
-    command_to_telemetry_event, reconcile_task_harness, resolve_agent_driver_team_scope,
+    command_requires_iap_access, command_to_telemetry_event, execute_after_iap_access,
+    launch_command, reconcile_task_harness, resolve_agent_driver_team_scope,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
 use crate::ai::agent_sdk::driver::harness::HarnessKind;
@@ -1471,6 +1475,273 @@ fn logout_does_not_require_auth() {
 #[test]
 fn login_does_not_require_auth() {
     assert!(!command_requires_auth(&CliCommand::Login));
+}
+
+#[test]
+fn login_requires_iap_access_without_requiring_auth() {
+    assert!(command_requires_iap_access(&CliCommand::Login));
+    assert!(!command_requires_iap_access(&CliCommand::Logout));
+    assert!(command_requires_iap_access(&CliCommand::Whoami));
+}
+
+fn test_iap_config() -> IapConfig {
+    IapConfig {
+        audiences: Cow::Borrowed("test-iap-audience"),
+        service_account_email: Cow::Borrowed("iap-access@example.iam.gserviceaccount.com"),
+    }
+}
+
+fn add_disabled_iap_manager(app: &mut App) {
+    app.add_singleton_model(|ctx| {
+        IapManager::new(None, Box::new(|_| Box::pin(async { None })), None, ctx)
+    });
+}
+
+fn add_pending_iap_manager(app: &mut App) {
+    app.add_singleton_model(|ctx| {
+        IapManager::new(
+            Some(Arc::new(IapState::new(&test_iap_config()))),
+            Box::new(|_| Box::pin(futures::future::pending())),
+            None,
+            ctx,
+        )
+    });
+}
+
+#[cfg(unix)]
+fn write_fake_gcloud_for_iap_token(dir: &std::path::Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use base64::Engine as _;
+
+    let exp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 3600;
+    let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let header = b64.encode(br#"{"alg":"none"}"#);
+    let payload = b64.encode(format!(r#"{{"exp":{exp}}}"#));
+    let token = format!("{header}.{payload}.signature");
+
+    let script = dir.join("gcloud");
+    fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' '{token}'\n")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:/usr/bin:/bin", dir.display())
+}
+
+#[cfg(unix)]
+fn add_gated_iap_manager(app: &mut App) -> futures::channel::oneshot::Sender<Option<String>> {
+    use std::cell::RefCell;
+
+    let (path_tx, path_rx) = futures::channel::oneshot::channel::<Option<String>>();
+    let path_rx = RefCell::new(Some(path_rx));
+    app.add_singleton_model(move |ctx| {
+        IapManager::new(
+            Some(Arc::new(IapState::new(&test_iap_config()))),
+            Box::new(move |_| match path_rx.borrow_mut().take() {
+                Some(rx) => Box::pin(async move { rx.await.ok().flatten() }),
+                None => Box::pin(futures::future::pending()),
+            }),
+            None,
+            ctx,
+        )
+    });
+    path_tx
+}
+
+#[test]
+fn execute_after_iap_access_runs_immediately_when_iap_disabled() {
+    App::test((), |mut app| async move {
+        add_disabled_iap_manager(&mut app);
+        let executions = Arc::new(AtomicUsize::new(0));
+        let executions_clone = executions.clone();
+
+        let result = app.update(|ctx| {
+            execute_after_iap_access(ctx, move |_| {
+                executions_clone.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+        });
+
+        assert!(result.is_ok());
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+        assert!(app.termination_result().is_none());
+    });
+}
+
+#[test]
+fn execute_after_iap_access_propagates_immediate_error() {
+    App::test((), |mut app| async move {
+        add_disabled_iap_manager(&mut app);
+
+        let err = app
+            .update(|ctx| execute_after_iap_access(ctx, |_| Err(anyhow::anyhow!("boom"))))
+            .expect_err("immediate execution error should propagate");
+
+        assert_eq!(err.to_string(), "boom");
+        assert!(app.termination_result().is_none());
+    });
+}
+
+#[test]
+fn execute_after_iap_access_ignores_invalid_state_changes_and_fails_on_access_unavailable() {
+    App::test((), |mut app| async move {
+        add_pending_iap_manager(&mut app);
+        let executions = Arc::new(AtomicUsize::new(0));
+        let executions_clone = executions.clone();
+
+        app.update(|ctx| {
+            execute_after_iap_access(ctx, move |_| {
+                executions_clone.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+        })
+        .unwrap();
+
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+            ctx.emit(IapManagerEvent::RefreshFailed {
+                message: "transient refresh error".to_string(),
+                is_first_failure_of_streak: true,
+            });
+        });
+
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::AccessUnavailable);
+        });
+
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+        let err = app
+            .termination_result()
+            .expect("access timeout should terminate app")
+            .expect_err("access timeout should report an error");
+        assert!(
+            err.to_string()
+                .contains("Timed out establishing IAP access to warp-server."),
+            "{err:#}"
+        );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn execute_after_iap_access_runs_once_after_deferred_token_load() {
+    App::test((), |mut app| async move {
+        let dir = tempfile::TempDir::new().unwrap();
+        let fake_path = write_fake_gcloud_for_iap_token(dir.path());
+        let path_tx = add_gated_iap_manager(&mut app);
+
+        let executions = Arc::new(AtomicUsize::new(0));
+        let executions_clone = executions.clone();
+        let (done_tx, done_rx) = futures::channel::oneshot::channel();
+
+        app.update(|ctx| {
+            execute_after_iap_access(ctx, move |_| {
+                executions_clone.fetch_add(1, Ordering::SeqCst);
+                done_tx.send(()).unwrap();
+                Ok(())
+            })
+        })
+        .unwrap();
+
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+        });
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+
+        path_tx.send(Some(fake_path)).unwrap();
+        done_rx.await.unwrap();
+
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+        assert!(app.read(|ctx| IapManager::as_ref(ctx).has_valid_token()));
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+            ctx.emit(IapManagerEvent::AccessUnavailable);
+        });
+
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+        assert!(app.termination_result().is_none());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn execute_after_iap_access_reports_deferred_execution_error() {
+    App::test((), |mut app| async move {
+        let dir = tempfile::TempDir::new().unwrap();
+        let fake_path = write_fake_gcloud_for_iap_token(dir.path());
+        let path_tx = add_gated_iap_manager(&mut app);
+        let (ran_tx, ran_rx) = futures::channel::oneshot::channel();
+
+        app.update(|ctx| {
+            execute_after_iap_access(ctx, move |_| {
+                let _ = ran_tx.send(());
+                Err(anyhow::anyhow!("deferred failure"))
+            })
+        })
+        .unwrap();
+
+        path_tx.send(Some(fake_path)).unwrap();
+        ran_rx.await.unwrap();
+
+        let err = app
+            .termination_result()
+            .expect("deferred error should terminate app")
+            .expect_err("deferred error should report failure");
+        assert!(err.to_string().contains("deferred failure"), "{err:#}");
+    });
+}
+
+#[test]
+fn login_waits_for_iap_access_without_cached_credentials() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|_| AuthStateProvider::new_logged_out_for_test());
+        add_pending_iap_manager(&mut app);
+
+        app.update(|ctx| launch_command(ctx, CliCommand::Login, GlobalOptions::default()))
+            .unwrap();
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+            ctx.emit(IapManagerEvent::AccessUnavailable);
+        });
+
+        let err = app
+            .termination_result()
+            .expect("IAP timeout during login should terminate app")
+            .expect_err("IAP timeout during login should report an error");
+        assert!(
+            err.to_string()
+                .contains("Timed out establishing IAP access to warp-server."),
+            "{err:#}"
+        );
+    });
+}
+
+#[test]
+fn logout_dispatches_without_waiting_for_iap_access() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|_| AuthStateProvider::new_logged_out_for_test());
+        add_pending_iap_manager(&mut app);
+
+        app.update(|ctx| launch_command(ctx, CliCommand::Logout, GlobalOptions::default()))
+            .unwrap();
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::AccessUnavailable);
+        });
+
+        assert!(app.termination_result().is_none());
+    });
 }
 
 #[test]
