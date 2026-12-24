@@ -1727,8 +1727,94 @@ fn login_waits_for_iap_access_without_cached_credentials() {
     });
 }
 
+#[cfg(unix)]
+#[test]
+fn login_requests_device_code_once_after_deferred_iap_readiness() {
+    use warp_server_client::auth::{MockAuthClient, UserAuthenticationError};
+
+    use crate::auth::auth_manager::AuthManager;
+
+    App::test((), |mut app| async move {
+        let dir = tempfile::TempDir::new().unwrap();
+        let fake_path = write_fake_gcloud_for_iap_token(dir.path());
+
+        let (device_code_tx, mut device_code_rx) = futures::channel::oneshot::channel();
+        let device_code_requests = Arc::new(AtomicUsize::new(0));
+        let device_code_requests_for_mock = device_code_requests.clone();
+        let mut auth_client = MockAuthClient::new();
+        auth_client
+            .expect_request_device_code()
+            .times(1)
+            .return_once(move || {
+                device_code_requests_for_mock.fetch_add(1, Ordering::SeqCst);
+                let _ = device_code_tx.send(());
+                Err(UserAuthenticationError::Unexpected(anyhow::anyhow!(
+                    "stop after device code request"
+                )))
+            });
+
+        app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+        app.add_singleton_model(|_| AuthStateProvider::new_logged_out_for_test());
+        let server_api = app.read(|ctx| ServerApiProvider::as_ref(ctx).get());
+        app.add_singleton_model(move |ctx| {
+            AuthManager::new(server_api, Arc::new(auth_client), ctx)
+        });
+        let path_tx = add_gated_iap_manager(&mut app);
+
+        app.update(|ctx| launch_command(ctx, CliCommand::Login, GlobalOptions::default()))
+            .unwrap();
+
+        assert_eq!(device_code_requests.load(Ordering::SeqCst), 0);
+        assert_eq!(device_code_rx.try_recv().unwrap(), None);
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+        });
+        assert_eq!(device_code_requests.load(Ordering::SeqCst), 0);
+        assert_eq!(device_code_rx.try_recv().unwrap(), None);
+
+        path_tx.send(Some(fake_path)).unwrap();
+        device_code_rx.await.unwrap();
+
+        assert!(app.read(|ctx| IapManager::as_ref(ctx).has_valid_token()));
+        assert_eq!(device_code_requests.load(Ordering::SeqCst), 1);
+
+        IapManager::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(IapManagerEvent::StateChanged);
+        });
+        assert_eq!(device_code_requests.load(Ordering::SeqCst), 1);
+    });
+}
+
 #[test]
 fn logout_dispatches_without_waiting_for_iap_access() {
+    let output = ProcessCommand::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "ai::agent_sdk::tests::logout_without_iap_subprocess",
+            "--nocapture",
+        ])
+        .env("WARP_TEST_LOGOUT_WITHOUT_IAP", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("You are not logged in."),
+        "expected logged-out message from admin::logout, got stdout={stdout:?}"
+    );
+}
+
+#[test]
+fn logout_without_iap_subprocess() {
+    if std::env::var_os("WARP_TEST_LOGOUT_WITHOUT_IAP").is_none() {
+        return;
+    }
     App::test((), |mut app| async move {
         app.add_singleton_model(|_| AuthStateProvider::new_logged_out_for_test());
         add_pending_iap_manager(&mut app);
