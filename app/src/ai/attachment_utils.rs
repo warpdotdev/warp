@@ -32,16 +32,7 @@ pub(crate) fn sanitize_filename(raw: &str) -> &str {
         .unwrap_or(raw)
 }
 
-/// A downloaded file attachment with its resolved path on disk.
-#[derive(Clone)]
-pub(crate) struct DownloadedAttachment {
-    /// The UUID of the attachment.
-    pub file_id: String,
-    /// The sanitized display name.
-    pub file_name: String,
-    /// The full resolved path on disk where the file was downloaded.
-    pub file_path: String,
-}
+pub(crate) use warp_agent_sdk_harness::DownloadedAttachment;
 
 /// Splits a shared-session prompt's `AgentAttachment`s into the three shapes callers need to
 /// stage a follow-up: block references (for the context model), plain-text selections (also for

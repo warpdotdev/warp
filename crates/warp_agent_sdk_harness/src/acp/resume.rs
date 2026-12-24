@@ -29,6 +29,7 @@ use futures::channel::oneshot;
 use futures::future::AbortHandle;
 use instant::Instant;
 use parking_lot::Mutex;
+use warp_ai_agent::api::ServerConversationToken;
 use warpui::r#async::Timer;
 use warpui::r#async::executor::Background;
 
@@ -42,13 +43,11 @@ use super::protocol::{
     self, AgentCapabilities, LoadSessionParams, LoadSessionResponse, McpServer, NewSessionParams,
     NewSessionResponse, ResumeSessionParams, ResumeSessionResponse, SessionRequestMeta,
 };
-use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent_sdk::driver::{AgentDriverError, HarnessSetupStage};
-use crate::server::server_api::harness_support::HarnessSupportClient;
+use crate::{HarnessError, HarnessSetupStage, TranscriptFetchClient};
 
 /// The ACP method that reopens a session the agent persisted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReopenMethod {
+pub enum ReopenMethod {
     /// `session/resume`: the agent restores the session and answers.
     Resume,
     /// `session/load`: the agent replays the session's history as notifications before it
@@ -60,7 +59,7 @@ impl ReopenMethod {
     /// The method an agent with these capabilities is asked to reopen a session through, or
     /// `None` when it announces neither. `session/resume` wins when both are announced, since
     /// it spares the replay.
-    pub(super) fn for_agent(capabilities: &AgentCapabilities) -> Option<Self> {
+    pub fn for_agent(capabilities: &AgentCapabilities) -> Option<Self> {
         if capabilities.session_capabilities.supports_resume() {
             Some(Self::Resume)
         } else if capabilities.load_session {
@@ -86,7 +85,7 @@ impl std::fmt::Display for ReopenMethod {
 
 /// Where the run's ACP session came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum SessionOrigin {
+pub enum SessionOrigin {
     /// The run started a new conversation.
     New,
     /// The restored conversation's agent session was reopened through this method, so the agent
@@ -99,7 +98,7 @@ pub(super) enum SessionOrigin {
 
 impl SessionOrigin {
     /// A bounded label for metrics.
-    pub(super) fn metric_label(&self) -> &'static str {
+    pub fn metric_label(&self) -> &'static str {
         match self {
             Self::New => "new",
             Self::Resumed(ReopenMethod::Resume) => "resumed",
@@ -111,7 +110,7 @@ impl SessionOrigin {
 
 /// Why a restored conversation's agent session was not reopened. None of these fail the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ResumeMiss {
+pub enum ResumeMiss {
     /// This client cannot restore the harness's session transcript.
     Unsupported,
     /// The directory the CLI keeps its transcripts under could not be located when the run was
@@ -127,7 +126,7 @@ pub(super) enum ResumeMiss {
 
 impl ResumeMiss {
     /// A bounded label for metrics.
-    pub(super) fn metric_label(&self) -> &'static str {
+    pub fn metric_label(&self) -> &'static str {
         match self {
             Self::Unsupported => "resume_missed_unsupported",
             Self::TranscriptRootUnresolved(_) => "resume_missed_transcript_root_unresolved",
@@ -169,7 +168,7 @@ impl std::fmt::Display for ResumeMiss {
 /// Whether the restored conversation's transcript is one this client can put back for the CLI,
 /// decided before the agent launches so the download can start alongside it. `kind` is the
 /// harness's transcript kind and `root_resolved` whether its transcript directory was located.
-pub(super) fn restorable_transcript(
+pub fn restorable_transcript(
     kind: Option<CliTranscriptKind>,
     root_resolved: bool,
 ) -> Result<CliTranscriptKind, ResumeMiss> {
@@ -182,20 +181,20 @@ pub(super) fn restorable_transcript(
 
 /// Why the restored conversation's transcript was not put back.
 #[derive(Debug)]
-pub(super) enum RehydrateError {
+pub enum RehydrateError {
     /// There is nothing to resume; the run continues in a new session.
     Missed(ResumeMiss),
     /// The transcript exists but could not be downloaded, read, or written back. The run fails
     /// with this error, as a terminal-transport resume would.
-    Failed(AgentDriverError),
+    Failed(HarnessError),
 }
 
 /// Downloads the restored conversation's CLI session transcript and writes it back where the CLI
 /// reads it, returning the session id to resume.
-pub(super) async fn rehydrate_cli_session(
+pub async fn rehydrate_cli_session(
     kind: CliTranscriptKind,
     conversation_id: &ServerConversationToken,
-    client: Arc<dyn HarnessSupportClient>,
+    client: Arc<dyn TranscriptFetchClient>,
     cwd: &Path,
     transcript_root: &Path,
 ) -> Result<String, RehydrateError> {
@@ -236,18 +235,18 @@ pub(super) async fn rehydrate_cli_session(
     };
     match written {
         Ok(Ok(session_id)) => Ok(session_id),
-        Ok(Err(error)) => Err(RehydrateError::Failed(AgentDriverError::ConfigBuildFailed(
+        Ok(Err(error)) => Err(RehydrateError::Failed(HarnessError::ConfigBuildFailed(
             error.context("Failed to write the session transcript back for the CLI"),
         ))),
-        Err(error) => Err(RehydrateError::Failed(AgentDriverError::ConfigBuildFailed(
+        Err(error) => Err(RehydrateError::Failed(HarnessError::ConfigBuildFailed(
             anyhow!("transcript rehydration task failed: {error}"),
         ))),
     }
 }
 
-fn fetch_failure(error: AgentDriverError) -> RehydrateError {
+fn fetch_failure(error: HarnessError) -> RehydrateError {
     match error {
-        AgentDriverError::ConversationResumeStateMissing { .. } => {
+        HarnessError::ConversationResumeStateMissing { .. } => {
             RehydrateError::Missed(ResumeMiss::NoTranscript)
         }
         error => RehydrateError::Failed(error),
@@ -256,17 +255,17 @@ fn fetch_failure(error: AgentDriverError) -> RehydrateError {
 
 /// A transcript being put back on the background executor while the agent launches and
 /// initializes. Dropping it aborts the download; a write-back already under way completes.
-pub(super) struct PendingRehydration {
+pub struct PendingRehydration {
     result: oneshot::Receiver<Result<String, RehydrateError>>,
     abort: AbortHandle,
 }
 
 impl PendingRehydration {
-    pub(super) fn spawn(
+    pub fn spawn(
         background: &Background,
         kind: CliTranscriptKind,
         conversation_id: ServerConversationToken,
-        client: Arc<dyn HarnessSupportClient>,
+        client: Arc<dyn TranscriptFetchClient>,
         cwd: PathBuf,
         transcript_root: PathBuf,
     ) -> Self {
@@ -281,7 +280,7 @@ impl PendingRehydration {
     }
 
     #[cfg(test)]
-    pub(super) fn from_parts(
+    pub fn from_parts(
         result: oneshot::Receiver<Result<String, RehydrateError>>,
         abort: AbortHandle,
     ) -> Self {
@@ -291,11 +290,9 @@ impl PendingRehydration {
     async fn wait(mut self) -> Result<String, RehydrateError> {
         match (&mut self.result).await {
             Ok(result) => result,
-            Err(oneshot::Canceled) => {
-                Err(RehydrateError::Failed(AgentDriverError::ConfigBuildFailed(
-                    anyhow!("transcript rehydration task was dropped before it finished"),
-                )))
-            }
+            Err(oneshot::Canceled) => Err(RehydrateError::Failed(HarnessError::ConfigBuildFailed(
+                anyhow!("transcript rehydration task was dropped before it finished"),
+            ))),
         }
     }
 }
@@ -308,7 +305,7 @@ impl Drop for PendingRehydration {
 
 /// How the handshake opens the run's session.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum SessionPlan {
+pub enum SessionPlan {
     /// Start a new session.
     New,
     /// Reopen the CLI session with this id, which has been put back on disk.
@@ -324,10 +321,10 @@ pub(super) enum SessionPlan {
 /// `None` when the run does not continue a restored conversation; otherwise the transcript being
 /// put back, or why it is not. The download is waited for only when the agent can reopen a
 /// session, and abandoned otherwise.
-pub(super) async fn plan_session(
+pub async fn plan_session(
     rehydration: Option<Result<PendingRehydration, ResumeMiss>>,
     capabilities: &AgentCapabilities,
-) -> Result<SessionPlan, AgentDriverError> {
+) -> Result<SessionPlan, HarnessError> {
     let pending = match rehydration {
         None => return Ok(SessionPlan::New),
         Some(Err(miss)) => return Ok(SessionPlan::Missed(miss)),
@@ -348,7 +345,7 @@ pub(super) async fn plan_session(
 /// phase boundary gives the next phase the full budget, so a `session/new` that follows a slow,
 /// refused reopening is not cut short by the time the refusal took.
 #[derive(Clone)]
-pub(super) struct PhaseClock(Arc<Mutex<Phase>>);
+pub struct PhaseClock(Arc<Mutex<Phase>>);
 
 struct Phase {
     started: Instant,
@@ -357,7 +354,7 @@ struct Phase {
 }
 
 impl PhaseClock {
-    pub(super) fn start(stage: HarnessSetupStage, name: &'static str) -> Self {
+    pub fn start(stage: HarnessSetupStage, name: &'static str) -> Self {
         Self(Arc::new(Mutex::new(Phase {
             started: Instant::now(),
             stage,
@@ -365,7 +362,7 @@ impl PhaseClock {
         })))
     }
 
-    pub(super) fn restart(&self, stage: HarnessSetupStage, name: &'static str) {
+    pub fn restart(&self, stage: HarnessSetupStage, name: &'static str) {
         *self.0.lock() = Phase {
             started: Instant::now(),
             stage,
@@ -374,17 +371,17 @@ impl PhaseClock {
     }
 
     /// What the handshake is doing now, for the timeout's error.
-    pub(super) fn phase(&self) -> &'static str {
+    pub fn phase(&self) -> &'static str {
         self.0.lock().name
     }
 
     /// The setup stage the handshake is in now, for the failure's classification.
-    pub(super) fn stage(&self) -> HarnessSetupStage {
+    pub fn stage(&self) -> HarnessSetupStage {
         self.0.lock().stage
     }
 
     /// Resolves once the current phase has run for `budget` without a restart.
-    pub(super) async fn expire(&self, budget: Duration) {
+    pub async fn expire(&self, budget: Duration) {
         loop {
             let remaining = budget.saturating_sub(self.0.lock().started.elapsed());
             if remaining.is_zero() {
@@ -396,7 +393,7 @@ impl PhaseClock {
 }
 
 /// The phase a refused reopening moves the handshake into.
-pub(super) const FALLBACK_SESSION_PHASE: &str =
+pub const FALLBACK_SESSION_PHASE: &str =
     "opening a new session after refusing to reopen its earlier one";
 
 /// Opens the run's ACP session according to `plan`. A reopening the agent answers with an error
@@ -405,7 +402,7 @@ pub(super) const FALLBACK_SESSION_PHASE: &str =
 /// connection cannot open a session either. What a `session/load` replays is discarded whether
 /// the agent then answers with the session or with an error. Every request that opens the
 /// session, the fallback included, carries `meta`.
-pub(super) async fn open_session(
+pub async fn open_session(
     connection: &AcpConnection,
     plan: SessionPlan,
     cwd: String,

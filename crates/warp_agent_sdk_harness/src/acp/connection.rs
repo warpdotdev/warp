@@ -41,7 +41,7 @@ const MAX_RENDERED_DATA_CHARS: usize = 1000;
 /// A JSON-RPC error, either answered by the agent or returned to it for a request it made to us.
 #[derive(Debug, Deserialize, thiserror::Error)]
 #[error("ACP error {code}: {}", self.detail())]
-pub(super) struct RpcError {
+pub struct RpcError {
     pub code: i64,
     pub message: String,
     /// Agents often send a generic `message` (e.g. "Internal error") and put the actual cause
@@ -51,7 +51,7 @@ pub(super) struct RpcError {
 }
 
 impl RpcError {
-    pub(super) fn method_not_found(method: &str) -> Self {
+    pub fn method_not_found(method: &str) -> Self {
         Self {
             code: METHOD_NOT_FOUND,
             message: format!("Method {method} not supported"),
@@ -59,7 +59,7 @@ impl RpcError {
         }
     }
 
-    pub(super) fn internal(error: impl std::fmt::Display) -> Self {
+    pub fn internal(error: impl std::fmt::Display) -> Self {
         Self {
             code: INTERNAL_ERROR,
             message: error.to_string(),
@@ -68,7 +68,7 @@ impl RpcError {
     }
 
     /// The message followed by the rendered `data`, if it adds anything.
-    pub(super) fn detail(&self) -> String {
+    pub fn detail(&self) -> String {
         let data = match &self.data {
             None | Some(Value::Null) => return self.message.clone(),
             Some(Value::String(data)) => data.trim().to_owned(),
@@ -85,30 +85,30 @@ impl RpcError {
     }
 
     /// Whether the agent no longer has the session the request named.
-    pub(super) fn is_session_not_found(&self) -> bool {
+    pub fn is_session_not_found(&self) -> bool {
         self.code == RESOURCE_NOT_FOUND
     }
 
     /// The machine-readable failure kind some agents attach as `data.errorKind`.
-    pub(super) fn error_kind(&self) -> Option<&str> {
+    pub fn error_kind(&self) -> Option<&str> {
         self.data.as_ref()?.get("errorKind")?.as_str()
     }
 }
 
 /// Answers requests the agent sends to the client (permissions, file system access). Each
 /// request runs on its own background task, so a slow answer only delays that request.
-pub(super) type AgentRequestHandler =
+pub type AgentRequestHandler =
     Arc<dyn Fn(&str, Value) -> BoxFuture<'static, Result<Value, RpcError>> + Send + Sync>;
 
 /// A notification received from the agent.
-pub(super) struct InboundNotification {
+pub struct InboundNotification {
     pub method: String,
     pub params: Value,
     arrival: Arrival,
 }
 
 /// The agent's notifications in wire order, without those discarded as a replay.
-pub(super) struct Notifications {
+pub struct Notifications {
     queue: async_channel::Receiver<InboundNotification>,
     /// The latest [`Arrival`] whose notifications are discarded instead of delivered. Raised by
     /// [`AcpConnection::request_discarding_replay`]; zero, which precedes every arrival, until
@@ -119,7 +119,7 @@ pub(super) struct Notifications {
 impl Notifications {
     /// The next notification, waiting for one to arrive. Fails once the agent has closed its
     /// side and nothing is left to deliver.
-    pub(super) async fn recv(&self) -> Result<InboundNotification, async_channel::RecvError> {
+    pub async fn recv(&self) -> Result<InboundNotification, async_channel::RecvError> {
         loop {
             let notification = self.queue.recv().await?;
             if self.delivers(&notification) {
@@ -129,7 +129,7 @@ impl Notifications {
     }
 
     /// The next notification already queued, if any.
-    pub(super) fn try_recv(&self) -> Result<InboundNotification, async_channel::TryRecvError> {
+    pub fn try_recv(&self) -> Result<InboundNotification, async_channel::TryRecvError> {
         loop {
             let notification = self.queue.try_recv()?;
             if self.delivers(&notification) {
@@ -139,7 +139,7 @@ impl Notifications {
     }
 
     /// Whether the agent has closed its side.
-    pub(super) fn is_closed(&self) -> bool {
+    pub fn is_closed(&self) -> bool {
         self.queue.is_closed()
     }
 
@@ -151,7 +151,7 @@ impl Notifications {
 /// The JSON-RPC id of an agent→client request. Agents may use numbers or strings; the
 /// canonical JSON rendering keeps the two spaces apart.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct InboundRequestId(String);
+pub struct InboundRequestId(String);
 
 impl InboundRequestId {
     fn new(id: &Value) -> Self {
@@ -161,7 +161,7 @@ impl InboundRequestId {
 
 /// An agent→client request that has been dispatched to the handler but not answered yet.
 #[derive(Clone, Debug)]
-pub(super) struct PendingInboundRequest {
+pub struct PendingInboundRequest {
     pub id: InboundRequestId,
     pub method: String,
     /// The `sessionId` the request named, if any.
@@ -189,14 +189,14 @@ type SharedWriter = Arc<AsyncMutex<Option<BufWriter<BoxedWriter>>>>;
 /// with the lower arrival was written first. Response futures resolve in no particular order,
 /// so this is what a caller compares when the order matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Arrival(u64);
+pub struct Arrival(u64);
 
 impl Arrival {
     /// A request that never reached the agent; later than any answer.
-    pub(super) const NEVER: Self = Self(u64::MAX);
+    pub const NEVER: Self = Self(u64::MAX);
 }
 
-pub(super) struct AcpConnection {
+pub struct AcpConnection {
     writer: SharedWriter,
     pending: PendingRequests,
     inbound: InboundRequests,
@@ -209,7 +209,7 @@ pub(super) struct AcpConnection {
 impl AcpConnection {
     /// Starts reading agent messages from `reader` and writing ours to `writer`. Notifications
     /// are delivered on the returned stream.
-    pub(super) fn new<R, W>(
+    pub fn new<R, W>(
         reader: R,
         writer: W,
         handler: AgentRequestHandler,
@@ -258,7 +258,7 @@ impl AcpConnection {
     /// must keep draining notifications while the request is in flight (a `session/prompt`
     /// whose `session/update`s stream before the response) races this future against the
     /// notification receiver rather than awaiting it alone.
-    pub(super) async fn request<P: Serialize, R: DeserializeOwned + 'static>(
+    pub async fn request<P: Serialize, R: DeserializeOwned + 'static>(
         &self,
         method: &str,
         params: P,
@@ -271,7 +271,7 @@ impl AcpConnection {
     /// wrote before it is discarded instead of delivered, and every one after it is kept. The
     /// owner must not be consuming notifications while the request is in flight, or it would
     /// take the replay before it is discarded.
-    pub(super) async fn request_discarding_replay<P: Serialize, R: DeserializeOwned + 'static>(
+    pub async fn request_discarding_replay<P: Serialize, R: DeserializeOwned + 'static>(
         &self,
         method: &str,
         params: P,
@@ -282,7 +282,7 @@ impl AcpConnection {
     }
 
     /// Flushes a request and returns a future for its response, deserialized as `R`.
-    pub(super) async fn send_request<P: Serialize, R: DeserializeOwned + 'static>(
+    pub async fn send_request<P: Serialize, R: DeserializeOwned + 'static>(
         &self,
         method: &str,
         params: P,
@@ -293,7 +293,7 @@ impl AcpConnection {
 
     /// Like [`Self::send_request`], with the response's [`Arrival`] alongside it. A request
     /// the agent never answers (it closed its side first) is marked as arriving with the close.
-    pub(super) async fn send_sequenced_request<P: Serialize, R: DeserializeOwned + 'static>(
+    pub async fn send_sequenced_request<P: Serialize, R: DeserializeOwned + 'static>(
         &self,
         method: &str,
         params: P,
@@ -330,7 +330,7 @@ impl AcpConnection {
         }))
     }
 
-    pub(super) async fn notify<P: Serialize>(&self, method: &str, params: P) -> Result<()> {
+    pub async fn notify<P: Serialize>(&self, method: &str, params: P) -> Result<()> {
         let message = json!({
             "jsonrpc": JSON_RPC_VERSION,
             "method": method,
@@ -345,7 +345,7 @@ impl AcpConnection {
     // Nothing consults this outside tests yet; `cancel_pending_permission_requests` covers the
     // only out-of-band answer the harness gives today.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(super) fn pending_inbound_requests(&self) -> Vec<PendingInboundRequest> {
+    pub fn pending_inbound_requests(&self) -> Vec<PendingInboundRequest> {
         self.inbound
             .lock()
             .values()
@@ -355,7 +355,7 @@ impl AcpConnection {
 
     /// Answers an outstanding agent request in place of the handler, whose own answer is then
     /// discarded. Returns `false` when the request was already answered or never existed.
-    pub(super) async fn respond_pending(
+    pub async fn respond_pending(
         &self,
         id: &InboundRequestId,
         response: Result<Value, RpcError>,
@@ -379,7 +379,7 @@ impl AcpConnection {
     /// `cancelled`, as the protocol requires once the turn is cancelled, so the agent is not
     /// left waiting on a decision for work that will not proceed. A request that did not name
     /// a session is taken to belong to this one. Returns how many were answered.
-    pub(super) async fn cancel_pending_permission_requests(&self, session_id: &str) -> usize {
+    pub async fn cancel_pending_permission_requests(&self, session_id: &str) -> usize {
         let permission_requests: Vec<PendingInboundRequest> = self
             .inbound
             .lock()
@@ -414,7 +414,7 @@ impl AcpConnection {
     /// Closes our side of the connection (flushing, then closing the writer so the transport
     /// delivers EOF) so a well-behaved agent exits on its own. Requests still in flight fail
     /// once the agent closes its side in response.
-    pub(super) async fn close(&self) {
+    pub async fn close(&self) {
         let Some(mut writer) = self.writer.lock().await.take() else {
             return;
         };
@@ -598,4 +598,4 @@ async fn read_loop<R: AsyncRead + Unpin>(
 
 #[cfg(test)]
 #[path = "connection_tests.rs"]
-pub(super) mod tests;
+pub mod tests;

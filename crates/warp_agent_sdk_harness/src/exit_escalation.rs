@@ -2,20 +2,20 @@
 
 use std::time::Duration;
 
-use super::super::AgentDriverError;
+use crate::HarnessError;
 
 const FOLLOWUP_DELAY: Duration = Duration::from_secs(1);
-pub(crate) const FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
+pub const FORCE_KILL_DELAY: Duration = Duration::from_secs(14);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum GracefulExitStrategy {
+pub enum GracefulExitStrategy {
     FollowupThenForceKill,
     WaitThenInterrupt,
 }
 
 /// How far the bounded harness-exit ladder has progressed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ExitEscalationPhase {
+pub enum ExitEscalationPhase {
     Running,
     AwaitingGracefulExit,
     AwaitingFollowup,
@@ -24,7 +24,7 @@ pub(crate) enum ExitEscalationPhase {
 
 /// Input that advances [`ExitEscalation`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ExitEscalationEvent {
+pub enum ExitEscalationEvent {
     CommandExited,
     /// CLI session reached a terminal state and asked the driver to stop the harness.
     ShutdownRequested {
@@ -39,7 +39,7 @@ pub(crate) enum ExitEscalationEvent {
 
 /// Side effect the driver should perform in response to an event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ExitEscalationAction {
+pub enum ExitEscalationAction {
     SendExit,
     SendFollowup,
     SendFollowupAndFinish,
@@ -50,20 +50,20 @@ pub(crate) enum ExitEscalationAction {
 
 /// Decision table for bounded harness shutdown.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ExitEscalation {
+pub struct ExitEscalation {
     phase: ExitEscalationPhase,
     strategy: GracefulExitStrategy,
 }
 
 impl ExitEscalation {
-    pub(crate) fn new(strategy: GracefulExitStrategy) -> Self {
+    pub fn new(strategy: GracefulExitStrategy) -> Self {
         Self {
             phase: ExitEscalationPhase::Running,
             strategy,
         }
     }
 
-    pub(crate) fn followup_delay(&self) -> Duration {
+    pub fn followup_delay(&self) -> Duration {
         match self.strategy {
             GracefulExitStrategy::FollowupThenForceKill => FOLLOWUP_DELAY,
             GracefulExitStrategy::WaitThenInterrupt => FOLLOWUP_DELAY + FORCE_KILL_DELAY,
@@ -71,11 +71,11 @@ impl ExitEscalation {
     }
 
     #[cfg(test)]
-    pub(crate) fn phase(&self) -> ExitEscalationPhase {
+    pub fn phase(&self) -> ExitEscalationPhase {
         self.phase
     }
 
-    pub(crate) fn on_event(&mut self, event: ExitEscalationEvent) -> ExitEscalationAction {
+    pub fn on_event(&mut self, event: ExitEscalationEvent) -> ExitEscalationAction {
         match (self.phase, event) {
             (
                 ExitEscalationPhase::Running
@@ -158,11 +158,11 @@ impl ExitEscalation {
 /// Maps a bounded harness-exit timeout to `Ok` so `report_driver_error` cannot
 /// overwrite the CLI session's already-reported terminal state. Other errors
 /// pass through.
-pub(crate) fn driver_result_after_harness_run(
-    result: Result<(), AgentDriverError>,
-) -> Result<(), AgentDriverError> {
+pub fn driver_result_after_harness_run(
+    result: Result<(), HarnessError>,
+) -> Result<(), HarnessError> {
     match result {
-        Err(AgentDriverError::HarnessExitTimedOut { .. }) => Ok(()),
+        Err(HarnessError::HarnessExitTimedOut { .. }) => Ok(()),
         other => other,
     }
 }

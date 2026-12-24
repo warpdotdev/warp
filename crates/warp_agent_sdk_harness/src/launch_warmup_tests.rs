@@ -1,14 +1,21 @@
 use std::fs;
+use std::future::Future;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use tempfile::tempdir;
-use warpui::r#async::executor::Background;
 
 use super::{LaunchFileWarmup, WarmupStats, read_files};
-use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
-use crate::server::server_api::ai::MockAIClient;
+use crate::LaunchWarmupSpawner;
+
+struct RecordingSpawner(AtomicUsize);
+
+impl LaunchWarmupSpawner for RecordingSpawner {
+    fn spawn_warmup(&self, _fut: Pin<Box<dyn Future<Output = ()> + Send>>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
 
 fn write_file(path: &Path, len: usize) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -89,13 +96,12 @@ fn starts_only_when_a_root_exists() {
     write_file(&dir.path().join("file"), 10);
     let existing = vec![dir.path().to_owned()];
     let missing = vec![dir.path().join("missing")];
-    let mut client = MockAIClient::new();
-    client.expect_post_agent_run_client_event().times(0);
-    let background = Arc::new(Background::new(1, |_| "launch-warmup-test".to_string()));
-    let setup_events = SetupClientEventReporter::standby(Arc::new(client), background);
+    let spawner = RecordingSpawner(AtomicUsize::new(0));
 
-    assert!(LaunchFileWarmup::start(missing, &setup_events).is_none());
-    assert!(LaunchFileWarmup::start(Vec::new(), &setup_events).is_none());
-    let warmup = LaunchFileWarmup::start(existing, &setup_events).expect("a warm-up starts");
+    assert!(LaunchFileWarmup::start(missing, &spawner).is_none());
+    assert!(LaunchFileWarmup::start(Vec::new(), &spawner).is_none());
+    assert_eq!(spawner.0.load(Ordering::Relaxed), 0);
+    let warmup = LaunchFileWarmup::start(existing, &spawner).expect("a warm-up starts");
+    assert_eq!(spawner.0.load(Ordering::Relaxed), 1);
     warmup.stop();
 }

@@ -15,9 +15,9 @@ use warpui::r#async::{FutureExt as _, Timer};
 use warpui::duration_with_jitter;
 
 use super::transcript_persistence::UploadedTranscriptUsage;
-use crate::server::server_api::ServerApi;
-use crate::server::server_api::harness_support::{
-    HarnessUsageCapability, HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus,
+use crate::{
+    HarnessUsageCapability, HarnessUsageError, HarnessUsageErrorKind,
+    HarnessUsagePublicationStatus, UsagePublisher,
 };
 
 const MAX_PUBLICATION_ATTEMPTS: usize = 3;
@@ -27,7 +27,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 struct ReportingContext {
     task_id: AmbientAgentTaskId,
     execution_id: i64,
-    client: Arc<ServerApi>,
+    client: Arc<dyn UsagePublisher>,
 }
 
 #[derive(Default)]
@@ -68,14 +68,14 @@ struct ReportingState {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct CaptureIdentity {
+pub struct CaptureIdentity {
     execution_id: i64,
     sequence: i64,
     session_origin: Option<HarnessSessionOrigin>,
 }
 
 impl CaptureIdentity {
-    pub(super) fn build_usage_request(
+    pub fn build_usage_request(
         self,
         captured_at: DateTime<Utc>,
         outcome: ExtractionOutcome,
@@ -109,14 +109,14 @@ impl CaptureIdentity {
 }
 
 #[derive(Default)]
-pub(crate) struct UsageReporter {
+pub struct UsageReporter {
     state: Arc<Mutex<ReportingState>>,
 }
 
 impl UsageReporter {
-    pub(crate) fn initialize(
+    pub fn initialize(
         &self,
-        client: Arc<ServerApi>,
+        client: Arc<dyn UsagePublisher>,
         task_id: Option<AmbientAgentTaskId>,
         capability: Option<HarnessUsageCapability>,
     ) {
@@ -136,18 +136,18 @@ impl UsageReporter {
         }
     }
 
-    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+    pub fn set_session_origin(&self, origin: HarnessSessionOrigin) {
         let mut state = self.state.lock();
         if state.sequence == 0 {
             state.session_origin = Some(origin);
         }
     }
 
-    pub(super) fn is_enabled(&self) -> bool {
+    pub fn is_enabled(&self) -> bool {
         matches!(&self.state.lock().lifecycle, ReportingLifecycle::Active(_))
     }
 
-    pub(super) fn begin_capture(&self) -> Option<CaptureIdentity> {
+    pub fn begin_capture(&self) -> Option<CaptureIdentity> {
         let mut state = self.state.lock();
         let execution_id = match &state.lifecycle {
             ReportingLifecycle::Active(context) if !state.closing => context.execution_id,
@@ -170,11 +170,7 @@ impl UsageReporter {
         })
     }
 
-    pub(super) fn stage_uploaded(
-        &self,
-        uploaded: UploadedTranscriptUsage,
-        background: &Background,
-    ) {
+    pub fn stage_uploaded(&self, uploaded: UploadedTranscriptUsage, background: &Background) {
         let Some(request) = uploaded.into_request() else {
             return;
         };
@@ -207,7 +203,7 @@ impl UsageReporter {
             .detach();
     }
 
-    pub(super) async fn close_and_drain(&self, budget: Duration) {
+    pub async fn close_and_drain(&self, budget: Duration) {
         let active = {
             let mut state = self.state.lock();
             state.closing = true;

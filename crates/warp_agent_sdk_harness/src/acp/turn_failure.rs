@@ -19,7 +19,7 @@ const SERVER_TOOL_CALL_ID_PREFIX: &str = "srvtoolu_";
 
 /// Why a prompt turn failed, as far as the session is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TurnFailure {
+pub enum TurnFailure {
     /// The turn failed; the agent can take another prompt.
     TurnFailed,
     /// The agent, or its session, is gone.
@@ -28,7 +28,7 @@ pub(super) enum TurnFailure {
 
 impl TurnFailure {
     /// A bounded label for metrics.
-    pub(super) fn metric_label(self) -> &'static str {
+    pub fn metric_label(self) -> &'static str {
         match self {
             Self::TurnFailed => "error_turn_failed",
             Self::SessionLost => "error_session_lost",
@@ -38,7 +38,7 @@ impl TurnFailure {
 
 /// How the agent's error answer to a prompt is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PromptErrorReading {
+pub enum PromptErrorReading {
     /// The agent rejected the prompt although the turn's work completed.
     Completed,
     Failed(TurnFailure),
@@ -46,7 +46,7 @@ pub(super) enum PromptErrorReading {
 
 /// Reads the error `harness`'s agent answered a prompt with. `agent_disconnected` is whether the
 /// agent has closed its side of the connection.
-pub(super) fn read_prompt_error(
+pub fn read_prompt_error(
     harness: Harness,
     error: &RpcError,
     agent_disconnected: bool,
@@ -68,7 +68,7 @@ pub(super) fn read_prompt_error(
 }
 
 /// Classifies any error a prompt turn ended with, including ones the agent did not send.
-pub(super) fn classify_turn_failure(
+pub fn classify_turn_failure(
     harness: Harness,
     error: &anyhow::Error,
     agent_disconnected: bool,

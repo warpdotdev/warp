@@ -1,5 +1,6 @@
 use serde_json::json;
 use uuid::Uuid;
+use warp_ai_agent::BaseUserQuery;
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message as MessageKind;
 use warp_multi_agent_api::message::tool_call::Tool;
@@ -14,8 +15,10 @@ use warp_multi_agent_api::{
 use super::super::mcp_projection::{KnownMcpServer, KnownMcpServers};
 use super::super::protocol::SessionUpdate;
 use super::{AcpTurnMapper, TurnEvent};
-use crate::ai::agent::BaseUserQuery;
-use crate::ai::mcp::builtin::{COMPUTER_USE_MCP_INSTALLATION_UUID, COMPUTER_USE_MCP_SERVER_NAME};
+
+const COMPUTER_USE_MCP_SERVER_NAME: &str = "warp-computer-use";
+const COMPUTER_USE_MCP_INSTALLATION_UUID: Uuid =
+    Uuid::from_u128(0x19384842_354f_46f9_a666_c372292d61e8);
 
 fn update(value: serde_json::Value) -> SessionUpdate {
     serde_json::from_value(value).expect("fixture should deserialize")

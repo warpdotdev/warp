@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use instant::Instant;
+use warp_agent_sdk_env::presigned_upload::upload_to_target;
+use warp_ai_agent::api::ServerConversationToken;
 use warp_harness_usage::api::HarnessUsageRequest;
 use warp_harness_usage::{
     CaptureDiagnostics, JsonlCapture, JsonlDiagnostics, JsonlLimits, JsonlReadStatus, parse_jsonl,
@@ -12,17 +14,16 @@ use warp_harness_usage::{
 use warpui::r#async::Timer;
 use warpui::duration_with_jitter;
 
-use crate::ai::agent::api::ServerConversationToken;
-use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
+use crate::TranscriptUploadClient;
 
 const MAX_CAPTURE_ATTEMPTS: usize = 3;
-pub(super) const JSONL_LIMITS: JsonlLimits = JsonlLimits {
+pub const JSONL_LIMITS: JsonlLimits = JsonlLimits {
     max_line_bytes: 8 * 1024 * 1024,
     max_total_bytes: 64 * 1024 * 1024,
     max_records: 100_000,
 };
 
-pub(super) fn read_jsonl_capture(path: &Path) -> Result<JsonlCapture> {
+pub fn read_jsonl_capture(path: &Path) -> Result<JsonlCapture> {
     match std::fs::File::open(path) {
         Ok(file) => Ok(parse_jsonl(BufReader::new(file), JSONL_LIMITS)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(JsonlCapture {
@@ -34,31 +35,31 @@ pub(super) fn read_jsonl_capture(path: &Path) -> Result<JsonlCapture> {
 }
 
 /// Raw transcript bytes and usage derived from the same native capture.
-pub(super) struct CapturedTranscript {
+pub struct CapturedTranscript {
     pub transcript_body: Vec<u8>,
     pub usage_request: Option<HarnessUsageRequest>,
     pub needs_retry: bool,
 }
 
-pub(super) struct UploadedTranscriptUsage(Option<HarnessUsageRequest>);
+pub struct UploadedTranscriptUsage(Option<HarnessUsageRequest>);
 
 impl UploadedTranscriptUsage {
-    pub(super) fn empty() -> Self {
+    pub fn empty() -> Self {
         Self(None)
     }
-    pub(super) fn into_request(self) -> Option<HarnessUsageRequest> {
+    pub fn into_request(self) -> Option<HarnessUsageRequest> {
         self.0
     }
 }
 
-pub(super) fn needs_capture_retry(diagnostics: &CaptureDiagnostics) -> bool {
+pub fn needs_capture_retry(diagnostics: &CaptureDiagnostics) -> bool {
     std::iter::once(&diagnostics.root)
         .chain(diagnostics.subagents.values())
         .any(|file| file.status != JsonlReadStatus::Readable || file.incomplete_trailing_record)
         || diagnostics.subagent_discovery_incomplete
 }
 
-pub(super) async fn capture_transcript_with_retry<F, Fut>(
+pub async fn capture_transcript_with_retry<F, Fut>(
     retry_incomplete: bool,
     mut capture: F,
 ) -> Result<Option<CapturedTranscript>>
@@ -97,8 +98,8 @@ where
 }
 
 /// Performs the legacy single raw-transcript upload attempt.
-pub(super) async fn upload_captured_transcript(
-    client: &dyn HarnessSupportClient,
+pub async fn upload_captured_transcript(
+    client: &dyn TranscriptUploadClient,
     conversation_id: &ServerConversationToken,
     capture: CapturedTranscript,
 ) -> Result<UploadedTranscriptUsage> {

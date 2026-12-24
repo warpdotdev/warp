@@ -1,22 +1,18 @@
 use std::future::Future;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ai_types::AmbientAgentTaskId;
-use anyhow::{Context, Error, Result, anyhow};
-use warp_errors::report_if_error;
+use anyhow::{Error, Result, anyhow};
 use warp_harness_usage::api::HarnessSessionOrigin;
-use warpui::ModelSpawner;
 use warpui::r#async::executor::Background;
 
 use super::save_coordinator::{SaveCoordinator, SaveOperation, final_save_budget};
 use super::transcript_persistence::UploadedTranscriptUsage;
 use super::usage_reporting::{CaptureIdentity, UsageReporter};
-use super::{AgentDriver, HarnessRunner, SavePoint};
-use crate::server::server_api::ServerApi;
-use crate::server::server_api::harness_support::HarnessUsageCapability;
+use crate::{HarnessUsageCapability, SavePoint, UsagePublisher};
 
-pub(crate) struct PersistenceOutcome {
+pub struct PersistenceOutcome {
     // Transcript and block persistence determine save success. Usage publication is best-effort
     // and therefore does not contribute to this result.
     result: Result<()>,
@@ -26,7 +22,7 @@ pub(crate) struct PersistenceOutcome {
 }
 
 impl PersistenceOutcome {
-    pub(super) fn skipped() -> Self {
+    pub fn skipped() -> Self {
         // Intentional no-ops are successful without implying that either artifact was saved.
         Self {
             result: Ok(()),
@@ -34,7 +30,7 @@ impl PersistenceOutcome {
         }
     }
 
-    pub(super) fn failed(error: Error) -> Self {
+    pub fn failed(error: Error) -> Self {
         // Failures before persistence starts cannot make derived usage eligible for publication.
         Self {
             result: Err(error),
@@ -42,7 +38,7 @@ impl PersistenceOutcome {
         }
     }
 
-    pub(super) fn without_transcript(result: Result<()>) -> Self {
+    pub fn without_transcript(result: Result<()>) -> Self {
         // Harnesses without transcript persistence still report the result of their other
         // artifact (a block snapshot or native conversation data).
         Self {
@@ -52,13 +48,13 @@ impl PersistenceOutcome {
     }
 
     #[cfg(test)]
-    pub(super) fn into_result(self) -> Result<()> {
+    pub fn into_result(self) -> Result<()> {
         self.result
     }
 }
 
 #[derive(Default)]
-pub(crate) struct HarnessPersistence {
+pub struct HarnessPersistence {
     // Coalesces frequent save requests and ensures transcript/block saves run serially.
     saves: SaveCoordinator,
     // Publishes the newest eligible usage snapshot independently of durable artifact saves.
@@ -67,14 +63,14 @@ pub(crate) struct HarnessPersistence {
 
 impl HarnessPersistence {
     /// Overrides how long a save request is held for coalescing before it runs.
-    pub(super) fn with_save_debounce(mut self, interval: Duration) -> Self {
+    pub fn with_save_debounce(mut self, interval: Duration) -> Self {
         self.saves = SaveCoordinator::new(interval);
         self
     }
 
-    pub(crate) fn initialize(
+    pub fn initialize(
         &self,
-        client: Arc<ServerApi>,
+        client: Arc<dyn UsagePublisher>,
         task_id: Option<AmbientAgentTaskId>,
         capability: Option<HarnessUsageCapability>,
     ) {
@@ -83,96 +79,42 @@ impl HarnessPersistence {
         self.usage.initialize(client, task_id, capability);
     }
 
-    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+    pub fn set_session_origin(&self, origin: HarnessSessionOrigin) {
         self.usage.set_session_origin(origin);
     }
 
-    pub(super) fn is_reporting_enabled(&self) -> bool {
+    pub fn is_reporting_enabled(&self) -> bool {
         self.usage.is_enabled()
     }
 
-    pub(super) fn begin_capture(&self) -> Option<CaptureIdentity> {
+    pub fn begin_capture(&self) -> Option<CaptureIdentity> {
         // Reserve the execution and monotonic sequence identity before extraction. None tells the
         // caller to persist the transcript without producing a usage request.
         self.usage.begin_capture()
     }
 
-    pub(super) fn enqueue<R>(
+    pub fn enqueue(
         &self,
-        runner: Weak<R>,
         save_point: SavePoint,
-        foreground: ModelSpawner<AgentDriver>,
-        background: Arc<Background>,
-    ) where
-        R: HarnessRunner + ?Sized,
-    {
-        let publisher = background.clone();
-        // The coordinator retains this runner-scoped operation and invokes it with the save point
-        // that survives coalescing, which may differ from the request passed to this call.
-        let operation: SaveOperation = Arc::new(move |save_point| {
-            let runner = runner.clone();
-            let foreground = foreground.clone();
-            let publisher = publisher.clone();
-            Box::pin(async move {
-                // Background persistence must not keep a runner alive after driver cleanup.
-                let Some(runner) = runner.upgrade() else {
-                    return Ok(());
-                };
-                if matches!(save_point, SavePoint::PostTurn) {
-                    // Hook-driven updates may expose new harness-specific session state needed by
-                    // the capture, such as Codex's native session ID.
-                    report_if_error!(
-                        runner
-                            .handle_session_update(&foreground)
-                            .await
-                            .context("Failed to handle harness session update before save")
-                    );
-                }
-                let outcome = runner.save_conversation(save_point, &foreground).await;
-                // Complete stages any usage made eligible by a successful transcript upload before
-                // propagating an independent block-save failure.
-                runner.persistence().complete(outcome, &publisher)
-            })
-        });
+        background: &Arc<Background>,
+        operation: SaveOperation,
+    ) {
         // SaveCoordinator installs only the first operation; subsequent calls enqueue work against
         // the same runner-scoped closure.
         self.saves.set_worker_operation(operation);
-        self.saves.enqueue(save_point, &background);
+        self.saves.enqueue(save_point, background);
     }
 
-    pub(super) async fn finalize<R>(
-        &self,
-        runner: &R,
-        foreground: &ModelSpawner<AgentDriver>,
-        background: &Background,
-    ) -> Result<()>
-    where
-        R: HarnessRunner + ?Sized,
-    {
+    pub async fn finalize(&self, final_save: impl Future<Output = Result<()>>) -> Result<()> {
         let budget = final_save_budget();
         // One deadline covers the entire shutdown sequence: drain or cancel an ordinary save, run
         // the final capture/upload, then give any remaining time to usage publication.
         self.saves
-            .finalize(
-                async {
-                    // Refresh hook-derived state once more so the final capture includes the latest
-                    // session metadata even when no PostTurn save observed it.
-                    report_if_error!(
-                        runner
-                            .handle_session_update(foreground)
-                            .await
-                            .context("Failed to handle harness session update before final save")
-                    );
-                    let outcome = runner.save_conversation(SavePoint::Final, foreground).await;
-                    self.complete(outcome, background)
-                },
-                self.usage.close_and_drain(budget),
-                budget,
-            )
+            .finalize(final_save, self.usage.close_and_drain(budget), budget)
             .await
     }
 
-    fn complete(&self, outcome: PersistenceOutcome, background: &Background) -> Result<()> {
+    pub fn complete(&self, outcome: PersistenceOutcome, background: &Background) -> Result<()> {
         // UploadedTranscriptUsage can only be constructed after the raw transcript upload
         // succeeds. Stage it even if the parallel block snapshot failed.
         if let Some(uploaded_usage) = outcome.uploaded_usage {
@@ -183,14 +125,14 @@ impl HarnessPersistence {
     }
 }
 
-pub(super) async fn save_transcript_and_block(
+pub async fn save_transcript_and_block(
     transcript: impl Future<Output = Result<UploadedTranscriptUsage>>,
     block: impl Future<Output = Result<()>>,
 ) -> PersistenceOutcome {
     save_transcript_and_artifact(transcript, block, "block snapshot").await
 }
 
-pub(super) async fn save_transcript_and_conversation_data(
+pub async fn save_transcript_and_conversation_data(
     transcript: impl Future<Output = Result<UploadedTranscriptUsage>>,
     conversation_data: impl Future<Output = Result<()>>,
 ) -> PersistenceOutcome {

@@ -11,9 +11,9 @@ use warpui::r#async::FutureExt as _;
 use warpui::r#async::executor::Background;
 
 use super::{SaveCoordinator, SaveOperation, remaining_final_save_budget};
-use crate::ai::agent_sdk::driver::harness::SavePoint;
-use crate::ai::agent_sdk::driver::harness::harness_persistence::save_transcript_and_block;
-use crate::ai::agent_sdk::driver::harness::transcript_persistence::UploadedTranscriptUsage;
+use crate::SavePoint;
+use crate::harness_persistence::save_transcript_and_block;
+use crate::transcript_persistence::UploadedTranscriptUsage;
 
 #[tokio::test]
 async fn save_burst_debounces_to_the_latest_post_turn_state() {

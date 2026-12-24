@@ -8,6 +8,7 @@ use futures::future::join;
 use futures::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::AgentAttachment;
+use warp_ai_agent::BaseUserQuery;
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message as MessageKind;
 use warp_multi_agent_api::response_event::StreamInit;
@@ -17,9 +18,28 @@ use warpui::r#async::executor::Background;
 use super::super::connection::AgentRequestHandler;
 use super::super::mcp_projection::KnownMcpServers;
 use super::*;
-use crate::ai::agent::BaseUserQuery;
-use crate::ai::blocklist::{QueuedQuery, QueuedQueryOrigin};
-use crate::server::server_api::ai::MockAIClient;
+use crate::AttachmentDownloader;
+
+struct NoopAttachmentDownloader;
+
+#[async_trait]
+impl AttachmentDownloader for NoopAttachmentDownloader {
+    async fn resolve_and_download(
+        &self,
+        attachments: Vec<AgentAttachment>,
+    ) -> (Vec<String>, Vec<DownloadedAttachment>) {
+        let selected_text = attachments
+            .into_iter()
+            .filter_map(|attachment| match attachment {
+                AgentAttachment::PlainText { content } => Some(content),
+                AgentAttachment::BlockReference { .. } | AgentAttachment::FileReference { .. } => {
+                    None
+                }
+            })
+            .collect();
+        (selected_text, Vec::new())
+    }
+}
 
 const SESSION: &str = "sess_1";
 
@@ -543,7 +563,7 @@ impl TurnHost for RecordingHost {
     }
 
     async fn show_queued_prompt(&self, prompt: &ExternalHarnessPrompt) -> Option<QueuedQueryId> {
-        let row = QueuedQuery::new(prompt.text.clone(), QueuedQueryOrigin::QueueSlashCommand).id();
+        let row = QueuedQueryId::new();
         self.queued_rows.lock().push((row, prompt.text.clone()));
         self.record(HostEvent::ShowQueued(prompt.text.clone()));
         Some(row)
@@ -711,12 +731,7 @@ fn start(
         initial_inbox_ready: None,
         skip_initial_prompt: false,
         initial_attachments: Vec::new(),
-        attachments: Arc::new(AttachmentResolver::new(
-            Arc::new(MockAIClient::new()),
-            Arc::new(http_client::Client::new()),
-            None,
-            std::env::temp_dir().join("acp-turn-driver-test"),
-        )),
+        attachments: Arc::new(AttachmentResolver::new(Arc::new(NoopAttachmentDownloader))),
         boundary_snapshot: Arc::default(),
         save_requests: save_tx,
         queued: VecDeque::new(),

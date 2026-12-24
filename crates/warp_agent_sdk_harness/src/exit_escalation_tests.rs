@@ -2,7 +2,7 @@ use super::{
     ExitEscalation, ExitEscalationAction, ExitEscalationEvent, ExitEscalationPhase,
     GracefulExitStrategy, driver_result_after_harness_run,
 };
-use crate::ai::agent_sdk::driver::AgentDriverError;
+use crate::HarnessError;
 
 const SHUTDOWN: ExitEscalationEvent = ExitEscalationEvent::ShutdownRequested {
     awaiting_input: false,
@@ -153,7 +153,7 @@ fn shutdown_while_awaiting_input_does_not_restart_an_in_flight_ladder() {
 
 #[test]
 fn bounded_timeout_is_not_a_driver_error_and_is_still_err_before_mapping() {
-    let timeout = Err(AgentDriverError::HarnessExitTimedOut {
+    let timeout = Err(HarnessError::HarnessExitTimedOut {
         harness: "claude".into(),
     });
 
@@ -169,14 +169,10 @@ fn successful_harness_completion_stays_ok() {
 
 #[test]
 fn runtime_failure_stays_a_driver_error() {
-    let failure = Err(AgentDriverError::HarnessRuntimeFailureDetected {
-        harness: "claude".into(),
-        pattern: "credit balance is too low".into(),
-        excerpt: "Error: Your credit balance is too low".into(),
-    });
+    let failure = Err(HarnessError::InvalidRuntimeState);
 
     assert!(matches!(
         driver_result_after_harness_run(failure),
-        Err(AgentDriverError::HarnessRuntimeFailureDetected { .. })
+        Err(HarnessError::InvalidRuntimeState)
     ));
 }

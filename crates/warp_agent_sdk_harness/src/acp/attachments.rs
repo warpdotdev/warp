@@ -11,7 +11,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use ai_types::AmbientAgentTaskId;
 use base64::Engine as _;
 use futures::io::AsyncReadExt as _;
 use mime_guess::mime;
@@ -20,105 +19,61 @@ use url::Url;
 use warp_core::safe_warn;
 
 use super::protocol::{ContentBlock, EmbeddedResource, PromptCapabilities};
-use crate::ai::attachment_utils::{
-    DownloadedAttachment, download_task_file_attachments, resolve_agent_attachments,
-};
-use crate::server::server_api::ai::AIClient;
-use crate::util::image::{
+use crate::image_mime::{
     MAX_IMAGE_SIZE_BYTES, MIME_SNIFF_BYTES, infer_mime_type, is_supported_image_mime_type,
 };
+use crate::{AttachmentDownloader, DownloadedAttachment};
 
 /// Largest text file embedded inline in the prompt. Larger files are linked instead, so a
 /// stray log or fixture does not consume the agent's context on its own.
-pub(super) const MAX_EMBEDDED_TEXT_BYTES: usize = 1024 * 1024;
+pub const MAX_EMBEDDED_TEXT_BYTES: usize = 1024 * 1024;
 
 /// Largest image sent inline. Matches the native agent's cap, which already accounts for the
 /// base64 inflation on the wire.
-pub(super) const MAX_INLINE_IMAGE_BYTES: usize = MAX_IMAGE_SIZE_BYTES;
+pub const MAX_INLINE_IMAGE_BYTES: usize = MAX_IMAGE_SIZE_BYTES;
 
 /// Downloads a prompt's uploaded files and shapes them for the agent.
-pub(super) struct AttachmentResolver {
-    ai_client: Arc<dyn AIClient>,
-    http_client: Arc<http_client::Client>,
-    /// Uploaded files are stored against the run's task, so without one there is nothing to
-    /// download them from.
-    task_id: Option<AmbientAgentTaskId>,
-    download_dir: PathBuf,
+pub struct AttachmentResolver {
+    downloader: Arc<dyn AttachmentDownloader>,
     /// Learned at the handshake; until then (and for agents that advertise nothing) files are
     /// shaped for a baseline agent.
     prompt_capabilities: OnceLock<PromptCapabilities>,
 }
 
 impl AttachmentResolver {
-    pub(super) fn new(
-        ai_client: Arc<dyn AIClient>,
-        http_client: Arc<http_client::Client>,
-        task_id: Option<AmbientAgentTaskId>,
-        download_dir: PathBuf,
-    ) -> Self {
+    pub fn new(downloader: Arc<dyn AttachmentDownloader>) -> Self {
         Self {
-            ai_client,
-            http_client,
-            task_id,
-            download_dir,
+            downloader,
             prompt_capabilities: OnceLock::new(),
         }
     }
 
     /// Records what the agent accepts. Only the first call takes effect; the capabilities are
     /// fixed for the life of the connection.
-    pub(super) fn set_prompt_capabilities(&self, capabilities: PromptCapabilities) {
+    pub fn set_prompt_capabilities(&self, capabilities: PromptCapabilities) {
         if self.prompt_capabilities.set(capabilities).is_err() {
             log::warn!("ACP prompt capabilities were already recorded; keeping the first set");
         }
     }
 
-    pub(super) fn prompt_capabilities(&self) -> PromptCapabilities {
+    pub fn prompt_capabilities(&self) -> PromptCapabilities {
         self.prompt_capabilities.get().copied().unwrap_or_default()
     }
 
     /// Builds the prompt content for `text` plus `attachments`. A file that cannot be downloaded
     /// is logged and left out rather than failing the turn; the text always goes through.
-    pub(super) async fn prompt_content(
+    pub async fn prompt_content(
         &self,
         text: String,
         attachments: Vec<AgentAttachment>,
     ) -> Vec<ContentBlock> {
-        let (block_ids, selected_text, file_downloads) = resolve_agent_attachments(attachments);
-        if !block_ids.is_empty() {
-            log::warn!(
-                "Ignoring {} block reference(s) on an ACP follow-up; block contents are not \
-                 forwarded to the agent yet",
-                block_ids.len()
-            );
-        }
-        let downloaded = match (self.task_id, file_downloads.is_empty()) {
-            (_, true) => Vec::new(),
-            (Some(task_id), false) => {
-                download_task_file_attachments(
-                    self.ai_client.clone(),
-                    self.http_client.clone(),
-                    task_id,
-                    self.download_dir.clone(),
-                    file_downloads,
-                )
-                .await
-            }
-            (None, false) => {
-                log::warn!(
-                    "Ignoring {} file attachment(s) on an ACP follow-up; the run has no task to \
-                     download them from",
-                    file_downloads.len()
-                );
-                Vec::new()
-            }
-        };
+        let (selected_text, downloaded) = self.downloader.resolve_and_download(attachments).await;
         self.prompt_content_for_files(text, selected_text, &downloaded)
             .await
     }
 
     /// Builds the prompt content for `text` plus files that are already on disk.
-    pub(super) async fn prompt_content_for_files(
+    pub async fn prompt_content_for_files(
         &self,
         text: String,
         selected_text: Vec<String>,
@@ -135,7 +90,7 @@ impl AttachmentResolver {
 
 /// A downloaded file with what shaping needs to know about it.
 #[derive(Debug)]
-pub(super) struct ResolvedFile {
+pub struct ResolvedFile {
     pub name: String,
     pub path: PathBuf,
     /// Sniffed from the leading bytes when they were read, otherwise guessed from the name.
@@ -236,7 +191,7 @@ async fn read_if_inlineable(
 
 /// Orders the prompt as the user's text followed by each attachment, so agents that
 /// concatenate text blocks read the instruction before its supporting context.
-pub(super) fn prompt_content(
+pub fn prompt_content(
     capabilities: PromptCapabilities,
     text: String,
     selected_text: Vec<String>,
@@ -252,7 +207,7 @@ pub(super) fn prompt_content(
 
 /// The block a file travels as: inline when the agent accepts that kind of content and the
 /// file is small enough, a resource link otherwise.
-pub(super) fn file_block(capabilities: PromptCapabilities, file: &ResolvedFile) -> ContentBlock {
+pub fn file_block(capabilities: PromptCapabilities, file: &ResolvedFile) -> ContentBlock {
     let Some(contents) = &file.contents else {
         return file.link();
     };

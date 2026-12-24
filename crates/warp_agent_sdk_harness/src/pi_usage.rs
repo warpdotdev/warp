@@ -9,7 +9,7 @@ use warp_harness_usage::{CaptureDiagnostics, extract_pi, parse_jsonl};
 use super::transcript_persistence::{CapturedTranscript, JSONL_LIMITS, needs_capture_retry};
 use super::usage_reporting::CaptureIdentity;
 
-pub(super) fn capture_transcript_with_usage(
+pub fn capture_transcript_with_usage(
     session_id: Uuid,
     path: &Path,
     is_final: bool,

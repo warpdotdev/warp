@@ -597,7 +597,7 @@ fn no_adapter_overrides_are_written_when_no_server_has_harness_settings() {
 
 #[test]
 fn gateway_registers_and_selects_model_without_internal_environment_carriers() {
-    use crate::ai::agent_sdk::driver::gateway::ResolvedGateway;
+    use crate::gateway::ResolvedGateway;
     for (protocol, api) in [
         ("ANTHROPIC_MESSAGES", "anthropic-messages"),
         ("OPENAI_RESPONSES", "openai-responses"),

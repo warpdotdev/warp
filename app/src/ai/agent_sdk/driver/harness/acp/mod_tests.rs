@@ -472,9 +472,9 @@ fn antigravity_sessions_carry_system_prompt_in_antigravity_meta() {
         "hello"
     );
 
-    let methods = AcpHarness::model_config_methods(Harness::Antigravity);
-    assert_eq!(methods.model, ConfigMethod::Acp);
-    assert_eq!(methods.reasoning, ConfigMethod::Acp);
+    let methods = model_config::model_config_methods(Harness::Antigravity);
+    assert_eq!(methods.model, model_config::ConfigMethod::Acp);
+    assert_eq!(methods.reasoning, model_config::ConfigMethod::Acp);
 }
 
 // The session request carries credentials in these (forwarded API keys, MCP auth headers).

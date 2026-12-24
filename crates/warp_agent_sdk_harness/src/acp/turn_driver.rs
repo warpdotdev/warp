@@ -43,20 +43,15 @@ use super::protocol::{
     SteeringParams, SteeringResponse, StopReason,
 };
 use super::turn_failure::{PromptErrorReading, classify_turn_failure, read_prompt_error};
-use crate::ai::agent_sdk::driver::AgentDriverError;
-use crate::ai::agent_sdk::setup_observability::{
-    AcpActionEvent, SetupClientEventReporter, SetupTimestamp,
-};
-use crate::ai::attachment_utils::DownloadedAttachment;
-use crate::ai::blocklist::{
-    ExternalHarnessCancel, ExternalHarnessPrompt, ExternalHarnessTurn, QueuedQueryId,
-    ResponseStreamId,
+use crate::{
+    AcpActionEvent, DownloadedAttachment, ExternalHarnessCancel, ExternalHarnessPrompt,
+    ExternalHarnessTurn, HarnessError, QueuedQueryId, ResponseStreamId, SetupTimestamp,
 };
 
 /// Follow-up cancellation grace period, and the hard bound for an explicit interrupt.
-pub(super) const STEER_CANCEL_DEADLINE: Duration = Duration::from_secs(15);
+pub const STEER_CANCEL_DEADLINE: Duration = Duration::from_secs(15);
 
-pub(super) const ACP_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub const ACP_PROGRESS_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Maximum follow-up cancellation attempts, including the initial attempt.
 const MAX_FOLLOW_UP_CANCEL_ATTEMPTS: usize = 3;
@@ -68,27 +63,27 @@ const FOLLOW_UP_CANCEL_RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
 /// returns, so this wait extends every in-turn shutdown by up to its full length. Three
 /// seconds is enough for an agent to abort its model call and persist the turn (Pi writes its
 /// session JSONL when the cancelled response goes out) without doubling the ladder.
-pub(super) const EXIT_CANCEL_DEADLINE: Duration = Duration::from_secs(3);
+pub const EXIT_CANCEL_DEADLINE: Duration = Duration::from_secs(3);
 
 /// How long a turn whose response has arrived waits for the answer to a `_session/steering`
 /// still outstanding, which decides whether that prompt was taken or must be sent as a turn of
 /// its own. Past it the prompt is sent again; an answer after that is only noted, since an
 /// agent that takes the steer into the re-sent turn has then received the prompt twice.
-pub(super) const STEER_SETTLE_DEADLINE: Duration = Duration::from_secs(5);
+pub const STEER_SETTLE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Prefixed to a follow-up that cut the previous turn short, so the agent knows why its work
 /// stopped where it did.
-pub(super) const STEER_INTERRUPTION_NOTE: &str =
+pub const STEER_INTERRUPTION_NOTE: &str =
     "[The user interrupted your previous turn with this message.]";
 
 /// Keeps continuous arrivals from indefinitely postponing prompt submission.
-pub(super) const MAX_BATCHED_FOLLOW_UPS: usize = 32;
+pub const MAX_BATCHED_FOLLOW_UPS: usize = 32;
 
 /// The driver-side effects of a turn: the native conversation the agent's updates land in and
 /// the terminal the agent runs in. The turn state machine only sees this, so it can be driven
 /// against a recording host in tests.
 #[async_trait]
-pub(super) trait TurnHost: Send + Sync {
+pub trait TurnHost: Send + Sync {
     /// Opens a request stream on the conversation, attributed to `initiator` when given.
     async fn begin_turn(&self, initiator: Option<ParticipantId>) -> Result<ExternalHarnessTurn>;
     /// Enqueues a progress update for new input without waiting for the server.
@@ -124,7 +119,7 @@ pub(super) trait TurnHost: Send + Sync {
 
 /// Where the turn driver reports what it did, so the state machine can be driven against a
 /// recording sink in tests.
-pub(super) trait TurnTelemetry: Send + Sync {
+pub trait TurnTelemetry: Send + Sync {
     /// Reports how an ACP action that began at `started` turned out.
     fn action(
         &self,
@@ -139,36 +134,9 @@ pub(super) trait TurnTelemetry: Send + Sync {
     fn initial_prompt_sent(&self, _sent: SetupTimestamp) {}
 }
 
-impl TurnTelemetry for SetupClientEventReporter {
-    fn action(
-        &self,
-        event: AcpActionEvent,
-        outcome: &'static str,
-        started: DateTime<Utc>,
-        is_error: bool,
-    ) {
-        self.post_action_event(event, outcome, started, is_error);
-    }
-
-    fn initial_prompt_prepared(&self, start: SetupTimestamp, is_error: bool) {
-        self.post_timing(
-            "setup_acp_first_prompt_prepare",
-            start,
-            SetupTimestamp::now(),
-            is_error,
-            None,
-            Vec::new(),
-        );
-    }
-
-    fn initial_prompt_sent(&self, sent: SetupTimestamp) {
-        self.post_first_turn_send("setup_acp_first_prompt_send", sent);
-    }
-}
-
 /// Turn activity shared with the harness runner, which reads it off the turn driver's task.
 #[derive(Default)]
-pub(super) struct TurnState {
+pub struct TurnState {
     /// A turn cancellation is settling, or queued follow-ups are about to open a new turn.
     settling: AtomicBool,
     /// A `session/prompt` is outstanding.
@@ -178,15 +146,15 @@ pub(super) struct TurnState {
 }
 
 impl TurnState {
-    pub(super) fn is_settling(&self) -> bool {
+    pub fn is_settling(&self) -> bool {
         self.settling.load(Ordering::SeqCst)
     }
 
-    pub(super) fn is_in_turn(&self) -> bool {
+    pub fn is_in_turn(&self) -> bool {
         self.in_turn.load(Ordering::SeqCst)
     }
 
-    pub(super) fn progress_timed_out(&self) -> bool {
+    pub fn progress_timed_out(&self) -> bool {
         self.progress_timed_out.load(Ordering::SeqCst)
     }
 
@@ -200,7 +168,7 @@ impl TurnState {
     }
 
     /// Resolves once no `session/prompt` is outstanding.
-    pub(super) async fn wait_until_idle(&self) {
+    pub async fn wait_until_idle(&self) {
         loop {
             if !self.is_in_turn() {
                 return;
@@ -216,7 +184,7 @@ impl TurnState {
 
 /// How a prompt turn ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TurnOutcome {
+pub enum TurnOutcome {
     Stopped(StopReason),
     /// The agent answered the prompt with an error its harness is known to send for a turn
     /// whose work completed.
@@ -278,13 +246,13 @@ impl std::fmt::Display for DropReason {
 /// once, so the turn boundary is internal and the status stays `InProgress`, as when a native
 /// follow-up interrupts a request; an interrupt ends it, as a native stop does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TurnCancellation {
+pub enum TurnCancellation {
     FollowUp,
     Interrupt,
 }
 
 /// An unsent follow-up and its queued conversation row, if already shown.
-pub(super) struct QueuedFollowUp {
+pub struct QueuedFollowUp {
     prompt: ExternalHarnessPrompt,
     row: Option<QueuedQueryId>,
     /// When the follow-up reached the turn driver, from which its delivery latency counts.
@@ -384,20 +352,20 @@ enum Wake<T> {
     Retry,
 }
 
-pub(super) type Deadline = Pin<Box<dyn FusedFuture<Output = ()> + Send>>;
+pub type Deadline = Pin<Box<dyn FusedFuture<Output = ()> + Send>>;
 
 fn no_deadline() -> Deadline {
     Box::pin(future::pending().fuse())
 }
 
-pub(super) fn cancel_deadline(after: Duration) -> Deadline {
+pub fn cancel_deadline(after: Duration) -> Deadline {
     Box::pin(FutureExt::map(Timer::after(after), |_| ()).fuse())
 }
 
 /// The agent's answer to a steer, and where it stood among the agent's messages.
 type SteerAnswer = (Arrival, Result<SteeringResponse>);
 
-pub(super) type SteerFuture = Pin<Box<dyn FusedFuture<Output = SteerAnswer> + Send>>;
+pub type SteerFuture = Pin<Box<dyn FusedFuture<Output = SteerAnswer> + Send>>;
 
 fn no_steer() -> SteerFuture {
     Box::pin(future::pending().fuse())
@@ -431,7 +399,7 @@ async fn recv_or_pending<T>(
 /// A prompt turn spans one or more MAA request streams: every time the agent reports results
 /// for tool calls announced in the current stream, that stream is finished and a new one is
 /// opened, as the MAA server does for its own tool round trips.
-pub(super) struct TurnDriver {
+pub struct TurnDriver {
     pub connection: Arc<AcpConnection>,
     pub notifications: Notifications,
     /// Follow-up prompts injected into the conversation (e.g. by shared-session viewers).
@@ -485,7 +453,7 @@ impl TurnDriver {
     /// A failed turn is already reflected in the conversation status (the stream finishes with
     /// an internal error), which is what the task status follows; the block's exit code remains
     /// the agent's own.
-    pub(super) async fn run(mut self, mapper: &mut AcpTurnMapper) {
+    pub async fn run(mut self, mapper: &mut AcpTurnMapper) {
         let inbox_ready = if let Some(ready) = self.initial_inbox_ready.take() {
             // Completing the startup stream before the inbox resolves can trigger an idle exit.
             select! {
@@ -995,7 +963,7 @@ impl TurnDriver {
                 },
                 Wake::ProgressDeadline => {
                     self.state.progress_timed_out.store(true, Ordering::SeqCst);
-                    return Err(AgentDriverError::AcpTurnTimedOut {
+                    return Err(HarnessError::AcpTurnTimedOut {
                         harness: self.harness,
                         timeout: ACP_PROGRESS_TIMEOUT,
                     }
@@ -1464,7 +1432,7 @@ impl TurnDriver {
     }
 }
 
-pub(super) fn stream_finished_for(stop_reason: StopReason) -> StreamFinished {
+pub fn stream_finished_for(stop_reason: StopReason) -> StreamFinished {
     let reason = match stop_reason {
         StopReason::EndTurn | StopReason::Cancelled => {
             stream_finished::Reason::Done(stream_finished::Done {})

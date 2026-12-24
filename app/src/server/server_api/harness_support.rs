@@ -22,9 +22,9 @@ mod publication;
 use ai_types::AmbientAgentTaskId;
 pub use publication::HarnessUsageCapability;
 #[cfg(test)]
-use publication::parse_harness_usage_retry_after;
-#[cfg(not(target_family = "wasm"))]
 pub use publication::{HarnessUsageError, HarnessUsageErrorKind, HarnessUsagePublicationStatus};
+#[cfg(test)]
+use publication::{error_from_request_preparation_error, parse_harness_usage_retry_after};
 use warp_agent_sdk_env::snapshot_api::SnapshotClient;
 pub use warp_agent_sdk_env::snapshot_api::{
     CheckpointGeneration, CommitSnapshotRequest, CommitSnapshotResponse, SnapshotUploadRequest,
@@ -42,6 +42,27 @@ use crate::ai::agent_sdk::retry::with_bounded_retry;
 use crate::ai::artifacts::Artifact;
 
 pub(crate) struct HarnessSupportEnvAdapter(pub std::sync::Arc<dyn HarnessSupportClient>);
+
+#[async_trait]
+impl warp_agent_sdk_harness::TranscriptFetchClient for HarnessSupportEnvAdapter {
+    async fn fetch_transcript(&self) -> Result<bytes::Bytes> {
+        self.0.fetch_transcript().await
+    }
+}
+
+#[async_trait]
+impl warp_agent_sdk_harness::TranscriptUploadClient for HarnessSupportEnvAdapter {
+    async fn get_transcript_upload_target(
+        &self,
+        conversation_id: &ServerConversationToken,
+    ) -> Result<UploadTarget> {
+        self.0.get_transcript_upload_target(conversation_id).await
+    }
+
+    fn external_http_client(&self) -> &http_client::Client {
+        self.0.external_http_client()
+    }
+}
 
 #[async_trait]
 impl SnapshotClient for HarnessSupportEnvAdapter {

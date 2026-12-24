@@ -25,7 +25,7 @@ use super::super::{claude_usage, codex_usage, pi_usage};
 
 /// The CLI transcript format an ACP harness produces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CliTranscriptKind {
+pub enum CliTranscriptKind {
     Codex,
     Claude,
     Pi,
@@ -33,7 +33,7 @@ pub(super) enum CliTranscriptKind {
 
 impl CliTranscriptKind {
     /// The harnesses whose CLI transcript is uploaded for an ACP run.
-    pub(super) fn for_harness(harness: Harness) -> Option<Self> {
+    pub fn for_harness(harness: Harness) -> Option<Self> {
         match harness {
             Harness::Codex => Some(Self::Codex),
             Harness::Claude => Some(Self::Claude),
@@ -48,7 +48,7 @@ impl CliTranscriptKind {
 
     /// The CLI's own session id behind an ACP session, which names its transcript on disk.
     /// `None` when the adapter's id cannot be mapped to one.
-    pub(super) fn cli_session_id(self, acp_session_id: &str) -> Option<Uuid> {
+    pub fn cli_session_id(self, acp_session_id: &str) -> Option<Uuid> {
         match self {
             // codex-acp returns the Codex thread id from `session/new`, and claude-agent-acp
             // passes its session id to the Agent SDK as the Claude session id.
@@ -61,7 +61,7 @@ impl CliTranscriptKind {
 
     /// The directory the CLI keeps its transcripts under, from the same environment the adapter
     /// inherits.
-    pub(super) fn root(self, env_vars: &HashMap<OsString, OsString>) -> Result<PathBuf> {
+    pub fn root(self, env_vars: &HashMap<OsString, OsString>) -> Result<PathBuf> {
         match self {
             Self::Codex => codex_sessions_root(),
             Self::Claude => claude_config_dir(),
@@ -73,7 +73,7 @@ impl CliTranscriptKind {
     }
 
     /// The transcript file, once the CLI has written it. `root` is [`Self::root`].
-    pub(super) fn locate(self, root: &Path, cwd: &Path, session_id: Uuid) -> Option<PathBuf> {
+    pub fn locate(self, root: &Path, cwd: &Path, session_id: Uuid) -> Option<PathBuf> {
         match self {
             Self::Codex => find_session_file(root, session_id),
             Self::Claude => {
@@ -84,7 +84,7 @@ impl CliTranscriptKind {
     }
 
     /// Captures native transcript bytes and any supported usage data.
-    pub(super) fn capture(
+    pub fn capture(
         self,
         session_id: Uuid,
         path: &Path,
@@ -110,7 +110,7 @@ impl CliTranscriptKind {
     /// first prompt, so its absence during the run is expected. Its absence at the final save is
     /// not, but the CLI transcript supplements the native conversation the run already uploads,
     /// so it never fails the save.
-    pub(super) fn missing_transcript(self, is_final: bool) -> UploadedTranscriptUsage {
+    pub fn missing_transcript(self, is_final: bool) -> UploadedTranscriptUsage {
         if is_final {
             log::warn!(
                 "{self:?} transcript still unavailable at final save; it was never uploaded"

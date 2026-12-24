@@ -236,7 +236,7 @@ fn claude_default_lists_the_package_launcher_before_the_npm_bin() {
 
     // The other defaults are single names that wrap nothing.
     for harness in [Harness::Codex, Harness::Gemini, Harness::Pi] {
-        let (adapter, _) = default_adapter(harness).unwrap();
+        let (adapter, _, _) = default_adapter(harness).unwrap();
         assert!(adapter.alternates.is_empty(), "{harness}");
         assert_eq!(adapter.wraps_cli, None, "{harness}");
     }
@@ -247,7 +247,7 @@ fn claude_default_lists_the_package_launcher_before_the_npm_bin() {
 
 #[test]
 fn missing_adapter_reason_names_every_program_the_package_and_the_wrapped_cli() {
-    let (claude, _) = default_adapter(Harness::Claude).unwrap();
+    let (claude, _, _) = default_adapter(Harness::Claude).unwrap();
     let reason = claude.missing_reason(Some("https://docs.example"));
     for expected in [
         "'claude-code-acp'",
@@ -261,7 +261,7 @@ fn missing_adapter_reason_names_every_program_the_package_and_the_wrapped_cli() 
     }
     assert!(!claude.missing_reason(None).contains("https://"));
 
-    let (codex, _) = default_adapter(Harness::Codex).unwrap();
+    let (codex, _, _) = default_adapter(Harness::Codex).unwrap();
     let reason = codex.missing_reason(Some("https://docs.example"));
     assert!(
         reason.starts_with("ACP adapter 'codex-acp' is not on PATH."),

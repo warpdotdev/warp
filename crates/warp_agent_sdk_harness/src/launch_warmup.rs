@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use instant::Instant;
 use walkdir::WalkDir;
 
-use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
+use crate::LaunchWarmupSpawner;
 
 /// Bounds one warm-up, so an unexpectedly large directory cannot keep it reading for a whole run.
 const MAX_WARMUP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -20,17 +20,14 @@ const MAX_WARMUP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 1024 * 1024;
 
 /// A warm-up reading in the background. It runs to completion unless [`Self::stop`] is called.
-pub(crate) struct LaunchFileWarmup {
+pub struct LaunchFileWarmup {
     stop: Arc<AtomicBool>,
 }
 
 impl LaunchFileWarmup {
     /// Starts reading every file under the directories in `roots` that exist, recorded as a
     /// setup step. Returns `None` when there is nothing to read.
-    pub(crate) fn start(
-        roots: Vec<PathBuf>,
-        setup_events: &SetupClientEventReporter,
-    ) -> Option<Self> {
+    pub fn start(roots: Vec<PathBuf>, spawner: &dyn LaunchWarmupSpawner) -> Option<Self> {
         let roots: Vec<_> = roots.into_iter().filter(|root| root.is_dir()).collect();
         if roots.is_empty() {
             return None;
@@ -38,7 +35,7 @@ impl LaunchFileWarmup {
 
         let stop = Arc::new(AtomicBool::new(false));
         let reader_stop = stop.clone();
-        setup_events.record_value_detached(SetupStep::HarnessLaunchFileWarmup, async move {
+        spawner.spawn_warmup(Box::pin(async move {
             let started = Instant::now();
             let read = tokio::task::spawn_blocking(move || {
                 read_files(&roots, &reader_stop, MAX_WARMUP_BYTES)
@@ -53,12 +50,12 @@ impl LaunchFileWarmup {
                 ),
                 Err(error) => log::warn!("Harness launch file warm-up did not finish: {error}"),
             }
-        });
+        }));
         Some(Self { stop })
     }
 
     /// Stops the warm-up within one read, leaving storage to whatever runs next.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 }

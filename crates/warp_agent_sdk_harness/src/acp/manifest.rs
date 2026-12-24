@@ -7,12 +7,11 @@ use typed_path::{WindowsComponent, WindowsPath};
 use warp_cli::agent::Harness;
 use warp_util::path::file_exists_and_is_executable;
 
-use super::super::super::{AgentDriverError, HarnessSetupStage};
-use super::super::ThirdPartyHarness;
-use super::super::claude_code::ClaudeHarness;
-use super::super::codex::CodexHarness;
-use super::super::gemini::GeminiHarness;
 use super::launch::AcpLaunchSpec;
+use crate::claude_config::{claude_auth_check_command, claude_runtime_error_patterns};
+use crate::codex_config::{codex_auth_check_command, codex_runtime_error_patterns};
+use crate::gemini_config::{gemini_auth_check_command, gemini_runtime_error_patterns};
+use crate::{HarnessError, HarnessSetupStage};
 
 const SIDECAR_ENV: &str = "WARP_HARNESS_SIDECAR";
 const MANIFEST_FILE: &str = "warp-harness.json";
@@ -40,27 +39,27 @@ struct Auth {
 /// declares, with the program resolved under the sidecar, or the built-in defaults used when
 /// there is no sidecar and the adapter is expected on `PATH`. Anything that depends on the
 /// sidecar's own layout is the launched program's business, not the client's.
-pub(super) struct HarnessManifest {
+pub struct HarnessManifest {
     /// The preferred program and its arguments. The bridge launches the first of
     /// [`Self::program_candidates`] it finds on the terminal session's `PATH`, which may be a
     /// different name; this one is for logs and messages.
-    pub(super) launch: AcpLaunchSpec,
+    pub launch: AcpLaunchSpec,
     /// The built-in default this manifest came from; `None` for a sidecar, whose program was
     /// verified when the manifest was read.
-    pub(super) default: Option<DefaultAdapter>,
+    pub default: Option<DefaultAdapter>,
     /// For a built-in default: whether the harness's sidecar directory was mounted without a
     /// manifest, which means the worker mounted the terminal CLI image for an ACP run. Always
     /// `false` for a sidecar.
-    pub(super) sidecar_without_manifest: bool,
+    pub sidecar_without_manifest: bool,
     /// The directory a sidecar's manifest was read from; `None` for a built-in default.
-    pub(super) sidecar_dir: Option<PathBuf>,
-    pub(super) auth_check_command: Option<String>,
-    pub(super) runtime_error_patterns: Vec<String>,
+    pub sidecar_dir: Option<PathBuf>,
+    pub auth_check_command: Option<String>,
+    pub runtime_error_patterns: Vec<String>,
 }
 
 impl HarnessManifest {
     /// Program names in preference order. A sidecar has exactly one, already absolute.
-    pub(super) fn program_candidates(&self) -> Vec<String> {
+    pub fn program_candidates(&self) -> Vec<String> {
         match &self.default {
             Some(adapter) => adapter.programs().map(str::to_owned).collect(),
             None => vec![self.launch.program.clone()],
@@ -69,7 +68,7 @@ impl HarnessManifest {
 
     /// The directories the launch loads its files from: a sidecar installs its runtime, adapter
     /// and CLI under `usr/local`. Empty for a built-in default, whose files could be anywhere.
-    pub(super) fn launch_file_roots(&self) -> Vec<PathBuf> {
+    pub fn launch_file_roots(&self) -> Vec<PathBuf> {
         self.sidecar_dir
             .iter()
             .map(|dir| dir.join("usr/local"))
@@ -81,28 +80,28 @@ impl HarnessManifest {
 /// one of its names, which differ between where it came from: the bin an npm package installs
 /// versus the launcher an agent package ships.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct DefaultAdapter {
+pub struct DefaultAdapter {
     /// The name tried first.
-    pub(super) preferred: &'static str,
+    pub preferred: &'static str,
     /// Other names the adapter may be installed under, in preference order.
-    pub(super) alternates: &'static [&'static str],
+    pub alternates: &'static [&'static str],
     args: &'static [&'static str],
     /// The npm package that provides the adapter, for install guidance.
-    pub(super) package: Option<&'static str>,
+    pub package: Option<&'static str>,
     /// A CLI the adapter drives, which has to be installed as well.
-    pub(super) wraps_cli: Option<&'static str>,
+    pub wraps_cli: Option<&'static str>,
 }
 
 impl DefaultAdapter {
     /// Every name the adapter may be installed under, preferred first.
-    pub(super) fn programs(&self) -> impl Iterator<Item = &'static str> + '_ {
+    pub fn programs(&self) -> impl Iterator<Item = &'static str> + '_ {
         std::iter::once(self.preferred).chain(self.alternates.iter().copied())
     }
 
     /// Why the harness cannot start when none of [`Self::programs`] is installed. The adapter
     /// is launched through the terminal session's shell, so it has to be visible to that shell
     /// as well as to this process.
-    pub(super) fn missing_reason(&self, install_docs_url: Option<&str>) -> String {
+    pub fn missing_reason(&self, install_docs_url: Option<&str>) -> String {
         let mut reason = if self.alternates.is_empty() {
             format!("ACP adapter '{}' is not on PATH.", self.preferred)
         } else {
@@ -131,10 +130,10 @@ impl DefaultAdapter {
     }
 }
 
-pub(super) fn resolve(harness: Harness) -> Result<HarnessManifest, AgentDriverError> {
+pub fn resolve(harness: Harness) -> Result<HarnessManifest, HarnessError> {
     let override_dir = std::env::var_os(SIDECAR_ENV).map(PathBuf::from);
     discover(harness, override_dir.as_deref(), Path::new("/mnt")).map_err(|error| {
-        AgentDriverError::HarnessSetupFailed {
+        HarnessError::HarnessSetupFailed {
             harness: harness.to_string(),
             stage: Some(HarnessSetupStage::Manifest),
             reason: format!("{error:#}"),
@@ -194,7 +193,7 @@ fn discover(
 /// Launch and auth details for a harness with no sidecar: the ACP adapter is resolved on
 /// `PATH`, and the auth knowledge comes from the terminal transport for the same harness.
 fn default_manifest(harness: Harness) -> Option<HarnessManifest> {
-    let (adapter, pty) = default_adapter(harness)?;
+    let (adapter, auth_check_command, runtime_error_patterns) = default_adapter(harness)?;
     Some(HarnessManifest {
         launch: AcpLaunchSpec {
             program: adapter.preferred.to_owned(),
@@ -203,18 +202,19 @@ fn default_manifest(harness: Harness) -> Option<HarnessManifest> {
         default: Some(adapter),
         sidecar_without_manifest: false,
         sidecar_dir: None,
-        auth_check_command: pty.and_then(ThirdPartyHarness::auth_check_command),
-        runtime_error_patterns: pty
-            .map(ThirdPartyHarness::runtime_error_patterns_for_run)
-            .unwrap_or_default(),
+        auth_check_command,
+        runtime_error_patterns: runtime_error_patterns
+            .iter()
+            .map(|pattern| (*pattern).to_owned())
+            .collect(),
     })
 }
 
-/// The built-in adapter for `harness`, with the terminal transport it borrows auth checks
-/// from; `None` for a harness that cannot be driven over ACP.
+/// The built-in adapter for `harness`, with the auth check command and runtime error patterns
+/// borrowed from the terminal transport; `None` for a harness that cannot be driven over ACP.
 fn default_adapter(
     harness: Harness,
-) -> Option<(DefaultAdapter, Option<&'static dyn ThirdPartyHarness>)> {
+) -> Option<(DefaultAdapter, Option<String>, &'static [&'static str])> {
     const NONE: DefaultAdapter = DefaultAdapter {
         preferred: "",
         alternates: &[],
@@ -234,14 +234,16 @@ fn default_adapter(
                 wraps_cli: Some("claude"),
                 ..NONE
             },
-            Some(&ClaudeHarness),
+            claude_auth_check_command(),
+            claude_runtime_error_patterns(),
         ),
         Harness::Codex => (
             DefaultAdapter {
                 preferred: "codex-acp",
                 ..NONE
             },
-            Some(&CodexHarness),
+            codex_auth_check_command(),
+            codex_runtime_error_patterns(),
         ),
         Harness::Gemini => (
             DefaultAdapter {
@@ -249,7 +251,8 @@ fn default_adapter(
                 args: &["--experimental-acp"],
                 ..NONE
             },
-            Some(&GeminiHarness),
+            gemini_auth_check_command(),
+            gemini_runtime_error_patterns(),
         ),
         Harness::Pi => (
             DefaultAdapter {
@@ -257,6 +260,7 @@ fn default_adapter(
                 ..NONE
             },
             None,
+            &[],
         ),
         Harness::Antigravity => (
             DefaultAdapter {
@@ -265,6 +269,7 @@ fn default_adapter(
                 ..NONE
             },
             None,
+            &[],
         ),
         Harness::Oz | Harness::OpenCode | Harness::Unknown => return None,
     })

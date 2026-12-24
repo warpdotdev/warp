@@ -9,7 +9,7 @@ use super::claude_transcript::read_envelope_with_diagnostics;
 use super::transcript_persistence::{CapturedTranscript, needs_capture_retry};
 use super::usage_reporting::CaptureIdentity;
 
-pub(super) fn capture_transcript_with_usage(
+pub fn capture_transcript_with_usage(
     session_id: Uuid,
     harness_working_dir: &Path,
     config_dir: &Path,

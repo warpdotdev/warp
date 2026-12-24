@@ -21,7 +21,8 @@ fn write_skill(dir: &Path, name: &str) -> PathBuf {
 #[test]
 fn bundled_child_coordination_is_published_to_harness_skill_roots() {
     let workspace = TempDir::new().unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/bundled/harness_skills");
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/bundled/harness_skills");
     let bundled = skill_dirs_from_source_dirs([source]);
     let skill_root = workspace.path().join("agent/skills");
     let published = publish_skill_sources(&skill_root, &[], &bundled, None, false).unwrap();

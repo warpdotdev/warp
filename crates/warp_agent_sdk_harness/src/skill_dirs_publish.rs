@@ -54,13 +54,12 @@ use std::path::{Path, PathBuf};
 
 use ai::skills::resolve_skills_dirs;
 use anyhow::{Context, Result};
+use warp_ai_skills::{
+    FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
+};
 use warp_core::paths::bundled_resources_dir;
 use warp_core::safe_warn;
 use warp_features::FeatureFlag;
-
-use crate::ai::skills::{
-    FACTORY_DEFERRED_REPOSITORIES_SKILL, factory_deferred_repositories_skill_path,
-};
 
 /// Suffix appended to a real (non-symlink) file or directory this module
 /// moves aside, in a sandbox, so a published skill can take over its name.
@@ -73,7 +72,7 @@ const NON_SANDBOX_ALTERNATE_NAME_PREFIX: &str = "warp-";
 
 /// Where a run's Oz harness-support skills (`oz-finish-task`, `oz-report-pr`, ...) come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HarnessSupportSkills {
+pub enum HarnessSupportSkills {
     /// The harness's own plugin manager installs them from its marketplace at run start.
     Plugin,
     /// Published from the copies shipped in Warp's bundled resources, for transports that
@@ -89,7 +88,7 @@ fn bundled_harness_support_skills_dir() -> Option<PathBuf> {
         .filter(|dir| dir.is_dir())
 }
 
-pub(super) fn publish_skills_for_harness(
+pub fn publish_skills_for_harness(
     skill_root: &Path,
     working_dir: &Path,
     is_sandbox: bool,
@@ -273,10 +272,7 @@ where
 /// Each pattern names one generated path relative to the repository root. This
 /// avoids hiding unrelated files elsewhere under the harness's skill root.
 /// Does nothing when `working_dir` is not in a Git worktree.
-pub(super) fn exclude_published_skill_paths_from_git(
-    working_dir: &Path,
-    published_paths: &[PathBuf],
-) {
+pub fn exclude_published_skill_paths_from_git(working_dir: &Path, published_paths: &[PathBuf]) {
     if published_paths.is_empty() {
         return;
     }
@@ -470,7 +466,7 @@ fn create_symlink_at(source_dir: &Path, target: &Path) -> Result<Option<PathBuf>
 ///
 /// Every conflict is logged via `safe_warn!` for later debugging — there is
 /// no user-facing channel for this today.
-pub(super) fn publish_skill(
+pub fn publish_skill(
     skill_root: &Path,
     skill_name: &str,
     source_dir: &Path,
@@ -577,12 +573,12 @@ fn reserve_conflict_backup_path(target: &Path) -> Result<PathBuf> {
 }
 
 #[cfg(unix)]
-pub(crate) fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
+pub fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(source, target)
 }
 
 #[cfg(windows)]
-pub(crate) fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
+pub fn create_symlink(source: &Path, target: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(source, target)
 }
 

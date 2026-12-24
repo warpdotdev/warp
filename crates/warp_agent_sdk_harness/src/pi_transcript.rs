@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-pub(super) fn find_session_file(root: &Path, cwd: &Path, session_id: Uuid) -> Option<PathBuf> {
+pub fn find_session_file(root: &Path, cwd: &Path, session_id: Uuid) -> Option<PathBuf> {
     let session_dir = root.join("sessions");
     if let Some(path) = mapped_session_file(&session_dir, cwd, session_id) {
         return Some(path);
@@ -39,7 +39,7 @@ pub(super) fn find_session_file(root: &Path, cwd: &Path, session_id: Uuid) -> Op
         .map(|(entry, _)| entry.path())
 }
 
-pub(super) fn session_map_path() -> Result<PathBuf> {
+pub fn session_map_path() -> Result<PathBuf> {
     // pi-acp keeps its map under HOME even when Pi's session directory is overridden.
     Ok(dirs::home_dir()
         .ok_or_else(|| anyhow!("Cannot locate the pi-acp session map without a home directory"))?
@@ -86,7 +86,7 @@ fn parse_session_header(header: &[u8], cwd: &Path) -> Option<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
 }
 
-pub(super) fn rehydrate_pi_transcript(
+pub fn rehydrate_pi_transcript(
     transcript: &[u8],
     root: &Path,
     cwd: &Path,

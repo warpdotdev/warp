@@ -5,15 +5,36 @@ use anyhow::{Context as _, Result, anyhow};
 use cloud_object_models::HarnessModelConfig;
 use warp_cli::agent::Harness;
 
-use super::AcpHarness;
 use super::connection::AcpConnection;
 use super::protocol::{
     AcpAdvertisedSetting, AcpSetSettingParams, AcpSetSettingResponse,
     METHOD_SESSION_SET_CONFIG_OPTION, NewSessionResponse,
 };
 
+pub fn model_config_methods(harness: Harness) -> ModelConfigMethods {
+    match harness {
+        // Resume can retain the old model, but Codex loads effort from its startup config.
+        Harness::Codex => ModelConfigMethods {
+            model: ConfigMethod::Acp,
+            reasoning: ConfigMethod::NativeConfig,
+        },
+        Harness::Claude => ModelConfigMethods {
+            model: ConfigMethod::NativeConfig,
+            reasoning: ConfigMethod::Acp,
+        },
+        Harness::Pi | Harness::Gemini | Harness::Antigravity => ModelConfigMethods {
+            model: ConfigMethod::Acp,
+            reasoning: ConfigMethod::Acp,
+        },
+        Harness::Oz | Harness::OpenCode | Harness::Unknown => ModelConfigMethods {
+            model: ConfigMethod::Unsupported,
+            reasoning: ConfigMethod::Unsupported,
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ConfigMethod {
+pub enum ConfigMethod {
     Acp,
     NativeConfig,
     Unsupported,
@@ -42,9 +63,9 @@ impl ConfigMethod {
     }
 }
 
-pub(super) struct ModelConfigMethods {
-    pub(super) model: ConfigMethod,
-    pub(super) reasoning: ConfigMethod,
+pub struct ModelConfigMethods {
+    pub model: ConfigMethod,
+    pub reasoning: ConfigMethod,
 }
 
 impl ModelConfigMethods {
@@ -71,7 +92,7 @@ impl ModelConfigMethods {
 }
 
 /// Applies requested model and thinking settings, updating the session's advertised settings.
-pub(super) async fn configure_model_and_thinking_through_acp(
+pub async fn configure_model_and_thinking_through_acp(
     connection: &AcpConnection,
     session: &mut NewSessionResponse,
     model_config: Option<&HarnessModelConfig>,
@@ -80,7 +101,7 @@ pub(super) async fn configure_model_and_thinking_through_acp(
     let Some(config) = model_config else {
         return Ok(());
     };
-    let methods = AcpHarness::model_config_methods(harness);
+    let methods = model_config_methods(harness);
     // Changing the model can change which thinking levels the adapter offers.
     for (category, method, value) in methods.requested_settings(config) {
         let Some(value) = value else {

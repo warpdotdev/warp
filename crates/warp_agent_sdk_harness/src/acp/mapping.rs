@@ -6,6 +6,8 @@ use std::time::SystemTime;
 use prost_types::FieldMask;
 use serde_json::Value;
 use uuid::Uuid;
+use warp_ai_agent::BaseUserQuery;
+use warp_ai_agent::api::serde_json_to_prost;
 use warp_multi_agent_api::client_action::{
     AddMessagesToTask, AppendToMessageContent, CreateTask, UpdateTaskMessage,
 };
@@ -31,8 +33,6 @@ use super::mcp_projection::{self, KnownMcpServers};
 use super::protocol::{
     PlanEntry, SessionUpdate, ToolCallContent, ToolCallFields, ToolCallStatus, ToolKind,
 };
-use crate::ai::agent::BaseUserQuery;
-use crate::ai::agent::api::serde_json_to_prost;
 
 const AGENT_OUTPUT_TEXT_PATH: &str = "agent_output.text";
 const AGENT_REASONING_TEXT_PATH: &str = "agent_reasoning.reasoning";
@@ -324,7 +324,7 @@ struct ThoughtState {
 
 /// Output of the mapper for one ACP update, in order.
 #[derive(Debug)]
-pub(super) enum TurnEvent {
+pub enum TurnEvent {
     Actions(Vec<ClientAction>),
     /// The current request stream must be finished and a new one opened before the following
     /// events are applied. Mirrors MAA, where tool calls end a stream and their results arrive
@@ -332,7 +332,7 @@ pub(super) enum TurnEvent {
     SegmentBoundary,
 }
 
-pub(super) struct AcpTurnMapper {
+pub struct AcpTurnMapper {
     task_id: String,
     request_id: String,
     open_message: Option<OpenMessage>,
@@ -347,7 +347,7 @@ pub(super) struct AcpTurnMapper {
 }
 
 impl AcpTurnMapper {
-    pub(super) fn new(task_id: String, request_id: String, mcp_servers: KnownMcpServers) -> Self {
+    pub fn new(task_id: String, request_id: String, mcp_servers: KnownMcpServers) -> Self {
         Self {
             task_id,
             request_id,
@@ -361,7 +361,7 @@ impl AcpTurnMapper {
     }
 
     /// Switches message stamping to the request stream opened after a [`TurnEvent::SegmentBoundary`].
-    pub(super) fn start_segment(&mut self, request_id: String) {
+    pub fn start_segment(&mut self, request_id: String) {
         self.request_id = request_id;
         self.tool_call_announced_in_segment = false;
         self.open_message = None;
@@ -369,11 +369,7 @@ impl AcpTurnMapper {
 
     /// Actions that open the conversation: create the root task and echo the user's prompt,
     /// mirroring what the MAA server streams first.
-    pub(super) fn initial_actions(
-        &self,
-        prompt: &str,
-        base: Option<&BaseUserQuery>,
-    ) -> Vec<ClientAction> {
+    pub fn initial_actions(&self, prompt: &str, base: Option<&BaseUserQuery>) -> Vec<ClientAction> {
         vec![
             action(client_action::Action::CreateTask(CreateTask {
                 task: Some(Task {
@@ -389,11 +385,7 @@ impl AcpTurnMapper {
     /// attribution of `base` (who injected the prompt and from where), when there is one, is
     /// carried onto the echoed query so viewers see the follow-up's author rather than the
     /// sharer's.
-    pub(super) fn user_query_action(
-        &self,
-        prompt: &str,
-        base: Option<&BaseUserQuery>,
-    ) -> ClientAction {
+    pub fn user_query_action(&self, prompt: &str, base: Option<&BaseUserQuery>) -> ClientAction {
         let (origin, author, source_message) = match base {
             Some(base) => {
                 let base = base.to_proto();
@@ -412,7 +404,7 @@ impl AcpTurnMapper {
 
     /// Echoes a user prompt that joined the turn in flight. The agent's next chunk is a reply
     /// to it, so the message open before it must not be extended past it.
-    pub(super) fn steered_user_query_action(
+    pub fn steered_user_query_action(
         &mut self,
         prompt: &str,
         base: Option<&BaseUserQuery>,
@@ -421,11 +413,11 @@ impl AcpTurnMapper {
         self.user_query_action(prompt, base)
     }
 
-    pub(super) fn has_unfinished_tool_calls(&self) -> bool {
+    pub fn has_unfinished_tool_calls(&self) -> bool {
         self.tool_calls.values().any(|call| !call.has_result)
     }
 
-    pub(super) fn map_update(&mut self, update: SessionUpdate) -> Vec<TurnEvent> {
+    pub fn map_update(&mut self, update: SessionUpdate) -> Vec<TurnEvent> {
         match update {
             SessionUpdate::AgentMessageChunk {
                 content,
@@ -447,7 +439,7 @@ impl AcpTurnMapper {
 
     /// Events that close the turn: a cancelled result for every tool call the agent never
     /// finished, so nothing is left pending in the conversation.
-    pub(super) fn finish_events(&mut self) -> Vec<TurnEvent> {
+    pub fn finish_events(&mut self) -> Vec<TurnEvent> {
         self.open_message = None;
         let mut unfinished: Vec<String> = self
             .tool_calls
@@ -873,7 +865,7 @@ fn actions(actions: Vec<ClientAction>) -> Vec<TurnEvent> {
 
 /// Extracts the shell command an `execute` tool call runs, trying the common `rawInput` shapes
 /// before falling back to the title.
-pub(super) fn command_from_raw_input(
+pub fn command_from_raw_input(
     raw_input: Option<&Value>,
     kind: Option<ToolKind>,
     title: &str,
@@ -904,7 +896,7 @@ pub(super) fn command_from_raw_input(
 
 /// The file a `read`, `edit`, `delete`, or `move` tool call targets, under the key each agent's
 /// file tools use.
-pub(super) fn path_from_raw_input(raw_input: Option<&Value>) -> Option<String> {
+pub fn path_from_raw_input(raw_input: Option<&Value>) -> Option<String> {
     ["file_path", "path", "absolute_path", "filePath"]
         .iter()
         .find_map(|key| raw_input?.get(key)?.as_str())
@@ -925,9 +917,7 @@ fn line_range_from_raw_input(raw_input: Option<&Value>) -> Option<FileContentLin
     Some(FileContentLineRange { start, end })
 }
 
-pub(super) fn first_diff(
-    content: Option<&[ToolCallContent]>,
-) -> Option<(String, Option<String>, String)> {
+pub fn first_diff(content: Option<&[ToolCallContent]>) -> Option<(String, Option<String>, String)> {
     content?.iter().find_map(|item| match item {
         ToolCallContent::Diff {
             path,

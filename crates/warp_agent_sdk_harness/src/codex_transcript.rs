@@ -18,9 +18,9 @@ use chrono::{DateTime, Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
+use warp_ai_agent::api::ServerConversationToken;
 
 use super::json_utils::entries_to_jsonl;
-use crate::ai::agent::api::ServerConversationToken;
 
 /// Env var codex honors to override `~/.codex` (see codex `core/src/config/mod.rs`).
 const CODEX_HOME_ENV: &str = "CODEX_HOME";
@@ -33,24 +33,24 @@ const CODEX_SESSIONS_SUBDIR: &str = "sessions";
 /// Valid records are retained when the rollout is incomplete. Completeness diagnostics are not
 /// serialized into this raw transcript shape, and usage version 1 covers only this root rollout.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct CodexTranscriptEnvelope {
+pub struct CodexTranscriptEnvelope {
     /// The directory the codex session started in (recovered from the `SessionMeta` line).
-    pub(crate) cwd: PathBuf,
+    pub cwd: PathBuf,
     /// Codex session/thread UUID. Matches the trailing `-<uuid>` in the rollout filename.
-    pub(crate) session_id: Uuid,
+    pub session_id: Uuid,
     /// `cli_version` from `SessionMeta`, surfaced separately for the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) codex_version: Option<String>,
+    pub codex_version: Option<String>,
     /// Timestamp from the `SessionMeta` line, used to derive the YYYY/MM/DD directory
     /// path when writing the rollout file back to disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) session_start_timestamp: Option<DateTime<Utc>>,
+    pub session_start_timestamp: Option<DateTime<Utc>>,
     /// Parsed JSONL entries.
-    pub(crate) entries: Vec<Value>,
+    pub entries: Vec<Value>,
 }
 
 impl CodexTranscriptEnvelope {
-    pub(crate) fn new(session_id: Uuid, meta: CodexSessionMetadata, entries: Vec<Value>) -> Self {
+    pub fn new(session_id: Uuid, meta: CodexSessionMetadata, entries: Vec<Value>) -> Self {
         Self {
             cwd: meta.cwd,
             session_id,
@@ -63,10 +63,10 @@ impl CodexTranscriptEnvelope {
 
 /// Session-level metadata pulled from the rollout's `SessionMeta` line.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct CodexSessionMetadata {
-    pub(crate) cwd: PathBuf,
-    pub(crate) codex_version: Option<String>,
-    pub(crate) session_start_timestamp: Option<DateTime<Utc>>,
+pub struct CodexSessionMetadata {
+    pub cwd: PathBuf,
+    pub codex_version: Option<String>,
+    pub session_start_timestamp: Option<DateTime<Utc>>,
 }
 
 /// Everything needed to resume an existing Codex conversation.
@@ -75,24 +75,24 @@ pub(crate) struct CodexSessionMetadata {
 /// the server. Passed into `CodexHarnessRunner::new` so the runner reuses the existing
 /// session and server conversation ids instead of minting fresh ones.
 #[derive(Debug)]
-pub(crate) struct CodexResumeInfo {
+pub struct CodexResumeInfo {
     /// Warp server-side conversation id. Reused so subsequent transcript/block-snapshot
     /// uploads overwrite the same GCS objects.
-    pub(crate) conversation_id: ServerConversationToken,
+    pub conversation_id: ServerConversationToken,
     /// Codex session uuid passed to `codex resume <session_id>`. Matches `envelope.session_id`.
-    pub(crate) session_id: Uuid,
+    pub session_id: Uuid,
     /// Envelope fetched from the server, written back to disk before launching codex.
-    pub(crate) envelope: CodexTranscriptEnvelope,
+    pub envelope: CodexTranscriptEnvelope,
 }
 
 #[derive(Debug)]
-pub(crate) struct CodexLocalContinuation {
-    pub(crate) command: String,
-    pub(crate) transcript_path: PathBuf,
+pub struct CodexLocalContinuation {
+    pub command: String,
+    pub transcript_path: PathBuf,
 }
 
 /// Resolve the codex sessions root, honoring `$CODEX_HOME` then falling back to `~/.codex`.
-pub(crate) fn codex_sessions_root() -> anyhow::Result<PathBuf> {
+pub fn codex_sessions_root() -> anyhow::Result<PathBuf> {
     let home = if let Ok(dir) = std::env::var(CODEX_HOME_ENV) {
         PathBuf::from(dir)
     } else {
@@ -106,7 +106,7 @@ pub(crate) fn codex_sessions_root() -> anyhow::Result<PathBuf> {
 /// Walk `<sessions_root>/YYYY/MM/DD/` looking for a `rollout-*-<session_id>.jsonl`.
 ///
 /// Returns `None` if no match is found. Unreadable traversal entries and directories are skipped.
-pub(crate) fn find_session_file(sessions_root: &Path, session_id: Uuid) -> Option<PathBuf> {
+pub fn find_session_file(sessions_root: &Path, session_id: Uuid) -> Option<PathBuf> {
     if !sessions_root.exists() {
         return None;
     }
@@ -144,7 +144,7 @@ fn read_subdirs(parent: &Path) -> impl Iterator<Item = PathBuf> + use<> {
 }
 
 /// Pull `cwd` and `cli_version` out of the first JSONL line if it's a `SessionMeta`.
-pub(crate) fn parse_session_meta(first: Option<&Value>) -> Option<CodexSessionMetadata> {
+pub fn parse_session_meta(first: Option<&Value>) -> Option<CodexSessionMetadata> {
     let entry = first?;
     if entry.get("type").and_then(|v| v.as_str()) != Some("session_meta") {
         return None;
@@ -172,10 +172,7 @@ pub(crate) fn parse_session_meta(first: Option<&Value>) -> Option<CodexSessionMe
 /// YYYY/MM/DD and `<ts>` come from `envelope.session_start_timestamp`. Falls back to
 /// today's UTC date if absent — codex's lookup is by UUID so the precise path doesn't
 /// matter for resume to work.
-pub(crate) fn write_envelope(
-    envelope: &CodexTranscriptEnvelope,
-    sessions_root: &Path,
-) -> Result<PathBuf> {
+pub fn write_envelope(envelope: &CodexTranscriptEnvelope, sessions_root: &Path) -> Result<PathBuf> {
     let timestamp = envelope.session_start_timestamp.unwrap_or_else(Utc::now);
     let day_dir = sessions_root
         .join(format!("{:04}", timestamp.year()))
@@ -195,7 +192,7 @@ pub(crate) fn write_envelope(
     Ok(file_path)
 }
 
-pub(crate) fn rehydrate_codex_transcript(
+pub fn rehydrate_codex_transcript(
     envelope: &mut CodexTranscriptEnvelope,
     local_cwd: &Path,
 ) -> Result<CodexLocalContinuation> {
@@ -226,9 +223,7 @@ pub(crate) fn rehydrate_codex_transcript(
 /// Unlike [`rehydrate_codex_transcript`] (used by the cloud resume harness runner), this
 /// function does **not** mutate the envelope's `cwd` field or patch the `session_meta` payload
 /// — the remote session's working directory is preserved as-is in the transcript.
-pub(crate) fn rehydrate_codex_transcript_from_reader(
-    reader: impl Read,
-) -> Result<CodexLocalContinuation> {
+pub fn rehydrate_codex_transcript_from_reader(reader: impl Read) -> Result<CodexLocalContinuation> {
     let envelope: CodexTranscriptEnvelope =
         serde_json::from_reader(reader).context("Failed to parse codex transcript envelope")?;
     let session_id = envelope.session_id;

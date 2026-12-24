@@ -9,7 +9,7 @@ use super::codex_transcript::{CodexTranscriptEnvelope, parse_session_meta};
 use super::transcript_persistence::{CapturedTranscript, needs_capture_retry, read_jsonl_capture};
 use super::usage_reporting::CaptureIdentity;
 
-pub(super) fn capture_transcript_with_usage(
+pub fn capture_transcript_with_usage(
     session_id: Uuid,
     transcript_path: &Path,
     is_final: bool,

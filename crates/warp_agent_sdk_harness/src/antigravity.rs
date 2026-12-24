@@ -9,7 +9,7 @@ use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
 
 /// Antigravity reads both its Gemini provider setting and skills from the user's `.gemini` tree.
-pub(super) fn prepare_antigravity_environment_config(
+pub fn prepare_antigravity_environment_config(
     home_dir: &Path,
     workspace_root: &Path,
     skill_dirs: &[PathBuf],

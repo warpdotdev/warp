@@ -24,32 +24,32 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
+use warp_ai_agent::api::ServerConversationToken;
 use warp_core::safe_warn;
 use warp_harness_usage::{CaptureDiagnostics, JsonlCapture, JsonlDiagnostics, JsonlReadStatus};
 
 use super::json_utils::entries_to_jsonl;
 use super::transcript_persistence::read_jsonl_capture;
-use crate::ai::agent::api::ServerConversationToken;
 
 /// JSON envelope sent to the server for one captured Claude Code session.
 ///
 /// Valid records are retained when a native file is incomplete; capture diagnostics are not
 /// serialized into this raw transcript shape.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct ClaudeTranscriptEnvelope {
+pub struct ClaudeTranscriptEnvelope {
     /// The directory that the Claude Code session started in.
-    pub(crate) cwd: PathBuf,
+    pub cwd: PathBuf,
     /// Unique session identifier.
-    pub(crate) uuid: Uuid,
+    pub uuid: Uuid,
     /// Claude Code version, if available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) claude_version: Option<String>,
+    pub claude_version: Option<String>,
     /// List of messages in the main agent conversation.
-    pub(crate) entries: Vec<Value>,
+    pub entries: Vec<Value>,
     /// Messages in each subagent conversation, keyed by the agent filename (e.g. `"agent-aac0b7f3db6bccfaf"`).
-    pub(crate) subagents: HashMap<String, Vec<Value>>,
+    pub subagents: HashMap<String, Vec<Value>>,
     /// TODO lists for each agent, keyed on the session and agent (e.g. `"<session_uuid>-agent-<agent_id>"`).
-    pub(crate) todos: HashMap<String, Value>,
+    pub todos: HashMap<String, Value>,
 }
 
 /// Everything needed to resume an existing Claude conversation.
@@ -58,27 +58,27 @@ pub(crate) struct ClaudeTranscriptEnvelope {
 /// the server. Passed into `ClaudeHarnessRunner::new` so the runner reuses the existing
 /// session and server conversation ids instead of minting fresh ones.
 #[derive(Debug)]
-pub(crate) struct ClaudeResumeInfo {
+pub struct ClaudeResumeInfo {
     /// The Warp server-side conversation id. The runner stores this instead of calling
     /// `create_external_conversation` so subsequent transcript/block-snapshot uploads overwrite
     /// the same GCS objects.
-    pub(crate) conversation_id: ServerConversationToken,
+    pub conversation_id: ServerConversationToken,
     /// The Claude session uuid to pass to `claude --resume`. Matches `envelope.uuid`.
-    pub(crate) session_id: Uuid,
+    pub session_id: Uuid,
     /// Envelope from the server. Its `cwd` field must match the current run's working directory
     /// — [`rehydrate_claude_transcript`] rejects the resume rather than silently rewriting `cwd`,
     /// since jsonl entries embed their own `cwd` fields that can't be retroactively fixed up, and
     /// a rewritten top-level `cwd` alone would still leave those stale.
-    pub(crate) envelope: ClaudeTranscriptEnvelope,
+    pub envelope: ClaudeTranscriptEnvelope,
 }
 
 #[derive(Debug)]
-pub(crate) struct ClaudeLocalContinuation {
-    pub(crate) command: String,
+pub struct ClaudeLocalContinuation {
+    pub command: String,
 }
 
 /// Encode a working directory as Claude Code's project-directory key.
-pub(crate) fn encode_cwd(cwd: &Path) -> String {
+pub fn encode_cwd(cwd: &Path) -> String {
     let cwd = cwd.to_string_lossy();
     let mut encoded = String::with_capacity(cwd.len());
     let mut hash = 0i32;
@@ -118,7 +118,7 @@ pub(crate) fn encode_cwd(cwd: &Path) -> String {
 /// Reads `$CLAUDE_CONFIG_DIR` if set, otherwise falls back to `~/.claude`.
 //
 /// TODO(REMOTE-1209): Use the transcript path reported by our hook.
-pub(crate) fn claude_config_dir() -> Result<PathBuf> {
+pub fn claude_config_dir() -> Result<PathBuf> {
     if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR") {
         return Ok(PathBuf::from(dir));
     }
@@ -129,7 +129,7 @@ pub(crate) fn claude_config_dir() -> Result<PathBuf> {
 
 /// In tests on Windows, `dirs::home_dir()` ignores `HOME`, so we check it
 /// manually so that tests can override the home directory.
-pub(super) fn home_dir_for_claude_config() -> Option<PathBuf> {
+pub fn home_dir_for_claude_config() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(home) = std::env::var_os("HOME")
         && !home.is_empty()
@@ -140,11 +140,7 @@ pub(super) fn home_dir_for_claude_config() -> Option<PathBuf> {
 }
 
 /// Where Claude Code writes the main transcript of `session_uuid` started in `cwd`.
-pub(super) fn session_transcript_path(
-    config_root: &Path,
-    cwd: &Path,
-    session_uuid: Uuid,
-) -> PathBuf {
+pub fn session_transcript_path(config_root: &Path, cwd: &Path, session_uuid: Uuid) -> PathBuf {
     projects_dir(config_root, cwd).join(format!("{session_uuid}.jsonl"))
 }
 
@@ -156,7 +152,7 @@ fn projects_dir(config_root: &Path, cwd: &Path) -> PathBuf {
 ///
 /// A required root must exist and contain a complete readable record. Usable partial root and
 /// subagent records are retained, while subagent discovery/read failures degrade diagnostics.
-pub(super) fn read_envelope_with_diagnostics(
+pub fn read_envelope_with_diagnostics(
     session_uuid: Uuid,
     cwd: &Path,
     config_root: &Path,
@@ -273,10 +269,7 @@ pub(super) fn read_envelope_with_diagnostics(
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>.jsonl` - main transcript
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>/subagents/<stem>.jsonl` - subagents
 /// - `<config_root>/todos/<stem>.json` - per-agent todo lists
-pub(crate) fn write_envelope(
-    envelope: &ClaudeTranscriptEnvelope,
-    config_root: &Path,
-) -> Result<()> {
+pub fn write_envelope(envelope: &ClaudeTranscriptEnvelope, config_root: &Path) -> Result<()> {
     let encoded = encode_cwd(&envelope.cwd);
     let projects_dir = config_root.join("projects").join(&encoded);
     create_dir_all(&projects_dir)
@@ -325,7 +318,7 @@ pub(crate) fn write_envelope(
 /// directory would either leave Claude unable to find the session at all, or hand it a
 /// transcript with a `cwd` that no longer matches where it's actually running. Both are worse
 /// than failing loudly up front.
-pub(crate) fn rehydrate_claude_transcript(
+pub fn rehydrate_claude_transcript(
     envelope: &mut ClaudeTranscriptEnvelope,
     local_cwd: &Path,
 ) -> Result<ClaudeLocalContinuation> {
@@ -361,7 +354,7 @@ pub(crate) fn rehydrate_claude_transcript(
 /// - `<config_root>/projects/<encoded(storage_cwd)>/<uuid>.jsonl` — main transcript
 /// - `<config_root>/projects/<encoded(storage_cwd)>/<uuid>/subagents/<stem>.jsonl` — subagents
 /// - `<config_root>/todos/<stem>.json` — per-agent todo lists (same location as cloud resume)
-pub(crate) fn write_envelope_for_local_continuation(
+pub fn write_envelope_for_local_continuation(
     envelope: &ClaudeTranscriptEnvelope,
     storage_cwd: &Path,
     config_root: &Path,
@@ -411,7 +404,7 @@ pub(crate) fn write_envelope_for_local_continuation(
 /// working directory is preserved as-is in the transcript. The session file is stored under
 /// `~/.claude/projects/<encoded(home_dir)>/` so Claude's per-project session lookup finds it
 /// when the user runs `claude --resume <uuid>` from their home directory.
-pub(crate) fn rehydrate_claude_transcript_from_reader(
+pub fn rehydrate_claude_transcript_from_reader(
     reader: impl Read,
 ) -> Result<ClaudeLocalContinuation> {
     let envelope: ClaudeTranscriptEnvelope =
@@ -442,11 +435,7 @@ const SESSIONS_INDEX_FILENAME: &str = "sessions-index.json";
 ///
 /// A missing or malformed index file is treated as an empty index and overwritten rather than
 /// failing (see the read branch below).
-pub(crate) fn write_session_index_entry(
-    session_uuid: Uuid,
-    cwd: &Path,
-    config_root: &Path,
-) -> Result<()> {
+pub fn write_session_index_entry(session_uuid: Uuid, cwd: &Path, config_root: &Path) -> Result<()> {
     let index_path = config_root.join(SESSIONS_INDEX_FILENAME);
 
     // Read the existing index if present. Missing or malformed files are treated as empty —

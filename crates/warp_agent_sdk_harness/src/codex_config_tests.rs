@@ -6,12 +6,11 @@ use std::sync::Arc;
 use serde_json::Value;
 use tempfile::TempDir;
 use uuid::Uuid;
+use warp_ai_agent::api::ServerConversationToken;
 
 use super::super::codex_transcript::CodexTranscriptEnvelope;
-use super::super::{HarnessMcpSettings, JSONMCPServer};
+use super::super::{HarnessMcpSettings, MockTranscriptFetchClient};
 use super::*;
-use crate::ai::agent::api::ServerConversationToken;
-use crate::server::server_api::harness_support::MockHarnessSupportClient;
 
 #[test]
 fn prepare_codex_auth_writes_fresh_file_with_api_key_mode() {
@@ -1034,17 +1033,15 @@ fn codex_command_without_session_id_bypasses_hook_trust() {
 
 #[tokio::test]
 async fn fetch_resume_payload_maps_404_to_resume_state_missing() {
-    let mut mock = MockHarnessSupportClient::new();
+    let mut mock = MockTranscriptFetchClient::new();
     mock.expect_fetch_transcript()
         .returning(|| Err(anyhow::anyhow!("upstream returned status 404")));
     let conversation_id = ServerConversationToken::new("test-conversation-id".to_string());
 
-    let result = CodexHarness
-        .fetch_resume_payload(&conversation_id, Arc::new(mock))
-        .await;
+    let result = fetch_codex_resume_payload(&conversation_id, Arc::new(mock)).await;
 
     match result {
-        Err(AgentDriverError::ConversationResumeStateMissing { harness, .. }) => {
+        Err(HarnessError::ConversationResumeStateMissing { harness, .. }) => {
             assert_eq!(harness, "codex");
         }
         other => panic!("expected ConversationResumeStateMissing, got {other:?}"),
@@ -1053,17 +1050,15 @@ async fn fetch_resume_payload_maps_404_to_resume_state_missing() {
 
 #[tokio::test]
 async fn fetch_resume_payload_maps_other_errors_to_load_failed() {
-    let mut mock = MockHarnessSupportClient::new();
+    let mut mock = MockTranscriptFetchClient::new();
     mock.expect_fetch_transcript()
         .returning(|| Err(anyhow::anyhow!("connection reset")));
     let conversation_id = ServerConversationToken::new("test-conversation-id".to_string());
 
-    let result = CodexHarness
-        .fetch_resume_payload(&conversation_id, Arc::new(mock))
-        .await;
+    let result = fetch_codex_resume_payload(&conversation_id, Arc::new(mock)).await;
 
     assert!(
-        matches!(result, Err(AgentDriverError::ConversationLoadFailed(_))),
+        matches!(result, Err(HarnessError::ConversationLoadFailed(_))),
         "expected ConversationLoadFailed, got {result:?}"
     );
 }
@@ -1188,25 +1183,18 @@ async fn fetch_resume_payload_returns_codex_variant_on_success() {
     };
     let bytes = serde_json::to_vec(&envelope).unwrap();
 
-    let mut mock = MockHarnessSupportClient::new();
+    let mut mock = MockTranscriptFetchClient::new();
     mock.expect_fetch_transcript()
         .returning(move || Ok(bytes::Bytes::from(bytes.clone())));
     let conversation_id = ServerConversationToken::new("test-conversation-id".to_string());
 
-    let payload = CodexHarness
-        .fetch_resume_payload(&conversation_id, Arc::new(mock))
+    let info = fetch_codex_resume_payload(&conversation_id, Arc::new(mock))
         .await
-        .unwrap()
         .unwrap();
 
-    match payload {
-        ResumePayload::Codex(info) => {
-            assert_eq!(info.session_id, uuid);
-            assert_eq!(info.conversation_id, conversation_id);
-            assert_eq!(info.envelope.codex_version.as_deref(), Some("0.55.0"));
-        }
-        other => panic!("expected ResumePayload::Codex, got {other:?}"),
-    }
+    assert_eq!(info.session_id, uuid);
+    assert_eq!(info.conversation_id, conversation_id);
+    assert_eq!(info.envelope.codex_version.as_deref(), Some("0.55.0"));
 }
 
 #[test]

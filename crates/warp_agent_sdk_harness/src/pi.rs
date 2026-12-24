@@ -13,15 +13,15 @@ use tempfile::{Builder, NamedTempFile, TempDir};
 use warp_core::safe_info;
 use warp_managed_secrets::ManagedSecretValue;
 
-use super::super::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use super::skill_dirs_publish::{HarnessSupportSkills, publish_skills_for_harness};
 use super::{HarnessMcpSettings, JSONMCPServer, ResolvedMCPServers};
+use crate::gateway::{GatewayLaunchConfig, GatewayProtocol, ResolvedGateway};
 
 /// Pinned to the version baked into the sidecar image so a Pi found on `PATH` resolves the
 /// same adapter the sidecar ships.
 const PI_MCP_ADAPTER_PACKAGE: &str = "npm:pi-mcp-adapter@5.2.0";
-pub(super) const PI_CODING_AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
+pub const PI_CODING_AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
 /// The MCP servers in the agent directory, in the format Pi itself defines.
 const PI_MCP_CONFIG_FILE: &str = "mcp.json";
 /// The adapter's own configuration in the agent directory. The adapter reads it after
@@ -33,7 +33,7 @@ const PI_MCP_ADAPTER_CONFIG_FILE: &str = "mcp-adapter.json";
 /// exactly as long as the run. Whether the adapter package is already present under it is up to
 /// whatever launches Pi: a sidecar seeds it from its own image, while a Pi found on `PATH`
 /// installs it on first launch.
-pub(super) fn pi_env_vars() -> Result<(HashMap<OsString, OsString>, TempDir)> {
+pub fn pi_env_vars() -> Result<(HashMap<OsString, OsString>, TempDir)> {
     let agent_dir = Builder::new().prefix("oz-pi-").tempdir()?;
     #[cfg(unix)]
     fs::set_permissions(agent_dir.path(), fs::Permissions::from_mode(0o700))?;
@@ -58,7 +58,7 @@ pub(super) fn pi_env_vars() -> Result<(HashMap<OsString, OsString>, TempDir)> {
 /// can recognize and drop that chunk. With `quietStartup` set this is only ever the "new Pi
 /// version available" notice, which pi-acp produces by querying the npm registry on every new
 /// session and offers no way to turn off.
-pub(super) fn startup_message(session_meta: &Value) -> Option<String> {
+pub fn startup_message(session_meta: &Value) -> Option<String> {
     session_meta
         .pointer("/piAcp/startupInfo")
         .and_then(Value::as_str)
@@ -70,12 +70,12 @@ pub(super) fn startup_message(session_meta: &Value) -> Option<String> {
 /// Whether an agent message chunk is a Pi extension's UI notification rather than model output.
 /// pi-acp has no other channel for `ctx.ui.notify` calls, such as pi-mcp-adapter's connection
 /// status lines, so it streams them as agent message chunks tagged with `_meta.piAcp.notify`.
-pub(super) fn is_notification(chunk_meta: &Value) -> bool {
+pub fn is_notification(chunk_meta: &Value) -> bool {
     chunk_meta.pointer("/piAcp/notify").is_some()
 }
 
 /// Writes Pi's per-run configuration into its agent directory and returns that directory.
-pub(super) fn prepare_pi_environment_config(
+pub fn prepare_pi_environment_config(
     harness_working_dir: &Path,
     system_prompt: Option<&str>,
     resolved_env_vars: &HashMap<OsString, OsString>,
@@ -246,7 +246,7 @@ fn write_private_pi_json(agent_dir: &Path, name: &str, value: &Value) -> Result<
 /// Publishes configured and bundled skills under `<agent_dir>/skills`, Pi's agent-level skill
 /// root. The agent directory is private to the run, so nothing is written into the repository
 /// and no git exclusion is needed.
-pub(super) fn publish_skills_for_pi(
+pub fn publish_skills_for_pi(
     workspace_root: &Path,
     agent_dir: &Path,
     skill_dirs: &[PathBuf],
@@ -384,7 +384,7 @@ fn gateway_models(gateway: &ResolvedGateway, reasoning_level: Option<&str>) -> R
     }}}))
 }
 
-pub(super) fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
+pub fn gateway_config(gateway: &ResolvedGateway) -> Result<GatewayLaunchConfig> {
     Ok(GatewayLaunchConfig {
         model: format!("warp-gateway/{}", gateway.model),
         env: HashMap::from([(

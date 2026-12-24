@@ -3,27 +3,27 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(super) const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 1;
 
-pub(super) const METHOD_INITIALIZE: &str = "initialize";
-pub(super) const METHOD_SESSION_NEW: &str = "session/new";
-pub(super) const METHOD_SESSION_RESUME: &str = "session/resume";
-pub(super) const METHOD_SESSION_LOAD: &str = "session/load";
-pub(super) const METHOD_SESSION_SET_CONFIG_OPTION: &str = "session/set_config_option";
-pub(super) const METHOD_SESSION_PROMPT: &str = "session/prompt";
-pub(super) const METHOD_SESSION_CANCEL: &str = "session/cancel";
-pub(super) const METHOD_SESSION_UPDATE: &str = "session/update";
-pub(super) const METHOD_REQUEST_PERMISSION: &str = "session/request_permission";
-pub(super) const METHOD_FS_READ_TEXT_FILE: &str = "fs/read_text_file";
-pub(super) const METHOD_FS_WRITE_TEXT_FILE: &str = "fs/write_text_file";
+pub const METHOD_INITIALIZE: &str = "initialize";
+pub const METHOD_SESSION_NEW: &str = "session/new";
+pub const METHOD_SESSION_RESUME: &str = "session/resume";
+pub const METHOD_SESSION_LOAD: &str = "session/load";
+pub const METHOD_SESSION_SET_CONFIG_OPTION: &str = "session/set_config_option";
+pub const METHOD_SESSION_PROMPT: &str = "session/prompt";
+pub const METHOD_SESSION_CANCEL: &str = "session/cancel";
+pub const METHOD_SESSION_UPDATE: &str = "session/update";
+pub const METHOD_REQUEST_PERMISSION: &str = "session/request_permission";
+pub const METHOD_FS_READ_TEXT_FILE: &str = "fs/read_text_file";
+pub const METHOD_FS_WRITE_TEXT_FILE: &str = "fs/write_text_file";
 /// Extension shared by the Claude and Codex adapters that adds a prompt to the turn in flight
 /// instead of starting a new one. Not part of ACP v1; the agent advertises it in the `_meta` of
 /// its `initialize` response.
-pub(super) const METHOD_SESSION_STEERING: &str = "_session/steering";
+pub const METHOD_SESSION_STEERING: &str = "_session/steering";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct InitializeParams {
+pub struct InitializeParams {
     pub protocol_version: u16,
     pub client_capabilities: ClientCapabilities,
     pub client_info: ClientInfo,
@@ -31,20 +31,20 @@ pub(super) struct InitializeParams {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ClientCapabilities {
+pub struct ClientCapabilities {
     pub fs: FsCapabilities,
     pub terminal: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct FsCapabilities {
+pub struct FsCapabilities {
     pub read_text_file: bool,
     pub write_text_file: bool,
 }
 
 #[derive(Serialize)]
-pub(super) struct ClientInfo {
+pub struct ClientInfo {
     pub name: String,
     pub title: String,
     pub version: String,
@@ -52,7 +52,7 @@ pub(super) struct ClientInfo {
 
 #[derive(Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct InitializeResponse {
+pub struct InitializeResponse {
     pub protocol_version: u16,
     pub agent_info: Option<AgentInfo>,
     pub agent_capabilities: AgentCapabilities,
@@ -64,7 +64,7 @@ pub(super) struct InitializeResponse {
 
 impl InitializeResponse {
     /// Whether the agent accepts [`METHOD_SESSION_STEERING`].
-    pub(super) fn supports_steering(&self) -> bool {
+    pub fn supports_steering(&self) -> bool {
         self.meta
             .pointer("/steering/supported")
             .and_then(Value::as_bool)
@@ -76,7 +76,7 @@ impl InitializeResponse {
 /// so an agent that omits the whole object is treated as a baseline ACP agent.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct AgentCapabilities {
+pub struct AgentCapabilities {
     /// Whether the agent takes `session/load`, which reopens a session it persisted and replays
     /// that session's whole history as `session/update`s before answering.
     pub load_session: bool,
@@ -91,7 +91,7 @@ pub(super) struct AgentCapabilities {
 /// announced by an object under its name; this client only uses `resume` and `systemPrompt`.
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct SessionCapabilities {
+pub struct SessionCapabilities {
     resume: Option<Value>,
     system_prompt: Option<Value>,
 }
@@ -99,12 +99,12 @@ pub(super) struct SessionCapabilities {
 impl SessionCapabilities {
     /// Whether the agent takes `session/resume`, which reopens a session it persisted without
     /// replaying its history the way `session/load` does, and so is preferred to it.
-    pub(super) fn supports_resume(&self) -> bool {
+    pub fn supports_resume(&self) -> bool {
         self.resume.is_some()
     }
 
     /// Whether the agent takes a system prompt on the requests that open a session.
-    pub(super) fn supports_system_prompt(&self) -> bool {
+    pub fn supports_system_prompt(&self) -> bool {
         self.system_prompt.is_some()
     }
 }
@@ -113,7 +113,7 @@ impl SessionCapabilities {
 /// agent must take.
 #[derive(Deserialize, Default, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct PromptCapabilities {
+pub struct PromptCapabilities {
     pub image: bool,
     pub audio: bool,
     pub embedded_context: bool,
@@ -121,14 +121,14 @@ pub(super) struct PromptCapabilities {
 
 #[derive(Deserialize, Default, Debug)]
 #[serde(default)]
-pub(super) struct AgentInfo {
+pub struct AgentInfo {
     pub name: String,
     pub version: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct NewSessionParams {
+pub struct NewSessionParams {
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
     #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
@@ -138,7 +138,7 @@ pub(super) struct NewSessionParams {
 /// Reopens a session the agent persisted, in place of `session/new`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ResumeSessionParams {
+pub struct ResumeSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
@@ -150,7 +150,7 @@ pub(super) struct ResumeSessionParams {
 /// the session's history before it answers.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct LoadSessionParams {
+pub struct LoadSessionParams {
     pub session_id: String,
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
@@ -161,7 +161,7 @@ pub(super) struct LoadSessionParams {
 /// Adapter-specific extension data on a request that opens a session.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum SessionRequestMeta {
+pub enum SessionRequestMeta {
     #[serde(rename = "systemPrompt")]
     Claude(LaunchSystemPrompt),
     #[serde(rename_all = "camelCase")]
@@ -172,7 +172,7 @@ pub(super) enum SessionRequestMeta {
 
 /// claude-agent-acp's system prompt options for one launch of a session.
 #[derive(Serialize, Clone)]
-pub(super) struct LaunchSystemPrompt {
+pub struct LaunchSystemPrompt {
     /// Text added after Claude Code's own system prompt.
     append: String,
     /// Whether Claude Code records the prompt with the session and reuses that record on every
@@ -181,7 +181,7 @@ pub(super) struct LaunchSystemPrompt {
 }
 
 #[derive(Serialize, Clone)]
-pub(super) struct AntigravitySystemPrompt {
+pub struct AntigravitySystemPrompt {
     append: String,
 }
 
@@ -190,7 +190,7 @@ impl SessionRequestMeta {
     /// only, so a reopened session takes the prompt it is reopened with. The adapter's
     /// spec-level `systemPrompt` field cannot ask for that, and wins over this one when both
     /// are sent.
-    pub(super) fn claude_system_prompt(text: String) -> Self {
+    pub fn claude_system_prompt(text: String) -> Self {
         Self::Claude(LaunchSystemPrompt {
             append: text,
             snapshot: false,
@@ -198,7 +198,7 @@ impl SessionRequestMeta {
     }
 
     /// Passes `text` to `antigravity acp` via `_meta.antigravity.systemPrompt.append`.
-    pub(super) fn antigravity_system_prompt(text: String) -> Self {
+    pub fn antigravity_system_prompt(text: String) -> Self {
         Self::Antigravity {
             system_prompt: AntigravitySystemPrompt { append: text },
         }
@@ -207,7 +207,7 @@ impl SessionRequestMeta {
 
 #[derive(Serialize, Clone)]
 #[serde(untagged)]
-pub(super) enum McpServer {
+pub enum McpServer {
     #[serde(rename_all = "camelCase")]
     Stdio {
         name: String,
@@ -226,20 +226,20 @@ pub(super) enum McpServer {
 }
 
 #[derive(Serialize, Clone)]
-pub(super) struct EnvVariable {
+pub struct EnvVariable {
     pub name: String,
     pub value: String,
 }
 
 #[derive(Serialize, Clone)]
-pub(super) struct HttpHeader {
+pub struct HttpHeader {
     pub name: String,
     pub value: String,
 }
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct NewSessionResponse {
+pub struct NewSessionResponse {
     pub session_id: String,
     #[serde(default)]
     pub config_options: Vec<AcpAdvertisedSetting>,
@@ -252,14 +252,14 @@ pub(super) struct NewSessionResponse {
 /// holds.
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct ResumeSessionResponse {
+pub struct ResumeSessionResponse {
     pub config_options: Vec<AcpAdvertisedSetting>,
     #[serde(rename = "_meta")]
     pub meta: Value,
 }
 
 impl ResumeSessionResponse {
-    pub(super) fn into_session(self, session_id: String) -> NewSessionResponse {
+    pub fn into_session(self, session_id: String) -> NewSessionResponse {
         NewSessionResponse {
             session_id,
             config_options: self.config_options,
@@ -269,12 +269,12 @@ impl ResumeSessionResponse {
 }
 
 /// `session/load`'s answer, which has the shape of `session/resume`'s.
-pub(super) type LoadSessionResponse = ResumeSessionResponse;
+pub type LoadSessionResponse = ResumeSessionResponse;
 
 /// An adapter-advertised ACP setting. Model and thinking settings share this wire representation.
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AcpAdvertisedSetting {
+pub struct AcpAdvertisedSetting {
     /// Adapter-specific identifier passed to `session/set_config_option`.
     pub id: String,
     pub category: Option<String>,
@@ -287,7 +287,7 @@ pub(super) struct AcpAdvertisedSetting {
 /// Selectable values advertised by an ACP adapter.
 #[derive(Deserialize, Debug)]
 #[serde(untagged)]
-pub(super) enum AcpSettingChoice {
+pub enum AcpSettingChoice {
     Value {
         value: String,
     },
@@ -299,7 +299,7 @@ pub(super) enum AcpSettingChoice {
 }
 
 impl AcpSettingChoice {
-    pub(super) fn supports_value(&self, requested: &str) -> bool {
+    pub fn supports_value(&self, requested: &str) -> bool {
         match self {
             Self::Value { value } => value == requested,
             Self::Group { choices } => choices
@@ -312,7 +312,7 @@ impl AcpSettingChoice {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AcpSetSettingParams {
+pub struct AcpSetSettingParams {
     pub session_id: String,
     pub config_id: String,
     pub value: String,
@@ -320,20 +320,20 @@ pub(super) struct AcpSetSettingParams {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AcpSetSettingResponse {
+pub struct AcpSetSettingResponse {
     pub config_options: Vec<AcpAdvertisedSetting>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PromptParams {
+pub struct PromptParams {
     pub session_id: String,
     pub prompt: Vec<ContentBlock>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SteeringParams {
+pub struct SteeringParams {
     pub session_id: String,
     pub prompt: Vec<ContentBlock>,
     #[serde(rename = "_meta")]
@@ -342,13 +342,13 @@ pub(super) struct SteeringParams {
 
 /// Request options for [`METHOD_SESSION_STEERING`]; adapters that do not know them ignore them.
 #[derive(Serialize)]
-pub(super) struct SteeringMeta {
+pub struct SteeringMeta {
     pub steering: SteeringOptions,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SteeringOptions {
+pub struct SteeringOptions {
     /// What the agent does when no turn is running. `promptRequired` asks it to leave the
     /// prompt unconsumed and say so, rather than start a turn no `session/prompt` owns.
     pub idle_behavior: SteeringIdleBehavior,
@@ -356,18 +356,18 @@ pub(super) struct SteeringOptions {
 
 #[derive(Serialize, Clone, Copy, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum SteeringIdleBehavior {
+pub enum SteeringIdleBehavior {
     PromptRequired,
 }
 
 #[derive(Deserialize, Debug)]
-pub(super) struct SteeringResponse {
+pub struct SteeringResponse {
     pub outcome: SteeringOutcome,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum SteeringOutcome {
+pub enum SteeringOutcome {
     /// The prompt joined the running turn, whose `session/prompt` keeps owning the output.
     Injected,
     /// No turn was running, so the agent started one that no `session/prompt` owns.
@@ -381,7 +381,7 @@ pub(super) enum SteeringOutcome {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum ContentBlock {
+pub enum ContentBlock {
     Text {
         text: String,
     },
@@ -407,7 +407,7 @@ pub(super) enum ContentBlock {
 /// The contents of a `resource` block, carried inline as text or base64 `blob`.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct EmbeddedResource {
+pub struct EmbeddedResource {
     pub uri: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
@@ -419,7 +419,7 @@ pub(super) struct EmbeddedResource {
 
 impl ContentBlock {
     /// Best-effort plain-text rendering of the block.
-    pub(super) fn as_text(&self) -> String {
+    pub fn as_text(&self) -> String {
         match self {
             ContentBlock::Text { text } => text.clone(),
             ContentBlock::Image { mime_type, .. } => format!("[image {mime_type}]"),
@@ -438,13 +438,13 @@ impl ContentBlock {
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PromptResponse {
+pub struct PromptResponse {
     pub stop_reason: StopReason,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum StopReason {
+pub enum StopReason {
     EndTurn,
     MaxTokens,
     MaxTurnRequests,
@@ -456,13 +456,13 @@ pub(super) enum StopReason {
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SessionUpdateParams {
+pub struct SessionUpdateParams {
     pub update: SessionUpdate,
 }
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "sessionUpdate", rename_all = "snake_case")]
-pub(super) enum SessionUpdate {
+pub enum SessionUpdate {
     UserMessageChunk {},
     #[serde(rename_all = "camelCase")]
     AgentMessageChunk {
@@ -499,7 +499,7 @@ pub(super) enum SessionUpdate {
 /// in updates.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct ToolCallFields {
+pub struct ToolCallFields {
     pub tool_call_id: String,
     /// The agent's own name for the tool, when it reports one apart from the title.
     pub name: Option<String>,
@@ -518,13 +518,13 @@ pub(super) struct ToolCallFields {
 /// A file the tool call touches, as reported by the agent for "follow along" UIs.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(default)]
-pub(super) struct ToolCallLocation {
+pub struct ToolCallLocation {
     pub path: String,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ToolKind {
+pub enum ToolKind {
     Read,
     Edit,
     Delete,
@@ -541,7 +541,7 @@ pub(super) enum ToolKind {
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ToolCallStatus {
+pub enum ToolCallStatus {
     Pending,
     InProgress,
     Completed,
@@ -552,7 +552,7 @@ pub(super) enum ToolCallStatus {
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum ToolCallContent {
+pub enum ToolCallContent {
     Content {
         content: ContentBlock,
     },
@@ -572,7 +572,7 @@ pub(super) enum ToolCallContent {
 }
 
 #[derive(Deserialize, Clone, Debug)]
-pub(super) struct PlanEntry {
+pub struct PlanEntry {
     pub content: String,
     #[serde(default)]
     pub priority: Option<String>,
@@ -582,7 +582,7 @@ pub(super) struct PlanEntry {
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RequestPermissionParams {
+pub struct RequestPermissionParams {
     /// The call the agent wants permission for; only the fields it chose to include.
     #[serde(default)]
     pub tool_call: ToolCallFields,
@@ -591,7 +591,7 @@ pub(super) struct RequestPermissionParams {
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PermissionOption {
+pub struct PermissionOption {
     pub option_id: String,
     #[serde(default)]
     pub name: String,
@@ -600,7 +600,7 @@ pub(super) struct PermissionOption {
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum PermissionOptionKind {
+pub enum PermissionOptionKind {
     AllowOnce,
     AllowAlways,
     RejectOnce,
@@ -610,13 +610,13 @@ pub(super) enum PermissionOptionKind {
 }
 
 #[derive(Serialize)]
-pub(super) struct RequestPermissionResponse {
+pub struct RequestPermissionResponse {
     pub outcome: PermissionOutcome,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
-pub(super) enum PermissionOutcome {
+pub enum PermissionOutcome {
     #[serde(rename_all = "camelCase")]
     Selected {
         option_id: String,
@@ -626,7 +626,7 @@ pub(super) enum PermissionOutcome {
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReadTextFileParams {
+pub struct ReadTextFileParams {
     pub path: String,
     #[serde(default)]
     pub line: Option<u32>,
@@ -635,20 +635,20 @@ pub(super) struct ReadTextFileParams {
 }
 
 #[derive(Serialize)]
-pub(super) struct ReadTextFileResponse {
+pub struct ReadTextFileResponse {
     pub content: String,
 }
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WriteTextFileParams {
+pub struct WriteTextFileParams {
     pub path: String,
     pub content: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct CancelParams {
+pub struct CancelParams {
     pub session_id: String,
 }
 

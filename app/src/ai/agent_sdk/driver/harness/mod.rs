@@ -5,14 +5,12 @@ use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use ai_types::AmbientAgentTaskId;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use cloud_object_models::{HarnessModelConfig, JSONMCPServer};
-use tempfile::{NamedTempFile, TempDir};
-use uuid::Uuid;
+use tempfile::NamedTempFile;
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_cli::{
     OZ_CLI_ENV, OZ_HARNESS_ENV, OZ_PARENT_RUN_ID_ENV, OZ_RUN_ID_ENV, SERVER_ROOT_URL_OVERRIDE_ENV,
@@ -20,6 +18,7 @@ use warp_cli::{
     WARP_PARENT_RUN_ID_ENV, WARP_RUN_ID_ENV, WS_SERVER_URL_OVERRIDE_ENV,
 };
 use warp_core::channel::ChannelState;
+use warp_errors::report_if_error;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_terminal::model::BlockId;
 use warp_terminal::shell::ShellType;
@@ -39,33 +38,58 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent_sdk::setup_observability::SetupClientEventReporter;
 use crate::ai::attachment_utils::DownloadedAttachment;
 use crate::server::server_api::ServerApi;
-use crate::server::server_api::harness_support::{HarnessSupportClient, upload_to_target};
+use crate::server::server_api::harness_support::{
+    HarnessSupportClient, HarnessSupportEnvAdapter, upload_to_target,
+};
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::{CLIAgentSessionStatus, CLIAgentSessionsModel};
 use crate::terminal::model::block::SerializedBlock;
 
 pub(crate) mod acp;
-mod antigravity;
 pub(crate) mod claude_code;
-pub(crate) mod claude_transcript;
-mod claude_usage;
 mod codex;
-pub(crate) mod codex_transcript;
-mod codex_usage;
-pub(crate) mod exit_escalation;
 mod gemini;
-mod harness_persistence;
-mod json_utils;
-pub(crate) mod launch_warmup;
-mod pi;
-mod pi_transcript;
-mod pi_usage;
-pub(crate) mod process_control;
-mod save_coordinator;
-mod skill_dirs_publish;
-mod telemetry;
-mod transcript_persistence;
-mod usage_reporting;
+
+#[cfg(test)]
+use warp_agent_sdk_harness::HARNESS_FAILURE_OUTPUT_TRUNCATION_MARKER;
+pub(crate) use warp_agent_sdk_harness::{
+    HarnessMcpSettings, ResolvedMCPServers, SavePoint, antigravity, claude_transcript,
+    claude_usage, codex_transcript, codex_usage, harness_env_vars, harness_persistence,
+    launch_warmup, pi, prepare_harness_failure_output, save_coordinator, skill_dirs_publish,
+    telemetry, transcript_persistence,
+};
+
+pub(crate) mod exit_escalation {
+    pub(crate) use warp_agent_sdk_harness::exit_escalation::{
+        ExitEscalation, ExitEscalationAction, ExitEscalationEvent, FORCE_KILL_DELAY,
+        GracefulExitStrategy,
+    };
+
+    use crate::ai::agent_sdk::driver::AgentDriverError;
+
+    pub(crate) fn driver_result_after_harness_run(
+        result: Result<(), AgentDriverError>,
+    ) -> Result<(), AgentDriverError> {
+        match result {
+            Err(AgentDriverError::HarnessExitTimedOut { .. }) => Ok(()),
+            other => other,
+        }
+    }
+}
+
+pub(crate) mod process_control {
+    use crate::terminal::model::terminal_model::ShellProcessInfo;
+
+    pub(crate) fn force_kill_harness_if_safe(shell: &ShellProcessInfo) {
+        let snapshot = warp_agent_sdk_harness::ShellProcessSnapshot {
+            pid: shell.pid,
+            #[cfg(unix)]
+            pty_leader_fd: shell.pty_leader_fd,
+        };
+        warp_agent_sdk_harness::process_control::force_kill_harness_if_safe(&snapshot);
+    }
+}
+
 use acp::AcpHarness;
 pub(crate) use claude_code::ClaudeHarness;
 use claude_transcript::ClaudeResumeInfo;
@@ -73,15 +97,8 @@ use codex::CodexHarness;
 use codex_transcript::CodexResumeInfo;
 use gemini::GeminiHarness;
 use harness_persistence::{HarnessPersistence, PersistenceOutcome};
-use pi::pi_env_vars;
 pub(crate) use skill_dirs_publish::HarnessSupportSkills;
 pub(crate) use telemetry::ThirdPartyHarnessTelemetryEvent;
-
-const HARNESS_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… harness output truncated …\n";
-
-pub(super) fn prepare_harness_failure_output(output: &str) -> String {
-    super::failure_output::prepare_failure_output(output, HARNESS_FAILURE_OUTPUT_TRUNCATION_MARKER)
-}
 
 /// Harness-agnostic payload describing how to resume an existing conversation.
 ///
@@ -130,71 +147,13 @@ pub(super) async fn fetch_transcript_envelope<E: serde::de::DeserializeOwned>(
     conversation_id: &ServerConversationToken,
     client: Arc<dyn HarnessSupportClient>,
 ) -> Result<E, AgentDriverError> {
-    let bytes = fetch_transcript_bytes(harness_label, conversation_id, client).await?;
-    serde_json::from_slice(&bytes).map_err(|err| {
-        AgentDriverError::ConversationLoadFailed(format!(
-            "Failed to deserialize {harness_label} transcript for {conversation_id}: {err:#}"
-        ))
-    })
-}
-
-pub(super) async fn fetch_transcript_bytes(
-    harness_label: &str,
-    conversation_id: &ServerConversationToken,
-    client: Arc<dyn HarnessSupportClient>,
-) -> Result<bytes::Bytes, AgentDriverError> {
-    client.fetch_transcript().await.map_err(|err| {
-        // A 404 from the server maps to "no stored transcript" so the CLI can tell
-        // the user the prior run never saved state.
-        let message = format!("{err:#}").to_lowercase();
-        if message.contains("status 404") {
-            AgentDriverError::ConversationResumeStateMissing {
-                harness: harness_label.to_string(),
-                conversation_id: conversation_id.to_string(),
-            }
-        } else {
-            AgentDriverError::ConversationLoadFailed(format!("{err:#}"))
-        }
-    })
-}
-
-/// The MCP servers resolved for a third-party harness run, keyed by server name.
-#[derive(Debug, Default)]
-pub(crate) struct ResolvedMCPServers {
-    /// The config each harness writes into its native format.
-    pub(crate) configs: HashMap<String, JSONMCPServer>,
-    /// The `warp_id` of each server resolved from a managed MCP server or a well-known
-    /// integration, with the semantics of `MCPServerConfig.warp_id`.
-    pub(crate) warp_ids: HashMap<String, String>,
-    /// The installation id of each server, which the native conversation records as
-    /// `CallMCPTool.server_id`.
-    pub(crate) installation_ids: HashMap<String, Uuid>,
-    /// Settings that only matter to some harnesses, keyed by server name.
-    pub(crate) harness_settings: HashMap<String, HarnessMcpSettings>,
-}
-
-impl ResolvedMCPServers {
-    pub(crate) fn is_run_scoped(&self, name: &str) -> bool {
-        self.harness_settings
-            .get(name)
-            .is_some_and(|settings| settings.run_scoped)
-    }
-}
-
-/// MCP server settings that only matter to some harnesses.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct HarnessMcpSettings {
-    /// Variables to forward from the harness's environment, for harnesses that don't give MCP
-    /// servers their whole environment.
-    pub(crate) forwarded_env_vars: Vec<String>,
-    /// How long the harness waits for one of the server's tool calls to finish.
-    pub(crate) tool_timeout: Option<Duration>,
-    /// Whether the server must not outlive the run, so harnesses whose MCP config persists across
-    /// runs pass it per invocation instead.
-    pub(crate) run_scoped: bool,
-    /// Whether the server keeps state between tool calls, so harnesses that connect to MCP
-    /// servers on demand hold one connection to it for the whole run instead.
-    pub(crate) stateful: bool,
+    warp_agent_sdk_harness::fetch_transcript_envelope(
+        harness_label,
+        conversation_id,
+        Arc::new(HarnessSupportEnvAdapter(client)),
+    )
+    .await
+    .map_err(AgentDriverError::from)
 }
 
 /// Trait for third-party agent harnesses that execute prompts via their own CLIs.
@@ -794,79 +753,6 @@ pub(crate) fn task_env_vars(
     task_env_vars_for_harness_name(task_id, parent_run_id, selected_harness)
 }
 
-/// Returns the per-run environment for a third-party harness.
-///
-/// Claude Code reads its model from `ANTHROPIC_MODEL` on both transports. We use the env var
-/// rather than the `--model` CLI flag because the env var is the most reliable mechanism and
-/// avoids precedence conflicts with Claude Code's `settings.json`.
-///
-/// An ACP session additionally selects the model through the protocol, which only accepts
-/// values the adapter advertises from Claude Code's model picker. The picker lists aliases
-/// such as `opus` and `sonnet`, so `ANTHROPIC_CUSTOM_MODEL_OPTION` adds the requested id as a
-/// picker entry and lets the protocol selection match it verbatim.
-pub(crate) fn harness_env_vars(
-    selected_harness: Harness,
-    transport: HarnessTransport,
-    third_party_harness_model_config: Option<&HarnessModelConfig>,
-) -> Result<(HashMap<OsString, OsString>, Option<TempDir>)> {
-    let mut env_vars = HashMap::new();
-
-    match (selected_harness, transport) {
-        (Harness::Claude, transport) => {
-            if let Some(model_id) = third_party_harness_model_config
-                .map(|config| config.model_id.as_str())
-                .filter(|id| !id.is_empty())
-            {
-                env_vars.insert(OsString::from("ANTHROPIC_MODEL"), OsString::from(model_id));
-                match transport {
-                    HarnessTransport::Acp if model_id != "default" => {
-                        env_vars.insert(
-                            OsString::from("ANTHROPIC_CUSTOM_MODEL_OPTION"),
-                            OsString::from(model_id),
-                        );
-                    }
-                    HarnessTransport::Acp | HarnessTransport::Pty => {}
-                }
-            }
-        }
-        (Harness::Codex, HarnessTransport::Acp) => {
-            // The runner already provides isolation; nested bwrap cannot start in its sandbox.
-            env_vars.insert(
-                OsString::from("INITIAL_AGENT_MODE"),
-                OsString::from("agent-full-access"),
-            );
-        }
-        (Harness::Pi, _) => {
-            let (env_vars, dir) = pi_env_vars()?;
-            return Ok((env_vars, Some(dir)));
-        }
-        (
-            Harness::Oz
-            | Harness::OpenCode
-            | Harness::Gemini
-            | Harness::Codex
-            | Harness::Antigravity
-            | Harness::Unknown,
-            _,
-        ) => {}
-    }
-
-    Ok((env_vars, None))
-}
-
-/// Indicates when the harness conversation is being saved.
-/// Implementations may use this to customize the saved data, such as
-/// recording additional metadata on completion.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SavePoint {
-    /// A periodic auto-save to minimize data loss.
-    Periodic,
-    /// The closing save after graceful or forced harness termination.
-    Final,
-    /// A save after a completed, failed, or cancelled turn.
-    PostTurn,
-}
-
 /// Controls how much harness-owned state should survive cleanup after the CLI
 /// exits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -928,12 +814,31 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
         foreground: &ModelSpawner<AgentDriver>,
     ) -> Result<()> {
         let background = foreground.spawn(|_, ctx| ctx.background_executor()).await?;
-        self.persistence().enqueue(
-            Arc::downgrade(&self),
-            save_point,
-            foreground.clone(),
-            background,
-        );
+        let runner = Arc::downgrade(&self);
+        let foreground = foreground.clone();
+        let publisher = background.clone();
+        let operation: save_coordinator::SaveOperation = Arc::new(move |save_point| {
+            let runner = runner.clone();
+            let foreground = foreground.clone();
+            let publisher = publisher.clone();
+            Box::pin(async move {
+                let Some(runner) = runner.upgrade() else {
+                    return Ok(());
+                };
+                if matches!(save_point, SavePoint::PostTurn) {
+                    report_if_error!(
+                        runner
+                            .handle_session_update(&foreground)
+                            .await
+                            .context("Failed to handle harness session update before save")
+                    );
+                }
+                let outcome = runner.save_conversation(save_point, &foreground).await;
+                runner.persistence().complete(outcome, &publisher)
+            })
+        });
+        self.persistence()
+            .enqueue(save_point, &background, operation);
         Ok(())
     }
 
@@ -941,7 +846,15 @@ pub(crate) trait HarnessRunner: Send + Sync + 'static {
     async fn finalize_saves(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         let background = foreground.spawn(|_, ctx| ctx.background_executor()).await?;
         self.persistence()
-            .finalize(self, foreground, &background)
+            .finalize(async {
+                report_if_error!(
+                    self.handle_session_update(foreground)
+                        .await
+                        .context("Failed to handle harness session update before final save")
+                );
+                let outcome = self.save_conversation(SavePoint::Final, foreground).await;
+                self.persistence().complete(outcome, &background)
+            })
             .await
     }
 

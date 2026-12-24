@@ -15,8 +15,8 @@ use warp_harness_usage::api::{
 use warp_server_client::base_client::{AMBIENT_WORKLOAD_TOKEN_HEADER, CLOUD_AGENT_ID_HEADER};
 
 use super::{
-    HarnessUsageCapability, HarnessUsageError, HarnessUsageErrorKind,
-    HarnessUsagePublicationStatus, ResolvedHarnessPrompt, ServerApi,
+    HarnessUsageCapability, HarnessUsageErrorKind, HarnessUsagePublicationStatus,
+    ResolvedHarnessPrompt, ServerApi, error_from_request_preparation_error,
     parse_harness_usage_retry_after,
 };
 
@@ -233,8 +233,7 @@ fn retry_after_http_date_uses_response_time_not_capture_time() {
 
 #[test]
 fn request_preparation_errors_are_retryable_without_retaining_diagnostics() {
-    let error =
-        HarnessUsageError::from_request_preparation_error(anyhow::anyhow!("private diagnostic"));
+    let error = error_from_request_preparation_error(anyhow::anyhow!("private diagnostic"));
 
     assert_eq!(error.kind, HarnessUsageErrorKind::Retryable);
     assert!(!format!("{error:?}").contains("private diagnostic"));

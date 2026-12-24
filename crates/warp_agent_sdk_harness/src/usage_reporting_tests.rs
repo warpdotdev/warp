@@ -15,13 +15,25 @@ use warpui::r#async::executor::Background;
 use super::super::pi_usage::capture_transcript_with_usage;
 use super::super::transcript_persistence::JSONL_LIMITS;
 use super::*;
-use crate::server::server_api::ServerApiProvider;
+
+struct NoopUsagePublisher;
+
+#[async_trait::async_trait]
+impl UsagePublisher for NoopUsagePublisher {
+    async fn publish_harness_usage_for_task(
+        &self,
+        _task_id: &AmbientAgentTaskId,
+        _request: &HarnessUsageRequest,
+    ) -> Result<HarnessUsagePublicationStatus, HarnessUsageError> {
+        Ok(HarnessUsagePublicationStatus::Accepted)
+    }
+}
 
 fn task_id() -> AmbientAgentTaskId {
     "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
 }
 
-fn reporter(client: Arc<ServerApi>) -> UsageReporter {
+fn reporter(client: Arc<dyn UsagePublisher>) -> UsageReporter {
     let reporter = UsageReporter::default();
     reporter.initialize(
         client,
@@ -137,7 +149,7 @@ fn permanent_errors_and_long_retry_after_stop_immediately() {
 
 #[test]
 fn capture_allocation_preserves_pending_and_cannot_change_execution() {
-    let client = ServerApiProvider::new_for_test().get();
+    let client: Arc<dyn UsagePublisher> = Arc::new(NoopUsagePublisher);
     let reporter = reporter(client.clone());
     {
         let mut state = reporter.state.lock();
@@ -168,7 +180,7 @@ fn capture_allocation_preserves_pending_and_cannot_change_execution() {
 
 #[test]
 fn active_publication_allows_capture_and_keeps_only_the_latest_pending_request() {
-    let reporter = reporter(ServerApiProvider::new_for_test().get());
+    let reporter = reporter(Arc::new(NoopUsagePublisher));
     let (abort, _) = AbortHandle::new_pair();
     let (_done, receiver) = oneshot::channel();
     reporter.state.lock().active = Some(ActivePublisher {
@@ -195,7 +207,7 @@ fn active_publication_allows_capture_and_keeps_only_the_latest_pending_request()
 
 #[test]
 fn interrupted_drain_cancels_active_and_pending_publication() {
-    let reporter = reporter(ServerApiProvider::new_for_test().get());
+    let reporter = reporter(Arc::new(NoopUsagePublisher));
     let (abort, _) = AbortHandle::new_pair();
     let (_done, receiver) = oneshot::channel();
     let mut state = reporter.state.lock();
@@ -219,7 +231,7 @@ fn interrupted_drain_cancels_active_and_pending_publication() {
 
 #[test]
 fn session_origin_is_sent_and_stays_fixed_after_first_capture() {
-    let server = ServerApiProvider::new_for_test().get();
+    let server: Arc<dyn UsagePublisher> = Arc::new(NoopUsagePublisher);
     let reporter = UsageReporter::default();
     reporter.initialize(
         server,

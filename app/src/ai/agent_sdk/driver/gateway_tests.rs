@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+
 use anyhow::{Result, bail};
 use warp_cli::agent::{Harness, HarnessTransport};
 

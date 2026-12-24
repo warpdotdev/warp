@@ -3,7 +3,7 @@ use serde_json::json;
 use warp_cli::agent::Harness;
 
 use super::super::protocol::AcpAdvertisedSetting;
-use super::{AcpHarness, ConfigMethod, find_supported_setting_id};
+use super::{ConfigMethod, find_supported_setting_id, model_config_methods};
 
 #[test]
 fn selection_uses_categories_and_grouped_values_instead_of_adapter_ids() {
@@ -50,7 +50,7 @@ fn claude_uses_the_advertised_reasoning_setting() {
     }]))
     .unwrap();
 
-    let methods = AcpHarness::model_config_methods(Harness::Claude);
+    let methods = model_config_methods(Harness::Claude);
     let (category, method, value) = methods.requested_settings(&config)[1];
     assert_eq!(
         method
@@ -66,7 +66,7 @@ fn unsupported_settings_are_allowed_when_default_or_empty() {
         model_id: "default".into(),
         reasoning_level: Some(String::new()),
     };
-    let methods = AcpHarness::model_config_methods(Harness::Unknown);
+    let methods = model_config_methods(Harness::Unknown);
 
     assert_eq!(
         methods.requested_settings(&config),

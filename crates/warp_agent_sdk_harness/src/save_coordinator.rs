@@ -20,8 +20,7 @@ const FINAL_SAVE_TIMEOUT: Duration = Duration::from_secs(30);
 /// An active runner worker's operation, which may service initial and coalesced save points.
 ///
 /// It must reread runner state rather than capture state from an individual request.
-pub(super) type SaveOperation =
-    Arc<dyn Fn(SavePoint) -> BoxFuture<'static, Result<()>> + Send + Sync>;
+pub type SaveOperation = Arc<dyn Fn(SavePoint) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 #[derive(Default)]
 struct SaveState {
@@ -59,7 +58,7 @@ impl Drop for ActiveSave {
 /// produces one save once the burst ends; a zero interval saves as soon as the worker is free.
 ///
 /// Closing rejects new requests and retains the final deadline and outcome across calls.
-pub(crate) struct SaveCoordinator {
+pub struct SaveCoordinator {
     state: Arc<Mutex<SaveState>>,
     worker_operation: OnceLock<SaveOperation>,
     debounce_interval: Duration,
@@ -72,7 +71,7 @@ impl Default for SaveCoordinator {
 }
 
 impl SaveCoordinator {
-    pub(super) fn new(debounce_interval: Duration) -> Self {
+    pub fn new(debounce_interval: Duration) -> Self {
         Self {
             state: Arc::default(),
             worker_operation: OnceLock::new(),
@@ -80,11 +79,11 @@ impl SaveCoordinator {
         }
     }
 
-    pub(super) fn set_worker_operation(&self, worker_operation: SaveOperation) {
+    pub fn set_worker_operation(&self, worker_operation: SaveOperation) {
         let _ = self.worker_operation.set(worker_operation);
     }
     /// Starts a runner-scoped worker or coalesces this save point into its pending work.
-    pub(super) fn enqueue(&self, save_point: SavePoint, background: &Background) {
+    pub fn enqueue(&self, save_point: SavePoint, background: &Background) {
         let Some(worker_operation) = self.worker_operation.get().cloned() else {
             log::error!("Harness save coordinator was not initialized");
             return;
@@ -155,7 +154,7 @@ impl SaveCoordinator {
     }
 
     /// Stops ordinary requests, then drains or cancels current work before a bounded final save.
-    pub(super) async fn finalize(
+    pub async fn finalize(
         &self,
         final_save: impl Future<Output = Result<()>>,
         report_usage: impl Future<Output = ()>,
@@ -215,7 +214,7 @@ impl SaveCoordinator {
     }
 }
 
-pub(super) fn final_save_budget() -> Duration {
+pub fn final_save_budget() -> Duration {
     let deadline = std::env::var("WARP_SANDBOX_DEADLINE")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())

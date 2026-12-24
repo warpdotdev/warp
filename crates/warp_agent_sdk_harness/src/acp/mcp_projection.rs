@@ -9,15 +9,15 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 use uuid::Uuid;
+use warp_ai_agent::api::mcp_server_identity;
 use warp_multi_agent_api::McpServerIdentity;
 
 use super::super::ResolvedMCPServers;
 use super::protocol::{ToolCallFields, ToolKind};
-use crate::ai::agent::api::mcp_server_identity;
 
 /// An MCP server the driver configured for the run.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct KnownMcpServer {
+pub struct KnownMcpServer {
     /// The name the server was configured under, which is also what the harness addresses it by.
     pub name: String,
     /// The installation id the native conversation records as `CallMCPTool.server_id`.
@@ -43,7 +43,7 @@ impl KnownMcpServer {
 
 /// An ACP tool call resolved to the MCP server and tool it invoked.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct McpCall<'a> {
+pub struct McpCall<'a> {
     pub server: &'a KnownMcpServer,
     pub tool: String,
     /// The arguments passed to the tool, as the agent reported them.
@@ -52,7 +52,7 @@ pub(super) struct McpCall<'a> {
 
 /// The MCP servers configured for a run, indexed by every spelling a harness may use for them.
 #[derive(Clone, Debug, Default)]
-pub(super) struct KnownMcpServers {
+pub struct KnownMcpServers {
     servers: Vec<KnownMcpServer>,
     /// Canonical spellings mapped to an index into `servers`. A spelling two servers share is
     /// left out so no call is attributed to the wrong one.
@@ -250,7 +250,7 @@ impl KnownMcpServers {
 ///
 /// Accepts the MCP `CallToolResult` itself, an `{result, error}` envelope around it, a list of
 /// content blocks, or plain text.
-pub(super) fn outcome(raw_output: Option<&Value>) -> Option<Result<String, String>> {
+pub fn outcome(raw_output: Option<&Value>) -> Option<Result<String, String>> {
     let raw = raw_output?;
     let Value::Object(fields) = raw else {
         return result_text(raw).map(Ok);

@@ -16,8 +16,8 @@ use super::super::connection::InboundNotification;
 use super::super::connection::tests::{FakeAgent, connect, rejecting_handler};
 use super::super::protocol::InitializeResponse;
 use super::*;
-use crate::ai::agent_sdk::test_support::EnvVarGuard;
-use crate::server::server_api::harness_support::MockHarnessSupportClient;
+use crate::MockTranscriptFetchClient;
+use crate::test_support::EnvVarGuard;
 
 /// The capabilities of an agent whose `initialize` answer carried `agent_capabilities`.
 fn announced(agent_capabilities: Value) -> AgentCapabilities {
@@ -90,13 +90,13 @@ fn claude_envelope(cwd: &Path, uuid: Uuid) -> bytes::Bytes {
 /// A client whose transcript endpoint answers every fetch with `response`.
 fn client_answering(
     response: impl Fn() -> anyhow::Result<bytes::Bytes> + Send + 'static,
-) -> Arc<dyn HarnessSupportClient> {
-    let mut client = MockHarnessSupportClient::new();
+) -> Arc<dyn TranscriptFetchClient> {
+    let mut client = MockTranscriptFetchClient::new();
     client.expect_fetch_transcript().returning(response);
     Arc::new(client)
 }
 
-fn error_chain(error: &AgentDriverError) -> String {
+fn error_chain(error: &HarnessError) -> String {
     anyhow::Chain::new(error)
         .map(ToString::to_string)
         .collect::<Vec<_>>()
@@ -199,7 +199,7 @@ async fn a_transcript_that_cannot_be_downloaded_fails_the_run() {
             matches!(
                 result,
                 Err(RehydrateError::Failed(
-                    AgentDriverError::ConversationLoadFailed(_)
+                    HarnessError::ConversationLoadFailed(_)
                 ))
             ),
             "unexpected result: {result:?}"
@@ -224,7 +224,7 @@ async fn a_claude_session_saved_under_another_directory_fails_the_run() {
     )
     .await;
 
-    let Err(RehydrateError::Failed(error @ AgentDriverError::ConfigBuildFailed(_))) = result else {
+    let Err(RehydrateError::Failed(error @ HarnessError::ConfigBuildFailed(_))) = result else {
         panic!("unexpected result: {result:?}");
     };
     let chain = error_chain(&error);
@@ -371,14 +371,14 @@ fn a_rehydration_failure_fails_the_handshake_with_its_own_error() {
     let (pending, result_tx, _abort) = pending_rehydration();
     result_tx
         .send(Err(RehydrateError::Failed(
-            AgentDriverError::ConversationLoadFailed("upstream returned status 503".to_owned()),
+            HarnessError::ConversationLoadFailed("upstream returned status 503".to_owned()),
         )))
         .unwrap();
 
     let error = block_on(plan_session(Some(Ok(pending)), &capabilities(true, false))).unwrap_err();
 
     assert!(
-        matches!(&error, AgentDriverError::ConversationLoadFailed(message) if message.contains("503")),
+        matches!(&error, HarnessError::ConversationLoadFailed(message) if message.contains("503")),
         "unexpected error: {error:?}"
     );
 }
@@ -391,7 +391,7 @@ fn a_dropped_rehydration_fails_the_handshake() {
     let error = block_on(plan_session(Some(Ok(pending)), &capabilities(false, true))).unwrap_err();
 
     assert!(
-        matches!(&error, AgentDriverError::ConfigBuildFailed(_)),
+        matches!(&error, HarnessError::ConfigBuildFailed(_)),
         "unexpected error: {error:?}"
     );
 }

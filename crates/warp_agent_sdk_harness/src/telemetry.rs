@@ -5,7 +5,7 @@ use warp_core::telemetry::{EnablementState, TelemetryEvent, TelemetryEventDesc};
 /// Telemetry events emitted by the third-party harness runtime layer.
 #[derive(Debug, EnumDiscriminants)]
 #[strum_discriminants(derive(EnumIter))]
-pub(crate) enum ThirdPartyHarnessTelemetryEvent {
+pub enum ThirdPartyHarnessTelemetryEvent {
     /// The runtime output scanner observed one of the harness's known
     /// failure substrings. Fires once per detection, before any suppression
     /// logic, so dashboards can compare raw trigger volume vs. detections

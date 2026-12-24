@@ -64,7 +64,7 @@ const AGENT_EXIT_GRACE: Duration = Duration::from_secs(5);
 
 /// Where the driver accepts the bridge connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum BridgeEndpoint {
+pub enum BridgeEndpoint {
     /// A socket file in the launch file's private directory.
     Unix(PathBuf),
     /// An ephemeral loopback port.
@@ -82,7 +82,7 @@ impl fmt::Display for BridgeEndpoint {
 
 /// What the driver hands the bridge through the launch file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct BridgeLaunch {
+pub struct BridgeLaunch {
     pub endpoint: BridgeEndpoint,
     /// Presented before any protocol traffic so the driver can tell the bridge from any other
     /// local client that found the endpoint.
@@ -98,7 +98,7 @@ pub(crate) struct BridgeLaunch {
 /// Builds the shell command that launches the agent described by `launch_file` through the
 /// bridge. The bridge is this same executable, so the command names it by path. Under
 /// PowerShell the bridge's output is piped into the host so the shell waits for it to exit.
-pub(crate) fn bridge_command(launch_file: &Path, shell_family: ShellFamily) -> Result<String> {
+pub fn bridge_command(launch_file: &Path, shell_family: ShellFamily) -> Result<String> {
     let executable = std::env::current_exe()
         .context("Failed to locate the running executable for the ACP bridge")?;
     Ok(render_bridge_command(
@@ -133,7 +133,7 @@ fn render_bridge_command(
 
 /// Worker-side entry point. Only returns on failure; on success the agent's exit status becomes
 /// this process's.
-pub(crate) fn run_bridge(launch_file: &Path) -> Result<()> {
+pub fn run_bridge(launch_file: &Path) -> Result<()> {
     let launch = read_launch(launch_file)?;
     let (preferred, args) = launch
         .agent
@@ -468,7 +468,7 @@ fn wait_with_exit_grace(
 }
 
 /// Driver-side listener for one bridged agent.
-pub(crate) struct BridgeListener {
+pub struct BridgeListener {
     /// Holds the private directory the launch file (and socket file, where used) lives in;
     /// removed with the listener.
     _dir: tempfile::TempDir,
@@ -482,7 +482,7 @@ impl BridgeListener {
     /// Starts listening and writes the launch file, with a fresh token, for the agent command
     /// `programs[0]` `args`, where the rest of `programs` are other names the bridge may find
     /// the same agent under.
-    pub(crate) fn bind(programs: &[&str], args: &[String]) -> Result<Self> {
+    pub fn bind(programs: &[&str], args: &[String]) -> Result<Self> {
         let (program, alternates) = programs
             .split_first()
             .ok_or_else(|| anyhow!("No ACP agent program to launch"))?;
@@ -516,14 +516,14 @@ impl BridgeListener {
         })
     }
 
-    pub(crate) fn launch_file(&self) -> &Path {
+    pub fn launch_file(&self) -> &Path {
         &self.launch_file
     }
 
     /// Waits for the bridge to connect and present the token, telling other local clients they
     /// are rejected and moving on, and returns the agent's stdout (our reader) and stdin (our
     /// writer) ends of the socket.
-    pub(crate) async fn accept(&self, timeout: Duration) -> Result<(BridgeReader, BridgeWriter)> {
+    pub async fn accept(&self, timeout: Duration) -> Result<(BridgeReader, BridgeWriter)> {
         let deadline = warpui::r#async::Timer::after(timeout).fuse();
         futures::pin_mut!(deadline);
         loop {
@@ -709,7 +709,7 @@ impl AsyncWrite for &Connection {
 }
 
 /// The agent's stdout.
-pub(crate) struct BridgeReader(Arc<Connection>);
+pub struct BridgeReader(Arc<Connection>);
 
 impl AsyncRead for BridgeReader {
     fn poll_read(
@@ -723,7 +723,7 @@ impl AsyncRead for BridgeReader {
 
 /// The agent's stdin. Closing it shuts down the socket's write side, which the agent sees as
 /// EOF; dropping it without closing leaves the agent waiting for more input.
-pub(crate) struct BridgeWriter(Arc<Connection>);
+pub struct BridgeWriter(Arc<Connection>);
 
 impl AsyncWrite for BridgeWriter {
     fn poll_write(

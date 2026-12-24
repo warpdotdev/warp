@@ -1,14 +1,14 @@
 //! Best-effort SIGKILL of a third-party harness process group when graceful
 //! `/exit` does not complete within the bounded shutdown ladder.
 
-use crate::terminal::model::terminal_model::ShellProcessInfo;
+use crate::ShellProcessSnapshot;
 
 /// SIGKILL the harness only if its process group can be proved to belong to
 /// `shell`'s live descendant tree and is not this process's own group.
 ///
 /// If that cannot be proved, skips the signal. The caller still returns on
 /// the bounded path; the sandbox is torn down afterward.
-pub(crate) fn force_kill_harness_if_safe(shell: &ShellProcessInfo) {
+pub fn force_kill_harness_if_safe(shell: &ShellProcessSnapshot) {
     #[cfg(unix)]
     {
         let target = proven_kill_pgid(
@@ -36,7 +36,7 @@ pub(crate) fn force_kill_harness_if_safe(shell: &ShellProcessInfo) {
 /// real process group in `tree_pgids` (the live shell and its descendants) and
 /// is not this process's own group.
 #[cfg(any(unix, test))]
-pub(super) fn proven_kill_pgid(
+pub fn proven_kill_pgid(
     candidate_foreground_pgid: Option<u32>,
     shell_pid: u32,
     self_pgid: u32,
@@ -52,7 +52,7 @@ pub(super) fn proven_kill_pgid(
 }
 
 #[cfg(unix)]
-fn untrusted_foreground_pgid(shell: &ShellProcessInfo) -> Option<u32> {
+fn untrusted_foreground_pgid(shell: &ShellProcessSnapshot) -> Option<u32> {
     let fd = shell.pty_leader_fd?;
     // A closed or reused descriptor can fail or name an unrelated terminal's
     // group; that value is not signaled unless `proven_kill_pgid` accepts it.

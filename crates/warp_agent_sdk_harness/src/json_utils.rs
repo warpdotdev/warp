@@ -15,7 +15,7 @@ use serde_json::Value;
 /// Read a JSON file as `T`, or return `T::default()` if the file does not exist.
 ///
 /// Returns an error if the file exists but cannot be read or parsed.
-pub(super) fn read_json_file_or_default<T>(path: &Path) -> Result<T>
+pub fn read_json_file_or_default<T>(path: &Path) -> Result<T>
 where
     T: Default + for<'de> Deserialize<'de>,
 {
@@ -37,11 +37,7 @@ where
 /// directories as needed. `serialize_error` is used as the context for the
 /// serialization step so the caller-facing error is specific to the config
 /// file being written.
-pub(super) fn write_json_file<T>(
-    path: &Path,
-    value: &T,
-    serialize_error: &'static str,
-) -> Result<()>
+pub fn write_json_file<T>(path: &Path, value: &T, serialize_error: &'static str) -> Result<()>
 where
     T: Serialize,
 {
@@ -57,7 +53,7 @@ where
 }
 
 /// Serialize a slice of JSON values as a JSONL byte string (one value per line).
-pub(super) fn entries_to_jsonl(entries: &[Value]) -> Result<Vec<u8>> {
+pub fn entries_to_jsonl(entries: &[Value]) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     for entry in entries {
         serde_json::to_writer(&mut buf, entry)?;

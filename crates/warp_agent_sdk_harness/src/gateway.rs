@@ -1,8 +1,16 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+
 use anyhow::{Result, bail, ensure};
 use serde::Deserialize;
 
+pub struct GatewayLaunchConfig {
+    pub model: String,
+    pub env: HashMap<OsString, OsString>,
+}
+
 #[derive(Clone, Copy, Deserialize)]
-pub(crate) enum GatewayProtocol {
+pub enum GatewayProtocol {
     #[serde(rename = "ANTHROPIC_MESSAGES")]
     AnthropicMessages,
     #[serde(rename = "OPENAI_RESPONSES")]
@@ -13,7 +21,7 @@ pub(crate) enum GatewayProtocol {
 
 #[derive(Clone, Deserialize)]
 #[serde(tag = "type")]
-pub(crate) enum GatewayCredential {
+pub enum GatewayCredential {
     #[serde(rename = "api_key", rename_all = "camelCase")]
     ApiKey { api_key: String },
 }
@@ -21,7 +29,7 @@ pub(crate) enum GatewayCredential {
 /// A workload-authorized gateway selection. Intentionally excludes Debug to protect credentials.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ResolvedGateway {
+pub struct ResolvedGateway {
     pub version: u32,
     pub model_id: uuid::Uuid,
     pub protocol: GatewayProtocol,
