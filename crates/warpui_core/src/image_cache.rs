@@ -18,10 +18,12 @@ use resvg::usvg;
 use strum_macros::EnumIter;
 
 use crate::assets::asset_cache::{Asset, AssetCache, AssetSource, AssetState};
+use crate::color::ColorU;
 use crate::util::parse_u32;
 use crate::{Entity, SingletonEntity};
 
 const MIN_REFRESH_DELAY_MS: u32 = 50;
+const MAX_SVG_EXPORT_DIMENSION: f32 = 16384.0;
 
 static SVG_FONT_DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut fontdb = usvg::fontdb::Database::new();
@@ -483,6 +485,61 @@ impl ImageType {
         }
     }
 
+    /// Encodes this image as PNG bytes.
+    ///
+    /// For SVG assets, rasterizes at `svg_scale` onto `svg_background` when provided.
+    pub fn to_png_bytes(&self, svg_scale: f32, svg_background: Option<ColorU>) -> Result<Vec<u8>> {
+        match self {
+            ImageType::Svg { svg } => {
+                if !svg_scale.is_finite() || svg_scale <= 0.0 {
+                    return Err(anyhow!("Invalid SVG export scale: {svg_scale}"));
+                }
+                let svg_size = svg.size();
+                if svg_size.width() <= 0.0 || svg_size.height() <= 0.0 {
+                    return Err(anyhow!("SVG has non-positive dimensions"));
+                }
+                let max_dim = svg_size.width().max(svg_size.height());
+                let scale = svg_scale.min(MAX_SVG_EXPORT_DIMENSION / max_dim);
+                let width = (svg_size.width() * scale).ceil().max(1.0) as u32;
+                let height = (svg_size.height() * scale).ceil().max(1.0) as u32;
+                let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
+                    anyhow!("Could not allocate pixmap for {width}x{height} PNG export")
+                })?;
+                if let Some(bg) = svg_background {
+                    pixmap.fill(tiny_skia::Color::from_rgba8(bg.r, bg.g, bg.b, bg.a));
+                }
+                resvg::render(
+                    svg.as_ref(),
+                    tiny_skia::Transform::from_scale(scale, scale),
+                    &mut pixmap.as_mut(),
+                );
+                let mut rgba = pixmap.take();
+                for pixel in rgba.as_chunks_mut::<4>().0 {
+                    let a = pixel[3];
+                    if a > 0 && a < 255 {
+                        let a_u16 = a as u16;
+                        pixel[0] = ((pixel[0] as u16 * 255 + a_u16 / 2) / a_u16).min(255) as u8;
+                        pixel[1] = ((pixel[1] as u16 * 255 + a_u16 / 2) / a_u16).min(255) as u8;
+                        pixel[2] = ((pixel[2] as u16 * 255 + a_u16 / 2) / a_u16).min(255) as u8;
+                    }
+                }
+                let img = image::RgbaImage::from_vec(width, height, rgba).ok_or_else(|| {
+                    anyhow!("Failed to convert pixmap into RGBA image buffer for PNG export")
+                })?;
+                encode_rgba_as_png(&img)
+            }
+            ImageType::StaticBitmap { image } => encode_rgba_as_png(&image.img),
+            ImageType::AnimatedBitmap { image } => {
+                let first_frame = image
+                    .frames
+                    .first()
+                    .ok_or_else(|| anyhow!("Animated image has no frames to export"))?;
+                encode_rgba_as_png(&first_frame.image.img)
+            }
+            ImageType::Unrecognized => Err(anyhow!("Cannot export unrecognized image format")),
+        }
+    }
+
     fn type_str(&self) -> &'static str {
         match self {
             ImageType::Svg { .. } => "ImageType::Svg",
@@ -491,6 +548,12 @@ impl ImageType {
             ImageType::Unrecognized => "ImageType::Unrecognized",
         }
     }
+}
+
+fn encode_rgba_as_png(img: &image::RgbaImage) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut bytes), ImageFormat::Png)?;
+    Ok(bytes)
 }
 
 #[derive(Clone, Copy, Debug)]

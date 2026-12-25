@@ -318,6 +318,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                 let mut text_section_index = 0;
                 let mut table_section_index = 0;
                 let mut image_section_index = 0;
+                let mut mermaid_section_index = 0;
                 let mut action_index = 0;
 
                 fn open_code_block_action(source: CodeSource) -> AIBlockAction {
@@ -350,6 +351,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                     starting_code_section_index: &mut code_section_index,
                                     starting_table_section_index: &mut table_section_index,
                                     starting_image_section_index: &mut image_section_index,
+                                    starting_mermaid_section_index: &mut mermaid_section_index,
                                     sections,
                                     text_color,
                                     selectable: true,
@@ -366,6 +368,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                     image_section_tooltip_handles: &props
                                         .state_handles
                                         .image_section_tooltip_handles,
+                                    mermaid_download_button_handles: &props
+                                        .state_handles
+                                        .mermaid_download_button_handles,
                                     is_ai_input_enabled: props.is_ai_input_enabled,
                                     open_code_block_action_factory: Some(&open_code_block_action),
                                     copy_code_action_factory: Some(&copy_code_action),
@@ -4151,6 +4156,7 @@ fn render_collapsible_text_block_section(
     // Render sections with markdown support
     let mut table_section_index = 0;
     let mut image_section_index = 0;
+    let mut mermaid_section_index = 0;
     let rendered_sections = render_text_sections(
         TextSectionsProps {
             model: props.model,
@@ -4158,6 +4164,7 @@ fn render_collapsible_text_block_section(
             starting_code_section_index: code_section_index,
             starting_table_section_index: &mut table_section_index,
             starting_image_section_index: &mut image_section_index,
+            starting_mermaid_section_index: &mut mermaid_section_index,
             sections,
             text_color,
             selectable: true,
@@ -4168,6 +4175,7 @@ fn render_collapsible_text_block_section(
             code_snippet_button_handles: &[],
             table_section_handles: &[],
             image_section_tooltip_handles: &[],
+            mermaid_download_button_handles: &[],
             is_ai_input_enabled: props.is_ai_input_enabled,
             open_code_block_action_factory: (None as Option<
                 &'static dyn Fn(CodeSource) -> AIBlockAction,

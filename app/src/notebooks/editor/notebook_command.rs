@@ -95,6 +95,7 @@ struct MouseStateHandles {
     mermaid_raw_button_state: MouseStateHandle,
     mermaid_rendered_button_state: MouseStateHandle,
     mermaid_fullscreen_button_state: MouseStateHandle,
+    mermaid_download_button_state: MouseStateHandle,
 }
 
 struct CachedHighlightKey {
@@ -768,6 +769,35 @@ impl RunnableCommandModel for NotebookCommand {
                                         description: None,
                                     }],
                                     initial_index: 0,
+                                });
+                            }
+                        })
+                        .finish(),
+                    )
+                    .right()
+                    .finish(),
+                );
+
+                let download_model = self.handle.clone();
+                footer.add_child(
+                    Align::new(
+                        block_footer_action_button(
+                            appearance,
+                            Icon::Download,
+                            self.mouse_state_handles
+                                .mermaid_download_button_state
+                                .clone(),
+                            "Download PNG",
+                            None,
+                        )
+                        .on_click(move |ctx, app, _| {
+                            if let Some(command_model) = download_model.upgrade(app)
+                                && let Some(source) = command_model.as_ref(app).command(app)
+                                && !source.trim().is_empty()
+                            {
+                                ctx.dispatch_typed_action(WorkspaceAction::DownloadImageAsPng {
+                                    asset_source: mermaid_asset_source(&source),
+                                    default_filename: "mermaid-diagram.png".to_string(),
                                 });
                             }
                         })
