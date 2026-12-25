@@ -14,7 +14,7 @@ use warpui::App;
 
 use super::{
     CLIAgent, UBER_TEAM_UID, build_diff_hunk_prompt, build_review_prompt,
-    build_selection_line_range_prompt, build_selection_substring_prompt,
+    build_selection_line_range_prompt, build_selection_substring_prompt, detect_cli_agent,
 };
 use crate::ai::agent::{AgentReviewCommentBatch, DiffSetHunk};
 use crate::code::editor::line::EditorLineLocation;
@@ -276,7 +276,7 @@ fn test_detect_known_agents() {
                 ("./script/run-tui", CLIAgent::WarpTui),
             ] {
                 assert_eq!(
-                    CLIAgent::detect(command, None, None, ctx),
+                    detect_cli_agent(command, None, None, ctx),
                     Some(expected),
                     "failed to detect {command}",
                 );
@@ -290,18 +290,18 @@ fn test_detect_with_arguments() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("claude --model opus", None, None, ctx),
+                detect_cli_agent("claude --model opus", None, None, ctx),
                 Some(CLIAgent::Claude),
             );
             assert_eq!(
-                CLIAgent::detect("gemini chat", None, None, ctx),
+                detect_cli_agent("gemini chat", None, None, ctx),
                 Some(CLIAgent::Gemini),
             );
             assert_eq!(
-                CLIAgent::detect(r#"muse exec "ping""#, None, None, ctx),
+                detect_cli_agent(r#"muse exec "ping""#, None, None, ctx),
                 Some(CLIAgent::Muse),
             );
-            assert_eq!(CLIAgent::detect("npx muse", None, None, ctx), None);
+            assert_eq!(detect_cli_agent("npx muse", None, None, ctx), None);
         });
     });
 }
@@ -328,7 +328,7 @@ fn test_detect_does_not_match_auth_commands() {
                     Some(EscapeChar::Backtick),
                 ] {
                     assert_eq!(
-                        CLIAgent::detect(command, escape_char, None, ctx),
+                        detect_cli_agent(command, escape_char, None, ctx),
                         None,
                         "unexpected session for {command:?} with {escape_char:?}",
                     );
@@ -350,13 +350,13 @@ fn test_detect_does_not_match_auth_commands_with_shell_syntax() {
                 "codex login status && claude",
             ] {
                 assert_eq!(
-                    CLIAgent::detect(command, Some(EscapeChar::Backslash), None, ctx),
+                    detect_cli_agent(command, Some(EscapeChar::Backslash), None, ctx),
                     None,
                     "unexpected session for {command:?}",
                 );
             }
             assert_eq!(
-                CLIAgent::detect(
+                detect_cli_agent(
                     r#""C:\Program Files\Claude\claude" auth status --json"#,
                     Some(EscapeChar::Backtick),
                     None,
@@ -385,7 +385,7 @@ fn test_detect_does_not_match_auth_commands_through_aliases() {
                 "cc-status",
             ] {
                 assert_eq!(
-                    CLIAgent::detect(command, Some(EscapeChar::Backslash), Some(&map), ctx),
+                    detect_cli_agent(command, Some(EscapeChar::Backslash), Some(&map), ctx),
                     None,
                     "unexpected session for {command:?}",
                 );
@@ -407,7 +407,7 @@ fn test_detect_matches_auth_words_as_prompt_arguments() {
                 ("claude --continue", CLIAgent::Claude),
             ] {
                 assert_eq!(
-                    CLIAgent::detect(command, Some(EscapeChar::Backslash), None, ctx),
+                    detect_cli_agent(command, Some(EscapeChar::Backslash), None, ctx),
                     Some(expected),
                     "failed to detect {command:?}",
                 );
@@ -449,15 +449,15 @@ fn test_detect_vibe_acp_binary() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("vibe-acp", None, None, ctx),
+                detect_cli_agent("vibe-acp", None, None, ctx),
                 Some(CLIAgent::Vibe),
             );
             assert_eq!(
-                CLIAgent::detect("vibe-acp --some-flag", None, None, ctx),
+                detect_cli_agent("vibe-acp --some-flag", None, None, ctx),
                 Some(CLIAgent::Vibe),
             );
             // Distinct binary names should not bleed into Vibe.
-            assert_eq!(CLIAgent::detect("vibe-other", None, None, ctx), None);
+            assert_eq!(detect_cli_agent("vibe-other", None, None, ctx), None);
         });
     });
 }
@@ -467,11 +467,11 @@ fn test_detect_with_leading_whitespace() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("  claude", None, None, ctx),
+                detect_cli_agent("  claude", None, None, ctx),
                 Some(CLIAgent::Claude),
             );
             assert_eq!(
-                CLIAgent::detect("\tclaude --help", None, None, ctx),
+                detect_cli_agent("\tclaude --help", None, None, ctx),
                 Some(CLIAgent::Claude),
             );
         });
@@ -482,9 +482,9 @@ fn test_detect_with_leading_whitespace() {
 fn test_detect_no_match() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
-            assert_eq!(CLIAgent::detect("ls -la", None, None, ctx), None);
-            assert_eq!(CLIAgent::detect("vim", None, None, ctx), None);
-            assert_eq!(CLIAgent::detect("claude_wrapper", None, None, ctx), None);
+            assert_eq!(detect_cli_agent("ls -la", None, None, ctx), None);
+            assert_eq!(detect_cli_agent("vim", None, None, ctx), None);
+            assert_eq!(detect_cli_agent("claude_wrapper", None, None, ctx), None);
         });
     });
 }
@@ -495,17 +495,17 @@ fn test_detect_with_alias() {
         app.update(|ctx| {
             let map = aliases(&[("c", "claude")]);
             assert_eq!(
-                CLIAgent::detect("c", None, Some(&map), ctx),
+                detect_cli_agent("c", None, Some(&map), ctx),
                 Some(CLIAgent::Claude),
             );
             assert_eq!(
-                CLIAgent::detect("c --help", None, Some(&map), ctx),
+                detect_cli_agent("c --help", None, Some(&map), ctx),
                 Some(CLIAgent::Claude),
             );
 
             let map = aliases(&[("o", "omp")]);
             assert_eq!(
-                CLIAgent::detect("o", None, Some(&map), ctx),
+                detect_cli_agent("o", None, Some(&map), ctx),
                 Some(CLIAgent::OhMyPi),
             );
         });
@@ -517,7 +517,7 @@ fn test_detect_alias_not_matching() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             let map = aliases(&[("c", "cat")]);
-            assert_eq!(CLIAgent::detect("c", None, Some(&map), ctx), None);
+            assert_eq!(detect_cli_agent("c", None, Some(&map), ctx), None);
         });
     });
 }
@@ -529,7 +529,7 @@ fn test_detect_alias_multi_word_value() {
             // Alias whose value starts with "gemini" but has extra words
             let map = aliases(&[("g", "gemini chat --verbose")]);
             assert_eq!(
-                CLIAgent::detect("g", None, Some(&map), ctx),
+                detect_cli_agent("g", None, Some(&map), ctx),
                 Some(CLIAgent::Gemini),
             );
         });
@@ -541,7 +541,7 @@ fn test_detect_with_env_var_prefix() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect(
+                detect_cli_agent(
                     "EXAMPLE=true opencode",
                     Some(EscapeChar::Backslash),
                     None,
@@ -550,7 +550,7 @@ fn test_detect_with_env_var_prefix() {
                 Some(CLIAgent::OpenCode),
             );
             assert_eq!(
-                CLIAgent::detect("FOO=1 omp", Some(EscapeChar::Backslash), None, ctx,),
+                detect_cli_agent("FOO=1 omp", Some(EscapeChar::Backslash), None, ctx,),
                 Some(CLIAgent::OhMyPi),
             );
         });
@@ -562,7 +562,7 @@ fn test_detect_with_multiple_env_vars() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect(
+                detect_cli_agent(
                     "FOO=1 BAR=2 opencode --flag",
                     Some(EscapeChar::Backslash),
                     None,
@@ -580,7 +580,7 @@ fn test_detect_with_alias_and_env_var() {
         app.update(|ctx| {
             let map = aliases(&[("oc", "EXAMPLE=1 opencode")]);
             assert_eq!(
-                CLIAgent::detect("oc --flag", Some(EscapeChar::Backslash), Some(&map), ctx,),
+                detect_cli_agent("oc --flag", Some(EscapeChar::Backslash), Some(&map), ctx,),
                 Some(CLIAgent::OpenCode),
             );
         });
@@ -619,12 +619,12 @@ fn test_detect_aifx_agent_run_claude_on_uber_team() {
 
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("aifx agent run claude", None, None, ctx),
+                detect_cli_agent("aifx agent run claude", None, None, ctx),
                 Some(CLIAgent::Claude),
             );
             // With extra args
             assert_eq!(
-                CLIAgent::detect("aifx agent run claude --verbose", None, None, ctx),
+                detect_cli_agent("aifx agent run claude --verbose", None, None, ctx),
                 Some(CLIAgent::Claude),
             );
         });
@@ -647,11 +647,11 @@ fn test_detect_aifx_agent_run_claude_via_alias_on_uber_team() {
         app.update(|ctx| {
             let map = aliases(&[("ai", "aifx agent run claude")]);
             assert_eq!(
-                CLIAgent::detect("ai", None, Some(&map), ctx),
+                detect_cli_agent("ai", None, Some(&map), ctx),
                 Some(CLIAgent::Claude),
             );
             assert_eq!(
-                CLIAgent::detect("ai --flag", None, Some(&map), ctx),
+                detect_cli_agent("ai --flag", None, Some(&map), ctx),
                 Some(CLIAgent::Claude),
             );
         });
@@ -666,7 +666,7 @@ fn test_detect_aifx_agent_run_claude_not_on_uber_team() {
 
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("aifx agent run claude", None, None, ctx),
+                detect_cli_agent("aifx agent run claude", None, None, ctx),
                 None,
             );
         });
@@ -714,7 +714,7 @@ fn test_detect_aifx_agent_run_claude_wrong_team() {
 
         app.update(|ctx| {
             assert_eq!(
-                CLIAgent::detect("aifx agent run claude", None, None, ctx),
+                detect_cli_agent("aifx agent run claude", None, None, ctx),
                 None,
             );
         });

@@ -5139,6 +5139,21 @@ pub enum ConversationStatus {
     WaitingForEvents,
 }
 
+impl From<&warp_cli_agent_sessions::CLIAgentSessionStatus> for ConversationStatus {
+    fn from(status: &warp_cli_agent_sessions::CLIAgentSessionStatus) -> Self {
+        use warp_cli_agent_sessions::CLIAgentSessionStatus;
+        match status {
+            CLIAgentSessionStatus::InProgress => ConversationStatus::InProgress,
+            CLIAgentSessionStatus::Success => ConversationStatus::Success,
+            CLIAgentSessionStatus::Failed { .. } => ConversationStatus::Error,
+            CLIAgentSessionStatus::Blocked { message, .. } => ConversationStatus::Blocked {
+                blocked_action: message.clone().unwrap_or_default(),
+            },
+            CLIAgentSessionStatus::Cancelled => ConversationStatus::Cancelled,
+        }
+    }
+}
+
 impl std::fmt::Display for ConversationStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

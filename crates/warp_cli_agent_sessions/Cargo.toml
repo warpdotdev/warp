@@ -1,0 +1,40 @@
+[package]
+name = "warp_cli_agent_sessions"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+test-util = []
+
+[dependencies]
+ai.workspace = true
+enum-iterator.workspace = true
+input_classifier.workspace = true
+pathfinder_color.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smol_str.workspace = true
+warp_cli.workspace = true
+warp_completer.workspace = true
+warp_core.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+command.workspace = true
+dirs.workspace = true
+log.workspace = true
+toml_edit.workspace = true
+warp_terminal.workspace = true
+
+[dev-dependencies]
+serial_test = "0.8.0"
+tempfile.workspace = true
+warp_features = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }

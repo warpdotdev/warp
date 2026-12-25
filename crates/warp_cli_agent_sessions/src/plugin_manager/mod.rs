@@ -6,18 +6,73 @@ pub(crate) mod opencode;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process::{Output, Stdio};
 use std::{fmt, io};
 
+use anyhow::Result;
 use async_trait::async_trait;
 use claude::ClaudeCodePluginManager;
 use codex::CodexPluginManager;
+use command::r#async::Command;
 use gemini::GeminiPluginManager;
 use opencode::OpenCodePluginManager;
 use warp_features::FeatureFlag;
 use warp_terminal::shell::ShellType;
 
-use crate::terminal::CLIAgent;
-use crate::terminal::model::session::LocalCommandExecutor;
+use crate::CLIAgent;
+
+pub(super) struct LoginShellExecutor {
+    local_shell_path: Option<PathBuf>,
+    shell_type: ShellType,
+}
+
+impl LoginShellExecutor {
+    pub(super) fn new(local_shell_path: Option<PathBuf>, shell_type: ShellType) -> Self {
+        Self {
+            local_shell_path,
+            shell_type,
+        }
+    }
+
+    async fn execute_in_login_shell(
+        &self,
+        cmd: &str,
+        environment_variables: Option<HashMap<String, String>>,
+    ) -> Result<Output> {
+        let shell_config_flag = match self.shell_type {
+            ShellType::Bash | ShellType::Zsh | ShellType::Fish => Some("-l"),
+            #[cfg(not(windows))]
+            ShellType::PowerShell => Some("-Login"),
+            // Windows PowerShell 5.1 does not support `-Login` and loads the user's profile by default.
+            #[cfg(windows)]
+            ShellType::PowerShell => None,
+        };
+
+        let program_to_execute = self
+            .local_shell_path
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .unwrap_or_else(|| self.shell_type.name());
+        let mut command_process = Command::new_with_process_group(program_to_execute);
+        if let Some(shell_config_flag) = shell_config_flag {
+            command_process.arg(shell_config_flag);
+        }
+        command_process.arg("-c").arg(cmd);
+
+        if let Some(environment_variables) = environment_variables {
+            command_process.envs(&environment_variables);
+        }
+
+        let child = command_process
+            .kill_on_drop(true)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        Ok(child.output().await?)
+    }
+}
 
 /// Distinguishes whether the plugin instructions modal should show install or update steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +82,7 @@ pub enum PluginModalKind {
 }
 
 /// A single step in the plugin install/update instructions pane.
-pub(crate) struct PluginInstructionStep {
+pub struct PluginInstructionStep {
     pub description: &'static str,
     pub command: &'static str,
     /// When true, the code block shows a "Run" button that inserts the command into the terminal.
@@ -40,7 +95,7 @@ pub(crate) struct PluginInstructionStep {
 }
 
 /// All content needed to render the plugin instructions pane for a given agent.
-pub(crate) struct PluginInstructions {
+pub struct PluginInstructions {
     pub title: &'static str,
     pub subtitle: &'static str,
     pub steps: &'static [PluginInstructionStep],
@@ -52,7 +107,7 @@ pub(crate) struct PluginInstructions {
 /// Carries both a short user-facing message (for the toast) and a detailed
 /// command log (for the log file the user can inspect).
 #[derive(Debug)]
-pub(crate) struct PluginInstallError {
+pub struct PluginInstallError {
     /// Short description shown in the toast notification.
     pub message: String,
     /// Detailed log of every command/step that was attempted.
@@ -80,7 +135,7 @@ impl From<io::Error> for PluginInstallError {
 /// Compares two `X.Y.Z` version strings.
 /// Returns `Ordering::Less` if `a < b`, etc.
 /// Unparseable components are treated as 0.
-pub(crate) fn compare_versions(a: &str, b: &str) -> Ordering {
+pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let parse = |s: &str| -> [u64; 3] {
         let mut parts = s.splitn(3, '.');
         let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
@@ -91,19 +146,19 @@ pub(crate) fn compare_versions(a: &str, b: &str) -> Ordering {
     parse(a).cmp(&parse(b))
 }
 
-/// Runs a CLI subcommand through [`LocalCommandExecutor`], appending the
+/// Runs a CLI subcommand through [`LoginShellExecutor`], appending the
 /// command and its output to `log`.
-pub(crate) async fn run_cli_command_logged(
+pub(super) async fn run_cli_command_logged(
     cli_name: &str,
     args: &[&str],
-    executor: &LocalCommandExecutor,
+    executor: &LoginShellExecutor,
     env_vars: Option<HashMap<String, String>>,
     log: &mut String,
 ) -> Result<(), PluginInstallError> {
     let display_cmd = format!("{cli_name} {}", args.join(" "));
     log.push_str(&format!("$ {display_cmd}\n"));
     let result = executor
-        .execute_local_command_in_login_shell(&display_cmd, None, env_vars)
+        .execute_in_login_shell(&display_cmd, env_vars)
         .await;
     match result {
         Ok(output) => {
@@ -118,7 +173,7 @@ pub(crate) async fn run_cli_command_logged(
                     log.push('\n');
                 }
             }
-            if output.success() {
+            if output.status.success() {
                 log.push('\n');
                 return Ok(());
             }
@@ -142,7 +197,7 @@ pub(crate) async fn run_cli_command_logged(
 /// Each supported CLI agent has its own implementation that knows how to
 /// check installation state and perform install/update operations.
 #[async_trait]
-pub(crate) trait CliAgentPluginManager: Send + Sync {
+pub trait CliAgentPluginManager: Send + Sync {
     /// The minimum plugin version required by this Warp build.
     fn minimum_plugin_version(&self) -> &'static str;
 
@@ -238,7 +293,7 @@ pub(crate) trait CliAgentPluginManager: Send + Sync {
 
 /// Returns a plugin manager for the given CLI agent, or `None` if the agent
 /// doesn't have Warp notification plugin support.
-pub(crate) fn plugin_manager_for(agent: CLIAgent) -> Option<Box<dyn CliAgentPluginManager>> {
+pub fn plugin_manager_for(agent: CLIAgent) -> Option<Box<dyn CliAgentPluginManager>> {
     plugin_manager_for_with_shell(agent, None, None, None)
 }
 /// Returns a plugin manager for the given CLI agent, or `None` if the agent
@@ -247,7 +302,7 @@ pub(crate) fn plugin_manager_for(agent: CLIAgent) -> Option<Box<dyn CliAgentPlug
 /// When a shell path and type are provided, plugin commands run through that shell.
 /// When `path_env_var` is provided, it is set as the PATH for plugin commands
 /// (needed for nvm-installed tools that are only on PATH in interactive shells).
-pub(crate) fn plugin_manager_for_with_shell(
+pub fn plugin_manager_for_with_shell(
     agent: CLIAgent,
     shell_path: Option<PathBuf>,
     shell_type: Option<ShellType>,

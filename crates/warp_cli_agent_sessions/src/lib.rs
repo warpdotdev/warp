@@ -1,19 +1,28 @@
+pub mod cli_agent;
 pub mod event;
 pub mod listener;
 #[cfg(not(target_family = "wasm"))]
-pub(crate) mod plugin_manager;
+pub mod plugin_manager;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+pub use cli_agent::CLIAgent;
 use event::{CLIAgentEvent, CLIAgentEventSource, CLIAgentEventType};
+use input_classifier::InputType;
+use serde::{Deserialize, Serialize};
 use warp_core::execution_mode::AppExecutionMode;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::listener::CLIAgentSessionListener;
-use super::CLIAgent;
-use crate::ai::blocklist::InputConfig;
+
+/// Saved terminal input configuration captured when opening CLI agent rich input.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CLIAgentInputConfig {
+    pub input_type: InputType,
+    pub is_locked: bool,
+}
 
 /// How long to wait, after observing a synthesized Ctrl-C write to a working
 /// CLI agent session's PTY, for further plugin activity before concluding the
@@ -50,21 +59,6 @@ pub enum CLIAgentSessionStatus {
     Cancelled,
 }
 
-impl CLIAgentSessionStatus {
-    pub fn to_conversation_status(&self) -> crate::ai::agent::conversation::ConversationStatus {
-        use crate::ai::agent::conversation::ConversationStatus;
-        match self {
-            CLIAgentSessionStatus::InProgress => ConversationStatus::InProgress,
-            CLIAgentSessionStatus::Success => ConversationStatus::Success,
-            CLIAgentSessionStatus::Failed { .. } => ConversationStatus::Error,
-            CLIAgentSessionStatus::Blocked { message, .. } => ConversationStatus::Blocked {
-                blocked_action: message.clone().unwrap_or_default(),
-            },
-            CLIAgentSessionStatus::Cancelled => ConversationStatus::Cancelled,
-        }
-    }
-}
-
 /// Rich context accumulated from CLI agent session events.
 #[derive(Debug, Clone, Default)]
 pub struct CLIAgentSessionContext {
@@ -88,7 +82,7 @@ pub enum CLIAgentInputState {
         /// How this session was opened (for telemetry).
         entrypoint: CLIAgentInputEntrypoint,
         /// The input config that was active before opening rich input.
-        previous_input_config: InputConfig,
+        previous_input_config: CLIAgentInputConfig,
         /// Whether the previous lock state was established while the input buffer was empty.
         previous_was_lock_set_with_empty_buffer: bool,
     },
@@ -122,11 +116,11 @@ pub enum CLIAgentInputEntrypoint {
 }
 
 impl CLIAgentSessionContext {
-    pub(crate) fn display_title(&self) -> Option<String> {
+    pub fn display_title(&self) -> Option<String> {
         self.latest_user_prompt().or_else(|| self.title_like_text())
     }
 
-    pub(crate) fn latest_user_prompt(&self) -> Option<String> {
+    pub fn latest_user_prompt(&self) -> Option<String> {
         self.query
             .as_deref()
             .map(str::trim)
@@ -135,7 +129,7 @@ impl CLIAgentSessionContext {
     }
 
     /// Returns summary text suitable as a fallback title when no user prompt is available.
-    pub(crate) fn title_like_text(&self) -> Option<String> {
+    pub fn title_like_text(&self) -> Option<String> {
         self.summary
             .as_deref()
             .map(str::trim)
@@ -409,6 +403,12 @@ impl Entity for CLIAgentSessionsModel {
 }
 
 impl SingletonEntity for CLIAgentSessionsModel {}
+
+impl Default for CLIAgentSessionsModel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl CLIAgentSessionsModel {
     pub fn new() -> Self {
@@ -719,8 +719,8 @@ impl CLIAgentSessionsModel {
     /// Whether Ctrl-C cancellation has already resolved (`Cancelled`) or is
     /// still pending (the grace window is armed) for this session. Only
     /// used by tests.
-    #[cfg(test)]
-    pub(crate) fn has_pending_or_resolved_ctrl_c_cancel(&self, terminal_view_id: EntityId) -> bool {
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn has_pending_or_resolved_ctrl_c_cancel(&self, terminal_view_id: EntityId) -> bool {
         if matches!(
             self.sessions.get(&terminal_view_id).map(|s| &s.status),
             Some(CLIAgentSessionStatus::Cancelled)
@@ -736,7 +736,7 @@ impl CLIAgentSessionsModel {
         &mut self,
         terminal_view_id: EntityId,
         entrypoint: CLIAgentInputEntrypoint,
-        previous_input_config: InputConfig,
+        previous_input_config: CLIAgentInputConfig,
         previous_was_lock_set_with_empty_buffer: bool,
         should_auto_toggle_input: bool,
         ctx: &mut ModelContext<Self>,

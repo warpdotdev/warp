@@ -8,10 +8,9 @@ use serde_json::Value;
 use warp_terminal::shell::ShellType;
 
 use super::{
-    CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
-    compare_versions, run_cli_command_logged,
+    CliAgentPluginManager, LoginShellExecutor, PluginInstallError, PluginInstructionStep,
+    PluginInstructions, compare_versions, run_cli_command_logged,
 };
-use crate::terminal::model::session::LocalCommandExecutor;
 
 const EXTENSION_REPO: &str = "https://github.com/warpdotdev/gemini-cli-warp";
 const EXTENSION_NAME: &str = "gemini-warp";
@@ -20,7 +19,7 @@ const EXTENSION_NAME: &str = "gemini-warp";
 const MINIMUM_PLUGIN_VERSION: &str = "1.0.0";
 
 pub(super) struct GeminiPluginManager {
-    executor: LocalCommandExecutor,
+    executor: LoginShellExecutor,
     path_env_var: Option<String>,
 }
 
@@ -32,7 +31,7 @@ impl GeminiPluginManager {
     ) -> Self {
         let shell_type = shell_type.unwrap_or(ShellType::Bash);
         Self {
-            executor: LocalCommandExecutor::new(shell_path, shell_type),
+            executor: LoginShellExecutor::new(shell_path, shell_type),
             path_env_var,
         }
     }

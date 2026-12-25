@@ -1,5 +1,5 @@
 use super::OpenCodePluginManager;
-use crate::terminal::cli_agent_sessions::plugin_manager::CliAgentPluginManager;
+use crate::plugin_manager::CliAgentPluginManager;
 
 #[test]
 fn can_auto_install_is_false() {

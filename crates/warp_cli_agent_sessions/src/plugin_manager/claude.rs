@@ -8,10 +8,9 @@ use serde_json::Value;
 use warp_terminal::shell::ShellType;
 
 use super::{
-    CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
-    compare_versions, run_cli_command_logged,
+    CliAgentPluginManager, LoginShellExecutor, PluginInstallError, PluginInstructionStep,
+    PluginInstructions, compare_versions, run_cli_command_logged,
 };
-use crate::terminal::model::session::LocalCommandExecutor;
 
 const PLUGIN_KEY: &str = "warp@claude-code-warp";
 const PLATFORM_PLUGIN_KEY: &str = "oz-harness-support@claude-code-warp";
@@ -26,7 +25,7 @@ const MINIMUM_PLUGIN_VERSION: &str = "2.4.0";
 const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "1.1.3";
 
 pub(super) struct ClaudeCodePluginManager {
-    executor: LocalCommandExecutor,
+    executor: LoginShellExecutor,
     path_env_var: Option<String>,
 }
 
@@ -38,7 +37,7 @@ impl ClaudeCodePluginManager {
     ) -> Self {
         let shell_type = shell_type.unwrap_or(ShellType::Bash);
         Self {
-            executor: LocalCommandExecutor::new(shell_path, shell_type),
+            executor: LoginShellExecutor::new(shell_path, shell_type),
             path_env_var,
         }
     }

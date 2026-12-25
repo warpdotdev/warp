@@ -10637,7 +10637,8 @@ fn open_rich_input_for_terminal(terminal: &ViewHandle<TerminalView>, app: &mut A
                 crate::ai::blocklist::InputConfig {
                     input_type: input_classifier::InputType::AI,
                     is_locked: true,
-                },
+                }
+                .into(),
                 false,
                 false,
                 ctx,

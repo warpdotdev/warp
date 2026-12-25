@@ -1,7 +1,7 @@
 use warp_core::cli_agent_protocol::CLIAgentNotification;
 
 use super::{CLIAgentEvent, CLIAgentEventPayload, CLIAgentEventSource, CLIAgentEventType};
-use crate::terminal::CLIAgent;
+use crate::CLIAgent;
 
 /// Resolves a CLI agent from the `"agent"` string in a CLI agent event.
 /// Returns `None` if the string doesn't match any known agent.

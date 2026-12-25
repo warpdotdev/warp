@@ -49,7 +49,8 @@ fn claude_session() -> CLIAgentSession {
             previous_input_config: InputConfig {
                 input_type: InputType::AI,
                 is_locked: true,
-            },
+            }
+            .into(),
             previous_was_lock_set_with_empty_buffer: true,
         },
         listener: None,

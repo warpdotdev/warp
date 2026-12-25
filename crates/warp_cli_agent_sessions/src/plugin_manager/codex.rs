@@ -9,10 +9,9 @@ use warp_features::FeatureFlag;
 use warp_terminal::shell::ShellType;
 
 use super::{
-    CliAgentPluginManager, PluginInstallError, PluginInstructionStep, PluginInstructions,
-    compare_versions, run_cli_command_logged,
+    CliAgentPluginManager, LoginShellExecutor, PluginInstallError, PluginInstructionStep,
+    PluginInstructions, compare_versions, run_cli_command_logged,
 };
-use crate::terminal::model::session::LocalCommandExecutor;
 
 const PLUGIN_NAME: &str = "warp";
 const PLUGIN_KEY: &str = "warp@codex-warp";
@@ -31,7 +30,7 @@ const MINIMUM_PLUGIN_VERSION: &str = "0.4.3";
 const MINIMUM_PLATFORM_PLUGIN_VERSION: &str = "0.4.2";
 
 pub(super) struct CodexPluginManager {
-    executor: LocalCommandExecutor,
+    executor: LoginShellExecutor,
     path_env_var: Option<String>,
 }
 
@@ -43,7 +42,7 @@ impl CodexPluginManager {
     ) -> Self {
         let shell_type = shell_type.unwrap_or(ShellType::Bash);
         Self {
-            executor: LocalCommandExecutor::new(shell_path, shell_type),
+            executor: LoginShellExecutor::new(shell_path, shell_type),
             path_env_var,
         }
     }
