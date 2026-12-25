@@ -262,11 +262,11 @@ fn shell_exit_fails_both_command_waiters() {
 
         assert!(matches!(
             start_rx.await.expect("start waiter should receive an error"),
-            Err(AgentDriverError::SetupCommandExitedShell { command }) if command == "echo ready"
+            Err(AgentDriverError::SetupCommandExitedShell { command, output: None }) if command == "echo ready"
         ));
         assert!(matches!(
             exit_rx.await.expect("exit waiter should receive an error"),
-            Err(AgentDriverError::SetupCommandExitedShell { command }) if command == "echo ready"
+            Err(AgentDriverError::SetupCommandExitedShell { command, output: None }) if command == "echo ready"
         ));
     });
 }
@@ -432,7 +432,7 @@ fn shell_exit_fails_in_flight_and_subsequent_commands() {
             Err(error) => Err(error),
         };
         match &result {
-            Err(AgentDriverError::SetupCommandExitedShell { command }) => {
+            Err(AgentDriverError::SetupCommandExitedShell { command, .. }) => {
                 assert_eq!(command, &expected_redacted);
             }
             other => {
@@ -447,12 +447,189 @@ fn shell_exit_fails_in_flight_and_subsequent_commands() {
             driver.execute_command("echo again", ctx).err()
         });
         match &fail_fast {
-            Some(AgentDriverError::SetupCommandExitedShell { command }) => {
+            Some(AgentDriverError::SetupCommandExitedShell { command, .. }) => {
                 assert_eq!(command, &expected_redacted);
             }
             other => panic!(
                 "commands after shell exit should fail fast with SetupCommandExitedShell, got {other:?}"
             ),
         }
+    });
+}
+
+#[test]
+fn shell_exit_captures_redacted_block_output_and_guidance() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| TerminalDriver::create_from_existing_view(terminal_view.clone(), ctx));
+
+        let command_future = terminal_driver
+            .update(&mut app, |driver, ctx| {
+                driver.execute_command("./setup.sh", ctx)
+            })
+            .expect("command should be accepted before the shell exits");
+
+        terminal_view.update(&mut app, |view, ctx| {
+            let mut model = view.model.lock();
+            model.block_list_mut().active_block_mut().start();
+            model.preexec(PreexecValue {
+                command: "./setup.sh".to_owned(),
+                session_id: None,
+            });
+            model.process_bytes(
+                "fatal: missing toolchain\r\ntoken=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij\r\n",
+            );
+            drop(model);
+            ctx.emit(command_started_event("./setup.sh"));
+        });
+
+        let handle = command_future
+            .await
+            .expect("command should start before shell exits");
+
+        terminal_view.update(&mut app, |_, ctx| ctx.emit(Event::Exited));
+
+        let error = handle
+            .await
+            .expect_err("in-flight command should fail when shell exits");
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains("fatal: missing toolchain"),
+            "expected command output in error message, got: {rendered}"
+        );
+        assert!(
+            !rendered.contains("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij"),
+            "expected secret to be redacted in error message, got: {rendered}"
+        );
+        assert!(
+            rendered.contains("set -e"),
+            "expected shell-exit guidance in error message, got: {rendered}"
+        );
+
+        let fail_fast = terminal_driver.update(&mut app, |driver, ctx| {
+            driver.execute_command("echo next", ctx).err()
+        });
+        assert!(
+            matches!(
+                fail_fast,
+                Some(AgentDriverError::SetupCommandExitedShell {
+                    command,
+                    output: Some(output),
+                }) if command == "./setup.sh"
+                    && output.contains("fatal: missing toolchain")
+                    && !output.contains("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij")
+            ),
+            "fail-fast error should retain captured redacted output"
+        );
+    });
+}
+
+#[test]
+fn shell_exit_after_forced_block_completion_retains_output() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| TerminalDriver::create_from_existing_view(terminal_view.clone(), ctx));
+
+        let command_future = terminal_driver
+            .update(&mut app, |driver, ctx| {
+                driver.execute_command("./setup.sh", ctx)
+            })
+            .expect("command should be accepted before the shell exits");
+
+        let block_id = terminal_view.update(&mut app, |view, ctx| {
+            let mut model = view.model.lock();
+            model.block_list_mut().active_block_mut().start();
+            model.preexec(PreexecValue {
+                command: "./setup.sh".to_owned(),
+                session_id: None,
+            });
+            model.process_bytes("setup died before exit\r\n");
+            let block_id = model.active_block_id().clone();
+            drop(model);
+            ctx.emit(command_started_event("./setup.sh"));
+            block_id
+        });
+
+        let handle = command_future
+            .await
+            .expect("command should start before block completion");
+
+        terminal_view.update(&mut app, |_, ctx| {
+            ctx.emit(Event::BlockCompleted {
+                block: Arc::new(SerializedBlock {
+                    id: block_id.clone(),
+                    exit_code: 0.into(),
+                    ..Default::default()
+                }),
+                is_local: true,
+            });
+            ctx.emit(Event::Exited);
+        });
+
+        assert_eq!(handle.await.unwrap(), 0.into());
+
+        let fail_fast = terminal_driver.update(&mut app, |driver, ctx| {
+            driver.execute_command("echo next", ctx).err()
+        });
+        assert!(
+            matches!(
+                fail_fast,
+                Some(AgentDriverError::SetupCommandExitedShell {
+                    command,
+                    output: Some(output),
+                }) if command == "./setup.sh" && output == "setup died before exit"
+            ),
+            "fail-fast error should capture output from last_command_block_id after BlockCompleted"
+        );
+    });
+}
+
+#[test]
+fn shell_exit_with_before_execution_or_whitespace_output_returns_none() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| TerminalDriver::create_from_existing_view(terminal_view.clone(), ctx));
+
+        let command_future = terminal_driver
+            .update(&mut app, |driver, ctx| {
+                driver.execute_command("./setup.sh", ctx)
+            })
+            .expect("command should be accepted before the shell exits");
+
+        terminal_view.update(&mut app, |view, _| {
+            let mut model = view.model.lock();
+            model.block_list_mut().active_block_mut().start();
+            model.process_bytes("prompt$ SECRET_PROMPT_TEXT");
+            assert_eq!(
+                model.block_list().active_block().state(),
+                BlockState::BeforeExecution
+            );
+        });
+
+        terminal_view.update(&mut app, |_, ctx| ctx.emit(Event::Exited));
+
+        let result = match command_future.await {
+            Ok(handle) => handle.await,
+            Err(error) => Err(error),
+        };
+        assert!(
+            matches!(
+                result,
+                Err(AgentDriverError::SetupCommandExitedShell {
+                    command,
+                    output: None,
+                }) if command == "./setup.sh"
+            ),
+            "BeforeExecution prompt grid must not leak into shell-exit output"
+        );
     });
 }

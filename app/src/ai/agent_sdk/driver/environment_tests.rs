@@ -64,19 +64,27 @@ fn assignment_command_failure_redacts_command_and_output() {
 }
 
 #[test]
-fn assignment_shell_exit_redacts_command() {
+fn assignment_shell_exit_redacts_command_and_output() {
     let error = super::ShellCommandKind::Assignment.classify_error(
         PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
+                output: Some("  fatal: https://user:secret@example.com/repo.git  ".into()),
             },
         },
     );
-    assert!(matches!(
-        &error,
-        PrepareEnvironmentError::AssignmentCommandExitedShell { .. }
-    ));
+    match &error {
+        PrepareEnvironmentError::AssignmentCommandExitedShell { command, output } => {
+            assert!(!command.contains("AKIAIOSFODNN7EXAMPLE"));
+            assert_eq!(
+                output.as_deref(),
+                Some("fatal: https://***@example.com/repo.git")
+            );
+        }
+        other => panic!("expected AssignmentCommandExitedShell, got {other:?}"),
+    }
     assert!(!format!("{error:?}").contains("AKIAIOSFODNN7EXAMPLE"));
+    assert!(!format!("{error:?}").contains("user:secret"));
 }
 
 #[test]
@@ -757,6 +765,7 @@ fn setup_deadline_preserves_shell_exit_error() {
         ready(Err(PrepareEnvironmentError::TerminalDriver {
             source: AgentDriverError::SetupCommandExitedShell {
                 command: "./setup.sh".to_string(),
+                output: None,
             },
         })),
         pending::<()>(),

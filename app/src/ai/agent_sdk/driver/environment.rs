@@ -14,6 +14,7 @@ use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
+use secret_redaction::redact_secrets;
 use warp_cli::agent::{
     RepositoryForge, RepositoryHeadRef, RepositoryIdentity, RepositoryPreparationOverride,
 };
@@ -44,7 +45,8 @@ use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
 const CLONE_RETRY_DELAY: Duration = Duration::from_secs(3);
-const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str = "\n… setup command output truncated …\n";
+pub(super) const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str =
+    "\n… setup command output truncated …\n";
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_mins(30);
 const SETUP_COMMAND_CWD_RESET_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKOUT_HELPER_TIMEOUT: Duration = Duration::from_mins(30);
@@ -93,11 +95,25 @@ impl ShellCommandKind {
             (
                 Self::Assignment,
                 PrepareEnvironmentError::TerminalDriver {
-                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                    source:
+                        AgentDriverError::SetupCommandExitedShell {
+                            mut command,
+                            output,
+                        },
                 },
             ) => {
+                redact_secrets(&mut command);
                 redact_secrets_in_string(&mut command);
-                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+                let output = output
+                    .map(|mut output| {
+                        redact_secrets(&mut output);
+                        failure_output::prepare_failure_output(
+                            &output,
+                            SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER,
+                        )
+                    })
+                    .filter(|output| !output.is_empty());
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command, output }
             }
             (_, error) => error,
         }
@@ -271,9 +287,16 @@ pub enum PrepareEnvironmentError {
         timeout_seconds: u64,
     },
     #[error(
-        "The shell exited during assignment command `{command}`, so the run could not continue."
+        "The shell exited during assignment command `{command}`, so the run could not continue. \
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check your assignment \
+         commands.{}",
+        setup_command_output_suffix(.output.as_deref())
     )]
-    AssignmentCommandExitedShell { command: String },
+    AssignmentCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -296,7 +319,7 @@ pub enum PrepareEnvironmentError {
     TerminalDriver { source: AgentDriverError },
 }
 
-fn setup_command_output_suffix(output: Option<&str>) -> String {
+pub(super) fn setup_command_output_suffix(output: Option<&str>) -> String {
     output
         .filter(|output| !output.is_empty())
         .map(|output| format!("\nCommand output:\n{output}"))
