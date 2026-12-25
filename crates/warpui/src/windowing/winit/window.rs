@@ -691,8 +691,18 @@ struct Inner {
 }
 
 impl Inner {
-    /// Returns the physical size of the current window.
+    fn is_minimized_on_windows(&self) -> bool {
+        cfg!(windows) && self.window.is_minimized() == Some(true)
+    }
+
+    /// Returns the physical size for layout and rendering.
     fn physical_size(&self) -> PhysicalSize<u32> {
+        // Windows can report a minimized client area wider than the GPU's texture limit. Keep the
+        // last configured size until the window is restored.
+        if self.is_minimized_on_windows() {
+            return PhysicalSize::new(self.surface_size.x(), self.surface_size.y()).cast();
+        }
+
         self.window.inner_size()
     }
 }
@@ -952,6 +962,13 @@ impl Window {
 
     pub fn has_scene(&self) -> bool {
         self.scene.borrow().is_some()
+    }
+
+    pub(super) fn is_minimized_on_windows(&self) -> bool {
+        self.inner
+            .borrow()
+            .as_ref()
+            .is_some_and(Inner::is_minimized_on_windows)
     }
 
     pub fn handle_resize(&self) {
@@ -1670,7 +1687,7 @@ impl platform::WindowContext for Window {
             .borrow()
             .as_ref()
             .map_or(Vector2F::zero(), |inner| {
-                let size = inner.window.inner_size().to_logical::<f32>(scale_factor);
+                let size = inner.physical_size().to_logical::<f32>(scale_factor);
                 Vector2F::new(size.width, size.height)
             })
     }
