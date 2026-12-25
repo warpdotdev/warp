@@ -94,10 +94,10 @@ pub struct PtyController<T: EventLoopSender> {
     /// complete, it will be dropped to clean up the temporary file.
     #[cfg(not(target_family = "wasm"))]
     bootstrap_file: Option<TempBootstrapFile>,
-    /// Whether the initial local Unix shell was spawned with a pre-filled
-    /// bootstrap script pipe on `BOOTSTRAP_SCRIPT_FD`.
+    /// Shell type whose bootstrap script was pre-filled into `BOOTSTRAP_SCRIPT_FD`
+    /// when spawning the initial local Unix shell.
     #[cfg(all(unix, feature = "local_fs"))]
-    has_pending_bootstrap_fd: bool,
+    pending_bootstrap_fd_shell: Option<ShellType>,
     in_flight_native_completions_results_tx:
         Option<async_channel::Sender<(Vec<ShellCompletion>, Option<Span>)>>,
 }
@@ -198,14 +198,14 @@ impl<T: EventLoopSender> PtyController<T> {
             #[cfg(not(target_family = "wasm"))]
             bootstrap_file: None,
             #[cfg(all(unix, feature = "local_fs"))]
-            has_pending_bootstrap_fd: false,
+            pending_bootstrap_fd_shell: None,
             in_flight_native_completions_results_tx: None,
         }
     }
 
     #[cfg(all(unix, feature = "local_fs"))]
-    pub fn set_has_pending_bootstrap_fd(&mut self, has_bootstrap_fd: bool) {
-        self.has_pending_bootstrap_fd = has_bootstrap_fd;
+    pub fn set_pending_bootstrap_fd_shell(&mut self, bootstrap_fd_shell: Option<ShellType>) {
+        self.pending_bootstrap_fd_shell = bootstrap_fd_shell;
     }
 
     /// Sends bindkey to notify shell process to switch to PS1 logic for prompt
@@ -351,7 +351,7 @@ impl<T: EventLoopSender> PtyController<T> {
         #[cfg(all(unix, feature = "local_fs"))]
         if pending_session_info.session_type == BootstrapSessionType::Local
             && pending_session_info.subshell_info.is_none()
-            && std::mem::take(&mut self.has_pending_bootstrap_fd)
+            && self.pending_bootstrap_fd_shell.take() == Some(shell_type)
             && self.source_bootstrap_from_fd(shell_type, ctx)
         {
             return;
@@ -535,7 +535,7 @@ impl<T: EventLoopSender> PtyController<T> {
         self.bootstrap_file.take();
         #[cfg(all(unix, feature = "local_fs"))]
         {
-            self.has_pending_bootstrap_fd = false;
+            self.pending_bootstrap_fd_shell = None;
         }
     }
 

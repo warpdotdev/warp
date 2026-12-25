@@ -924,9 +924,9 @@ impl<S> TerminalManager<S> {
         let fd = pty.get_fd();
         #[cfg(all(unix, feature = "local_fs"))]
         {
-            let has_bootstrap_fd = pty.has_bootstrap_fd();
+            let bootstrap_fd_shell = pty.bootstrap_fd_shell();
             self.pty_controller.update(ctx, |controller, _| {
-                controller.set_has_pending_bootstrap_fd(has_bootstrap_fd);
+                controller.set_pending_bootstrap_fd_shell(bootstrap_fd_shell);
             });
         }
         model.lock().set_shell_process_info(ShellProcessInfo {
@@ -1150,9 +1150,9 @@ fn on_shell_determined<S: TerminalSurface>(
     let fd = pty.get_fd();
     #[cfg(all(unix, feature = "local_fs"))]
     {
-        let has_bootstrap_fd = pty.has_bootstrap_fd();
+        let bootstrap_fd_shell = pty.bootstrap_fd_shell();
         manager.pty_controller.update(ctx, |controller, _| {
-            controller.set_has_pending_bootstrap_fd(has_bootstrap_fd);
+            controller.set_pending_bootstrap_fd_shell(bootstrap_fd_shell);
         });
     }
 

@@ -316,7 +316,7 @@ fn parse_passwd_line(line: &str, uid: u32) -> Option<CurrentUser> {
 pub struct Pty {
     pty_handle: Box<dyn PtyHandle>,
     fd: File,
-    has_bootstrap_fd: bool,
+    bootstrap_fd_shell: Option<ShellType>,
     token: mio::Token,
     signals: Signals,
     signals_token: mio::Token,
@@ -326,7 +326,7 @@ pub struct Pty {
 pub struct PtySpawnResult {
     pub pid: u32,
     pub leader_fd: i32,
-    pub has_bootstrap_fd: bool,
+    pub bootstrap_fd_shell: Option<ShellType>,
 }
 
 pub(super) fn spawn(options: PtyOptions) -> Result<PtySpawnInfo> {
@@ -375,7 +375,7 @@ pub(super) fn spawn(options: PtyOptions) -> Result<PtySpawnInfo> {
         node_version_chip_enabled,
     );
 
-    let bootstrap_fd = create_bootstrap_pipe_fd(shell_type);
+    let bootstrap_fd = create_bootstrap_pipe_fd(shell_type).map(|fd| (fd, shell_type));
     spawn_command_in_pty(command, &size, close_fds, bootstrap_fd)
 }
 
@@ -577,10 +577,11 @@ fn spawn_command_in_pty(
     mut command: Command,
     size: &SizeInfo,
     close_fds: bool,
-    bootstrap_fd: Option<OwnedFd>,
+    bootstrap_fd: Option<(OwnedFd, ShellType)>,
 ) -> Result<PtySpawnInfo> {
     let (leader, follower) = make_pty(size.to_winsize())?;
-    let bootstrap_raw_fd = bootstrap_fd.as_ref().map(|fd| fd.as_raw_fd());
+    let bootstrap_raw_fd = bootstrap_fd.as_ref().map(|(fd, _)| fd.as_raw_fd());
+    let bootstrap_fd_shell = bootstrap_fd.as_ref().map(|(_, shell_type)| *shell_type);
 
     // Close the follower at the end of this function.
     // We need to keep it alive long enough for fork().
@@ -710,7 +711,7 @@ fn spawn_command_in_pty(
         result: PtySpawnResult {
             pid: spawned.id(),
             leader_fd: leader,
-            has_bootstrap_fd: bootstrap_raw_fd.is_some(),
+            bootstrap_fd_shell,
         },
         child: spawned,
     })
@@ -734,7 +735,7 @@ impl Pty {
             PtySpawnResult {
                 pid,
                 leader_fd,
-                has_bootstrap_fd,
+                bootstrap_fd_shell,
             },
             pty_handle,
         ) = PtySpawner::handle(ctx).update(ctx, |pty_spawner, ctx| {
@@ -758,7 +759,7 @@ impl Pty {
         let mut pty = Pty {
             pty_handle,
             fd,
-            has_bootstrap_fd,
+            bootstrap_fd_shell,
             token: PTY_TOKEN,
             signals,
             signals_token: SIGNALS_TOKEN,
@@ -775,8 +776,8 @@ impl Pty {
         self.fd.as_raw_fd()
     }
 
-    pub fn has_bootstrap_fd(&self) -> bool {
-        self.has_bootstrap_fd
+    pub fn bootstrap_fd_shell(&self) -> Option<ShellType> {
+        self.bootstrap_fd_shell
     }
 }
 
