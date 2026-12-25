@@ -21,7 +21,8 @@
       "awsBedrock": {
         "roleArn": "arn:aws:iam::123456789012:role/bedrock",
         "region": null
-      }
+      },
+      "googleVertex": null
     },
     "repositories": [
       {

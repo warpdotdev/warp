@@ -12,6 +12,8 @@ use super::terminal::TerminalDriver;
 mod aws;
 mod gcp;
 
+pub(crate) use gcp::{VertexInferenceConfig, WARP_CODEX_VERTEX_PROVIDER_ENV};
+
 pub(crate) type Result<T> = std::result::Result<T, CloudProviderSetupError>;
 
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +80,16 @@ pub(crate) fn load_providers(
     }
 
     Ok(result)
+}
+
+/// Build a Vertex AI inference provider for a third-party harness, or `None` for harnesses that do
+/// not consume sandbox-side Vertex ADC credentials.
+pub(crate) fn vertex_inference_provider(
+    config: &VertexInferenceConfig,
+    harness: warp_cli::agent::Harness,
+) -> Result<Option<Box<dyn CloudProvider>>> {
+    Ok(gcp::VertexInferenceCloudProvider::new(config, harness)?
+        .map(|provider| Box::new(provider) as Box<dyn CloudProvider>))
 }
 
 /// Collect all environment variables from a list of providers.

@@ -1239,3 +1239,49 @@ fn codex_command_passes_config_overrides_to_new_and_resumed_sessions() {
         assert_eq!(&words[..flag], expected_prefix, "{cmd}");
     }
 }
+
+#[test]
+fn apply_codex_vertex_provider_writes_gcp_model_provider() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    std::fs::write(&config_path, "check_for_update_on_startup = false\n").unwrap();
+
+    let mut env = HashMap::new();
+    env.insert(
+        OsString::from(
+            crate::ai::agent_sdk::driver::cloud_provider::WARP_CODEX_VERTEX_PROVIDER_ENV,
+        ),
+        OsString::from("1"),
+    );
+    env.insert(
+        OsString::from("GOOGLE_CLOUD_PROJECT"),
+        OsString::from("demo-project"),
+    );
+    env.insert(
+        OsString::from("GOOGLE_CLOUD_LOCATION"),
+        OsString::from("global"),
+    );
+    env.insert(
+        OsString::from("GOOGLE_APPLICATION_CREDENTIALS"),
+        OsString::from("/tmp/adc.json"),
+    );
+
+    let vertex = resolve_codex_vertex_provider(&env).expect("vertex config should resolve");
+    apply_codex_vertex_provider_to_config_toml(&config_path, &vertex).unwrap();
+
+    let content = std::fs::read_to_string(&config_path).unwrap();
+    let doc: toml_edit::DocumentMut = content.parse().unwrap();
+    assert_eq!(doc["model_provider"].as_str(), Some("gcp"));
+    assert_eq!(
+        doc["model_providers"]["gcp"]["project_id"].as_str(),
+        Some("demo-project")
+    );
+    assert_eq!(
+        doc["model_providers"]["gcp"]["location"].as_str(),
+        Some("global")
+    );
+    assert_eq!(
+        doc["model_providers"]["gcp"]["credential_file"].as_str(),
+        Some("/tmp/adc.json")
+    );
+}
