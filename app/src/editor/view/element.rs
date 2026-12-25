@@ -1042,7 +1042,7 @@ impl EditorElement {
                         );
 
                     let block_cursor_width = cursor_row_layout
-                        .width_for_index(selection.end.column() as usize)
+                        .width_for_index(cursor_x_index)
                         .filter(|value| *value > 0.)
                         .unwrap_or(fallback_block_cursor_width);
 

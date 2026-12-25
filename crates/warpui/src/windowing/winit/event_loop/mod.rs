@@ -5,6 +5,7 @@ mod drag_drop_tests;
 
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
+use std::ops::Range;
 
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::AbortHandle;
@@ -42,6 +43,13 @@ use crate::rendering::wgpu::renderer;
 use crate::windowing::winit::app::RequestPermissionsCallback;
 use crate::windowing::winit::window::MIN_WINDOW_SIZE;
 use crate::{AppContext, WindowId};
+
+// Winit reports UTF-8 byte offsets, whereas editor columns count characters.
+fn preedit_char_range(text: &str, cursor: Option<(usize, usize)>) -> Range<usize> {
+    let (start, end) = cursor.unwrap_or_default();
+    let char_index = |offset| text[..text.floor_char_boundary(offset)].chars().count();
+    char_index(start)..char_index(end)
+}
 
 /// This is the time duration beyond which clicks get treated as separate single clicks instead of
 /// double-click, triple-click, etc.
@@ -1560,10 +1568,8 @@ impl EventLoop {
 
                 let mut window_callbacks = self.callbacks.for_window(window.as_ref());
                 window_callbacks.dispatch_event(SetMarkedText {
+                    selected_range: preedit_char_range(&preedit_text, cursor_position),
                     marked_text: preedit_text,
-                    selected_range: cursor_position
-                        .map(|cursor_position| cursor_position.0..cursor_position.1)
-                        .unwrap_or(0..0),
                 });
             }
             winit::event::Ime::Commit(chars) => {

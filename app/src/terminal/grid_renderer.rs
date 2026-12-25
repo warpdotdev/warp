@@ -218,16 +218,22 @@ struct CachedBackgroundColor {
 }
 
 impl CachedBackgroundColor {
-    fn new(color: ColorU, start_col: usize, start_row: usize) -> Self {
+    fn for_cell(color: ColorU, col: usize, row: usize, flags: Flags, last_col: usize) -> Self {
+        // The renderer skips the spacer, so the leading cell owns both columns of reverse video.
+        let end_col = if flags.intersects(Flags::WIDE_CHAR) && col < last_col {
+            col + 1
+        } else {
+            col
+        };
         CachedBackgroundColor {
             background_color: color,
             start: SelectionPoint {
-                row: start_row.into_lines(),
-                col: start_col,
+                row: row.into_lines(),
+                col,
             },
             end: SelectionPoint {
-                row: start_row.into_lines(),
-                col: start_col,
+                row: row.into_lines(),
+                col: end_col,
             },
         }
     }
@@ -237,17 +243,6 @@ impl CachedBackgroundColor {
             background_color: color,
             start: *start,
             end: *end,
-        }
-    }
-
-    fn with_end(&self, col: usize, row: usize) -> Self {
-        Self {
-            background_color: self.background_color,
-            start: self.start,
-            end: SelectionPoint {
-                row: row.into_lines(),
-                col,
-            },
         }
     }
 
@@ -938,6 +933,7 @@ fn render_cell(
         cell_size,
         col,
         offset_row,
+        cell.flags,
         grid.columns() - 1,
         cell_colors.background_color,
         ctx,
@@ -1228,17 +1224,6 @@ fn render_grid_with_ligatures<'a>(
                         obfuscate_secrets,
                     );
 
-                    cached_background_color = maybe_draw_background(
-                        cached_background_color,
-                        grid_origin,
-                        cell_size,
-                        col,
-                        offset_row,
-                        grid.columns() - 1,
-                        cell_colors.background_color,
-                        ctx,
-                    );
-
                     if marked_text_character
                         .width()
                         .is_some_and(|width| width >= 2)
@@ -1247,6 +1232,18 @@ fn render_grid_with_ligatures<'a>(
                         // Mark the next cell as a wide char spacer.
                         next_marked_text_cell_is_wide_char_spacer = true;
                     }
+
+                    cached_background_color = maybe_draw_background(
+                        cached_background_color,
+                        grid_origin,
+                        cell_size,
+                        col,
+                        offset_row,
+                        marked_text_cell.flags,
+                        grid.columns() - 1,
+                        cell_colors.background_color,
+                        ctx,
+                    );
 
                     let glyph_offset = cell_size * vec2f(col as f32, offset_row as f32);
                     cell_decorations.extend(calculate_cell_decorations(
@@ -1383,6 +1380,7 @@ fn render_grid_with_ligatures<'a>(
                 cell_size,
                 col,
                 offset_row,
+                cell.flags,
                 grid.columns() - 1,
                 cell_colors.background_color,
                 ctx,
@@ -1551,13 +1549,18 @@ fn maybe_draw_background(
     cell_size: Vector2F,
     col: usize,
     row: usize,
+    flags: Flags,
     max_columns: usize,
     background_color: ColorU,
     ctx: &mut PaintContext,
 ) -> Option<CachedBackgroundColor> {
+    let current = CachedBackgroundColor::for_cell(background_color, col, row, flags, max_columns);
     if let Some(cached) = cached_background_color {
         if background_color == cached.background_color {
-            return Some(cached.with_end(col, row));
+            return Some(CachedBackgroundColor {
+                start: cached.start,
+                ..current
+            });
         }
         render_background(grid_origin, cached, cell_size, max_columns, ctx);
     }
@@ -1566,7 +1569,7 @@ fn maybe_draw_background(
     if background_color.is_fully_transparent() {
         return None;
     }
-    Some(CachedBackgroundColor::new(background_color, col, row))
+    Some(current)
 }
 
 #[derive(Copy, Clone, Hash, Eq, PartialEq, Debug)]
