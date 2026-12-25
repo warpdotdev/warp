@@ -396,6 +396,8 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
     set -l escaped_virtual_env ""
     set -l escaped_conda_env ""
     set -l escaped_node_version ""
+    set -l escaped_kube_config ""
+    set -l escaped_home_env ""
     set -l escaped_git_head ""
     set -l escaped_git_branch ""
 
@@ -410,6 +412,22 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       if test -n "$CONDA_DEFAULT_ENV"
           set escaped_conda_env (warp_escape_json "$CONDA_DEFAULT_ENV")
       end
+      # Only an exported KUBECONFIG reaches kubectl.
+      # Escaping forks sed, so redo it only when KUBECONFIG changes.
+      if set -qx KUBECONFIG; and test -n "$KUBECONFIG"
+          if test "$KUBECONFIG" != "$_WARP_KUBE_CONFIG_CACHE_KEY"
+              set -g _WARP_KUBE_CONFIG_CACHE_KEY "$KUBECONFIG"
+              set -g _WARP_KUBE_CONFIG_CACHE_VALUE (warp_escape_json "$KUBECONFIG")
+          end
+          set escaped_kube_config "$_WARP_KUBE_CONFIG_CACHE_VALUE"
+      end
+      # kubectl's default kubeconfig is under HOME as exported now, not as at startup.
+      # Escaping forks sed, so redo it only when HOME changes.
+      if test "$HOME" != "$_WARP_HOME_ENV_CACHE_KEY"
+          set -g _WARP_HOME_ENV_CACHE_KEY "$HOME"
+          set -g _WARP_HOME_ENV_CACHE_VALUE (warp_escape_json "$HOME")
+      end
+      set escaped_home_env "$_WARP_HOME_ENV_CACHE_VALUE"
       
         # Get the Node.js version, but only when the Node.js Version chip is enabled.
         # Warp sets WARP_PROMPT_NODE_VERSION_ENABLED to "0" when the chip is not in the
@@ -514,6 +532,8 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       \"virtual_env\": \"$escaped_virtual_env\",
       \"conda_env\": \"$escaped_conda_env\",
       \"node_version\": \"$escaped_node_version\",
+      \"kube_config\": \"$escaped_kube_config\",
+      \"home_env\": \"$escaped_home_env\",
       \"session_id\": $WARP_SESSION_ID
       }}"
     else
@@ -529,6 +549,8 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
       \"virtual_env\": \"$escaped_virtual_env\",
       \"conda_env\": \"$escaped_conda_env\",
       \"node_version\": \"$escaped_node_version\",
+      \"kube_config\": \"$escaped_kube_config\",
+      \"home_env\": \"$escaped_home_env\",
       \"session_id\": $WARP_SESSION_ID
       }}"
     end
