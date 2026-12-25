@@ -116,6 +116,13 @@ pub enum WindowingSystem {
     Wayland,
 }
 
+/// Returns `true` when running integration tests without requesting a real GPU
+/// display, matching the macOS `test_mode` behavior in `platform/mac/window.rs`.
+pub(super) fn should_skip_gpu_rendering() -> bool {
+    cfg!(feature = "integration_tests")
+        && std::env::var("WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS").is_err()
+}
+
 pub struct App {
     callbacks: platform::app::AppCallbacks,
     assets: Box<dyn AssetProvider>,
@@ -178,7 +185,9 @@ impl App {
             .expect("should be able to create event loop");
 
         // Initialize the wgpu instance with the event loop's display handle.
-        crate::rendering::wgpu::init_wgpu_instance(Box::new(event_loop.owned_display_handle()));
+        if !should_skip_gpu_rendering() {
+            crate::rendering::wgpu::init_wgpu_instance(Box::new(event_loop.owned_display_handle()));
+        }
 
         // Perform some platform-specific initialization.
         cfg_if::cfg_if! {
