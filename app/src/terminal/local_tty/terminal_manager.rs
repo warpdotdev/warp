@@ -922,6 +922,13 @@ impl<S> TerminalManager<S> {
         let pid = pty.get_pid();
         #[cfg(unix)]
         let fd = pty.get_fd();
+        #[cfg(all(unix, feature = "local_fs"))]
+        {
+            let has_bootstrap_fd = pty.has_bootstrap_fd();
+            self.pty_controller.update(ctx, |controller, _| {
+                controller.set_has_pending_bootstrap_fd(has_bootstrap_fd);
+            });
+        }
         model.lock().set_shell_process_info(ShellProcessInfo {
             pid,
             #[cfg(unix)]
@@ -1141,6 +1148,13 @@ fn on_shell_determined<S: TerminalSurface>(
     let pid = pty.get_pid();
     #[cfg(unix)]
     let fd = pty.get_fd();
+    #[cfg(all(unix, feature = "local_fs"))]
+    {
+        let has_bootstrap_fd = pty.has_bootstrap_fd();
+        manager.pty_controller.update(ctx, |controller, _| {
+            controller.set_has_pending_bootstrap_fd(has_bootstrap_fd);
+        });
+    }
 
     model.lock().set_shell_process_info(ShellProcessInfo {
         pid,
