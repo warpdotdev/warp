@@ -4076,11 +4076,7 @@ fn render_collapsible_header(
         .finish()
 }
 
-pub fn are_all_text_sections_empty(text_sections: &[AIAgentTextSection]) -> bool {
-    text_sections
-        .iter()
-        .all(|section: &AIAgentTextSection| section.is_empty())
-}
+pub use warp_ai_agent::are_all_text_sections_empty;
 
 /// Helper to render collapsible reasoning or summarization blocks.
 #[allow(clippy::too_many_arguments)]

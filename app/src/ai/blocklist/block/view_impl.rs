@@ -906,7 +906,7 @@ impl View for AIBlock {
             .iter()
             .enumerate()
             .find_map(|(input_index, input)| {
-                let element_below_user_query = input.element_below_user_query(input_props, app);
+                let element_below_user_query = element_below_user_query(input, input_props, app);
                 let user_query = input.display_user_query(initial_conversation_query.as_ref())?;
                 let query_prefix_highlight_len =
                     common::query_prefix_highlight_len(input, &user_query);
@@ -1363,39 +1363,39 @@ impl WithContentItemSpacing for Box<dyn Element> {
     }
 }
 
-impl AIAgentInput {
-    /// Returns whether this [`AIAgentInput`] type should render a custom element below the user
-    /// query.
-    fn element_below_user_query(
-        &self,
-        props: input::Props,
-        app: &AppContext,
-    ) -> Option<Box<dyn Element>> {
-        match self {
-            AIAgentInput::CodeReview {
-                review_comments, ..
-            } => Some(address_comment_chips(
-                &review_comments.review_comments(),
-                props,
-                app,
-            )),
-            AIAgentInput::UserQuery { .. }
-            | AIAgentInput::AutoCodeDiffQuery { .. }
-            | AIAgentInput::ResumeConversation { .. }
-            | AIAgentInput::InitProjectRules { .. }
-            | AIAgentInput::CreateEnvironment { .. }
-            | AIAgentInput::TriggerPassiveSuggestion { .. }
-            | AIAgentInput::CreateNewProject { .. }
-            | AIAgentInput::CloneRepository { .. }
-            | AIAgentInput::SummarizeConversation { .. }
-            | AIAgentInput::InvokeSkill { .. }
-            | AIAgentInput::StartFromAmbientRunPrompt { .. }
-            | AIAgentInput::ActionResult { .. }
-            | AIAgentInput::MessagesReceivedFromAgents { .. }
-            | AIAgentInput::EventsFromAgents { .. }
-            | AIAgentInput::PassiveSuggestionResult { .. }
-            | AIAgentInput::OrchestrationConfigUpdate { .. }
-            | AIAgentInput::AgentWake => None,
-        }
+/// Returns whether this [`AIAgentInput`] type should render a custom element below the user
+/// query.
+fn element_below_user_query(
+    input: &AIAgentInput,
+    props: input::Props,
+    app: &AppContext,
+) -> Option<Box<dyn Element>> {
+    match input {
+        AIAgentInput::CodeReview {
+            review_comments, ..
+        } => Some(address_comment_chips(
+            &crate::code_review::comments::ReviewCommentBatch::from_comments(
+                review_comments.comments.clone(),
+            ),
+            props,
+            app,
+        )),
+        AIAgentInput::UserQuery { .. }
+        | AIAgentInput::AutoCodeDiffQuery { .. }
+        | AIAgentInput::ResumeConversation { .. }
+        | AIAgentInput::InitProjectRules { .. }
+        | AIAgentInput::CreateEnvironment { .. }
+        | AIAgentInput::TriggerPassiveSuggestion { .. }
+        | AIAgentInput::CreateNewProject { .. }
+        | AIAgentInput::CloneRepository { .. }
+        | AIAgentInput::SummarizeConversation { .. }
+        | AIAgentInput::InvokeSkill { .. }
+        | AIAgentInput::StartFromAmbientRunPrompt { .. }
+        | AIAgentInput::ActionResult { .. }
+        | AIAgentInput::MessagesReceivedFromAgents { .. }
+        | AIAgentInput::EventsFromAgents { .. }
+        | AIAgentInput::PassiveSuggestionResult { .. }
+        | AIAgentInput::OrchestrationConfigUpdate { .. }
+        | AIAgentInput::AgentWake => None,
     }
 }

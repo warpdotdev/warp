@@ -1,6 +1,11 @@
-pub(crate) mod convert_conversation;
-mod convert_from;
-mod convert_to;
+pub(crate) mod convert_conversation {
+    pub use warp_ai_agent::api::convert_conversation::*;
+
+    pub use super::convert_conversation_app::{
+        RestorationMode, convert_conversation_data_to_ai_conversation,
+    };
+}
+mod convert_conversation_app;
 mod r#impl;
 
 use std::collections::HashSet;
@@ -11,25 +16,21 @@ use std::sync::{Arc, LazyLock, Mutex};
 use ai::api_keys::ApiKeyManager;
 use ai::llm_id::LLMId;
 use ai_types::{AIConversationId, AmbientAgentTaskId};
-pub(crate) use convert_from::convert_user_query_mode;
-pub use convert_from::{
-    ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
-    MessageToAIAgentOutputMessageError, user_inputs_from_messages,
-};
-#[cfg_attr(target_family = "wasm", allow(unused_imports))]
-pub(crate) use convert_to::{mcp_server_identity, serde_json_to_prost};
 use futures_lite::Stream;
 pub use r#impl::generate_multi_agent_output;
 use mcp::TemplatableMCPServerInfo;
-use serde::Serialize;
-use warp_core::channel::{Channel, ChannelState};
+pub use warp_ai_agent::api::{
+    ServerConversationToken, convert_input, mcp_server_identity, serde_json_to_prost,
+};
+#[cfg(test)]
+pub use warp_ai_agent::api::{convert_from, convert_to};
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::send_telemetry_from_app_ctx;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
-use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId, Suggestions};
+use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, Suggestions};
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::setup_observability::NativeFirstTurnSend;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
@@ -43,68 +44,6 @@ use crate::settings::AISettings;
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
-/// Unique, server-generated conversation-scoped token to be roundtripped to the API when sending
-/// requests that follow-up within a given conversation.
-#[derive(Serialize, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ServerConversationToken(String);
-
-impl ServerConversationToken {
-    pub fn new(id: String) -> Self {
-        Self(id)
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn debug_link(&self) -> String {
-        format!(
-            "{}/debug/maa/{}",
-            ChannelState::server_root_url(),
-            self.as_str()
-        )
-    }
-
-    pub fn debugging_payload(&self, request_id: Option<&ServerOutputId>) -> String {
-        self.debugging_payload_for_channel(request_id, ChannelState::channel())
-    }
-
-    fn debugging_payload_for_channel(
-        &self,
-        request_id: Option<&ServerOutputId>,
-        channel: Channel,
-    ) -> String {
-        if channel.is_dogfood() {
-            match request_id {
-                Some(request_id) => format!("{}?request={request_id}", self.debug_link()),
-                None => self.debug_link(),
-            }
-        } else {
-            match request_id {
-                Some(request_id) => format!(
-                    "{{\"request_id\":\"{request_id}\",\"conversation_id\":\"{}\"}}",
-                    self.as_str()
-                ),
-                None => format!("{{\"conversation_id\":\"{}\"}}", self.as_str()),
-            }
-        }
-    }
-
-    pub fn conversation_link(&self) -> String {
-        format!(
-            "{}/conversation/{}",
-            ChannelState::server_root_url(),
-            self.as_str()
-        )
-    }
-}
-
-impl std::fmt::Display for ServerConversationToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 #[cfg(test)]
 #[path = "api_tests.rs"]
 mod tests;
@@ -112,28 +51,6 @@ mod tests;
 #[cfg(test)]
 #[path = "api/injected_attribution_tests.rs"]
 mod injected_attribution_tests;
-impl From<ServerConversationToken> for String {
-    fn from(value: ServerConversationToken) -> Self {
-        value.0
-    }
-}
-
-// Conversions between AI ServerConversationToken and protocol ServerConversationToken
-impl From<session_sharing_protocol::common::ServerConversationToken> for ServerConversationToken {
-    fn from(token: session_sharing_protocol::common::ServerConversationToken) -> Self {
-        Self(token.to_string())
-    }
-}
-
-impl TryFrom<ServerConversationToken>
-    for session_sharing_protocol::common::ServerConversationToken
-{
-    type Error = uuid::Error;
-
-    fn try_from(token: ServerConversationToken) -> Result<Self, Self::Error> {
-        token.as_str().parse()
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct RequestParams {

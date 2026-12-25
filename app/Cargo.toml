@@ -241,6 +241,7 @@ version-compare.workspace = true
 vte.workspace = true
 walkdir.workspace = true
 warp-workflows.workspace = true
+warp_ai_agent.workspace = true
 warp_assets.workspace = true
 warp_channel_config.workspace = true
 warp_completer.workspace = true
@@ -465,6 +466,7 @@ warpui = { workspace = true, features = ["test-util"] }
 warpui_core = { workspace = true, features = ["test-util"] }
 warpui_extras = { workspace = true, features = ["test-util"] }
 warp_files = { workspace = true, features = ["test-util"] }
+warp_ai_agent = { workspace = true, features = ["test-util"] }
 warp_ai_skills = { workspace = true, features = ["test-util"] }
 warp_workspaces = { workspace = true, features = ["test-util"] }
 repo_metadata = { workspace = true, features = ["test-util"] }
@@ -823,7 +825,7 @@ list_skills = []
 # This feature is enabled in build.rs when compiling for platforms which
 # support having a local tty/shell session.  It can be used to conditionally
 # include dependencies that should only exist in such environments.
-local_tty = ["warp_terminal/local_tty"]
+local_tty = ["warp_ai_agent/local_tty", "warp_terminal/local_tty"]
 local_computer_use = []
 computer_use_mcp = []
 computer_use_narration = []
@@ -888,6 +890,7 @@ test-util = [
     "cloud_object_client/test-util",
     "warp_server_auth/test-util",
     "http_client/test-util",
+    "warp_ai_agent/test-util",
     "warp_ai_skills/test-util",
     "warp_core/test-util",
     "warp_editor_view/test-util",

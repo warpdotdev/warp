@@ -644,7 +644,10 @@ pub static PROFILE: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     argument: None,
 });
 
-pub const PLAN_NAME: &str = "/plan";
+pub use warp_ai_agent::{
+    ORCHESTRATE_COMMAND_NAME as ORCHESTRATE_NAME, PLAN_COMMAND_NAME as PLAN_NAME,
+    strip_command_prefix,
+};
 
 pub static PLAN: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: PLAN_NAME,
@@ -658,8 +661,6 @@ pub static PLAN: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     argument: Some(Argument::optional().with_hint_text("<describe your task>")),
 });
 
-pub const ORCHESTRATE_NAME: &str = "/orchestrate";
-
 pub static ORCHESTRATE: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: ORCHESTRATE_NAME,
     description: "Break a task into subtasks and run them in parallel with multiple agents",
@@ -671,15 +672,6 @@ pub static ORCHESTRATE: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand
     auto_enter_ai_mode: true,
     argument: Some(Argument::optional().with_hint_text("<describe your task>")),
 });
-
-/// If `query` starts with the given command `name` followed by a space,
-/// returns the remainder of the query. Otherwise returns `None`.
-pub fn strip_command_prefix(query: &str, name: &str) -> Option<String> {
-    query
-        .strip_prefix(name)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .map(|rest| rest.to_string())
-}
 
 pub static COMPACT: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
     name: "/compact",
