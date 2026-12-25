@@ -12,12 +12,52 @@ use warp_features::FeatureFlag;
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;
-use warpui::{AppContext, SingletonEntity};
+use warpui::{AppContext, Entity, SingletonEntity};
 
 use super::SkillDescriptor;
-use crate::ai::mcp::{McpIntegration, TemplatableMCPServerManager};
-use crate::keyboard::keybinding_file_path;
-use crate::settings::user_preferences_toml_file_path;
+
+/// An MCP server integration that Warp ships with bundled skills for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpIntegration {
+    Figma,
+}
+
+type McpIntegrationRunningChecker = Box<dyn Fn(McpIntegration, &AppContext) -> bool>;
+
+/// Runtime hook for checking whether a built-in MCP integration is currently running.
+pub struct McpIntegrationStatus {
+    is_running: McpIntegrationRunningChecker,
+}
+
+impl McpIntegrationStatus {
+    pub fn new(is_running: impl Fn(McpIntegration, &AppContext) -> bool + 'static) -> Self {
+        Self {
+            is_running: Box::new(is_running),
+        }
+    }
+
+    pub fn is_running(&self, integration: McpIntegration, ctx: &AppContext) -> bool {
+        (self.is_running)(integration, ctx)
+    }
+}
+
+impl Entity for McpIntegrationStatus {
+    type Event = ();
+}
+
+impl SingletonEntity for McpIntegrationStatus {}
+
+pub(crate) fn user_preferences_toml_file_path() -> PathBuf {
+    let config_dir = match settings::settings_mode() {
+        settings::SettingsMode::Gui => warp_core::paths::config_local_dir(),
+        settings::SettingsMode::Tui => warp_core::paths::tui_config_local_dir(),
+    };
+    config_dir.join("settings.toml")
+}
+
+pub(crate) fn keybinding_file_path() -> PathBuf {
+    warp_core::paths::config_local_dir().join("keybindings.yaml")
+}
 
 /// Activation condition for a bundled skill.
 #[derive(Debug, Clone)]
@@ -34,9 +74,9 @@ pub enum BundledSkillActivation {
     RequiresFile(PathBuf),
 }
 
-pub(crate) const FACTORY_DEFERRED_REPOSITORIES_SKILL: &str = "factory-deferred-repositories";
+pub const FACTORY_DEFERRED_REPOSITORIES_SKILL: &str = "factory-deferred-repositories";
 
-pub(crate) fn factory_deferred_repositories_skill_path() -> Option<PathBuf> {
+pub fn factory_deferred_repositories_skill_path() -> Option<PathBuf> {
     warp_core::paths::bundled_resources_dir().map(|root| {
         root.join("bundled")
             .join("skills")
@@ -51,7 +91,8 @@ impl BundledSkillActivation {
             Self::TuiOnly => AppExecutionMode::as_ref(ctx).is_tui(),
             Self::RequiresFeature(feature) => feature.is_enabled(),
             Self::RequiresMcp(integration) => {
-                TemplatableMCPServerManager::as_ref(ctx).is_mcp_server_running(*integration)
+                ctx.has_singleton_model::<McpIntegrationStatus>()
+                    && McpIntegrationStatus::as_ref(ctx).is_running(*integration, ctx)
             }
             Self::RequiresFile(path) => path.exists(),
         }
@@ -152,7 +193,7 @@ impl BundledSkills {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn insert_local_for_testing(
         &mut self,
         id: impl Into<String>,
@@ -162,7 +203,7 @@ impl BundledSkills {
         self.local.insert_for_testing(id, skill, activation);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn insert_remote_for_testing(
         &mut self,
         host_id: HostId,
@@ -206,7 +247,7 @@ impl BundledSkill {
     /// Called directly by the remote-server daemon, whose resources live at
     /// the global install location rather than inside an app bundle (which
     /// is what [`warp_core::paths::bundled_resources_dir`] resolves).
-    pub(crate) async fn detect_in_resources_dir(resources_dir: PathBuf) -> Self {
+    pub async fn detect_in_resources_dir(resources_dir: PathBuf) -> Self {
         let (mut definitions, figma_definitions) = futures::join!(
             load_bundled_skill_definitions(&resources_dir),
             load_figma_skill_definitions(&resources_dir)
@@ -294,7 +335,7 @@ impl BundledSkill {
     /// Builds a catalog from pre-parsed definitions. Used for catalogs
     /// received from a remote host's daemon, which parses and renders the
     /// skills against its own filesystem.
-    pub(crate) fn from_definitions(
+    pub fn from_definitions(
         definitions: impl IntoIterator<Item = (String, ParsedSkill, BundledSkillActivation)>,
     ) -> Self {
         let definitions = definitions
@@ -325,7 +366,7 @@ impl BundledSkill {
     /// Iterates the catalog's definitions as `(id, skill, activation)`.
     /// Used by the daemon to serialize its catalog for the
     /// aggregate remote Agent Mode context snapshot.
-    pub(crate) fn iter_definitions(
+    pub fn iter_definitions(
         &self,
     ) -> impl Iterator<Item = (&str, &ParsedSkill, &BundledSkillActivation)> {
         self.definitions
@@ -333,7 +374,7 @@ impl BundledSkill {
             .map(|(id, definition)| (id.as_str(), &definition.skill, &definition.activation))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn insert_for_testing(
         &mut self,
         id: impl Into<String>,

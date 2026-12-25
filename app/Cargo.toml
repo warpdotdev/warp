@@ -62,6 +62,7 @@ test = false
 addr = "0.15.6"
 ai.workspace = true
 ai_types.workspace = true
+warp_ai_skills.workspace = true
 alphanumeric-sort = "1.5.7"
 anyhow.workspace = true
 arrayvec.workspace = true
@@ -457,6 +458,7 @@ warpui = { workspace = true, features = ["test-util"] }
 warpui_core = { workspace = true, features = ["test-util"] }
 warpui_extras = { workspace = true, features = ["test-util"] }
 warp_files = { workspace = true, features = ["test-util"] }
+warp_ai_skills = { workspace = true, features = ["test-util"] }
 repo_metadata = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
@@ -826,6 +828,7 @@ local_fs = [
     "lsp/local_fs",
     "persistence/local_fs",
     "repo_metadata/local_fs",
+    "warp_ai_skills/local_fs",
     "warp_core/local_fs",
     "warp_terminal/local_fs",
 ]
@@ -875,6 +878,7 @@ test-util = [
     "cloud_object_client/test-util",
     "warp_server_auth/test-util",
     "http_client/test-util",
+    "warp_ai_skills/test-util",
     "warp_core/test-util",
     "warp_terminal/test-util",
     "ai/test-util",

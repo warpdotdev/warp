@@ -84,9 +84,9 @@ pub(crate) struct WarpMcpConfigPath {
     pub(crate) config_path: PathBuf,
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn warp_managed_skill_dirs() -> Vec<PathBuf> {
-    warp_home_skills_dir().into_iter().collect()
+    warp_ai_skills::warp_managed_skill_dirs()
 }
 
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -107,7 +107,7 @@ pub(crate) fn repository_update_touches_prefix(update: &RepositoryUpdate, prefix
     repository_update_paths(update).any(|candidate| candidate.starts_with(prefix))
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn filter_repository_update_by_prefix(
     update: &RepositoryUpdate,
     prefix: &Path,
@@ -128,7 +128,7 @@ fn repository_update_paths(update: &RepositoryUpdate) -> impl Iterator<Item = &P
         }))
 }
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(test)]
 fn filter_repository_update(
     update: &RepositoryUpdate,
     keep_path: impl Fn(&Path) -> bool,

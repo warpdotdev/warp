@@ -42,7 +42,7 @@ fn remote_content<'a>(bundled_skills: &'a BundledSkills, host_id: &HostId) -> Op
 #[test]
 fn factory_files_bundled_skill_is_always_active_and_scoped_to_authoring() {
     let skills_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../resources/bundled/skills")
+        .join("../../resources/bundled/skills")
         .canonicalize()
         .expect("bundled skills directory");
     let skill_dir = skills_dir.join("factory-files");
@@ -106,7 +106,7 @@ fn factory_files_bundled_skill_is_always_active_and_scoped_to_authoring() {
 #[test]
 fn factory_files_skill_carries_no_copy_of_the_format() {
     let skill_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../resources/bundled/skills/factory-files")
+        .join("../../resources/bundled/skills/factory-files")
         .canonicalize()
         .expect("factory-files skill directory");
 
@@ -145,7 +145,7 @@ fn factory_files_skill_carries_no_copy_of_the_format() {
 
 #[test]
 fn factory_deferred_repositories_skill_is_not_in_the_general_catalog() {
-    let resources_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources");
+    let resources_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources");
     let path = resources_dir.join("bundled/skills/factory-deferred-repositories/SKILL.md");
     let skill = parse_bundled_skill(&path).expect("Factory deferred skill parses");
     assert_eq!(skill.name, FACTORY_DEFERRED_REPOSITORIES_SKILL);

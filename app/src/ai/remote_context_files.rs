@@ -9,9 +9,9 @@ use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, SingletonEntity};
 
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(test)]
 pub(crate) const REMOTE_CONTEXT_MAX_FILE_BYTES: u32 = 1024 * 1024;
-#[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(test)]
 pub(crate) const REMOTE_CONTEXT_MAX_BATCH_BYTES: u32 = 5 * 1024 * 1024;
 
 /// Reads text contents for exact paths on one remote host.

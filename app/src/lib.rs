@@ -2503,8 +2503,30 @@ pub(crate) fn initialize_app(
     // The registration of this singleton must be after UpdateManager is registered.
     ctx.add_singleton_model(MCPGalleryManager::new);
 
+    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    ctx.add_singleton_model(|_| {
+        warp_ai_skills::McpIntegrationStatus::new(|integration, ctx| {
+            TemplatableMCPServerManager::as_ref(ctx).is_mcp_server_running(integration)
+        })
+    });
+
     // SkillManager is used to cache SKILL.md files for all active terminal views and their working directories
     ctx.add_singleton_model(SkillManager::new);
+    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
+    {
+        let skill_manager = SkillManager::handle(ctx);
+        ctx.subscribe_to_model(
+            &WarpManagedPathsWatcher::handle(ctx),
+            move |_, event, ctx| {
+                let crate::warp_managed_paths_watcher::WarpManagedPathsWatcherEvent::FilesChanged(
+                    update,
+                ) = event;
+                skill_manager.update(ctx, |manager, ctx| {
+                    manager.handle_warp_managed_paths_update(update, ctx);
+                });
+            },
+        );
+    }
 
     // CloudViewModel subscribes to UpdateManager so that it can be notified when objects are
     // created on the server.
