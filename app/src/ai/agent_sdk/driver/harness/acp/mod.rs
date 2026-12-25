@@ -42,6 +42,7 @@ use ai_types::{AIConversationId, AmbientAgentTaskId};
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 pub(crate) use bridge::run_bridge;
+use chrono::Utc;
 use cloud_object_models::{HarnessModelConfig, JSONTransportType};
 use futures::stream::FuturesUnordered;
 use futures::{FutureExt, future, pin_mut, select};
@@ -54,6 +55,7 @@ use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::channel::ChannelState;
 use warp_core::safe_warn;
 use warp_errors::report_error;
+use warp_harness_usage::AntigravityUsageAccumulator;
 use warp_harness_usage::api::HarnessSessionOrigin;
 use warp_managed_secrets::ManagedSecretValue;
 use warp_multi_agent_api::response_event::StreamFinished;
@@ -73,7 +75,7 @@ use self::manifest::HarnessManifest;
 use self::mapping::AcpTurnMapper;
 use self::mcp_projection::KnownMcpServers;
 use self::model_config::{
-    ConfigMethod, ModelConfigMethods, configure_model_and_thinking_through_acp,
+    ConfigMethod, ModelConfigMethods, active_model, configure_model_and_thinking_through_acp,
 };
 use self::policy::{PolicyDecision, PolicyRequest};
 use self::protocol::{
@@ -543,6 +545,8 @@ impl ThirdPartyHarness for AcpHarness {
             // Save points are raised at request-stream boundaries, which is the cadence the
             // server persists its own conversations at, so they are uploaded as they come.
             persistence: HarnessPersistence::default().with_save_debounce(Duration::ZERO),
+            antigravity_usage: (self.harness == Harness::Antigravity)
+                .then(|| Arc::new(Mutex::new(AntigravityUsageAccumulator::default()))),
             save_request_tx,
             save_request_rx,
             agent: Mutex::new(None),
@@ -657,6 +661,7 @@ pub(crate) struct AcpHarnessRunner {
     boundary_snapshot: Arc<Mutex<Option<Vec<u8>>>>,
     cli_session: Option<CliSession>,
     persistence: HarnessPersistence,
+    antigravity_usage: Option<Arc<Mutex<AntigravityUsageAccumulator>>>,
     /// Save points raised by the turn driver at request-stream and turn boundaries.
     save_request_tx: async_channel::Sender<SavePoint>,
     save_request_rx: async_channel::Receiver<SavePoint>,
@@ -822,6 +827,23 @@ impl AcpHarnessRunner {
             let _ = cli.transcript_path.set(path.clone());
         }
         Ok(path)
+    }
+
+    fn capture_antigravity_usage(&self) -> UploadedTranscriptUsage {
+        let Some(usage) = &self.antigravity_usage else {
+            return UploadedTranscriptUsage::empty();
+        };
+        let outcome = {
+            let usage = usage.lock();
+            if !usage.has_usage() {
+                return UploadedTranscriptUsage::empty();
+            }
+            usage.snapshot()
+        };
+        let Some(identity) = self.persistence.begin_capture() else {
+            return UploadedTranscriptUsage::empty();
+        };
+        UploadedTranscriptUsage::from_request(identity.build_usage_request(Utc::now(), outcome))
     }
 
     /// Captures and uploads the CLI's own session transcript, as its terminal runner does,
@@ -1170,6 +1192,16 @@ impl HarnessRunner for AcpHarnessRunner {
                     ),
                 )
                 .await?;
+            if let Some(usage) = &self.antigravity_usage {
+                let initial_model = active_model(&session.config_options).or_else(|| {
+                    self.model_config
+                        .as_ref()
+                        .map(|config| config.model_id.as_str())
+                        .filter(|id| !id.is_empty() && *id != "default")
+                        .map(str::to_owned)
+                });
+                usage.lock().set_active_model(initial_model);
+            }
             let suppressed_startup_message = match self.harness {
                 Harness::Pi => pi::startup_message(&session.meta),
                 Harness::Claude
@@ -1376,6 +1408,7 @@ impl HarnessRunner for AcpHarnessRunner {
             steering: None,
             awaiting_steer: VecDeque::new(),
             late_steers: Mutex::new(FuturesUnordered::new()),
+            antigravity_usage: self.antigravity_usage.clone(),
         };
         background
             .spawn(async move { turn_driver.run(&mut mapper).await })
@@ -1423,6 +1456,14 @@ impl HarnessRunner for AcpHarnessRunner {
             upload_conversation_snapshot(self.client.as_ref(), &conversation.server_id, &snapshot)
                 .await
         };
+        if self.antigravity_usage.is_some() {
+            let result = conversation_data.await;
+            let usage = match save_point {
+                SavePoint::PostTurn | SavePoint::Final => self.capture_antigravity_usage(),
+                SavePoint::Periodic => UploadedTranscriptUsage::empty(),
+            };
+            return PersistenceOutcome::with_usage(result, usage);
+        }
         save_transcript_and_conversation_data(
             self.upload_cli_transcript(
                 &conversation.server_id,

@@ -272,7 +272,7 @@ impl ResumeSessionResponse {
 pub(super) type LoadSessionResponse = ResumeSessionResponse;
 
 /// An adapter-advertised ACP setting. Model and thinking settings share this wire representation.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AcpAdvertisedSetting {
     /// Adapter-specific identifier passed to `session/set_config_option`.
@@ -280,12 +280,14 @@ pub(super) struct AcpAdvertisedSetting {
     pub category: Option<String>,
     #[serde(rename = "type")]
     pub input_type: String,
+    #[serde(default)]
+    pub current_value: Option<String>,
     #[serde(rename = "options", default)]
     pub choices: Vec<AcpSettingChoice>,
 }
 
 /// Selectable values advertised by an ACP adapter.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(untagged)]
 pub(super) enum AcpSettingChoice {
     Value {
@@ -490,7 +492,21 @@ pub(super) enum SessionUpdate {
     Plan {
         entries: Vec<PlanEntry>,
     },
-    UsageUpdate {},
+    #[serde(rename_all = "camelCase")]
+    ConfigOptionUpdate {
+        #[serde(default)]
+        config_options: Vec<AcpAdvertisedSetting>,
+    },
+    #[serde(rename_all = "camelCase")]
+    UsageUpdate {
+        #[serde(default)]
+        used: Option<u64>,
+        #[serde(default)]
+        size: Option<u64>,
+        /// Adapter-specific extension data.
+        #[serde(rename = "_meta", default)]
+        meta: Value,
+    },
     #[serde(other)]
     Unsupported,
 }
@@ -650,6 +666,43 @@ pub(super) struct WriteTextFileParams {
 #[serde(rename_all = "camelCase")]
 pub(super) struct CancelParams {
     pub session_id: String,
+}
+
+/// Per-turn token counters emitted by `antigravity acp` in `_meta.antigravity.turnUsage`.
+#[derive(Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct AntigravityTurnUsage {
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    pub cached_read_tokens: Option<i64>,
+    pub thought_tokens: Option<i64>,
+    pub total_tokens: Option<i64>,
+}
+
+impl From<AntigravityTurnUsage> for warp_harness_usage::api::AntigravityUsage {
+    fn from(turn: AntigravityTurnUsage) -> Self {
+        Self {
+            input_tokens: turn.input_tokens,
+            output_tokens: turn.output_tokens,
+            cached_read_tokens: turn.cached_read_tokens,
+            thought_tokens: turn.thought_tokens,
+            total_tokens: turn.total_tokens,
+        }
+    }
+}
+
+/// Extracts `_meta.antigravity.turnUsage` from a `SessionUpdate::UsageUpdate`, returning `Ok(None)`
+/// when the notification carries no Antigravity turn usage.
+pub(super) fn antigravity_turn_usage(
+    meta: &Value,
+) -> Result<Option<AntigravityTurnUsage>, serde_json::Error> {
+    let Some(turn_usage) = meta
+        .pointer("/antigravity/turnUsage")
+        .filter(|value| !value.is_null())
+    else {
+        return Ok(None);
+    };
+    serde_json::from_value(turn_usage.clone()).map(Some)
 }
 
 #[cfg(test)]

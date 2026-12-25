@@ -51,6 +51,13 @@ impl PersistenceOutcome {
         }
     }
 
+    pub(super) fn with_usage(result: Result<()>, usage: UploadedTranscriptUsage) -> Self {
+        Self {
+            result,
+            uploaded_usage: Some(usage),
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn into_result(self) -> Result<()> {
         self.result
