@@ -461,7 +461,12 @@ impl<T: EventLoopSender> PtyController<T> {
     ) -> bool {
         let command = match shell_type {
             ShellType::Zsh | ShellType::Bash => {
-                format!(" source /dev/fd/{BOOTSTRAP_SCRIPT_FD}; exec {BOOTSTRAP_SCRIPT_FD}<&-")
+                // Read the pipe and close the FD before eval so child processes
+                // spawned during user profile sourcing do not inherit it.
+                format!(
+                    " _warp_boot=$(</dev/fd/{BOOTSTRAP_SCRIPT_FD}); exec {BOOTSTRAP_SCRIPT_FD}<&-; \
+                     eval \"$_warp_boot\"; unset _warp_boot"
+                )
             }
             ShellType::PowerShell => {
                 format!(
