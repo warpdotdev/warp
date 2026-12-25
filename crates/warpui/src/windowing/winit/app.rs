@@ -186,9 +186,7 @@ impl App {
 
         // Initialize the wgpu instance with the event loop's display handle.
         if !should_skip_gpu_rendering() {
-            crate::rendering::wgpu::init_wgpu_instance(Box::new(
-                event_loop.owned_display_handle(),
-            ));
+            crate::rendering::wgpu::init_wgpu_instance(Box::new(event_loop.owned_display_handle()));
         }
 
         // Perform some platform-specific initialization.

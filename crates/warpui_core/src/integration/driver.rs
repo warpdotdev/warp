@@ -466,11 +466,12 @@ impl TestDriver {
     async fn finalize_recording(&self, step_data_map: &mut StepDataMap) {
         #[cfg(feature = "integration_tests")]
         {
-            let was_recording = video_recorder::get_recorder(step_data_map).is_some_and(|recorder| {
-                let active = recorder.is_recording() || recorder.frame_count() > 0;
-                recorder.stop_capture_loop();
-                active
-            });
+            let was_recording =
+                video_recorder::get_recorder(step_data_map).is_some_and(|recorder| {
+                    let active = recorder.is_recording() || recorder.frame_count() > 0;
+                    recorder.stop_capture_loop();
+                    active
+                });
             if was_recording {
                 Timer::at(Instant::now() + std::time::Duration::from_millis(50)).await;
             }
