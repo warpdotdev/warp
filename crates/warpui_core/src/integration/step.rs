@@ -825,7 +825,9 @@ pub(super) async fn run_step(
                 return AssertionOutcome::Canceled;
             }
 
-            Timer::at(Instant::now() + THROTTLE_PERIOD).await;
+            if idx > 0 {
+                Timer::at(Instant::now() + THROTTLE_PERIOD).await;
+            }
             if idx == 0 {
                 let name = assertion
                     .name
