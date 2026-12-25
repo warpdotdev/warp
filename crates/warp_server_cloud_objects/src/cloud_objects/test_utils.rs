@@ -6,30 +6,36 @@ use cloud_object_client::{MockObjectClient, ObjectClient};
 use settings::manager::SettingsManager;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
 use warp_server_auth::auth_state::AuthStateProvider;
-use warpui::{App, ModelHandle, SingletonEntity};
+use warp_workspaces::team_tester::TeamTesterStatus;
+use warp_workspaces::update_manager::TeamUpdateManager;
+use warp_workspaces::user_profiles::UserProfiles;
+use warp_workspaces::user_workspaces::UserWorkspaces;
+use warpui::{App, AppContext, ModelHandle, SingletonEntity};
 
 use super::update_manager::UpdateManager;
-use crate::auth::auth_manager::AuthManager;
-use crate::cloud_object::model::actions::ObjectActions;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
+use crate::model::actions::ObjectActions;
+use crate::model::persistence::{CloudModel, CloudModelEvent};
 use crate::network::NetworkStatus;
-use crate::persistence::ModelEvent;
-use crate::server::server_api::ServerApiProvider;
-use crate::server::sync_queue::SyncQueue;
-use crate::server::telemetry::context_provider::AppTelemetryContextProvider;
-use crate::settings::{PrivacySettings, WarpDrivePrivacySettings};
-use crate::workspaces::team_tester::TeamTesterStatus;
-use crate::workspaces::update_manager::TeamUpdateManager;
-use crate::workspaces::user_profiles::UserProfiles;
-use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::persistence_event::{CloudObjectPersistenceEvent, CloudObjectPersistenceSender};
+use crate::sync_queue::SyncQueue;
 
 /// The size of the bounded channel that we use to queue persistence/sqlite-related events.
 const CHANNEL_SIZE: usize = 128;
 
 pub struct UpdateManagerStruct {
     pub update_manager: ModelHandle<UpdateManager>,
-    pub receiver: Receiver<ModelEvent>,
+    pub receiver: Receiver<CloudObjectPersistenceEvent>,
     pub cloud_model_events: async_channel::Receiver<CloudModelEvent>,
+}
+
+pub fn init_and_register_user_preferences(ctx: &mut AppContext) {
+    let public_prefs =
+        Box::<warpui_extras::user_preferences::in_memory::InMemoryPreferences>::default();
+    let private_prefs = settings::PrivatePreferences::new(Box::<
+        warpui_extras::user_preferences::in_memory::InMemoryPreferences,
+    >::default());
+    ctx.add_singleton_model(move |_| settings::PublicPreferences::new(public_prefs));
+    ctx.add_singleton_model(move |_| private_prefs);
 }
 
 pub fn initialize_app(app: &mut App) {
@@ -38,15 +44,8 @@ pub fn initialize_app(app: &mut App) {
     app.add_singleton_model(|_| NetworkStatus::new());
     app.add_singleton_model(|_| SettingsManager::default());
     app.add_singleton_model(TeamTesterStatus::mock);
-    app.update(crate::settings::init_and_register_user_preferences);
-    // This ServerApiProvider is used for the PrivacySettings model, but not the UpdateManager
-    // under test.
-    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
+    app.update(init_and_register_user_preferences);
     app.add_singleton_model(|_| AuthStateProvider::new_for_test());
-    app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
-    app.add_singleton_model(AuthManager::new_for_test);
-    WarpDrivePrivacySettings::register(app);
-    app.update(PrivacySettings::register_singleton);
     app.add_singleton_model(CloudModel::mock);
     app.add_singleton_model(UserWorkspaces::default_mock);
     app.add_singleton_model(TeamUpdateManager::mock);
@@ -58,6 +57,7 @@ pub fn create_update_manager_struct(
     server_api: Arc<dyn ObjectClient>,
 ) -> UpdateManagerStruct {
     let (sender, receiver) = sync_channel(CHANNEL_SIZE);
+    let sender = CloudObjectPersistenceSender::from_channel(sender);
 
     // the sync queue can't be mocked; needs to use the same server_api as the update_manager
     app.add_singleton_model(|ctx| SyncQueue::new(Default::default(), server_api.clone(), ctx));

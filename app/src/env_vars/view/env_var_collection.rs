@@ -29,7 +29,7 @@ use warpui::{
 
 use super::command_dialog::EnvVarCommandDialog;
 use super::menus::Menus;
-use crate::cloud_object::breadcrumbs::ContainingObject;
+use crate::cloud_object::breadcrumbs::{ContainingObject, ContainingObjectKindExt as _};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::drive::items::WarpDriveItemId;
 use crate::drive::sharing::{ContentEditability, ShareableObject};

@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -31,12 +30,11 @@ use warp_util::sync::Condition;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
     Align, AnchorPair, Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable,
-    ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dash, DropTarget, DropTargetData,
-    Empty, Flex, Highlight, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
-    OffsetPositioning, OffsetType, ParentAnchor, ParentElement, ParentOffsetBounds,
-    PositionedElementAnchor, PositionedElementOffsetBounds, PositioningAxis, Radius, SavePosition,
-    ScrollTarget, ScrollToPositionMode, ScrollbarWidth, Shrinkable, Stack, Text, XAxisAnchor,
-    YAxisAnchor,
+    ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dash, DropTarget, Empty, Flex,
+    Highlight, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning,
+    OffsetType, ParentAnchor, ParentElement, ParentOffsetBounds, PositionedElementAnchor,
+    PositionedElementOffsetBounds, PositioningAxis, Radius, SavePosition, ScrollTarget,
+    ScrollToPositionMode, ScrollbarWidth, Shrinkable, Stack, Text, XAxisAnchor, YAxisAnchor,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::keymap::FixedBinding;
@@ -214,12 +212,6 @@ struct DriveIndexSectionState {
     create_menu_mouse_state_handle: MouseStateHandle,
     add_teammates_mouse_state: MouseStateHandle,
     empty_trash_mouse_state: MouseStateHandle,
-}
-
-impl DropTargetData for CloudObjectLocation {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
 }
 
 struct RenderedWarpDriveItemAndChildren {
@@ -503,11 +495,7 @@ struct MouseStateHandles {
     search_button_mouse_state: MouseStateHandle,
 }
 
-#[derive(Copy, Clone, PartialEq)]
-pub enum DriveIndexVariant {
-    MainIndex,
-    Trash,
-}
+pub use warp_server_cloud_objects::drive_types::DriveIndexVariant;
 
 #[derive(Clone)]
 struct SpaceMenuState {

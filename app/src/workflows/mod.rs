@@ -1,15 +1,13 @@
-use std::sync::Arc;
-
-use cloud_object_models::{CloudWorkflow, CloudWorkflowModel, Workflow, WorkflowId};
+use cloud_object_models::{CloudWorkflow, CloudWorkflowModel, NotebookId, Workflow, WorkflowId};
+use cloud_objects::drive::CloudObjectTypeAndId;
+use cloud_objects::ids::{ServerId, SyncId};
 use serde::{Deserialize, Serialize};
 use warp_core::context_flag::ContextFlag;
 use warp_features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
-pub mod categories;
-use anyhow::Result;
-
 pub mod aliases;
+pub mod categories;
 pub mod command_parser;
 pub mod export_workflow;
 pub mod info_box;
@@ -18,27 +16,10 @@ pub mod manager;
 pub mod workflow_enum;
 pub mod workflow_view;
 
-use async_trait::async_trait;
 pub use categories::{CategoriesView, CategoriesViewEvent, WorkflowsViewAction};
-use cloud_object_client::ObjectClient;
-use cloud_object_models::NotebookId;
-use cloud_objects::cloud_object::{
-    CloudObjectEventEntrypoint, CloudObjectUpsertParams, CreateCloudObjectResult,
-    CreateObjectRequest, GenericServerObject, ObjectType, Revision, SerializedModel,
-    UpdateCloudObjectResult,
-};
-use cloud_objects::drive::CloudObjectTypeAndId;
-use cloud_objects::ids::{ServerId, SyncId};
-use warp_core::ui::appearance::Appearance;
 
-use crate::cloud_object::CloudModelType;
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::drive::items::WarpDriveItem;
-use crate::drive::items::workflow::WarpDriveWorkflow;
 use crate::notebooks::NotebookLocation;
-use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::update_manager::InitiatedBy;
-use crate::server::sync_queue::QueueItem;
 
 pub fn init(app: &mut AppContext) {
     categories::init(app);
@@ -208,132 +189,5 @@ impl WorkflowType {
     /// We don't show env var selection for Agent Mode suggested commands.
     pub(super) fn should_show_env_var_selection(&self) -> bool {
         !matches!(self, WorkflowType::AIGenerated { .. },)
-    }
-}
-
-#[cfg_attr(not(target_family = "wasm"), async_trait)]
-#[cfg_attr(target_family = "wasm", async_trait(?Send))]
-impl CloudModelType for CloudWorkflowModel {
-    type CloudObjectType = CloudWorkflow;
-    type IdType = WorkflowId;
-
-    fn model_type_name(&self) -> &'static str {
-        if self.data.is_agent_mode_workflow() {
-            "Prompt"
-        } else {
-            "Workflow"
-        }
-    }
-
-    fn object_type(&self) -> ObjectType {
-        ObjectType::Workflow
-    }
-
-    fn cloud_object_type_and_id(&self, id: SyncId) -> CloudObjectTypeAndId {
-        CloudObjectTypeAndId::Workflow(id)
-    }
-
-    fn display_name(&self) -> String {
-        self.data.name().to_string()
-    }
-
-    fn set_display_name(&mut self, name: &str) {
-        self.data.set_name(name);
-    }
-
-    fn upsert_event(params: CloudObjectUpsertParams<Self>) -> ModelEvent {
-        ModelEvent::UpsertWorkflow {
-            workflow: CloudWorkflow::from(params),
-        }
-    }
-
-    fn bulk_upsert_event(objects: Vec<CloudObjectUpsertParams<Self>>) -> ModelEvent {
-        ModelEvent::UpsertWorkflows(objects.into_iter().map(CloudWorkflow::from).collect())
-    }
-
-    fn create_object_queue_item(
-        &self,
-        workflow: &CloudWorkflow,
-        entrypoint: CloudObjectEventEntrypoint,
-        initiated_by: InitiatedBy,
-    ) -> Option<QueueItem> {
-        if let SyncId::ClientId(client_id) = workflow.id {
-            return Some(QueueItem::CreateWorkflow {
-                object_type: self.object_type(),
-                owner: workflow.permissions.owner,
-                model: Arc::new(workflow.model().clone()),
-                initial_folder_id: workflow.metadata.folder_id,
-                entrypoint,
-                id: client_id,
-                initiated_by,
-            });
-        }
-        None
-    }
-
-    fn update_object_queue_item(
-        &self,
-        revision_ts: Option<Revision>,
-        workflow: &CloudWorkflow,
-    ) -> QueueItem {
-        QueueItem::UpdateWorkflow {
-            // Note that this is intentionally a deep clone of the model because we are grabbing
-            // a snapshot to update at a moment in time.
-            model: workflow.model().clone().into(),
-            id: workflow.id,
-            revision: revision_ts.or(workflow.metadata.revision),
-        }
-    }
-
-    fn should_update_after_server_conflict(&self) -> bool {
-        true
-    }
-
-    fn serialized(&self) -> SerializedModel {
-        SerializedModel::new(
-            serde_json::to_string(&self.data).expect("failed to serialize workflow"),
-        )
-    }
-
-    async fn send_create_request(
-        object_client: Arc<dyn ObjectClient>,
-        request: CreateObjectRequest,
-    ) -> Result<CreateCloudObjectResult> {
-        object_client.create_workflow(request).await
-    }
-
-    async fn send_update_request(
-        &self,
-        object_client: Arc<dyn ObjectClient>,
-        server_id: ServerId,
-        revision: Option<Revision>,
-    ) -> Result<UpdateCloudObjectResult<GenericServerObject<WorkflowId, Self>>> {
-        object_client
-            .update_workflow(
-                server_id.into(),
-                serde_json::to_string(&self.data)?.into(),
-                revision,
-            )
-            .await
-    }
-
-    fn renders_in_warp_drive(&self) -> bool {
-        true
-    }
-
-    fn to_warp_drive_item(
-        &self,
-        id: SyncId,
-        _appearance: &Appearance,
-        workflow: &CloudWorkflow,
-    ) -> Option<Box<dyn WarpDriveItem>> {
-        Some(Box::new(WarpDriveWorkflow::new(
-            self.cloud_object_type_and_id(id),
-            workflow.clone(),
-        )))
-    }
-
-    fn can_export(&self) -> bool {
-        true
     }
 }

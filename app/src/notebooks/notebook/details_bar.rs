@@ -13,7 +13,7 @@ use warpui::{AppContext, Element, SingletonEntity};
 
 use super::super::active_notebook_data::ActiveNotebookData;
 use super::{EDIT_BUTTON_MARGIN, NotebookAction};
-use crate::cloud_object::breadcrumbs::ContainingObject;
+use crate::cloud_object::breadcrumbs::{ContainingObject, ContainingObjectKindExt as _};
 use crate::cloud_object::model::view::{Editor, EditorState};
 use crate::drive::sharing::ContentEditability;
 use crate::notebooks::active_notebook_data::Mode;

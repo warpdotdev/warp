@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
 use ai_types::{AIConversationId, AmbientAgentTaskId};
@@ -50,37 +49,38 @@ use warp_graphql::object_permissions::AccessLevel;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::sync::Condition;
+use warp_workspaces::retry::{
+    OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY,
+};
+use warp_workspaces::space::Space;
+use warp_workspaces::team_tester::{TeamTesterStatus, TeamTesterStatusEvent};
+use warp_workspaces::update_manager::TeamUpdateManager;
+use warp_workspaces::user_profiles::UserProfiles;
+use warp_workspaces::user_workspaces::UserWorkspaces;
 use warpui::r#async::{FutureId, Timer};
 use warpui::{
     AppContext, Entity, ModelContext, ModelHandle, RequestState, RetryOption, SingletonEntity,
     duration_with_jitter,
 };
 
-use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::auth::auth_manager::AuthManager;
-use crate::cloud_object::model::actions::ObjectActions;
-use crate::cloud_object::model::generic_string_model::StringModel;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
-use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
-use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation, Space};
-use crate::drive::drive_helpers::{
+use crate::cloud_object::{CloudModelType, CloudObject, CloudObjectLocation};
+use crate::drive_types::{
     is_feature_gated_anonymous_user_past_env_var_limit,
     is_feature_gated_anonymous_user_past_notebook_limit,
     is_feature_gated_anonymous_user_past_workflow_limit,
 };
+use crate::host::cloud_objects_host;
+use crate::model::actions::ObjectActions;
+use crate::model::generic_string_model::StringModel;
+use crate::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
+use crate::model::view::{CloudViewModel, Editor, EditorState};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
-use crate::persistence::ModelEvent;
-use crate::server::retry_strategies::{
-    OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY,
+use crate::persistence_event::{
+    CloudObjectPersistenceEvent as ModelEvent, CloudObjectPersistenceSender,
 };
-use crate::server::sync_queue::{
+use crate::sync_queue::{
     CreationFailureReason, GenericStringObjectToCreate, QueueItem, SyncQueue, SyncQueueEvent,
 };
-use crate::workspaces::team_tester::{TeamTesterStatus, TeamTesterStatusEvent};
-use crate::workspaces::update_manager::TeamUpdateManager;
-use crate::workspaces::user_profiles::UserProfiles;
-use crate::workspaces::user_workspaces::UserWorkspaces;
 
 lazy_static! {
     /// For online-only operations, we want to quickly determine if the operation can succeed,
@@ -183,7 +183,7 @@ where
 /// - interact with the CloudModel to update the in-memory state used by the object views
 /// - interact with the SyncQueue by enqueueing an event
 pub struct UpdateManager {
-    model_event_sender: Option<SyncSender<ModelEvent>>,
+    model_event_sender: Option<CloudObjectPersistenceSender>,
     object_client: Arc<dyn ObjectClient>,
     next_poll_abort_handle: Option<AbortHandle>,
     in_flight_request_abort_handle: Option<AbortHandle>,
@@ -194,7 +194,7 @@ pub struct UpdateManager {
 
 impl UpdateManager {
     pub fn new(
-        model_event_sender: Option<SyncSender<ModelEvent>>,
+        model_event_sender: Option<CloudObjectPersistenceSender>,
         object_client: Arc<dyn ObjectClient>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
@@ -222,19 +222,17 @@ impl UpdateManager {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(ctx: &mut ModelContext<Self>) -> Self {
-        use crate::server::server_api::ServerApiProvider;
-
         Self::new(
             None,
-            ServerApiProvider::new_for_test().get_cloud_objects_client(),
+            Arc::new(cloud_object_client::MockObjectClient::new()),
             ctx,
         )
     }
 
     /// Simulate the initial load of changed objects completing.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock_initial_load(
         &mut self,
         response: InitialLoadResponse,
@@ -243,7 +241,7 @@ impl UpdateManager {
         self.on_changed_objects_fetched(response, false /* force_refresh */, ctx);
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(any(test, feature = "integration_tests", feature = "test-util"))]
     pub fn spawned_futures(&self) -> &[FutureId] {
         &self.spawned_futures
     }
@@ -253,7 +251,7 @@ impl UpdateManager {
         if let Some(model_event_sender) = &model_event_sender {
             for event in events {
                 if let Err(e) = model_event_sender.send(event) {
-                    report_error!(anyhow::Error::new(e).context("Error saving to database"));
+                    report_error!(anyhow::anyhow!(e).context("Error saving to database"));
                 }
             }
         }
@@ -397,9 +395,8 @@ impl UpdateManager {
                                     }
                                 });
                         } else if cloud_model.get_ai_execution_profile(&server_id).is_some() {
-                            AIExecutionProfilesModel::handle(ctx).update(ctx, |model, ctx| {
-                                model.replace_client_id_with_server_id(server_id, client_id, ctx);
-                            });
+                            cloud_objects_host(ctx)
+                                .replace_ai_execution_profile_client_id(server_id, client_id, ctx);
                         }
                     }
                 });
@@ -1225,7 +1222,7 @@ impl UpdateManager {
     }
 
     /// Returns whether the current account's initial cloud-object load has completed.
-    pub(crate) fn has_completed_initial_load(&self) -> bool {
+    pub fn has_completed_initial_load(&self) -> bool {
         self.has_initial_load.is_set()
     }
 
@@ -2672,9 +2669,8 @@ impl UpdateManager {
                 // For link permissions, we manually construct the permissions update
                 // since the API only returns success/failure.
                 // Use the unified helper that checks both in-memory and historical metadata.
-                let mut permissions = BlocklistAIHistoryModel::as_ref(ctx)
-                    .get_server_conversation_metadata(&conversation_id)
-                    .map(|metadata| metadata.permissions.clone())?;
+                let mut permissions = cloud_objects_host(ctx)
+                    .get_ai_conversation_permissions(&conversation_id, ctx)?;
                 permissions.anyone_link_sharing = access_level.map(|level| ServerLinkSharing {
                     access_level: level.into(),
                     source: None,
@@ -2716,21 +2712,11 @@ impl UpdateManager {
             move |_me, res, ctx| match res {
                 RequestState::RequestSucceeded(data) => {
                     if let Some(permissions) = get_updated_permissions(data, ctx) {
-                        // Update BlocklistAIHistoryModel (handles both in-memory and historical)
-                        BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
-                            // Get current metadata from either in-memory conversation or historical
-                            let current_metadata = model
-                                .get_server_conversation_metadata(&conversation_id)
-                                .cloned();
-                            if let Some(mut metadata) = current_metadata {
-                                metadata.permissions = permissions;
-                                model.set_server_metadata_for_conversation(
-                                    conversation_id,
-                                    metadata,
-                                    ctx,
-                                );
-                            }
-                        });
+                        cloud_objects_host(ctx).set_ai_conversation_permissions(
+                            conversation_id,
+                            permissions,
+                            ctx,
+                        );
                     }
                 }
                 RequestState::RequestFailedRetryPending(error) => {
@@ -3344,9 +3330,7 @@ impl UpdateManager {
                 count + 1,
             )
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
+            cloud_objects_host(ctx).anonymous_user_hit_drive_object_limit(ctx);
             return;
         };
 
@@ -3415,9 +3399,7 @@ impl UpdateManager {
                 count + 1,
             )
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
+            cloud_objects_host(ctx).anonymous_user_hit_drive_object_limit(ctx);
             return;
         };
 
@@ -3478,9 +3460,7 @@ impl UpdateManager {
         if AuthStateProvider::handle(ctx).read(ctx, |auth_state_provider, _ctx| {
             is_feature_gated_anonymous_user_past_env_var_limit(auth_state_provider.get(), count + 1)
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
+            cloud_objects_host(ctx).anonymous_user_hit_drive_object_limit(ctx);
             return;
         };
 

@@ -28,14 +28,33 @@ use warpui::{App, Entity, ModelHandle, SingletonEntity};
 
 use super::QueueDependency;
 use crate::cloud_object::CloudModelType;
-use crate::server::cloud_objects::update_manager::InitiatedBy;
-use crate::server::server_api::ServerApiProvider;
-use crate::server::sync_queue::{
-    CreationFailureReason, GenericStringObjectToCreate, QueueItemId, SyncQueueEvent,
+use crate::cloud_objects::update_manager::InitiatedBy;
+use crate::network::NetworkStatus;
+use crate::sync_queue::{
+    CreationFailureReason, GenericStringObjectToCreate, QueueItem, QueueItemId, SyncQueue,
+    SyncQueueEvent,
 };
-use crate::system::SystemStats;
-use crate::test_util::assert_eventually;
-use crate::{NetworkStatus, QueueItem, SyncQueue};
+use crate::system_stats::SystemStats;
+
+macro_rules! assert_eventually {
+    ($cond:expr, $($arg:tt)+) => {
+        assert_eventually!(20 => $cond, $($arg)+);
+    };
+    ($ticks:literal => $cond:expr, $($arg:tt)+) => {{
+        let mut pass = false;
+        for _ in 0..$ticks {
+            if $cond {
+                pass = true;
+                break;
+            }
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(5)).await;
+        }
+        if !pass {
+            panic!("{}", format_args!($($arg)+));
+        }
+    }};
+}
+
 #[derive(Default)]
 struct Events(Vec<SyncQueueEvent>);
 
@@ -52,7 +71,6 @@ impl Index<usize> for Events {
 }
 
 fn initialize_app(app: &mut App) {
-    app.add_singleton_model(|_| ServerApiProvider::new_for_test());
     app.add_singleton_model(|_| NetworkStatus::new());
     app.add_singleton_model(|_| SystemStats::new());
 }

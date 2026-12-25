@@ -3,18 +3,18 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use cloud_object_client::{ObjectClient, ObjectUpdateMessage};
-use futures_util::stream::AbortHandle;
+use futures::stream::AbortHandle;
 use instant::Instant;
 use warp_errors::report_error;
+use warp_workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
 use warpui::r#async::Timer;
 use warpui::{Entity, ModelContext, ModelHandle, RequestState, SingletonEntity};
 
 use super::update_manager::UpdateManager;
-use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
+use crate::drive_types::LISTENER_RETRY_STRATEGY;
+use crate::model::persistence::{CloudModel, CloudModelEvent};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
-use crate::server::retry_strategies::LISTENER_RETRY_STRATEGY;
-use crate::system::{SystemStats, SystemStatsEvent};
-use crate::workspaces::user_workspaces::{UserWorkspaces, UserWorkspacesEvent};
+use crate::system_stats::{SystemStats, SystemStatsEvent};
 
 lazy_static::lazy_static! {
     /// Between successful websocket connections, we ensured at least this amount of time
@@ -122,11 +122,9 @@ impl Listener {
         listener
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(ctx: &mut ModelContext<Self>) -> Self {
-        use crate::server::server_api::ServerApiProvider;
-
-        Self::new(ServerApiProvider::new_for_test().get(), ctx)
+        Self::new(Arc::new(cloud_object_client::MockObjectClient::new()), ctx)
     }
 
     fn is_part_of_some_team(&self, ctx: &ModelContext<Self>) -> bool {

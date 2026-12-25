@@ -8,6 +8,7 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 pub enum ObjectActionsEvent {}
 
 #[cfg(not(target_family = "wasm"))]
+#[allow(clippy::result_unit_err)]
 pub fn object_action_from_persisted(
     other: persistence::model::PersistedObjectAction,
 ) -> Result<ObjectAction, ()> {
@@ -355,7 +356,7 @@ impl ObjectActions {
         ctx.notify()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn count_actions_for_object(&mut self, uid: &ObjectUid) -> usize {
         self.object_actions_by_id.get(uid).map_or(0, |v| v.len())
     }

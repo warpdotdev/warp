@@ -12,13 +12,11 @@ use cloud_objects::cloud_object::{
 };
 use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{GenericStringObjectId, ServerId, SyncId};
-use warp_core::ui::appearance::Appearance;
 
 use crate::cloud_object::{CloudModelType, CloudObject};
-use crate::drive::items::WarpDriveItem;
-use crate::persistence::ModelEvent;
-use crate::server::cloud_objects::update_manager::InitiatedBy;
-use crate::server::sync_queue::QueueItem;
+use crate::cloud_objects::update_manager::InitiatedBy;
+use crate::persistence_event::CloudObjectPersistenceEvent;
+use crate::sync_queue::QueueItem;
 
 /// A trait that generic string-based objects should implement.
 pub trait CloudStringObject: CloudObject + Send + Sync {
@@ -86,17 +84,6 @@ pub trait StringModel: Clone + Debug + PartialEq + Send + Sync + 'static {
 
     /// Sets the display name for this model
     fn set_display_name(&mut self, _name: &str) {}
-
-    /// Creates a new warp drive item for this model type. Returns None
-    /// if this object does not render in Warp Drive.
-    fn to_warp_drive_item(
-        &self,
-        _id: SyncId,
-        _appearance: &Appearance,
-        _object: &Self::CloudObjectType,
-    ) -> Option<Box<dyn WarpDriveItem>> {
-        None
-    }
 
     /// Returns a sync queue item of this object that would allow it to be updated
     /// properly on the server.  Takes an optional revision_ts to set as the revision
@@ -182,10 +169,10 @@ where
         self.string_model.set_display_name(name);
     }
 
-    fn upsert_event(params: CloudObjectUpsertParams<Self>) -> ModelEvent {
+    fn upsert_event(params: CloudObjectUpsertParams<Self>) -> CloudObjectPersistenceEvent {
         let object = GenericCloudObject::<GenericStringObjectId, Self>::from(params);
         let object = &object as &dyn CloudStringObject;
-        ModelEvent::UpsertGenericStringObject {
+        CloudObjectPersistenceEvent::UpsertGenericStringObject {
             object: CloudStringObject::clone_box(object),
         }
     }
@@ -206,8 +193,10 @@ where
         self.string_model.can_export()
     }
 
-    fn bulk_upsert_event(objects: Vec<CloudObjectUpsertParams<Self>>) -> ModelEvent {
-        ModelEvent::UpsertGenericStringObjects(
+    fn bulk_upsert_event(
+        objects: Vec<CloudObjectUpsertParams<Self>>,
+    ) -> CloudObjectPersistenceEvent {
+        CloudObjectPersistenceEvent::UpsertGenericStringObjects(
             objects
                 .into_iter()
                 .map(|params| {
@@ -313,14 +302,5 @@ where
 
     fn renders_in_warp_drive(&self) -> bool {
         self.string_model.renders_in_warp_drive()
-    }
-
-    fn to_warp_drive_item(
-        &self,
-        id: SyncId,
-        appearance: &Appearance,
-        object: &GenericCloudObject<GenericStringObjectId, Self>,
-    ) -> Option<Box<dyn WarpDriveItem>> {
-        self.string_model.to_warp_drive_item(id, appearance, object)
     }
 }

@@ -9,15 +9,16 @@ use warp_core::safe_info;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_server_auth::user_uid::UserUid;
+use warp_workspaces::space::Space;
+use warp_workspaces::user_profiles::UserProfiles;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use super::persistence::{CloudModel, CloudModelEvent};
-use crate::cloud_object::{CloudObject, CloudObjectLocation, Space};
-use crate::drive::sharing::ContentEditability;
-use crate::server::cloud_objects::update_manager::{
+use crate::cloud_object::{CloudObject, CloudObjectLocation};
+use crate::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
-use crate::workspaces::user_profiles::UserProfiles;
+use crate::drive_types::ContentEditability;
 
 pub const EDITOR_TIMEOUT_DURATION_MINUTES: i64 = 15;
 
@@ -79,7 +80,7 @@ impl CloudViewModel {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(ctx: &mut ModelContext<Self>) -> Self {
         Self::new(ctx)
     }
