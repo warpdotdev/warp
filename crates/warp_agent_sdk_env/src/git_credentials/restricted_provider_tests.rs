@@ -2,7 +2,7 @@ use futures::executor::block_on;
 
 use super::tests::{response, validated_response, with_home};
 use super::*;
-use crate::server::server_api::ai::MockAIClient;
+use crate::git_credentials_types::MockGitCredentialsClient;
 
 fn other_response(host: &str) -> RestrictedTaskGitCredentialsOutput {
     RestrictedTaskGitCredentialsOutput {
@@ -28,7 +28,7 @@ fn bootstrap_accepts_code_storage_without_github() -> Result<()> {
             ("WARP_ISOLATION_PLATFORM", "docker"),
         ],
         |home| {
-            let mut client = MockAIClient::new();
+            let mut client = MockGitCredentialsClient::new();
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
@@ -37,7 +37,7 @@ fn bootstrap_accepts_code_storage_without_github() -> Result<()> {
                     assert!(providers.is_none());
                     Ok(other_response("warp-staging.code.storage"))
                 });
-            let client: Arc<dyn AIClient> = Arc::new(client);
+            let client: Arc<dyn GitCredentialsClient> = Arc::new(client);
 
             block_on(bootstrap_restricted_credentials("task", &client, true))?;
 
@@ -332,7 +332,7 @@ fn selective_request_uses_due_providers_only() -> Result<()> {
                     .insert(TaskGitCredentialProvider::Gitlab, Instant::now());
                 Ok(())
             })?;
-            let mut client = MockAIClient::new();
+            let mut client = MockGitCredentialsClient::new();
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
@@ -350,7 +350,7 @@ fn selective_request_uses_due_providers_only() -> Result<()> {
                     );
                     Ok(other_response("gitlab.com"))
                 });
-            let client: Arc<dyn AIClient> = Arc::new(client);
+            let client: Arc<dyn GitCredentialsClient> = Arc::new(client);
             block_on(refresh_restricted_credentials("task", &client, true))?;
             block_on(refresh_restricted_credentials("task", &client, true))?;
             Ok(())
@@ -368,7 +368,7 @@ fn schema_fallback_retains_restricted_contract_and_reports_full_selection() -> R
         ],
         |_| {
             let mut calls = 0;
-            let mut client = MockAIClient::new();
+            let mut client = MockGitCredentialsClient::new();
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(2)
@@ -387,7 +387,7 @@ fn schema_fallback_retains_restricted_contract_and_reports_full_selection() -> R
                         Ok(response())
                     }
                 });
-            let client: Arc<dyn AIClient> = Arc::new(client);
+            let client: Arc<dyn GitCredentialsClient> = Arc::new(client);
             let (output, providers) = block_on(fetch(
                 "task",
                 &client,
@@ -420,14 +420,14 @@ fn unrelated_errors_do_not_trigger_provider_fallback() -> Result<()> {
                 "providers request timed out",
                 "TaskGitCredentialsInput providers authorization denied",
             ] {
-                let mut client = MockAIClient::new();
+                let mut client = MockGitCredentialsClient::new();
                 client
                     .expect_get_restricted_task_git_credentials()
                     .times(1)
                     .returning(move |_, _, _, _, _| {
                         Err(TaskGitCredentialsError::Request(anyhow::anyhow!(message)))
                     });
-                let client: Arc<dyn AIClient> = Arc::new(client);
+                let client: Arc<dyn GitCredentialsClient> = Arc::new(client);
                 assert!(
                     block_on(fetch(
                         "task",

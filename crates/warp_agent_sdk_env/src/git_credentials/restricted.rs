@@ -29,8 +29,8 @@ use super::{
     ensure_workload_token_available, home_dir, is_retryable, record_host_identities,
     unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
 };
-use crate::server::retry_strategies::with_retry;
-use crate::server::server_api::ai::AIClient;
+use crate::git_credentials_types::GitCredentialsClient;
+use crate::retry::with_retry;
 
 const AUTH_ENV: &[&str] = &[
     "GH_TOKEN",
@@ -40,7 +40,7 @@ const AUTH_ENV: &[&str] = &[
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-pub(super) const REFRESH_FALLBACK_INTERVAL: Duration = Duration::from_secs(60);
+pub const REFRESH_FALLBACK_INTERVAL: Duration = Duration::from_secs(60);
 const REFRESH_EXPIRY_BUFFER: TimeDelta = TimeDelta::minutes(10);
 const SUPPORTED_PROVIDERS: [TaskGitCredentialProvider; 4] = [
     TaskGitCredentialProvider::Github,
@@ -62,7 +62,7 @@ const GIT_OVERRIDE_ENV: &[&str] = &[
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ManagedStoreOwner {
+pub enum ManagedStoreOwner {
     Task(String),
     Standby {
         sandbox_id: String,
@@ -88,13 +88,13 @@ impl From<&ManagedStoreOwner> for ManagedStoreOwner {
     }
 }
 
-pub(crate) struct CredentialStoreGuard {
+pub struct CredentialStoreGuard {
     owner: ManagedStoreOwner,
     armed: bool,
 }
 
 impl CredentialStoreGuard {
-    pub(crate) fn new(owner: ManagedStoreOwner) -> Self {
+    pub fn new(owner: ManagedStoreOwner) -> Self {
         Self { owner, armed: true }
     }
     fn disarm(&mut self) {
@@ -106,7 +106,7 @@ impl CredentialStoreGuard {
 #[error("Could not remove managed GitHub credentials")]
 struct CredentialStoreCleanupError(#[source] anyhow::Error);
 
-pub(crate) fn is_fatal_cleanup_error(error: &TaskGitCredentialsError) -> bool {
+pub fn is_fatal_cleanup_error(error: &TaskGitCredentialsError) -> bool {
     match error {
         TaskGitCredentialsError::Request(error) => error
             .chain()
@@ -144,7 +144,7 @@ struct ValidatedCredentials {
 
 static MANAGED_STORE: Mutex<Option<ManagedStore>> = Mutex::new(None);
 
-pub(crate) fn credential_mode(value: Option<&str>) -> Result<GitHubCredentialMode> {
+pub fn credential_mode(value: Option<&str>) -> Result<GitHubCredentialMode> {
     match value {
         None | Some("" | "legacy") => Ok(GitHubCredentialMode::Legacy),
         Some("restricted_installation") => Ok(GitHubCredentialMode::RestrictedInstallation),
@@ -455,7 +455,7 @@ fn validate_response(
 
 async fn fetch(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     accepts_partial_refresh: bool,
     use_factory_repositories: bool,
     providers: Option<Vec<TaskGitCredentialProvider>>,
@@ -578,7 +578,7 @@ fn install(
     })
 }
 
-pub(crate) fn prepare_standby_credentials(
+pub fn prepare_standby_credentials(
     owner: &ManagedStoreOwner,
     credentials: Vec<RestrictedTaskGitCredential>,
 ) -> Result<()> {
@@ -603,17 +603,17 @@ pub(crate) fn prepare_standby_credentials(
     result
 }
 
-pub(crate) async fn bootstrap_restricted_credentials(
+pub async fn bootstrap_restricted_credentials(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
 ) -> Result<(), TaskGitCredentialsError> {
     bootstrap_task(task_id, ai_client, use_factory_repositories, None).await
 }
 
-pub(crate) async fn install_assignment_credentials(
+pub async fn install_assignment_credentials(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
     repositories: &[(PathBuf, &str)],
 ) -> Result<(), TaskGitCredentialsError> {
@@ -628,7 +628,7 @@ pub(crate) async fn install_assignment_credentials(
 
 async fn bootstrap_task(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
     repositories: Option<&[(PathBuf, &str)]>,
 ) -> Result<(), TaskGitCredentialsError> {
@@ -672,7 +672,7 @@ fn log_cleanup(owner: &ManagedStoreOwner) {
     }
 }
 
-pub(crate) fn is_transient_credential_error(error: &TaskGitCredentialsError) -> bool {
+pub fn is_transient_credential_error(error: &TaskGitCredentialsError) -> bool {
     match error {
         TaskGitCredentialsError::Platform { info, .. } => {
             info.retryable
@@ -691,7 +691,7 @@ pub(crate) fn is_transient_credential_error(error: &TaskGitCredentialsError) -> 
     }
 }
 
-pub(crate) fn is_transient_request_error(error: &anyhow::Error) -> bool {
+pub fn is_transient_request_error(error: &anyhow::Error) -> bool {
     let mut transient = false;
     for cause in error.chain() {
         if let Some(error) = cause.downcast_ref::<std::io::Error>() {
@@ -752,9 +752,9 @@ pub(crate) fn is_transient_request_error(error: &anyhow::Error) -> bool {
     transient
 }
 
-pub(crate) async fn refresh_restricted_credentials(
+pub async fn refresh_restricted_credentials(
     task_id: &str,
-    ai_client: &Arc<dyn AIClient>,
+    ai_client: &Arc<dyn GitCredentialsClient>,
     use_factory_repositories: bool,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::from(task_id);
@@ -781,7 +781,7 @@ pub(crate) async fn refresh_restricted_credentials(
     }
 }
 
-pub(crate) fn apply_standby_refresh(
+pub fn apply_standby_refresh(
     owner: &ManagedStoreOwner,
     credentials: Vec<RestrictedTaskGitCredential>,
 ) -> Result<(), TaskGitCredentialsError> {
@@ -917,7 +917,7 @@ fn apply_refresh(
     }
 }
 
-pub(crate) fn credential_fetch_failed(
+pub fn credential_fetch_failed(
     owner: &ManagedStoreOwner,
     transient: bool,
     now: Instant,
@@ -1019,14 +1019,14 @@ fn clear_restricted_credentials(owner: impl Into<ManagedStoreOwner>) -> Result<(
     })
 }
 
-pub(crate) fn schedule_refresh_retry(owner: &ManagedStoreOwner, now: Instant) -> Result<()> {
+pub fn schedule_refresh_retry(owner: &ManagedStoreOwner, now: Instant) -> Result<()> {
     with_store(owner, |store| {
         retry_due_providers(store, now);
         Ok(())
     })
 }
 
-pub(crate) fn refresh_delay(owner: impl Into<ManagedStoreOwner>, now: Instant) -> Duration {
+pub fn refresh_delay(owner: impl Into<ManagedStoreOwner>, now: Instant) -> Duration {
     with_store(owner, |store| {
         Ok(store
             .refresh_at
@@ -1046,7 +1046,7 @@ fn expire_credentials(owner: &ManagedStoreOwner, now: Instant) -> Result<()> {
     })
 }
 
-pub(crate) async fn with_expiry<T>(
+pub async fn with_expiry<T>(
     owner: &ManagedStoreOwner,
     operation: impl Future<Output = T>,
 ) -> Result<T> {
@@ -1085,7 +1085,7 @@ fn with_store<T>(
     action(managed)
 }
 
-pub(crate) fn close_restricted_credentials(owner: impl Into<ManagedStoreOwner>) -> Result<()> {
+pub fn close_restricted_credentials(owner: impl Into<ManagedStoreOwner>) -> Result<()> {
     let owner = owner.into();
     let mut managed = MANAGED_STORE
         .lock()
@@ -1098,7 +1098,7 @@ pub(crate) fn close_restricted_credentials(owner: impl Into<ManagedStoreOwner>) 
     Ok(())
 }
 
-pub(crate) fn active_restricted_child_environment() -> Result<HashMap<OsString, OsString>> {
+pub fn active_restricted_child_environment() -> Result<HashMap<OsString, OsString>> {
     let owner = MANAGED_STORE
         .lock()
         .map_err(|_| anyhow::anyhow!("GitHub store lock failed"))?
@@ -1110,7 +1110,7 @@ pub(crate) fn active_restricted_child_environment() -> Result<HashMap<OsString, 
     }
 }
 
-pub(crate) fn restricted_child_environment(
+pub fn restricted_child_environment(
     owner: impl Into<ManagedStoreOwner>,
 ) -> Result<HashMap<OsString, OsString>> {
     let owner = owner.into();
@@ -1136,7 +1136,7 @@ pub(crate) fn restricted_child_environment(
     Ok(env)
 }
 
-pub(crate) fn protected_environment_key(key: &str) -> bool {
+pub fn protected_environment_key(key: &str) -> bool {
     GIT_OVERRIDE_ENV.contains(&key)
         || AUTH_ENV.contains(&key)
         || matches!(
@@ -1155,7 +1155,7 @@ fn valid_config_count(value: Option<&OsStr>) -> bool {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub(crate) fn existing_publish_token() -> Result<String> {
+pub fn existing_publish_token() -> Result<String> {
     ensure!(
         std::env::var("WARP_GITHUB_CREDENTIAL_MODE").as_deref() == Ok("restricted_installation"),
         "Verified publication requires a restricted hosted GitHub run"
@@ -1277,9 +1277,7 @@ fn read_publish_token(path: &Path) -> Result<String> {
     Ok(token.to_owned())
 }
 
-pub(crate) fn validate_restricted_child_environment(
-    env: &HashMap<OsString, OsString>,
-) -> Result<()> {
+pub fn validate_restricted_child_environment(env: &HashMap<OsString, OsString>) -> Result<()> {
     ensure!(
         !GIT_OVERRIDE_ENV.iter().any(|name| env
             .get(OsStr::new(name))
@@ -1293,13 +1291,36 @@ pub(crate) fn validate_restricted_child_environment(
     Ok(())
 }
 
+#[cfg(feature = "test-util")]
+pub fn test_prepare_store(owner: impl Into<ManagedStoreOwner>) -> Result<PathBuf> {
+    prepare(owner)
+}
+
+#[cfg(feature = "test-util")]
+pub fn test_apply_credentials(
+    owner: impl Into<ManagedStoreOwner>,
+    output: RestrictedTaskGitCredentialsOutput,
+) -> Result<()> {
+    let validated = validate_response(output, Utc::now(), Instant::now())?;
+    apply_refresh(owner, Ok(validated)).map_err(anyhow::Error::from)
+}
+
+#[cfg(feature = "test-util")]
+pub fn test_set_refresh_now(owner: impl Into<ManagedStoreOwner>) -> Result<()> {
+    with_store(owner, |store| {
+        store.refresh_at = Some(Instant::now());
+        Ok(())
+    })
+}
+
+#[cfg(feature = "test-util")]
+pub fn test_store_expires_at(owner: impl Into<ManagedStoreOwner>) -> Result<Option<Instant>> {
+    with_store(owner, |store| Ok(store.expires_at))
+}
+
 #[cfg(test)]
 #[path = "restricted_tests.rs"]
 mod tests;
-
-#[cfg(all(test, not(target_family = "wasm")))]
-#[path = "restricted_lifecycle_tests.rs"]
-mod lifecycle_tests;
 
 #[cfg(all(test, not(target_family = "wasm")))]
 #[path = "restricted_provider_tests.rs"]

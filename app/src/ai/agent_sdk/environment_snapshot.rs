@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ai_types::AmbientAgentTaskId;
-use chrono::{DateTime, Utc};
-use cloud_object_models::CodeForge;
+pub(crate) use warp_agent_sdk_env::environment::EnvironmentSnapshot;
+#[cfg(test)]
+pub(crate) use warp_agent_sdk_env::environment::RepositoryRevision;
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt as _, Timer};
 
@@ -14,31 +15,6 @@ use crate::server::server_api::ai::{
 
 const REPORT_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
 const REPORT_MAX_ATTEMPTS: usize = 3;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct RepositoryRevision {
-    pub code_forge: CodeForge,
-    pub repo_owner: String,
-    pub repo_name: String,
-    pub checkout_path: String,
-    pub requested_checkout_ref: Option<String>,
-    pub resolved_head_sha: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EnvironmentSnapshot {
-    pub captured_at: DateTime<Utc>,
-    pub repositories: Vec<RepositoryRevision>,
-}
-
-impl EnvironmentSnapshot {
-    pub(crate) fn empty() -> Self {
-        Self {
-            captured_at: Utc::now(),
-            repositories: Vec::new(),
-        }
-    }
-}
 
 impl From<EnvironmentSnapshot> for AgentRunEnvironmentSnapshotRequest {
     fn from(snapshot: EnvironmentSnapshot) -> Self {

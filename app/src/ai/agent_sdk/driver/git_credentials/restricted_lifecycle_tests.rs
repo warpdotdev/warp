@@ -1,191 +1,117 @@
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
+use anyhow::Result;
 use async_trait::async_trait;
+use chrono::{TimeDelta, Utc};
 use cloud_object_models::{MCPServer, TransportType};
+use command::blocking::Command;
+use futures::FutureExt as _;
 use futures::executor::block_on;
 use futures::future::{self, Either};
+use instant::Instant;
+use warp_cli::agent::{Harness, HarnessTransport};
+use warp_graphql::ai::PlatformErrorCode;
 use warp_graphql::platform_error::PlatformErrorInfo;
+use warp_graphql::queries::task_restricted_git_credentials::{
+    GitHubCredentialMode, RestrictedTaskGitCredential, RestrictedTaskGitCredentialsOutput,
+};
 
-use super::tests::{response, validated_response, with_home};
-use super::*;
+use super::restricted::*;
+use crate::ai::agent_sdk::driver::{AgentDriverError, AgentDriverOptions, split_run_options};
 use crate::ai::agent_sdk::standby::{StandbyClock, renew_standby_credentials};
 use crate::ai::mcp::{MCPServerExt as _, TemplatableMCPServerManager};
-use crate::server::server_api::ai::MockAIClient;
+use crate::server::server_api::ai::TaskGitCredentialsError;
 use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlStream,
     PrewarmedSandboxPreparation, PrewarmedSandboxState,
 };
 
-#[test]
-fn expiry_clears_credentials_while_the_original_operation_remains_pending() -> Result<()> {
-    with_home(
-        "lifecycle_tests::expiry_clears_credentials_while_the_original_operation_remains_pending",
-        &[],
-        |_| {
-            let directory = prepare("task")?;
-            let owner = ManagedStoreOwner::from("task");
-            apply_refresh(&owner, Ok(validated_response()?))?;
-            with_store(&owner, |store| {
-                store.expires_at = Some(Instant::now() + Duration::from_millis(1));
-                Ok(())
-            })?;
-            let starts = AtomicUsize::new(0);
-            let result = block_on(with_expiry(&owner, async {
-                starts.fetch_add(1, Ordering::SeqCst);
-                Timer::after(Duration::from_millis(20)).await;
-                assert_eq!(
-                    fs::read_to_string(directory.join("credentials")).unwrap(),
-                    ""
-                );
-                assert!(!directory.join("gh/hosts.yml").exists());
-                7
-            }))?;
-            assert_eq!(result, 7);
-            assert_eq!(starts.load(Ordering::SeqCst), 1);
-            Ok(())
-        },
-    )
+fn with_home(
+    test_name: &str,
+    env: &[(&str, &str)],
+    test: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    if let Some(home) = std::env::var_os("WARP_TEST_RESTRICTED_LIFECYCLE_HOME") {
+        return test(Path::new(&home));
+    }
+    let home = tempfile::tempdir()?;
+    let mut command = Command::new(std::env::current_exe()?);
+    #[cfg(windows)]
+    command.creation_flags(0);
+    command
+        .args([
+            "--exact",
+            &format!(
+                "ai::agent_sdk::driver::git_credentials::restricted_lifecycle_tests::{test_name}"
+            ),
+            "--nocapture",
+        ])
+        .current_dir(home.path())
+        .env("WARP_TEST_RESTRICTED_LIFECYCLE_HOME", home.path())
+        .env("HOME", home.path())
+        .env("GH_CONFIG_DIR", home.path().join("gh"))
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .env("GIT_CONFIG_GLOBAL", home.path().join(".gitconfig"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("WARP_GITHUB_CREDENTIAL_MODE");
+    for name in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GITHUB_ACCESS_TOKEN",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ] {
+        command.env_remove(name);
+    }
+    command.envs(env.iter().copied());
+    let output = command.output()?;
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
 }
 
-#[test]
-fn gh_write_failure_clears_git_and_reports_failed_gh_cleanup() -> Result<()> {
-    with_home(
-        "lifecycle_tests::gh_write_failure_clears_git_and_reports_failed_gh_cleanup",
-        &[],
-        |_| {
-            let directory = prepare("task")?;
-            apply_refresh("task", Ok(validated_response()?))?;
-            let hosts = directory.join("gh/hosts.yml");
-            fs::remove_file(&hosts)?;
-            fs::create_dir(&hosts)?;
-
-            let error = apply_refresh("task", Ok(validated_response()?)).unwrap_err();
-
-            assert!(is_fatal_cleanup_error(&error));
-            assert_eq!(fs::read_to_string(directory.join("credentials"))?, "");
-            assert!(!directory.join("gh/hosts.yml.tmp").exists());
-            Ok(())
-        },
-    )
-}
-
-#[test]
-fn bootstrap_retries_only_raw_fetch_with_one_prepared_store() -> Result<()> {
-    with_home(
-        "lifecycle_tests::bootstrap_retries_only_raw_fetch_with_one_prepared_store",
-        &[
-            ("WARP_WORKLOAD_TOKEN", "workload-test-token"),
-            ("WARP_ISOLATION_PLATFORM", "docker"),
-        ],
-        |home| {
-            let directory = home.join(".warp/github-git/task");
-            let expected_directory = directory.clone();
-            let mut attempts = 0;
-            let mut client = MockAIClient::new();
-            client
-                .expect_get_restricted_task_git_credentials()
-                .times(4)
-                .returning(move |task, workload, partial, factory, providers| {
-                    assert_eq!(task, "task");
-                    assert_eq!(workload, "workload-test-token");
-                    assert!(!partial);
-                    assert!(providers.is_none());
-                    assert!(factory);
-                    assert_eq!(
-                        fs::read_to_string(expected_directory.join("credentials")).unwrap(),
-                        ""
-                    );
-                    attempts += 1;
-                    if attempts < 4 {
-                        return Err(TaskGitCredentialsError::Request(
-                            HttpStatusError::new(503, String::new()).into(),
-                        ));
-                    }
-                    let mut response = response();
-                    response.credentials[0].expires_at =
-                        Some((Utc::now() + TimeDelta::hours(1)).into());
-                    Ok(response)
-                });
-            let client: Arc<dyn AIClient> = Arc::new(client);
-            block_on(bootstrap_restricted_credentials("task", &client, true))?;
-            assert!(!fs::read_to_string(directory.join("credentials"))?.is_empty());
-            assert!(directory.join("gh/hosts.yml").is_file());
-            close_restricted_credentials("task")?;
-            Ok(())
-        },
-    )
-}
-
-#[test]
-fn bootstrap_validation_failure_is_not_retried_and_closes_store() -> Result<()> {
-    with_home(
-        "lifecycle_tests::bootstrap_validation_failure_is_not_retried_and_closes_store",
-        &[
-            ("WARP_WORKLOAD_TOKEN", "workload-test-token"),
-            ("WARP_ISOLATION_PLATFORM", "docker"),
-        ],
-        |home| {
-            let mut client = MockAIClient::new();
-            client
-                .expect_get_restricted_task_git_credentials()
-                .times(1)
-                .returning(|_, _, partial, _, providers| {
-                    assert!(!partial);
-                    assert!(providers.is_none());
-                    let mut response = response();
-                    response.credentials[0].repository_scope = None;
-                    Ok(response)
-                });
-            let client: Arc<dyn AIClient> = Arc::new(client);
-            assert!(block_on(bootstrap_restricted_credentials("task", &client, false)).is_err());
-            assert_eq!(
-                fs::read_to_string(home.join(".warp/github-git/task/credentials"))?,
-                ""
-            );
-            assert!(with_store("task", |_| Ok(())).is_err());
-            assert!(!home.join(".gitconfig").exists());
-            Ok(())
-        },
-    )
-}
-
-#[test]
-fn failed_clearing_is_fatal_and_does_not_discard_expiry() -> Result<()> {
-    with_home(
-        "lifecycle_tests::failed_clearing_is_fatal_and_does_not_discard_expiry",
-        &[],
-        |_| {
-            let directory = prepare("task")?;
-            let owner = ManagedStoreOwner::from("task");
-            apply_refresh(&owner, Ok(validated_response()?))?;
-            let expiry = with_store(&owner, |store| Ok(store.expires_at))?;
-            fs::rename(directory.join("credentials"), directory.join("previous"))?;
-            fs::create_dir(directory.join("credentials"))?;
-            let error = clear_restricted_credentials(&owner).unwrap_err();
-            assert!(is_fatal_cleanup_error(&TaskGitCredentialsError::Request(
-                error
-            )));
-            assert_eq!(with_store(&owner, |store| Ok(store.expires_at))?, expiry);
-            assert!(!directory.join("gh/hosts.yml").exists());
-            let failed = apply_refresh(&owner, Ok(validated_response()?)).unwrap_err();
-            assert!(is_fatal_cleanup_error(&failed));
-            assert_eq!(with_store(&owner, |store| Ok(store.expires_at))?, expiry);
-            Ok(())
-        },
-    )
+fn response() -> RestrictedTaskGitCredentialsOutput {
+    RestrictedTaskGitCredentialsOutput {
+        github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+        failed_hosts: Vec::new(),
+        credentials: vec![RestrictedTaskGitCredential {
+            host: "github.com".into(),
+            token: "installation-test-token".into(),
+            username: Some("test-bot[bot]".into()),
+            email: Some("test-bot@users.noreply.github.com".into()),
+            expires_at: Some((Utc::now() + TimeDelta::hours(1)).into()),
+            repository_scope: Some("example/repo".into()),
+        }],
+    }
 }
 
 #[test]
 fn initial_mcp_process_environment_uses_active_standby_credentials() -> Result<()> {
     with_home(
-        "lifecycle_tests::initial_mcp_process_environment_uses_active_standby_credentials",
+        "initial_mcp_process_environment_uses_active_standby_credentials",
         &[],
         |_| {
             let owner = ManagedStoreOwner::Standby {
                 sandbox_id: "sandbox".into(),
                 generation: "generation".into(),
             };
-            let directory = prepare(&owner)?;
+            let directory =
+                warp_agent_sdk_env::git_credentials::restricted::test_prepare_store(&owner)?;
             let mut server = MCPServer::from_user_json(r#"{"local":{"command":"test-mcp","env":{"GH_TOKEN":"configured-test-token","GH_CONFIG_DIR":"/unmanaged","GIT_DIR":"/unmanaged","PATH":"/setup/bin","CUSTOM":"keep"}}}"#)?.pop().unwrap();
             TemplatableMCPServerManager::default()
                 .apply_runtime_environment(&mut server.transport_type)?;
@@ -302,7 +228,7 @@ impl PrewarmedSandboxClient for RenewalClient {
 #[test]
 fn actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_owner() -> Result<()> {
     with_home(
-        "lifecycle_tests::actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_owner",
+        "actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_owner",
         &[],
         |_| {
             for (generation, pending, renew) in [
@@ -314,13 +240,14 @@ fn actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_own
                     sandbox_id: "sandbox".into(),
                     generation: generation.into(),
                 };
-                let directory = prepare(&owner)?;
-                apply_refresh(&owner, Ok(validated_response()?))?;
+                let directory =
+                    warp_agent_sdk_env::git_credentials::restricted::test_prepare_store(&owner)?;
+                warp_agent_sdk_env::git_credentials::restricted::test_apply_credentials(
+                    &owner,
+                    response(),
+                )?;
                 let renewed_after = Instant::now() + Duration::from_secs(7100);
-                with_store(&owner, |store| {
-                    store.refresh_at = Some(Instant::now());
-                    Ok(())
-                })?;
+                warp_agent_sdk_env::git_credentials::restricted::test_set_refresh_now(&owner)?;
                 let client = RenewalClient {
                     started: async_channel::unbounded(),
                     requests: AtomicUsize::new(0),
@@ -357,7 +284,8 @@ fn actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_own
                                         .contains("renewed-standby-token")
                                 );
                                 assert!(
-                                    with_store(&owner, |store| Ok(store.expires_at.unwrap()))
+                                    warp_agent_sdk_env::git_credentials::restricted::test_store_expires_at(&owner)
+                                        .unwrap()
                                         .unwrap()
                                         > renewed_after
                                 );
@@ -370,12 +298,123 @@ fn actual_standby_renewal_clears_gone_and_cancels_inflight_fetch_before_task_own
                 assert_eq!(client.cancelled.load(Ordering::SeqCst), pending);
                 close_restricted_credentials(&owner)?;
                 let task = ManagedStoreOwner::Task(format!("task-{generation}"));
-                let task_directory = prepare(&task)?;
-                apply_refresh(&task, Ok(validated_response()?))?;
+                let task_directory =
+                    warp_agent_sdk_env::git_credentials::restricted::test_prepare_store(&task)?;
+                warp_agent_sdk_env::git_credentials::restricted::test_apply_credentials(
+                    &task,
+                    response(),
+                )?;
                 assert!(apply_standby_refresh(&owner, response().credentials).is_err());
                 assert!(!fs::read_to_string(task_directory.join("credentials"))?.is_empty());
                 close_restricted_credentials(&task)?;
             }
+            Ok(())
+        },
+    )
+}
+#[test]
+fn third_party_run_options_preserve_restricted_github_environment() -> Result<()> {
+    with_home(
+        "third_party_run_options_preserve_restricted_github_environment",
+        &[("WARP_GITHUB_CREDENTIAL_MODE", "restricted_installation")],
+        |home| {
+            for harness in [
+                Harness::Claude,
+                Harness::Codex,
+                Harness::Gemini,
+                Harness::Pi,
+                Harness::OpenCode,
+            ] {
+                for transport in [HarnessTransport::Pty, HarnessTransport::Acp] {
+                    let (_, config) = split_run_options(AgentDriverOptions {
+                        working_dir: home.to_path_buf(),
+                        github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                        task_id: Some("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()),
+                        selected_harness: harness,
+                        harness_transport: transport,
+                        environment_variables: HashMap::from([
+                            ("GH_TOKEN".to_owned(), "task-provided-test-token".to_owned()),
+                            ("RUN_SETTING".to_owned(), "keep".to_owned()),
+                        ]),
+                        ..Default::default()
+                    })
+                    .unwrap();
+
+                    assert_eq!(config.resolved_env_vars[OsStr::new("GH_TOKEN")], "");
+                    assert_eq!(config.resolved_env_vars[OsStr::new("GITHUB_TOKEN")], "");
+                    assert_eq!(config.resolved_env_vars[OsStr::new("RUN_SETTING")], "keep");
+                    assert_eq!(
+                        config.resolved_env_vars[OsStr::new("WARP_GITHUB_CREDENTIAL_MODE")],
+                        "restricted_installation"
+                    );
+                    assert_eq!(
+                        config.resolved_env_vars[OsStr::new("GH_CONFIG_DIR")],
+                        home.join(".warp")
+                            .join("github-git")
+                            .join("550e8400-e29b-41d4-a716-446655440000")
+                            .join("gh")
+                            .into_os_string()
+                    );
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn third_party_run_options_reject_git_configuration_overrides() -> Result<()> {
+    with_home(
+        "third_party_run_options_reject_git_configuration_overrides",
+        &[("WARP_GITHUB_CREDENTIAL_MODE", "restricted_installation")],
+        |home| {
+            let result = split_run_options(AgentDriverOptions {
+                working_dir: home.to_path_buf(),
+                github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                task_id: Some("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()),
+                selected_harness: Harness::Claude,
+                environment_variables: HashMap::from([(
+                    "GIT_CONFIG_COUNT".to_owned(),
+                    "1".to_owned(),
+                )]),
+                ..Default::default()
+            });
+            assert!(matches!(
+                result,
+                Err(AgentDriverError::ConfigBuildFailed(_))
+            ));
+            Ok(())
+        },
+    )
+}
+#[test]
+fn explicit_driver_mode_cannot_be_overridden_by_task_environment() -> Result<()> {
+    with_home(
+        "explicit_driver_mode_cannot_be_overridden_by_task_environment",
+        &[],
+        |home| {
+            let (_, config) = split_run_options(AgentDriverOptions {
+                working_dir: home.into(),
+                github_credential_mode: GitHubCredentialMode::RestrictedInstallation,
+                credential_store_owner: Some(ManagedStoreOwner::Standby {
+                    sandbox_id: "sandbox".into(),
+                    generation: "generation".into(),
+                }),
+                environment_variables: HashMap::from([(
+                    "WARP_GITHUB_CREDENTIAL_MODE".into(),
+                    "legacy".into(),
+                )]),
+                ..Default::default()
+            })?;
+            assert_eq!(
+                config.github_credential_mode,
+                GitHubCredentialMode::RestrictedInstallation
+            );
+            assert_eq!(
+                config.resolved_env_vars[OsStr::new("WARP_GITHUB_CREDENTIAL_MODE")],
+                "restricted_installation"
+            );
+            assert!(config.task_id.is_none());
             Ok(())
         },
     )

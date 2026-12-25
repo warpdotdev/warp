@@ -1,60 +1,23 @@
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use build_cache::metadata::CacheUsage;
-use build_cache::{CacheSetupError, CacheSetupReport, RepoIdentity, RepositoryCacheSource};
-use cloud_object_models::SourceRepo;
+use build_cache::{CacheSetupError, CacheSetupReport};
+#[cfg(test)]
+pub(crate) use warp_agent_sdk_env::cache_setup::should_setup_cache;
+pub(crate) use warp_agent_sdk_env::cache_setup::{enabled_cache_root, repository_cache_source};
 use warp_completer::completer::CommandExitStatus;
 use warp_errors::report_error;
-use warp_isolation_platform::IsolationPlatformType;
 use warp_terminal::shell::{ShellType, shell_escape_single_quotes};
 use warpui::ModelSpawner;
 
 use super::environment::RepositoryCloneRequest;
 use super::terminal::TerminalDriver;
 
-const BUILD_CACHE_ROOT_ENV: &str = "WARP_BUILD_CACHE_ROOT";
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 #[error("build cache setup completed with degraded results")]
 pub(crate) struct CacheSetupDegraded;
-
-/// Returns whether or not build caching should be set up for the given platform and environment-sourced
-/// cache location.
-pub(crate) fn should_setup_cache(
-    platform: Option<IsolationPlatformType>,
-    cache_root: Option<&OsStr>,
-) -> bool {
-    platform == Some(IsolationPlatformType::Namespace)
-        && cache_root.is_some_and(|root| !root.is_empty())
-}
-
-/// Returns the persistent cache location, if enabled.
-pub(crate) fn enabled_cache_root() -> Option<PathBuf> {
-    let root = std::env::var_os(BUILD_CACHE_ROOT_ENV);
-    if should_setup_cache(warp_isolation_platform::detect(), root.as_deref()) {
-        root.map(Into::into)
-    } else {
-        None
-    }
-}
-
-/// Convert a [`SourceRepo`] from the configured environment into the [`build_cache`] crate's
-/// [`RepositoryCacheSource`] type.
-pub(crate) fn repository_cache_source(
-    repo: &SourceRepo,
-    checkout_name: &str,
-    working_dir: &Path,
-) -> RepositoryCacheSource {
-    let forge_host = repo.code_forge.unwrap_or_default().host();
-    RepositoryCacheSource {
-        name: format!("{}/{}", repo.owner, repo.repo),
-        identity: RepoIdentity::new(forge_host, &repo.owner, &repo.repo),
-        cwd: working_dir.join(checkout_name),
-    }
-}
 
 /// Set up build caching for all provided repositories, assuming they're cloned into the given
 /// working directory. This will modify the filesystem, including some locations outside the

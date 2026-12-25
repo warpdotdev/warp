@@ -18,8 +18,8 @@ use super::super::environment_checkout_protocol::{
     CloneFailureCredentialIdentity, ResolvedHeads, is_valid_git_object_id,
 };
 use super::{
-    CheckoutHelperResult, CloneFailureIdentityDiagnostics, ExecutedCommand,
-    PrepareEnvironmentError, RepositoryCloneRequest, ResolvedRepository,
+    CheckoutHelperResult, CloneFailureIdentityDiagnostics, EnvironmentTerminalError,
+    ExecutedCommand, PrepareEnvironmentError, RepositoryCloneRequest, ResolvedRepository,
     SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER, SetupCommandPhase, WorkspaceConfiguration,
     await_checkout_helper, await_setup_phase, build_checkout_helper_command,
     checkout_failure_error, checkout_with_clone_retry, environment_snapshot, merge_repos_deduped,
@@ -27,7 +27,6 @@ use super::{
     repository_clone_requests, setup_command_failure, single_repo_name,
     validate_repository_preparation_overrides,
 };
-use crate::ai::agent_sdk::driver::AgentDriverError;
 
 fn checkout_outcome(
     index: usize,
@@ -67,7 +66,7 @@ fn assignment_command_failure_redacts_command_and_output() {
 fn assignment_shell_exit_redacts_command() {
     let error = super::ShellCommandKind::Assignment.classify_error(
         PrepareEnvironmentError::TerminalDriver {
-            source: AgentDriverError::SetupCommandExitedShell {
+            source: EnvironmentTerminalError::SetupCommandExitedShell {
                 command: "exit # AKIAIOSFODNN7EXAMPLE".into(),
             },
         },
@@ -576,7 +575,7 @@ fn head_probe_timeout_preserves_later_snapshot_repositories() {
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "ai::agent_sdk::driver::environment::tests::head_probe_timeout_preserves_later_snapshot_repositories",
+                "environment::tests::head_probe_timeout_preserves_later_snapshot_repositories",
                 "--nocapture",
             ])
             .env("WARP_TEST_HEAD_PROBE", "1")
@@ -755,7 +754,7 @@ fn setup_deadline_preserves_shell_exit_error() {
         "./setup.sh",
         SetupCommandPhase::Execute,
         ready(Err(PrepareEnvironmentError::TerminalDriver {
-            source: AgentDriverError::SetupCommandExitedShell {
+            source: EnvironmentTerminalError::SetupCommandExitedShell {
                 command: "./setup.sh".to_string(),
             },
         })),
@@ -764,7 +763,7 @@ fn setup_deadline_preserves_shell_exit_error() {
     assert!(matches!(
         result,
         Err(PrepareEnvironmentError::TerminalDriver {
-            source: AgentDriverError::SetupCommandExitedShell { .. }
+            source: EnvironmentTerminalError::SetupCommandExitedShell { .. }
         })
     ));
 }
@@ -833,7 +832,7 @@ fn setup_timeout_stops_following_work_and_drops_the_pending_command() {
 
 #[test]
 fn clone_error_includes_short_output() {
-    let error = PrepareEnvironmentError::CloneRepo {
+    let error: PrepareEnvironmentError = PrepareEnvironmentError::CloneRepo {
         repo_name: "warpdotdev/warp".to_string(),
         output: Some("fatal: repository not found".to_string()),
         identity_diagnostics: CloneFailureIdentityDiagnostics {
@@ -1740,12 +1739,12 @@ fn clone_failure_errors_preserve_the_original_failure_before_diagnostics() {
         author: None,
         credentials: Vec::new(),
     };
-    let clone_error = PrepareEnvironmentError::CloneRepo {
+    let clone_error: PrepareEnvironmentError = PrepareEnvironmentError::CloneRepo {
         repo_name: "warpdotdev/warp".to_string(),
         output: None,
         identity_diagnostics: diagnostics.clone(),
     };
-    let checkout_error = PrepareEnvironmentError::CheckoutFailed {
+    let checkout_error: PrepareEnvironmentError = PrepareEnvironmentError::CheckoutFailed {
         repo_name: "warpdotdev/warp".to_string(),
         checkout_ref: "deadbeef".to_string(),
         identity_diagnostics: diagnostics,

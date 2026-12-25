@@ -14,11 +14,11 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use self::diagnostics::{describe_rejection, http_error_codes, rejection_codes, response_summary};
-use super::driver::git_credentials::restricted::existing_publish_token;
+use crate::git_credentials::restricted::existing_publish_token;
 
 mod diagnostics;
 mod stack;
-pub(crate) use stack::rewrite_stack;
+pub use stack::rewrite_stack;
 
 const API_ORIGIN: &str = "https://api.github.com";
 const HEADS: &str = "refs/heads/";
@@ -46,7 +46,7 @@ struct RefUpdate {
     force: bool,
 }
 
-pub(crate) fn run(message_file: &Path, base: Option<&str>, merge_pr: Option<i32>) -> Result<()> {
+pub fn run(message_file: &Path, base: Option<&str>, merge_pr: Option<i32>) -> Result<()> {
     let token = existing_publish_token()?;
     let workdir = git_path(Path::new("."), "--show-toplevel")?;
     let (owner, name) = verified_origin(&workdir)?;

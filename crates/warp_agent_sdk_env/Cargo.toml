@@ -1,0 +1,86 @@
+[package]
+name = "warp_agent_sdk_env"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+local_fs = []
+test-util = []
+
+[dependencies]
+ai.workspace = true
+ai_types.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+cloud_object_models.workspace = true
+command.workspace = true
+crc.workspace = true
+dirs.workspace = true
+dunce.workspace = true
+futures.workspace = true
+http_client.workspace = true
+instant.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+mime_guess = "2.0"
+parking_lot = { version = "0.12.1", features = ["serde"] }
+regex.workspace = true
+regex-automata.workspace = true
+reqwest.workspace = true
+secret_redaction.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_with.workspace = true
+serde_yaml.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+url = { workspace = true, features = ["serde"] }
+uuid.workspace = true
+walkdir = "2.3.2"
+warp_cli.workspace = true
+warp_core.workspace = true
+warp_errors = { workspace = true, features = ["reqwest-errors"] }
+warp_features.workspace = true
+warp_graphql.workspace = true
+warp_isolation_platform.workspace = true
+warp_server_auth.workspace = true
+warp_server_client.workspace = true
+warp_terminal.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+async-compat.workspace = true
+build_cache.workspace = true
+git2 = { version = "0.20.4", default-features = false, features = [
+    "vendored-libgit2",
+] }
+opentelemetry.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing-opentelemetry.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+http.workspace = true
+http_client = { workspace = true, features = ["test-util"] }
+mockall.workspace = true
+mockito.workspace = true
+opentelemetry_sdk.workspace = true
+serial_test = "0.8.0"
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+warp_features = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }

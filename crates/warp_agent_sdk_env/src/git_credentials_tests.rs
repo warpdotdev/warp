@@ -12,7 +12,7 @@ use warp_graphql::platform_error::{
 use warp_graphql::response_context::ResponseContext;
 
 use super::*;
-use crate::server::server_api::ai::{MockAIClient, TaskGitCredentialsResponse};
+use crate::git_credentials_types::{MockGitCredentialsClient, TaskGitCredentialsResponse};
 fn with_assignment_git_home(test_name: &str, test: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     if let Some(home) = std::env::var_os("WARP_TEST_ASSIGNMENT_GIT_HOME") {
         return test(Path::new(&home));
@@ -24,7 +24,7 @@ fn with_assignment_git_home(test_name: &str, test: impl FnOnce(&Path) -> Result<
     let output = command
         .args([
             "--exact",
-            &format!("ai::agent_sdk::driver::git_credentials::tests::{test_name}"),
+            &format!("git_credentials::tests::{test_name}"),
             "--nocapture",
         ])
         .current_dir(home.path())
@@ -378,7 +378,7 @@ fn git_authentication_preserves_managed_credentials() -> Result<()> {
         let output = command
             .args([
                 "--exact",
-                "ai::agent_sdk::driver::git_credentials::tests::git_authentication_preserves_managed_credentials",
+                "git_credentials::tests::git_authentication_preserves_managed_credentials",
                 "--nocapture",
             ])
             .current_dir(home.path())
@@ -446,7 +446,7 @@ fn refresh_keeps_the_captured_repository_scope() {
     let output = BlockingCommand::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "ai::agent_sdk::driver::git_credentials::tests::retained_scope_refresh_subprocess",
+            "git_credentials::tests::retained_scope_refresh_subprocess",
             "--nocapture",
         ])
         .env("WARP_TEST_RETAINED_SCOPE_REFRESH", "1")
@@ -470,7 +470,7 @@ fn retained_scope_refresh_subprocess() {
     for captured_scope in [false, true] {
         let _flag = warp_features::FeatureFlag::FactoryDeferredRepositories
             .override_enabled(!captured_scope);
-        let mut ai_client = MockAIClient::new();
+        let mut ai_client = MockGitCredentialsClient::new();
         ai_client
             .expect_get_task_git_credentials()
             .times(1)
@@ -483,7 +483,7 @@ fn retained_scope_refresh_subprocess() {
                     failed_hosts: Vec::new(),
                 })
             });
-        let ai_client: Arc<dyn AIClient> = Arc::new(ai_client);
+        let ai_client: Arc<dyn GitCredentialsClient> = Arc::new(ai_client);
         futures::executor::block_on(try_refresh(
             "task-one",
             &ai_client,

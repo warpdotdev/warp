@@ -703,7 +703,7 @@ fn absent_unwritable_and_non_namespace_roots_use_network_checkout() {
                 let mut command = Command::new(std::env::current_exe().unwrap());
                 #[cfg(windows)]
                 command.creation_flags(0);
-                command.args(["--exact", "ai::agent_sdk::driver::environment_checkout::tests::absent_unwritable_and_non_namespace_roots_use_network_checkout", "--nocapture"])
+                command.args(["--exact", "environment_checkout::tests::absent_unwritable_and_non_namespace_roots_use_network_checkout", "--nocapture"])
                 .env("WARP_TEST_MIRROR_ROOT_EXPECTED", "absent");
                 match scenario {
                     "absent" => {
@@ -1971,78 +1971,6 @@ fn checkout_traces_report_operation_outcomes_without_request_details() {
     );
 }
 
-#[test]
-fn helper_without_handoff_keeps_checkout_working() {
-    fixture_test("helper_without_handoff_keeps_checkout_working", |fixture| {
-        let directory = TempDir::new().unwrap();
-        let args = EnvironmentCheckoutArgs {
-            requests_file: directory.path().join("requests.json"),
-            report_file: directory.path().join("report.json"),
-            remove_origins_only: false,
-            fail_if_target_exists: false,
-            legacy_preparation: false,
-            managed_azure_devops_credentials: false,
-        };
-        fs::write(
-            &args.requests_file,
-            serde_json::to_vec(&fixture.batch(vec![fixture.request("untraced", None)])).unwrap(),
-        )
-        .unwrap();
-        let (_initialization, _parent_context) =
-            crate::tracing::init_child_process(&args.requests_file).unwrap();
-        run(&args).unwrap();
-        assert!(fixture.work().join("untraced/.git").is_dir());
-    });
-}
-
-#[test]
-fn helper_with_expired_handoff_keeps_checkout_working() {
-    fixture_test(
-        "helper_with_expired_handoff_keeps_checkout_working",
-        |fixture| {
-            use chrono::{TimeDelta, Utc};
-
-            let directory = TempDir::new().unwrap();
-            let args = EnvironmentCheckoutArgs {
-                requests_file: directory.path().join("requests.json"),
-                report_file: directory.path().join("report.json"),
-                remove_origins_only: false,
-                fail_if_target_exists: false,
-                legacy_preparation: false,
-                managed_azure_devops_credentials: false,
-            };
-            fs::write(
-                &args.requests_file,
-                serde_json::to_vec(&fixture.batch(vec![fixture.request("untraced", None)]))
-                    .unwrap(),
-            )
-            .unwrap();
-            let mut file = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
-            serde_json::to_writer(
-                &mut file,
-                &serde_json::json!({
-                    "endpoint": "http://127.0.0.1:1",
-                    "credential": {
-                        "token": "expired-test-token",
-                        "expires_at": Utc::now() - TimeDelta::minutes(1),
-                    },
-                }),
-            )
-            .unwrap();
-            let handoff_path = directory.path().join("requests.json.otlp");
-            file.into_temp_path()
-                .persist_noclobber(&handoff_path)
-                .unwrap();
-            let handoff = tempfile::TempPath::from_path(handoff_path);
-            let (_initialization, _parent_context) =
-                crate::tracing::init_child_process(&args.requests_file).unwrap();
-            assert!(!handoff.exists());
-            run(&args).unwrap();
-            assert!(fixture.work().join("untraced/.git").is_dir());
-        },
-    );
-}
-
 // Fixtures and helpers shared by the tests above.
 
 const CANONICAL_URL: &str = "https://github.com/fixtures/source.git";
@@ -2602,7 +2530,7 @@ fn isolated_test_command(fixture: &Fixture, name: &str) -> Command {
     command
         .args([
             "--exact",
-            &format!("ai::agent_sdk::driver::environment_checkout::tests::{name}"),
+            &format!("environment_checkout::tests::{name}"),
             "--nocapture",
         ])
         .env("WARP_TEST_CHECKOUT_ROOT", &fixture.root)

@@ -320,24 +320,7 @@ pub(super) fn agent_hook_sources(
         .collect()
 }
 
-/// A hook directory inside a repository: relative, with no parent, root, or prefix components.
-/// `.` is the repository root.
-pub(crate) fn hook_repository_path(path: &str) -> anyhow::Result<PathBuf> {
-    if path.is_empty() || path.trim() != path || path.contains('\0') {
-        bail!("hook directory {path:?} is not an unambiguous relative path");
-    }
-    let path = PathBuf::from(path);
-    if path
-        .components()
-        .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
-    {
-        bail!(
-            "hook directory {} must stay within its repository",
-            path.display()
-        );
-    }
-    Ok(path)
-}
+pub(crate) use warp_agent_sdk_env::hook_paths::hook_repository_path;
 
 /// A hook directory on the worker outside any repository: an absolute path.
 pub(crate) fn hook_worker_path(path: &str) -> anyhow::Result<PathBuf> {

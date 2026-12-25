@@ -8,18 +8,19 @@ use command::blocking::Command as BlockingCommand;
 use mockito::{Matcher, Server, ServerGuard};
 use tempfile::{Builder as TempDirBuilder, TempDir};
 use tokio::runtime::Runtime;
-use warp_cli::agent::Harness;
 
 use super::*;
-use crate::ai::agent::api::ServerConversationToken;
-use crate::ai::agent_sdk::retry::MAX_ATTEMPTS;
-use crate::ai::agent_sdk::test_support::build_test_http_client;
-use crate::ai::artifacts::Artifact;
-use crate::server::server_api::harness_support::{
-    CommitSnapshotResponse, PullRequestMediaMarkdown, ReportArtifactResponse, ResolvePromptRequest,
-    ResolvedHarnessPrompt, ScreenshotUploadTargetResponse, SnapshotUploadMode,
-    WaitForEventsResponse,
-};
+use crate::retry::MAX_ATTEMPTS;
+use crate::snapshot_api::{CommitSnapshotResponse, SnapshotUploadMode};
+
+fn build_test_http_client() -> http_client::Client {
+    let builder = reqwest::ClientBuilder::new()
+        .tls_certs_only([])
+        .no_proxy()
+        .pool_max_idle_per_host(0);
+    http_client::Client::from_client_builder(builder)
+        .expect("should not fail to build test http client")
+}
 
 // ------------------------------------------------------------------------------------------------
 // End-to-end snapshot upload tests.
@@ -119,104 +120,7 @@ impl TestClient {
 }
 
 #[async_trait]
-impl HarnessSupportClient for TestClient {
-    async fn wait_for_events(&self, _run_ids: &[String]) -> Result<WaitForEventsResponse> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn create_external_conversation(
-        &self,
-        _format: &str,
-        _harness: Harness,
-    ) -> Result<ServerConversationToken> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn upload_conversation_data(
-        &self,
-        _conversation_id: &ServerConversationToken,
-        _conversation_data: &[u8],
-    ) -> Result<()> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn get_transcript_upload_target(
-        &self,
-        _conversation_id: &ServerConversationToken,
-    ) -> Result<UploadTarget> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn fetch_transcript(&self) -> Result<bytes::Bytes> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn get_block_snapshot_upload_target(
-        &self,
-        _conversation_id: &ServerConversationToken,
-    ) -> Result<UploadTarget> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn resolve_prompt(
-        &self,
-        _request: ResolvePromptRequest,
-    ) -> Result<ResolvedHarnessPrompt> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn report_artifact(&self, _artifact: &Artifact) -> Result<ReportArtifactResponse> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn get_screenshot_upload_target(
-        &self,
-        _mime_type: &str,
-        _size_bytes: u64,
-    ) -> Result<ScreenshotUploadTargetResponse> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn pull_request_media_markdown(&self) -> Result<PullRequestMediaMarkdown> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn media_artifact_links(
-        &self,
-        _include_embeddable_urls: bool,
-    ) -> Result<serde_json::Value> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn notify_user(&self, _message: &str) -> Result<()> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn finish_task(&self, _success: bool, _summary: &str) -> Result<()> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn report_transport(
-        &self,
-        _transport: warp_cli::agent::HarnessTransport,
-        _fallback_reason: Option<&'static str>,
-    ) -> Result<()> {
-        Ok(())
-    }
-
-    async fn report_clean_shutdown(&self) -> Result<()> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
-    async fn report_error_shutdown(
-        &self,
-        _error_category: String,
-        _error_message: String,
-        _exit_code: Option<u8>,
-    ) -> Result<()> {
-        unimplemented!("not used by upload_snapshot_from_declarations_file")
-    }
-
+impl SnapshotClient for TestClient {
     async fn get_snapshot_upload_targets(
         &self,
         request: &SnapshotUploadRequest,

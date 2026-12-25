@@ -5,7 +5,7 @@ use tempfile::TempDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
 
 use super::{FILE_ENV, MODE_ENV, PreparationPolicy, PreparationRepository, launch_environment};
-use crate::ai::agent_sdk::driver::environment_checkout_protocol::{CheckoutBatch, CheckoutRequest};
+use crate::environment_checkout_protocol::{CheckoutBatch, CheckoutRequest};
 
 fn request(owner: &str, repo: &str) -> CheckoutRequest {
     CheckoutRequest {
