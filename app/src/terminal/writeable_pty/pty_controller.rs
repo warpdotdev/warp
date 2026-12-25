@@ -10,6 +10,8 @@ use warp_completer::meta::Span;
 #[cfg(feature = "local_fs")]
 use warp_errors::report_error;
 use warp_terminal::bootstrap::script_for_shell;
+#[cfg(all(unix, feature = "local_fs"))]
+use warp_terminal::local_tty::BOOTSTRAP_SCRIPT_FD;
 use warp_terminal::model::ansi::Handler;
 use warp_terminal::model::completions::ShellCompletion;
 use warp_terminal::model::escape_sequences;
@@ -25,6 +27,8 @@ use crate::terminal::bootstrap;
 use crate::terminal::input::CommandExecutionSource;
 use crate::terminal::line_editor_status::{LineEditorStatus, LineEditorStatusEvent};
 use crate::terminal::model::StartCommandOutcome;
+#[cfg(all(unix, feature = "local_fs"))]
+use crate::terminal::model::session::BootstrapSessionType;
 use crate::terminal::model::session::{
     ExecutorCommandEvent, InBandCommandCancelledEvent, SessionInfo, Sessions,
 };
@@ -90,6 +94,10 @@ pub struct PtyController<T: EventLoopSender> {
     /// complete, it will be dropped to clean up the temporary file.
     #[cfg(not(target_family = "wasm"))]
     bootstrap_file: Option<TempBootstrapFile>,
+    /// Shell type whose bootstrap script was pre-filled into `BOOTSTRAP_SCRIPT_FD`
+    /// when spawning the initial local Unix shell.
+    #[cfg(all(unix, feature = "local_fs"))]
+    pending_bootstrap_fd_shell: Option<ShellType>,
     in_flight_native_completions_results_tx:
         Option<async_channel::Sender<(Vec<ShellCompletion>, Option<Span>)>>,
 }
@@ -189,8 +197,15 @@ impl<T: EventLoopSender> PtyController<T> {
             is_bracketed_paste_enabled: false,
             #[cfg(not(target_family = "wasm"))]
             bootstrap_file: None,
+            #[cfg(all(unix, feature = "local_fs"))]
+            pending_bootstrap_fd_shell: None,
             in_flight_native_completions_results_tx: None,
         }
+    }
+
+    #[cfg(all(unix, feature = "local_fs"))]
+    pub fn set_pending_bootstrap_fd_shell(&mut self, bootstrap_fd_shell: Option<ShellType>) {
+        self.pending_bootstrap_fd_shell = bootstrap_fd_shell;
     }
 
     /// Sends bindkey to notify shell process to switch to PS1 logic for prompt
@@ -333,6 +348,15 @@ impl<T: EventLoopSender> PtyController<T> {
     ) {
         let shell_type = pending_session_info.shell.shell_type();
 
+        #[cfg(all(unix, feature = "local_fs"))]
+        if pending_session_info.session_type == BootstrapSessionType::Local
+            && pending_session_info.subshell_info.is_none()
+            && self.pending_bootstrap_fd_shell.take() == Some(shell_type)
+            && self.source_bootstrap_from_fd(shell_type, ctx)
+        {
+            return;
+        }
+
         #[cfg(feature = "local_fs")]
         if let Some(path) = permanent_bootstrap_file(shell_type, pending_session_info) {
             // If there is a permanent bootstrap file, source it directly. We
@@ -426,6 +450,40 @@ impl<T: EventLoopSender> PtyController<T> {
         }
     }
 
+    /// Sources the bootstrap script from the inherited pipe FD and closes the FD
+    /// so it is not leaked to child processes. Returns `false` for shells that
+    /// do not use the FD path.
+    #[cfg(all(unix, feature = "local_fs"))]
+    fn source_bootstrap_from_fd(
+        &mut self,
+        shell_type: ShellType,
+        ctx: &mut ModelContext<Self>,
+    ) -> bool {
+        let command = match shell_type {
+            ShellType::Zsh | ShellType::Bash => {
+                // Read the pipe and close the FD before eval so child processes
+                // spawned during user profile sourcing do not inherit it.
+                format!(
+                    " _warp_boot=$(</dev/fd/{BOOTSTRAP_SCRIPT_FD}); exec {BOOTSTRAP_SCRIPT_FD}<&-; \
+                     eval \"$_warp_boot\"; unset _warp_boot"
+                )
+            }
+            ShellType::PowerShell => {
+                format!(
+                    " $__ws = [System.IO.StreamReader]::new([System.IO.FileStream]::new(\
+                     [Microsoft.Win32.SafeHandles.SafeFileHandle]::new([IntPtr]{BOOTSTRAP_SCRIPT_FD}, $true), \
+                     [System.IO.FileAccess]::Read)); \
+                     $__wc = $__ws.ReadToEnd(); $__ws.Dispose(); \
+                     . ([scriptblock]::Create($__wc)); Remove-Variable __ws, __wc"
+                )
+            }
+            ShellType::Fish => return false,
+        };
+        self.write_bytes(command.into_bytes(), ctx);
+        self.write_terminating_bootstrap_bytes(ctx);
+        true
+    }
+
     #[cfg(feature = "local_fs")]
     /// Sources the bootstrap script at the given path. Assumes that the path
     /// contains a valid file.
@@ -475,6 +533,10 @@ impl<T: EventLoopSender> PtyController<T> {
         // file is no longer needed.
         #[cfg(not(target_family = "wasm"))]
         self.bootstrap_file.take();
+        #[cfg(all(unix, feature = "local_fs"))]
+        {
+            self.pending_bootstrap_fd_shell = None;
+        }
     }
 
     /// Converts the given `command` into a byte array and writes its corresponding bytes to the PTY.
