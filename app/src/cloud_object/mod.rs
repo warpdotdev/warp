@@ -13,7 +13,6 @@ use cloud_objects::drive::CloudObjectTypeAndId;
 use cloud_objects::ids::{
     GenericStringObjectId, HashableId, HashedSqliteId, ObjectUid, ServerId, SyncId, ToServerId,
 };
-use derivative::Derivative;
 use lazy_static::lazy_static;
 use regex::Regex;
 use url::Url;
@@ -982,36 +981,9 @@ fn get_top_folder_trashed_ts(
     None
 }
 
+use breadcrumbs::SpaceBreadcrumbsExt;
 use warp_errors::report_error;
-
-#[derive(Default, Clone, Copy, Debug, Eq, Derivative)]
-#[derivative(PartialEq, Hash)]
-pub enum Space {
-    /// The current user's personal drive.
-    #[default]
-    Personal,
-    /// A team that the current user belongs to.
-    Team { team_uid: ServerId },
-    /// An object shared from a drive the user is not a member of.
-    Shared,
-}
-
-impl Space {
-    pub fn name(&self, app: &AppContext) -> String {
-        match self {
-            Space::Personal => "Personal".to_string(),
-            Space::Team { team_uid, .. } => {
-                let user_workspaces = UserWorkspaces::as_ref(app);
-                if let Some(team) = user_workspaces.team_from_uid(*team_uid) {
-                    team.name.clone()
-                } else {
-                    "Team".to_string()
-                }
-            }
-            Space::Shared => "Shared with me".to_string(),
-        }
-    }
-}
+pub use warp_workspaces::space::Space;
 
 /// Enum for specifying the location of a warp drive object.
 /// Objects can live in top level spaces, or a specific folder.

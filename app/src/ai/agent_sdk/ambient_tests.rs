@@ -361,7 +361,7 @@ fn run_list_scope_uses_team_loaded_by_workspace_refresh() {
                 )
             }
         });
-        app.add_singleton_model(move |ctx| TeamUpdateManager::new(team_client, None, ctx));
+        app.add_singleton_model(move |ctx| TeamUpdateManager::new(team_client, ctx));
 
         assert!(
             app.read(|ctx| UserWorkspaces::as_ref(ctx)

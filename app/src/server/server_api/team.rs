@@ -3,8 +3,6 @@ use async_trait::async_trait;
 use cloud_objects::cloud_object::CloudObjectEventEntrypoint;
 use cloud_objects::ids::ServerId;
 use cynic::{MutationBuilder, QueryBuilder};
-#[cfg(test)]
-use mockall::{automock, predicate::*};
 use warp_graphql::client::{get_request_context, get_user_facing_error_message};
 use warp_graphql::mutations::create_team::{
     CreateTeam, CreateTeamInput, CreateTeamResult, CreateTeamVariables,
@@ -53,97 +51,15 @@ use warp_graphql::queries::get_workspaces_metadata_for_user::{
     GetWorkspacesMetadataForUser, GetWorkspacesMetadataForUserVariables, PricingInfoResult,
 };
 use warp_server_auth::user_uid::UserUid;
+#[cfg(test)]
+pub use warp_workspaces::client::MockTeamClient;
+pub use warp_workspaces::client::TeamClient;
 
 use super::ServerApi;
 use crate::workspaces::gql_convert::workspaces_metadata_response_from_gql;
 use crate::workspaces::team::{DiscoveryOptions, MembershipRole};
 use crate::workspaces::user_workspaces::{CreateTeamResponse, WorkspacesMetadataWithPricing};
 use crate::workspaces::workspace::{Workspace, WorkspaceUid};
-
-#[cfg_attr(test, automock)]
-#[cfg_attr(not(target_family = "wasm"), async_trait)]
-#[cfg_attr(target_family = "wasm", async_trait(?Send))]
-pub trait TeamClient: 'static + Send + Sync {
-    async fn workspaces_metadata(&self) -> Result<WorkspacesMetadataWithPricing>;
-
-    /// Creates a team and returns the result from the server with the newly created team.
-    async fn create_team(
-        &self,
-        name: String,
-        entrypoint: CloudObjectEventEntrypoint,
-        discoverable: Option<bool>,
-    ) -> Result<CreateTeamResponse>;
-
-    /// Removes the user from the selected team and returns a list of all teams that a user is
-    /// still a member of (including updated team members).
-    async fn remove_user_from_team(
-        &self,
-        user_uid: UserUid,
-        team_uid: ServerId,
-        entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    /// Removes the _current_ user from the team (user leaving the team) and returns the list of
-    /// all teams that the current user is still a member of.
-    async fn leave_team(
-        &self,
-        user_uid: UserUid,
-        team_uid: ServerId,
-        entrypoint: CloudObjectEventEntrypoint,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn join_team_with_team_discovery(
-        &self,
-        team_uid: ServerId,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-    async fn join_team_in_workspace(
-        &self,
-        team_uid: ServerId,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-    async fn join_workspace_from_discovery(
-        &self,
-        workspace_uid: WorkspaceUid,
-        team_uid: Option<ServerId>,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn send_team_invite_email(
-        &self,
-        team_uid: ServerId,
-        email: String,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn delete_team_invite(
-        &self,
-        team_uid: ServerId,
-        email: String,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn get_discovery_options(&self) -> Result<DiscoveryOptions>;
-
-    async fn rename_team(
-        &self,
-        new_name: String,
-        team_uid: ServerId,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn set_team_discoverability(
-        &self,
-        team_uid: ServerId,
-        discoverable: bool,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn transfer_team_ownership(
-        &self,
-        new_owner_email: String,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-
-    async fn set_team_member_role(
-        &self,
-        user_uid: UserUid,
-        team_uid: ServerId,
-        role: MembershipRole,
-    ) -> Result<WorkspacesMetadataWithPricing>;
-}
 
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]

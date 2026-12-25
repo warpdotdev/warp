@@ -260,6 +260,7 @@ warpui_extras = { workspace = true, features = ["default", "user_preferences-tom
 syntax_tree.workspace = true
 languages.workspace = true
 warp_terminal.workspace = true
+warp_workspaces.workspace = true
 websocket.workspace = true
 wgpu = { workspace = true, optional = true }
 natural_language_detection.workspace = true
@@ -463,6 +464,7 @@ warpui_core = { workspace = true, features = ["test-util"] }
 warpui_extras = { workspace = true, features = ["test-util"] }
 warp_files = { workspace = true, features = ["test-util"] }
 warp_ai_skills = { workspace = true, features = ["test-util"] }
+warp_workspaces = { workspace = true, features = ["test-util"] }
 repo_metadata = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
@@ -481,7 +483,7 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
-tui = ["warp_terminal/tui", "warpui_core/tui"]
+tui = ["warp_terminal/tui", "warp_workspaces/tui", "warpui_core/tui"]
 ai_resume_button = []
 autoupdate = []
 figma_detection = []
@@ -790,6 +792,7 @@ agent_mode_evals = [
     "warp_logging/agent_mode_evals",
     "warp_multi_agent_client/agent_mode_evals",
     "warp_server_client/agent_mode_evals",
+    "warp_workspaces/agent_mode_evals",
 ]
 ambient_agents_command_line = []
 ambient_agents_image_upload = []
@@ -876,7 +879,7 @@ skip_login = ["warp_server_client/skip_login"]
 # This feature should only be enabled when building a self-contained binary with the bundle script.
 standalone = ["warp_assets/standalone", "warp_core/standalone"]
 prompt_suggestions_via_maa = []
-voice_input = ["dep:voice_input", "warp_editor_view/voice_input"]
+voice_input = ["dep:voice_input", "warp_editor_view/voice_input", "warp_workspaces/voice_input"]
 tab_close_button_on_left = []
 test-util = [
     "cloud_object_client/test-util",
@@ -888,6 +891,7 @@ test-util = [
     "warp_terminal/test-util",
     "ai/test-util",
     "warp_server_client/test-util",
+    "warp_workspaces/test-util",
 ]
 terminal_lifecycle_recovery = []
 # Feature enabled only when app is compiled for integration tests.
@@ -898,6 +902,8 @@ integration_tests = [
     "warp_core/integration_tests",
     "warp_terminal/integration_tests",
     "warp_server_client/integration_tests",
+    "warp_workspaces/integration_tests",
+    "ai/test-util",
 ]
 traces = []
 viewing_shared_sessions = []

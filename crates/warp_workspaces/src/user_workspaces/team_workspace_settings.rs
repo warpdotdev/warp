@@ -17,10 +17,12 @@ use std::sync::OnceLock;
 
 use ai::llm_id::LLMId;
 use ai::llm_provider::LLMProvider;
+#[cfg(any(test, feature = "test-util"))]
+use ai::llms::LLMInfo;
+use ai::llms::{LLMModelHost, ModelsByFeature};
 use cloud_object_models::AgentModeCommandExecutionPredicate;
 use cloud_objects::ids::ServerId;
 use regex::Regex;
-use settings::Setting;
 #[cfg(not(target_family = "wasm"))]
 use warp_cli::scope::{ObjectScope, TeamSelection};
 use warp_features::FeatureFlag;
@@ -30,15 +32,10 @@ use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, W
 #[cfg(not(target_family = "wasm"))]
 use super::SoleTeamError;
 use super::UserWorkspaces;
-#[cfg(not(target_family = "wasm"))]
-use crate::ai::ambient_agents::task::TaskScope;
-#[cfg(any(test, feature = "test-util"))]
-use crate::ai::llms::LLMInfo;
-use crate::ai::llms::{LLMModelHost, ModelsByFeature};
-use crate::settings::AISettings;
-use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
-use crate::workspaces::team::Team;
-use crate::workspaces::workspace::{
+use crate::gql_convert::ToAgentModeCommandExecutionPredicates;
+use crate::host::workspaces_host;
+use crate::team::Team;
+use crate::workspace::{
     AdminEnablementSetting, AiAutonomySettings, HostEnablementSetting, LlmHostSettings,
     LlmSettings, TeamByoSettings, Workspace,
 };
@@ -74,9 +71,9 @@ impl TeamScope for TeamContextForOperation {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 impl TeamContextForOperation {
-    pub(crate) fn new_for_test(team_uid: ServerId) -> Self {
+    pub fn new_for_test(team_uid: ServerId) -> Self {
         Self {
             team_uid: Some(team_uid),
         }
@@ -113,17 +110,14 @@ pub enum HeadlessTeamScope {
 
 #[cfg(not(target_family = "wasm"))]
 impl HeadlessTeamScope {
-    pub(crate) fn from_task_scope(scope: &TaskScope) -> Self {
-        if !scope.is_team() {
+    pub fn from_team_scope_uid(is_team: bool, uid: &str) -> Self {
+        if !is_team {
             return Self::Personal;
         }
-        match ServerId::try_from(scope.uid.as_str()) {
+        match ServerId::try_from(uid) {
             Ok(team_uid) => Self::Team(team_uid),
             Err(err) => {
-                log::warn!(
-                    "Task reported an invalid team scope uid '{}': {err}",
-                    scope.uid
-                );
+                log::warn!("Task reported an invalid team scope uid '{uid}': {err}");
                 Self::Personal
             }
         }
@@ -151,7 +145,7 @@ impl ResolvedTeamScope {
     }
 
     #[cfg(feature = "agent_mode_evals")]
-    pub(crate) fn teamless() -> Self {
+    pub fn teamless() -> Self {
         Self(None)
     }
 }
@@ -165,13 +159,13 @@ impl TeamScope for ResolvedTeamScope {
 }
 
 /// A teamless [`TeamScope`] for tests that pass a scope without standing up a window.
-#[cfg(test)]
-pub(crate) struct TeamlessScopeForTest;
+#[cfg(any(test, feature = "test-util"))]
+pub struct TeamlessScopeForTest;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 impl sealed::Sealed for TeamlessScopeForTest {}
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 impl TeamScope for TeamlessScopeForTest {
     fn team_uid(&self) -> Option<ServerId> {
         None
@@ -181,8 +175,7 @@ impl TeamScope for TeamlessScopeForTest {
 /// Resolves a [`TeamContext`] on demand from a view captured up front. See
 /// [`UserWorkspaces::team_context_resolver`].
 pub type TeamContextResolver = Rc<dyn for<'a> Fn(&'a AppContext) -> TeamContext<'a>>;
-pub(crate) type TeamContextForOperationResolver =
-    Rc<dyn Fn(&AppContext) -> TeamContextForOperation>;
+pub type TeamContextForOperationResolver = Rc<dyn Fn(&AppContext) -> TeamContextForOperation>;
 
 #[cfg(not(target_family = "wasm"))]
 #[derive(Debug, thiserror::Error)]
@@ -192,7 +185,7 @@ pub struct NotATeamMemberError {
 }
 #[cfg(not(target_family = "wasm"))]
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum TeamScopeForCliError {
+pub enum TeamScopeForCliError {
     #[error("Invalid --team '{team_uid}': {message}")]
     InvalidTeamUid { team_uid: String, message: String },
     #[error(transparent)]
@@ -204,7 +197,7 @@ pub(crate) enum TeamScopeForCliError {
 /// What windowless Gemini Enterprise credential minting should mint from. See
 /// [`UserWorkspaces::gemini_enterprise_host_for_any_enabling_team`].
 #[cfg(not(target_family = "wasm"))]
-pub(crate) enum GeminiEnterpriseBackgroundHost<'a> {
+pub enum GeminiEnterpriseBackgroundHost<'a> {
     /// No team of the user's enables Gemini Enterprise, so there is nothing to mint.
     NoneEnabled,
     /// Teams enable it against different Google Cloud projects, named here so the caller can
@@ -235,7 +228,7 @@ impl UserWorkspaces {
         }
     }
 
-    pub(crate) fn team_context<'a, T: Entity>(
+    pub fn team_context<'a, T: Entity>(
         &'a self,
         view: &WeakViewHandle<T>,
         app: &AppContext,
@@ -246,7 +239,7 @@ impl UserWorkspaces {
 
     /// The scope a headless CLI invocation reads team policy through.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn team_scope_for_cli(
+    pub fn team_scope_for_cli(
         &self,
         team_selection: &TeamSelection,
     ) -> Result<HeadlessTeamScope, TeamScopeForCliError> {
@@ -278,7 +271,7 @@ impl UserWorkspaces {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn team_scope_for_cli_object(
+    pub fn team_scope_for_cli_object(
         &self,
         object_scope: &ObjectScope,
     ) -> Result<HeadlessTeamScope, TeamScopeForCliError> {
@@ -289,7 +282,7 @@ impl UserWorkspaces {
         }
     }
 
-    pub(crate) fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {
+    pub fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {
         self.team_context_for_window_id(ctx.window_id())
     }
 
@@ -299,7 +292,7 @@ impl UserWorkspaces {
         Rc::new(move |app| Self::as_ref(app).team_context(&view, app))
     }
 
-    pub(crate) fn team_context_for_operation_resolver(
+    pub fn team_context_for_operation_resolver(
         resolver: TeamContextResolver,
     ) -> TeamContextForOperationResolver {
         Rc::new(move |app| TeamContextForOperation {
@@ -334,7 +327,7 @@ impl UserWorkspaces {
     /// than standing up a view for each one. Production exchanges a view or a [`ViewContext`]
     /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
     #[cfg(test)]
-    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
+    pub fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
         self.team_context_for_window_id(window_id)
     }
 
@@ -362,10 +355,7 @@ impl UserWorkspaces {
 
     /// [`Self::are_member_byo_keys_allowed`] for member-configured custom endpoints. Its
     /// entitlement half is [`Self::is_byo_endpoint_enabled`].
-    pub(crate) fn are_member_byo_endpoints_allowed<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> bool {
+    pub fn are_member_byo_endpoints_allowed<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         !self.is_managed_byok_byoe_enabled()
             || self
                 .team_byo_for_scope(scope)
@@ -468,7 +458,7 @@ impl UserWorkspaces {
 
     /// The self-hosted worker host slug configured as the default for `scope`'s team. See
     /// [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    pub(crate) fn default_host_slug<S: TeamScope + ?Sized>(&self, scope: &S) -> Option<&str> {
+    pub fn default_host_slug<S: TeamScope + ?Sized>(&self, scope: &S) -> Option<&str> {
         self.scoped_or_workspace_setting(
             scope,
             |team| team.settings.default_host_slug.as_deref(),
@@ -480,7 +470,7 @@ impl UserWorkspaces {
     /// The agent attribution policy for `scope`'s team: `Enable` and `Disable` lock the user's
     /// attribution toggle, `RespectUserSetting` leaves it editable. See
     /// [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    pub(crate) fn get_agent_attribution_setting<S: TeamScope + ?Sized>(
+    pub fn get_agent_attribution_setting<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> AdminEnablementSetting {
@@ -492,10 +482,7 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn is_anyone_with_link_sharing_enabled<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> bool {
+    pub fn is_anyone_with_link_sharing_enabled<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         self.scoped_or_workspace_setting(
             scope,
             |team| {
@@ -514,7 +501,7 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn is_direct_link_sharing_enabled<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
+    pub fn is_direct_link_sharing_enabled<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         self.scoped_or_workspace_setting(
             scope,
             |team| team.settings.link_sharing.direct_link_sharing_enabled.value,
@@ -538,8 +525,8 @@ impl UserWorkspaces {
 
     /// The LLM host settings (which hosts an admin has enabled, and how) that apply to
     /// `scope`'s team. See [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    /// `llm_settings` lives on both [`crate::workspaces::workspace::WorkspaceSettings`] and
-    /// [`crate::workspaces::workspace::TeamSettings`] for exactly this reason: unlike a plan
+    /// `llm_settings` lives on both [`crate::workspace::WorkspaceSettings`] and
+    /// [`crate::workspace::TeamSettings`] for exactly this reason: unlike a plan
     /// entitlement, which host an admin enabled is per-team, not workspace-wide.
     fn llm_settings_for_scope<S: TeamScope + ?Sized>(&self, scope: &S) -> Option<&LlmSettings> {
         self.scoped_or_workspace_setting(
@@ -558,14 +545,14 @@ impl UserWorkspaces {
         self.llm_settings_for_scope(scope)?.host_configs.get(&host)
     }
 
-    pub(crate) fn aws_bedrock_host_settings<S: TeamScope + ?Sized>(
+    pub fn aws_bedrock_host_settings<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> Option<&LlmHostSettings> {
         self.host_settings_for_scope(scope, LLMModelHost::AwsBedrock)
     }
 
-    pub(crate) fn gemini_enterprise_host_settings<S: TeamScope + ?Sized>(
+    pub fn gemini_enterprise_host_settings<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> Option<&LlmHostSettings> {
@@ -573,7 +560,7 @@ impl UserWorkspaces {
     }
 
     /// Did the admin enable AWS Bedrock for `scope`'s team?
-    pub(crate) fn is_aws_bedrock_available<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
+    pub fn is_aws_bedrock_available<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         self.llm_settings_for_scope(scope)
             .is_some_and(|llm_settings| llm_settings.enabled)
             && self
@@ -581,7 +568,7 @@ impl UserWorkspaces {
                 .is_some_and(|settings| settings.enabled)
     }
 
-    pub(crate) fn aws_bedrock_host_enablement_setting<S: TeamScope + ?Sized>(
+    pub fn aws_bedrock_host_enablement_setting<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> HostEnablementSetting {
@@ -590,7 +577,7 @@ impl UserWorkspaces {
             .unwrap_or_default()
     }
 
-    pub(crate) fn is_aws_bedrock_credentials_enabled<S: TeamScope + ?Sized>(
+    pub fn is_aws_bedrock_credentials_enabled<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
         app: &AppContext,
@@ -602,9 +589,9 @@ impl UserWorkspaces {
 
         match self.aws_bedrock_host_enablement_setting(scope) {
             HostEnablementSetting::Enforce => true,
-            HostEnablementSetting::RespectUserSetting => *AISettings::as_ref(app)
-                .aws_bedrock_credentials_enabled
-                .value(),
+            HostEnablementSetting::RespectUserSetting => {
+                workspaces_host(app).is_aws_bedrock_user_enabled(app)
+            }
         }
     }
 
@@ -614,20 +601,18 @@ impl UserWorkspaces {
     /// [`Self::is_aws_bedrock_credentials_enabled`] instead -- this deliberately answers for
     /// the union of the user's teams, not for the team a window points at.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn is_aws_bedrock_credentials_enabled_for_any_team(&self, app: &AppContext) -> bool {
+    pub fn is_aws_bedrock_credentials_enabled_for_any_team(&self, app: &AppContext) -> bool {
         self.every_applicable_team_and_llm_settings()
             .map(|(_, settings)| settings)
             .any(|llm_settings| {
                 Self::host_credentials_enabled(llm_settings, &LLMModelHost::AwsBedrock, || {
-                    *AISettings::as_ref(app)
-                        .aws_bedrock_credentials_enabled
-                        .value()
+                    workspaces_host(app).is_aws_bedrock_user_enabled(app)
                 })
             })
     }
 
     /// Did the admin enable Gemini Enterprise (GEAP) for `scope`'s team?
-    pub(crate) fn is_gemini_enterprise_available_from_workspace<S: TeamScope + ?Sized>(
+    pub fn is_gemini_enterprise_available_from_workspace<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> bool {
@@ -638,7 +623,7 @@ impl UserWorkspaces {
                 .is_some_and(|settings| settings.enabled)
     }
 
-    pub(crate) fn gemini_enterprise_host_enablement_setting<S: TeamScope + ?Sized>(
+    pub fn gemini_enterprise_host_enablement_setting<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> HostEnablementSetting {
@@ -647,7 +632,7 @@ impl UserWorkspaces {
             .unwrap_or_default()
     }
 
-    pub(crate) fn is_gemini_enterprise_credentials_toggleable<S: TeamScope + ?Sized>(
+    pub fn is_gemini_enterprise_credentials_toggleable<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> bool {
@@ -658,7 +643,7 @@ impl UserWorkspaces {
     }
 
     /// Whether Gemini Enterprise (GEAP) credentials should be minted and attached to requests
-    pub(crate) fn is_gemini_enterprise_credentials_enabled<S: TeamScope + ?Sized>(
+    pub fn is_gemini_enterprise_credentials_enabled<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
         app: &AppContext,
@@ -679,9 +664,9 @@ impl UserWorkspaces {
 
         match self.gemini_enterprise_host_enablement_setting(scope) {
             HostEnablementSetting::Enforce => true,
-            HostEnablementSetting::RespectUserSetting => *AISettings::as_ref(app)
-                .gemini_enterprise_credentials_enabled
-                .value(),
+            HostEnablementSetting::RespectUserSetting => {
+                workspaces_host(app).is_gemini_enterprise_user_enabled(app)
+            }
         }
     }
 
@@ -724,7 +709,7 @@ impl UserWorkspaces {
 
     /// What background, windowless Gemini Enterprise credential minting should mint from.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn gemini_enterprise_host_for_any_enabling_team(
+    pub fn gemini_enterprise_host_for_any_enabling_team(
         &self,
         app: &AppContext,
     ) -> GeminiEnterpriseBackgroundHost<'_> {
@@ -741,11 +726,7 @@ impl UserWorkspaces {
                 Self::host_credentials_enabled(
                     llm_settings,
                     &LLMModelHost::GeminiEnterprise,
-                    || {
-                        *AISettings::as_ref(app)
-                            .gemini_enterprise_credentials_enabled
-                            .value()
-                    },
+                    || workspaces_host(app).is_gemini_enterprise_user_enabled(app),
                 )
             })
             .filter_map(|(team, llm_settings)| {
@@ -777,10 +758,7 @@ impl UserWorkspaces {
 
     /// The AI autonomy policy that applies to `scope`'s team. See
     /// [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    pub(crate) fn ai_autonomy_settings<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> AiAutonomySettings {
+    pub fn ai_autonomy_settings<S: TeamScope + ?Sized>(&self, scope: &S) -> AiAutonomySettings {
         self.scoped_or_workspace_setting(
             scope,
             |team| AiAutonomySettings::from(&team.settings.ai_autonomy),
@@ -789,7 +767,7 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn feature_model_choice_for_scope<S: TeamScope + ?Sized>(
+    pub fn feature_model_choice_for_scope<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> &ModelsByFeature {
@@ -804,14 +782,14 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn feature_model_choice_for_team_uid(
+    pub fn feature_model_choice_for_team_uid(
         &self,
         team_uid: Option<ServerId>,
     ) -> &ModelsByFeature {
         self.feature_model_choice_for_scope(&TeamContextForOperation { team_uid })
     }
 
-    pub(crate) fn set_feature_model_choice_for_team_uid(
+    pub fn set_feature_model_choice_for_team_uid(
         &mut self,
         team_uid: Option<ServerId>,
         models: ModelsByFeature,
@@ -832,7 +810,7 @@ impl UserWorkspaces {
     }
 
     #[cfg(any(test, feature = "test-util"))]
-    pub(crate) fn add_agent_mode_model_for_test_for_team_uid(
+    pub fn add_agent_mode_model_for_test_for_team_uid(
         &mut self,
         team_uid: Option<ServerId>,
         llm: LLMInfo,
@@ -865,7 +843,7 @@ impl UserWorkspaces {
     /// team. An empty or unconfigured list is no constraint (a denylist blocks only what it
     /// lists), so both lower to `None`. See [`Self::scoped_or_workspace_setting`] for the
     /// no-team fallback.
-    pub(crate) fn sandboxed_agent_execute_commands_denylist_for_scope<S: TeamScope + ?Sized>(
+    pub fn sandboxed_agent_execute_commands_denylist_for_scope<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
     ) -> Option<Vec<AgentModeCommandExecutionPredicate>> {
@@ -930,10 +908,7 @@ impl UserWorkspaces {
     /// is no admin policy to read in that state, so it permits, preserving the pre-refactor
     /// default. The helper's single `absent` value cannot express both that and the
     /// unresolvable-team deny, so the no-workspace case is handled explicitly first.
-    pub(crate) fn is_ai_allowed_in_remote_sessions<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> bool {
+    pub fn is_ai_allowed_in_remote_sessions<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
         if scope.team_uid().is_none() && self.current_workspace().is_none() {
             return true;
         }
@@ -957,10 +932,7 @@ impl UserWorkspaces {
 
     /// The remote-session command patterns configured by `scope`'s team. See
     /// [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    pub(crate) fn get_remote_session_regex_list<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> &[Regex] {
+    pub fn get_remote_session_regex_list<S: TeamScope + ?Sized>(&self, scope: &S) -> &[Regex] {
         self.scoped_or_workspace_setting(
             scope,
             |team| {

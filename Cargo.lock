@@ -15652,6 +15652,7 @@ dependencies = [
  "warp_terminal",
  "warp_util",
  "warp_web_event_bus",
+ "warp_workspaces",
  "warpui",
  "warpui_core",
  "warpui_extras",
@@ -16539,6 +16540,43 @@ dependencies = [
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "warp_workspaces"
+version = "0.1.0"
+dependencies = [
+ "ai",
+ "anyhow",
+ "async-channel",
+ "async-trait",
+ "chrono",
+ "cloud_object_client",
+ "cloud_object_models",
+ "cloud_objects",
+ "cynic",
+ "futures",
+ "itertools 0.14.0",
+ "log",
+ "mockall",
+ "ordered-float 3.9.2",
+ "persistence",
+ "regex",
+ "secret_redaction",
+ "serde",
+ "serde_json",
+ "serde_regex",
+ "settings",
+ "thiserror 2.0.17",
+ "tokio",
+ "warp_cli",
+ "warp_core",
+ "warp_errors",
+ "warp_features",
+ "warp_graphql",
+ "warp_server_auth",
+ "warpui",
+ "warpui_extras",
 ]
 
 [[package]]

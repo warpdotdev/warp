@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::mpsc::SyncSender;
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
@@ -20,16 +19,11 @@ use super::user_workspaces::{
     CreateTeamResponse, UserWorkspaces, WorkspacesMetadataResponse, WorkspacesMetadataWithPricing,
 };
 use super::workspace::WorkspaceUid;
-use crate::ai::request_usage_model::AIRequestUsageModel;
-use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
-use crate::persistence::ModelEvent;
-use crate::pricing::PricingInfoModel;
-use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::retry_strategies::{
+use crate::client::TeamClient;
+use crate::host::{WorkspaceDbEvent, workspaces_host};
+use crate::retry::{
     OUT_OF_BAND_REQUEST_RETRY_STRATEGY, PERIODIC_POLL, PERIODIC_POLL_RETRY_STRATEGY, with_retry,
 };
-use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::team::TeamClient;
 
 pub enum TeamUpdateManagerEvent {
     LeaveSuccess,
@@ -39,7 +33,7 @@ pub enum TeamUpdateManagerEvent {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum WorkspaceMetadataRetryPolicy {
+pub enum WorkspaceMetadataRetryPolicy {
     OutOfBand,
     #[cfg(not(target_family = "wasm"))]
     TimeBudget(Duration),
@@ -54,7 +48,6 @@ pub(crate) enum WorkspaceMetadataRetryPolicy {
 /// `force_refresh` method).
 pub struct TeamUpdateManager {
     team_client: Arc<dyn TeamClient>,
-    model_event_sender: Option<SyncSender<ModelEvent>>,
     should_poll_for_workspace_metadata_updates: bool,
 
     /// The abort handle for the timer that waits a fixed duration
@@ -67,41 +60,27 @@ pub struct TeamUpdateManager {
 }
 
 impl TeamUpdateManager {
-    pub fn new(
-        team_client: Arc<dyn TeamClient>,
-        model_event_sender: Option<SyncSender<ModelEvent>>,
-        ctx: &mut ModelContext<Self>,
-    ) -> Self {
-        let network_status = NetworkStatus::handle(ctx);
-        ctx.subscribe_to_model(&network_status, Self::handle_network_status_changed);
+    pub fn new(team_client: Arc<dyn TeamClient>, ctx: &mut ModelContext<Self>) -> Self {
+        workspaces_host(ctx).subscribe_team_update_manager(ctx);
 
         let team_tester_status = TeamTesterStatus::handle(ctx);
         ctx.subscribe_to_model(&team_tester_status, Self::handle_team_tester_status_changed);
 
         Self {
             team_client,
-            model_event_sender,
             should_poll_for_workspace_metadata_updates: false,
             next_poll_abort_handle: None,
             in_flight_request_abort_handle: None,
         }
     }
 
-    fn handle_network_status_changed(
-        &mut self,
-        _: ModelHandle<NetworkStatus>,
-        network_status: &NetworkStatusEvent,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        match network_status {
-            NetworkStatusEvent::NetworkStatusChanged { new_status } => match new_status {
-                NetworkStatusKind::Online => {
-                    // TODO: this will cause us to reset our polling very frequently
-                    // if the client's network conn is repeatedly flipping between on and off.
-                    self.start_polling_for_workspace_metadata_updates(ctx);
-                }
-                NetworkStatusKind::Offline => self.stop_polling_for_workspace_metadata_updates(),
-            },
+    pub fn on_network_online_changed(&mut self, is_online: bool, ctx: &mut ModelContext<Self>) {
+        if is_online {
+            // TODO: this will cause us to reset our polling very frequently
+            // if the client's network conn is repeatedly flipping between on and off.
+            self.start_polling_for_workspace_metadata_updates(ctx);
+        } else {
+            self.stop_polling_for_workspace_metadata_updates();
         }
     }
 
@@ -119,9 +98,9 @@ impl TeamUpdateManager {
         self.start_polling_for_workspace_metadata_updates(ctx);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(ctx: &mut ModelContext<Self>) -> Self {
-        use crate::server::server_api::team::MockTeamClient;
+        use crate::client::MockTeamClient;
 
         // This mock API is used in test contexts where we don't care which teams the user is on.
         // Since the mocked `TeamClient` is inaccessible to tests, stub the metadata polling to
@@ -140,13 +119,13 @@ impl TeamUpdateManager {
             })
         });
 
-        Self::new(Arc::new(team_client), Default::default(), ctx)
+        Self::new(Arc::new(team_client), ctx)
     }
 
     /// Starts a periodic poll for workspace metadata changes, if there isn't already
     /// an existing poll queued up.
     pub fn start_polling_for_workspace_metadata_updates(&mut self, ctx: &mut ModelContext<Self>) {
-        let is_online = NetworkStatus::as_ref(ctx).is_online();
+        let is_online = workspaces_host(ctx).is_network_online(ctx);
         if !self.should_poll_for_workspace_metadata_updates && is_online {
             self.should_poll_for_workspace_metadata_updates = true;
             self.poll_for_workspace_metadata_changes(ctx);
@@ -180,7 +159,7 @@ impl TeamUpdateManager {
         rx
     }
 
-    pub(crate) fn refresh_workspace_metadata_with_retry(
+    pub fn refresh_workspace_metadata_with_retry(
         &mut self,
         retry_policy: WorkspaceMetadataRetryPolicy,
         ctx: &mut ModelContext<Self>,
@@ -327,16 +306,14 @@ impl TeamUpdateManager {
         self.in_flight_request_abort_handle = Some(spawn_handle.abort_handle());
     }
 
-    fn save_to_db(&self, events: impl IntoIterator<Item = ModelEvent>) {
-        let model_event_sender = self.model_event_sender.clone();
-        if let Some(model_event_sender) = &model_event_sender {
-            for event in events {
-                report_if_error!(
-                    model_event_sender
-                        .send(event)
-                        .context("Unable to save teams metadata to sqlite")
-                );
-            }
+    fn save_to_db(
+        &self,
+        events: impl IntoIterator<Item = WorkspaceDbEvent>,
+        ctx: &ModelContext<Self>,
+    ) {
+        let host = workspaces_host(ctx);
+        for event in events {
+            host.save_db_event(event, ctx);
         }
     }
 
@@ -371,9 +348,12 @@ impl TeamUpdateManager {
         };
 
         // Update sqlite
-        self.save_to_db([ModelEvent::UpsertWorkspace {
-            workspace: Box::new(create_team_response.workspace.clone()),
-        }]);
+        self.save_to_db(
+            [WorkspaceDbEvent::UpsertWorkspace {
+                workspace: Box::new(create_team_response.workspace.clone()),
+            }],
+            ctx,
+        );
 
         // Update UserWorkspaces
         UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
@@ -408,7 +388,7 @@ impl TeamUpdateManager {
         }
     }
 
-    fn on_team_left(
+    pub fn on_team_left(
         &mut self,
         left_team_uid: ServerId,
         result: Result<WorkspacesMetadataWithPricing>,
@@ -417,15 +397,11 @@ impl TeamUpdateManager {
         match result {
             Ok(response) => {
                 if let Some(pricing_info) = response.pricing_info {
-                    PricingInfoModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.update_pricing_info(pricing_info, ctx);
-                    });
+                    workspaces_host(ctx).update_pricing_info(pricing_info, ctx);
                 }
 
                 if let Some(availability) = response.metadata.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
+                    workspaces_host(ctx).update_ai_credit_availability(availability, ctx);
                 }
 
                 let workspaces = response.metadata.workspaces;
@@ -451,15 +427,10 @@ impl TeamUpdateManager {
                 }
 
                 // Update sqlite
-                self.save_to_db([ModelEvent::UpsertWorkspaces { workspaces }]);
+                self.save_to_db([WorkspaceDbEvent::UpsertWorkspaces { workspaces }], ctx);
 
                 // Remove objects owned by the team that was left.
-                UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
-                    // We first remove team objects from local state so that they're not shown to the user.
-                    // Then, refresh all objects to fetch any that were independently shared.
-                    update_manager.remove_team_objects(left_team_uid, ctx);
-                    update_manager.refresh_updated_objects(ctx);
-                });
+                workspaces_host(ctx).on_team_left_cloud_objects(left_team_uid, ctx);
 
                 ctx.emit(TeamUpdateManagerEvent::LeaveSuccess);
             }
@@ -493,17 +464,18 @@ impl TeamUpdateManager {
             Err(_) => ctx.emit(TeamUpdateManagerEvent::RenameTeamError),
             Ok(response) => {
                 if let Some(pricing_info) = response.pricing_info.clone() {
-                    PricingInfoModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.update_pricing_info(pricing_info, ctx);
-                    });
+                    workspaces_host(ctx).update_pricing_info(pricing_info, ctx);
                 }
 
                 self.on_workspaces_updated(Ok(response.metadata.clone()), ctx);
 
                 // Update sqlite
-                self.save_to_db([ModelEvent::UpsertWorkspaces {
-                    workspaces: response.metadata.workspaces,
-                }]);
+                self.save_to_db(
+                    [WorkspaceDbEvent::UpsertWorkspaces {
+                        workspaces: response.metadata.workspaces,
+                    }],
+                    ctx,
+                );
 
                 ctx.emit(TeamUpdateManagerEvent::RenameTeamSuccess);
             }
@@ -519,9 +491,7 @@ impl TeamUpdateManager {
         match request_state {
             RequestState::RequestSucceeded(response) => {
                 if let Some(pricing_info) = response.pricing_info.clone() {
-                    PricingInfoModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.update_pricing_info(pricing_info, ctx);
-                    });
+                    workspaces_host(ctx).update_pricing_info(pricing_info, ctx);
                 }
 
                 // Right now, this function is coupled with how we handle leaving a team.
@@ -544,7 +514,7 @@ impl TeamUpdateManager {
         }
     }
 
-    fn on_workspaces_updated(
+    pub fn on_workspaces_updated(
         &mut self,
         result: Result<WorkspacesMetadataResponse>,
         ctx: &mut ModelContext<Self>,
@@ -557,9 +527,7 @@ impl TeamUpdateManager {
                 let user_tier = user_workspaces_access.user_tier;
 
                 if let Some(availability) = user_workspaces_access.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
+                    workspaces_host(ctx).update_ai_credit_availability(availability, ctx);
                 }
 
                 UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
@@ -581,13 +549,11 @@ impl TeamUpdateManager {
                 }
 
                 if let Some(experiments) = experiments {
-                    ServerApiProvider::handle(ctx).update(ctx, |provider, ctx| {
-                        provider.handle_experiments_fetched(experiments, ctx);
-                    });
+                    workspaces_host(ctx).handle_experiments_fetched(experiments, ctx);
                 }
 
                 // Update sqlite
-                self.save_to_db([ModelEvent::UpsertWorkspaces { workspaces }]);
+                self.save_to_db([WorkspaceDbEvent::UpsertWorkspaces { workspaces }], ctx);
             }
             Err(e) => {
                 report_error!(e);
@@ -605,7 +571,10 @@ impl TeamUpdateManager {
         });
 
         // Update sqlite
-        self.save_to_db([ModelEvent::SetCurrentWorkspace { workspace_uid }]);
+        self.save_to_db(
+            [WorkspaceDbEvent::SetCurrentWorkspace { workspace_uid }],
+            ctx,
+        );
     }
 }
 

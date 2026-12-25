@@ -1,12 +1,40 @@
-//! Logic to convert from / to [`ServerExperiment`].
-
 use std::fmt::{Display, Formatter};
 
-use anyhow::{Ok, Result};
+use anyhow::Result;
 use warp_graphql::experiment::Experiment;
 
-use super::ServerExperiment;
-
+/// The known server-side experiments.
+#[allow(clippy::enum_variant_names, clippy::manual_non_exhaustive)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub enum ServerExperiment {
+    SessionSharingExperiment,
+    SessionSharingControl,
+    DisableAgentModeExperiment,
+    EnvVarsEarlyAccessExperiment,
+    AgentModeAnalyticsExperiment,
+    WindowsLaunchExperiment,
+    CodebaseContextExperiment,
+    CodebaseContextControl,
+    SuggestedCodeDiffsControl,
+    SuggestedCodeDiffsExperiment,
+    BuildPlanAutoReloadControl,
+    BuildPlanAutoReloadBannerToggle,
+    BuildPlanAutoReloadPostPurchaseModal,
+    PromptSuggestionsViaMaaControl,
+    PromptSuggestionsViaMaaExperiment,
+    PromptSuggestionsViaMaaOutOfBandExperiment,
+    OzMultiHarnessControl,
+    OzMultiHarnessExperiment,
+    MacosRunnersControl,
+    MacosRunnersExperiment,
+    /// A test-only experiment.
+    /// Does not correspond to a real server-side experiment.
+    /// Kept un-gated because Cargo unifies `warp_workspaces/test-util` onto `warp` (lib) during
+    /// `--tests` builds while `warp` (lib) itself has neither `cfg(test)` nor `feature = "test-util"`,
+    /// making exhaustive matching in `app` impossible if this variant were feature-gated.
+    #[doc(hidden)]
+    TestExperiment,
+}
 impl Display for ServerExperiment {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let str = match self {
@@ -34,7 +62,6 @@ impl Display for ServerExperiment {
             Self::OzMultiHarnessExperiment => "OZ_MULTI_HARNESS_EXPERIMENT",
             Self::MacosRunnersControl => "MACOS_RUNNERS_CONTROL",
             Self::MacosRunnersExperiment => "MACOS_RUNNERS_EXPERIMENT",
-            #[cfg(test)]
             Self::TestExperiment => "TEST_EXPERIMENT",
         };
         write!(f, "{str}")
@@ -118,7 +145,7 @@ macro_rules! convert_to_server_experiment {
             // Note for server experiments we don't currently track on the client.
             // This could be because the client is out of date and we should still
             // apply the experiments the client does track.
-            if let Ok(b) = ServerExperiment::try_from(a) {
+            if let Ok(b) = $crate::experiments::ServerExperiment::try_from(a) {
                 acc.push(b);
             }
         }

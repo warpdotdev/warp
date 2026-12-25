@@ -33,10 +33,14 @@ impl From<&CloudFolder> for ContainingObject {
     }
 }
 
-impl Space {
-    pub fn into_containing_object(self, app: &AppContext) -> ContainingObject {
+pub trait SpaceBreadcrumbsExt {
+    fn into_containing_object(self, app: &AppContext) -> ContainingObject;
+}
+
+impl SpaceBreadcrumbsExt for Space {
+    fn into_containing_object(self, app: &AppContext) -> ContainingObject {
         ContainingObject {
-            name: self.name(app).clone(),
+            name: self.name(app),
             kind: ContainingObjectKind::Space(self),
         }
     }

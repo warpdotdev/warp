@@ -1874,6 +1874,8 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(|ctx| AIRequestUsageModel::new(ai_client, ctx));
 
+    workspaces::host::register_app_workspaces_host(ctx);
+
     ctx.add_singleton_model(|ctx| {
         UserWorkspaces::new(
             server_api_provider.as_ref(ctx).get_team_client(),
@@ -2446,11 +2448,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(TeamTesterStatus::new);
 
     ctx.add_singleton_model(|ctx| {
-        TeamUpdateManager::new(
-            server_api_provider.as_ref(ctx).get_team_client(),
-            persistence_writer.sender(),
-            ctx,
-        )
+        TeamUpdateManager::new(server_api_provider.as_ref(ctx).get_team_client(), ctx)
     });
 
     ctx.add_singleton_model(|ctx| {

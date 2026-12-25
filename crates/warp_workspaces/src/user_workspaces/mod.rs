@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ::settings::{ChangeEventReason, Setting};
+use ai::credit_availability::AICreditAvailability;
+use ai::llms::{AvailableLLMs, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature};
 use anyhow::Result;
 use cloud_objects::cloud_object::{CloudObjectEventEntrypoint, ObjectType, Owner};
 use cloud_objects::ids::ServerId;
@@ -16,44 +17,35 @@ use warpui::{
     WindowId,
 };
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 use super::team::TeamVisibility;
 use super::team::{DiscoverableTeam, DiscoveryOptions, MembershipRole, Team};
 #[cfg(test)]
-use super::workspace::WorkspaceMemberUsageInfo;
+use super::workspace::{AIAutonomyPolicy, CustomerType};
 use super::workspace::{
-    AdminEnablementSetting, EnterpriseSecretRegex, UgcCollectionEnablementSetting, Workspace,
-    WorkspaceUid,
+    AdminEnablementSetting, AiOverages, EnterpriseSecretRegex, UgcCollectionEnablementSetting,
+    UsageBasedPricingSettings, UserTier, Workspace, WorkspaceUid,
 };
-use crate::ai::credit_availability::AICreditAvailability;
-use crate::ai::llms::{AvailableLLMs, MODELS_BY_FEATURE_CACHE_KEY, ModelsByFeature};
-use crate::ai::request_usage_model::AIRequestUsageModel;
-use crate::cloud_object::Space;
-use crate::cloud_object::model::persistence::CloudModel;
-use crate::pricing::PricingInfoModel;
-use crate::server::experiments::{ServerExperiment, ServerExperiments, ServerExperimentsEvent};
-use crate::server::server_api::team::TeamClient;
-use crate::server::server_api::workspace::{PurchaseUsageOutcome, WorkspaceClient};
-#[cfg(test)]
-use crate::server::server_api::{team::MockTeamClient, workspace::MockWorkspaceClient};
-use crate::settings::{
-    AISettings, AISettingsChangedEvent, CodeSettings, CodeSettingsChangedEvent, PrivacySettings,
+#[cfg(any(test, feature = "test-util"))]
+use super::workspace::{
+    AiAutonomySettings, BillingMetadata, SplitListSetting, WorkspaceMember,
+    WorkspaceMemberUsageInfo, WorkspaceSettings,
 };
-#[cfg(test)]
-use crate::workspaces::workspace::{
-    AIAutonomyPolicy, AiAutonomySettings, BillingMetadata, CustomerType, SplitListSetting,
-    WorkspaceMember, WorkspaceSettings,
-};
-use crate::workspaces::workspace::{AiOverages, UsageBasedPricingSettings, UserTier};
-pub(crate) mod billing_workspace_settings;
-pub(crate) mod team_workspace_settings;
-pub(crate) use team_workspace_settings::TeamContextForOperationResolver;
-#[cfg(test)]
-pub(crate) use team_workspace_settings::TeamlessScopeForTest;
+#[cfg(any(test, feature = "test-util"))]
+use crate::client::{MockTeamClient, MockWorkspaceClient};
+use crate::client::{PurchaseUsageOutcome, TeamClient, WorkspaceClient};
+use crate::experiments::ServerExperiment;
+use crate::host::workspaces_host;
+use crate::space::Space;
+pub mod billing_workspace_settings;
+pub mod team_workspace_settings;
+#[cfg(any(test, feature = "test-util"))]
+pub use team_workspace_settings::TeamlessScopeForTest;
 #[cfg(not(target_family = "wasm"))]
-pub(crate) use team_workspace_settings::{GeminiEnterpriseBackgroundHost, HeadlessTeamScope};
+pub use team_workspace_settings::{GeminiEnterpriseBackgroundHost, HeadlessTeamScope};
 pub use team_workspace_settings::{
-    ResolvedTeamScope, TeamContext, TeamContextForOperation, TeamContextResolver, TeamScope,
+    ResolvedTeamScope, TeamContext, TeamContextForOperation, TeamContextForOperationResolver,
+    TeamContextResolver, TeamScope,
 };
 
 const STRIPE_SUBSCRIPTION_INTERVAL_PAGE_PREFIX: &str = "/upgrade";
@@ -173,7 +165,7 @@ pub enum SoleTeamError {
 }
 
 impl UserWorkspaces {
-    #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn mock(
         team_client: Arc<dyn TeamClient>,
         workspace_client: Arc<dyn WorkspaceClient>,
@@ -195,7 +187,7 @@ impl UserWorkspaces {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn default_mock(ctx: &mut ModelContext<Self>) -> Self {
         Self::mock(
             Arc::new(MockTeamClient::new()),
@@ -212,27 +204,7 @@ impl UserWorkspaces {
         current_workspace_uid: Option<WorkspaceUid>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        ctx.subscribe_to_model(&ServerExperiments::handle(ctx), |me, _, event, ctx| {
-            let ServerExperimentsEvent::ExperimentsUpdated = event;
-            me.update_session_sharing_enablement(ctx);
-        });
-
-        ctx.subscribe_to_model(
-            &CodeSettings::handle(ctx),
-            |_, _, code_settings_event, ctx| match code_settings_event {
-                CodeSettingsChangedEvent::CodebaseContextEnabled { .. }
-                | CodeSettingsChangedEvent::AutoIndexingEnabled { .. } => {
-                    ctx.emit(UserWorkspacesEvent::CodebaseContextEnablementChanged);
-                }
-                _ => {}
-            },
-        );
-
-        ctx.subscribe_to_model(&AISettings::handle(ctx), |_, _, ai_settings_event, ctx| {
-            if let AISettingsChangedEvent::IsAnyAIEnabled { .. } = ai_settings_event {
-                ctx.emit(UserWorkspacesEvent::CodebaseContextEnablementChanged);
-            }
-        });
+        workspaces_host(ctx).subscribe_user_workspaces(ctx);
 
         let mut me = Self {
             current_workspace_uid: current_workspace_uid.into(),
@@ -263,7 +235,7 @@ impl UserWorkspaces {
         me
     }
 
-    pub(crate) fn set_workspaceless_models_by_feature(&mut self, models: ModelsByFeature) {
+    pub fn set_workspaceless_models_by_feature(&mut self, models: ModelsByFeature) {
         self.workspaceless_models_by_feature = Some(models);
     }
 
@@ -287,7 +259,7 @@ impl UserWorkspaces {
         )
     }
 
-    pub(crate) fn upgrade_link_for_scope<S: TeamScope + ?Sized>(
+    pub fn upgrade_link_for_scope<S: TeamScope + ?Sized>(
         &self,
         scope: &S,
         app: &AppContext,
@@ -402,7 +374,7 @@ impl UserWorkspaces {
         self.set_window_team_uid(window_id, Some(team_uid), ctx);
     }
 
-    pub(crate) fn set_window_team_uid(
+    pub fn set_window_team_uid(
         &mut self,
         window_id: WindowId,
         team_uid: Option<ServerId>,
@@ -536,9 +508,8 @@ impl UserWorkspaces {
         ctx: &AppContext,
         new_shared_notebooks: usize,
     ) -> bool {
-        let current_shared_notebooks = CloudModel::as_ref(ctx)
-            .active_notebooks_in_space(Space::Team { team_uid }, ctx)
-            .count();
+        let current_shared_notebooks =
+            workspaces_host(ctx).active_notebooks_in_space(Space::Team { team_uid }, ctx);
 
         let team = UserWorkspaces::as_ref(ctx).team_from_uid(team_uid);
         if let Some(team) = team {
@@ -573,9 +544,8 @@ impl UserWorkspaces {
         ctx: &AppContext,
         new_shared_workflows: usize,
     ) -> bool {
-        let current_shared_workflows = CloudModel::as_ref(ctx)
-            .active_workflows_in_space(Space::Team { team_uid }, ctx)
-            .count();
+        let current_shared_workflows =
+            workspaces_host(ctx).active_workflows_in_space(Space::Team { team_uid }, ctx);
 
         let team = UserWorkspaces::as_ref(ctx).team_from_uid(team_uid);
         if let Some(team) = team {
@@ -706,7 +676,7 @@ impl UserWorkspaces {
         }
 
         if FeatureFlag::SharedWithMe.is_enabled()
-            && CloudModel::as_ref(ctx).has_directly_shared_objects(self, ctx)
+            && workspaces_host(ctx).has_directly_shared_objects(self, ctx)
         {
             spaces.push(Space::Shared);
         }
@@ -840,15 +810,7 @@ impl UserWorkspaces {
 
         // PrivacySettings can't observe UserWorkspaces for updates, as it's initialized too early in
         // the app initialization flow. So, we update it manually whenever teams data changes.
-        PrivacySettings::handle(ctx).update(ctx, |settings, ctx| {
-            settings.set_is_telemetry_force_enabled(self.is_telemetry_force_enabled());
-            settings.set_enterprise_secret_redaction_settings(
-                self.is_enterprise_secret_redaction_enabled(),
-                self.get_enterprise_secret_redaction_regex_list(),
-                ChangeEventReason::CloudSync,
-                ctx,
-            );
-        });
+        workspaces_host(ctx).sync_privacy_settings(self, ctx);
 
         ctx.emit(UserWorkspacesEvent::TeamsChanged);
         ctx.emit(UserWorkspacesEvent::CodebaseContextEnablementChanged);
@@ -876,15 +838,11 @@ impl UserWorkspaces {
         match result {
             Ok(response) => {
                 if let Some(pricing_info) = response.pricing_info {
-                    PricingInfoModel::handle(ctx).update(ctx, |model, ctx| {
-                        model.update_pricing_info(pricing_info, ctx);
-                    });
+                    workspaces_host(ctx).update_pricing_info(pricing_info, ctx);
                 }
 
                 if let Some(availability) = response.metadata.ai_credit_availability {
-                    AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                        usage_model.apply_server_availability(Ok(availability), ctx);
-                    });
+                    workspaces_host(ctx).update_ai_credit_availability(availability, ctx);
                 }
 
                 let workspaces = response.metadata.workspaces;
@@ -1497,12 +1455,13 @@ impl UserWorkspaces {
 
     /// Returns whether codebase context is enabled across all of the user's teams.
     pub fn is_codebase_context_enabled(&self, app: &AppContext) -> bool {
-        let ai_globally_enabled = AISettings::as_ref(app).is_any_ai_enabled(app);
+        let host = workspaces_host(app);
+        let ai_globally_enabled = host.is_any_ai_enabled(app);
         match self.teams_allow_codebase_context() {
             AdminEnablementSetting::Enable => ai_globally_enabled,
             AdminEnablementSetting::Disable => false,
             AdminEnablementSetting::RespectUserSetting => {
-                ai_globally_enabled && *CodeSettings::as_ref(app).codebase_context_enabled.value()
+                ai_globally_enabled && host.is_codebase_context_user_enabled(app)
             }
         }
     }
@@ -1547,16 +1506,20 @@ impl UserWorkspaces {
     }
 
     /// Updates whether or not session sharing is enabled based on the current team's tier policy.
-    fn update_session_sharing_enablement(&self, ctx: &AppContext) {
-        if cfg!(any(test, feature = "integration_tests")) {
+    pub fn update_session_sharing_enablement(&self, ctx: &AppContext) {
+        if cfg!(any(
+            test,
+            feature = "test-util",
+            feature = "integration_tests"
+        )) {
             return;
         }
 
         // If we have experiment state to unconditionally enable / disable the feature,
         // then we defer to that.
-        let server_experiments = ServerExperiments::as_ref(ctx);
-        if server_experiments.is_experiment_enabled(&ServerExperiment::SessionSharingControl)
-            || server_experiments.is_experiment_enabled(&ServerExperiment::SessionSharingExperiment)
+        let host = workspaces_host(ctx);
+        if host.is_server_experiment_enabled(&ServerExperiment::SessionSharingControl, ctx)
+            || host.is_server_experiment_enabled(&ServerExperiment::SessionSharingExperiment, ctx)
         {
             return;
         }
@@ -1570,7 +1533,7 @@ impl UserWorkspaces {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 fn split_test_list(values: Option<Vec<String>>) -> SplitListSetting<String> {
     match values {
         Some(values) => SplitListSetting {
@@ -1582,7 +1545,7 @@ fn split_test_list(values: Option<Vec<String>>) -> SplitListSetting<String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-util"))]
 impl UserWorkspaces {
     /// Creates a test workspace with a team and sets it as the current workspace.
     /// Returns the workspace UID and admin UID for use in tests.
