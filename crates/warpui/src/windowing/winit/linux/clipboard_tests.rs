@@ -4,6 +4,14 @@
 /// to avoid duplication. These tests focus on Linux-specific clipboard behavior.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod clipboard_tests {
+    use std::time::Duration;
+
+    use instant::Instant;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::Event;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, CreateWindowAux, WindowClass};
+    use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
+
     use crate::clipboard::{Clipboard, ClipboardContent};
     use crate::windowing::winit::linux::LinuxClipboard;
 
@@ -60,6 +68,62 @@ mod clipboard_tests {
             input,
             read_content.paths
         );
+    }
+
+    /// Asks for the primary selection as `target` over a separate X11 connection, the way another
+    /// application would. Returns `None` if the selection owner refuses to serve that target.
+    fn request_primary_selection_as(target: &str) -> Option<Vec<u8>> {
+        let (conn, screen) = x11rb::connect(None).expect("should connect to the X server");
+        let window = conn.generate_id().unwrap();
+        conn.create_window(
+            COPY_DEPTH_FROM_PARENT,
+            window,
+            conn.setup().roots[screen].root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_ONLY,
+            COPY_FROM_PARENT,
+            &CreateWindowAux::new(),
+        )
+        .unwrap();
+        let atom = |name: &str| {
+            conn.intern_atom(false, name.as_bytes())
+                .unwrap()
+                .reply()
+                .unwrap()
+                .atom
+        };
+        let property = atom("WARP_CLIPBOARD_TEST");
+        conn.convert_selection(
+            window,
+            AtomEnum::PRIMARY.into(),
+            atom(target),
+            property,
+            CURRENT_TIME,
+        )
+        .unwrap();
+        conn.flush().unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match conn.poll_for_event().unwrap() {
+                Some(Event::SelectionNotify(event)) if event.property == NONE => return None,
+                Some(Event::SelectionNotify(_)) => {
+                    let reply = conn
+                        .get_property(true, window, property, AtomEnum::ANY, 0, u32::MAX / 4)
+                        .unwrap()
+                        .reply()
+                        .unwrap();
+                    return Some(reply.value);
+                }
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        panic!("Timed out waiting for the selection as `{target}`");
     }
 
     #[test]
@@ -119,6 +183,37 @@ mod clipboard_tests {
             // (this tests the fallback behavior when primary clipboard isn't supported)
             assert!(matches!(read_content.images, None | Some(_)));
             assert!(matches!(read_content.html, None | Some(_)));
+        });
+    }
+
+    /// Regression test for text copied in Warp pasting as nothing in Chromium-based apps on GNOME
+    /// Wayland (GH-17244). GNOME hands the X11 clipboard to Wayland apps under the MIME targets we
+    /// advertise, so each of those must be served, not only `UTF8_STRING`.
+    #[test]
+    fn test_x11_serves_every_advertised_text_target() {
+        // With a Wayland data-control clipboard, text isn't served over X11 at all.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            eprintln!("Skipping test - requires the X11 clipboard backend");
+            return;
+        }
+
+        with_test_clipboard(|clipboard| {
+            // The primary selection is served by the same code as the clipboard, but far fewer
+            // tests write to it, which avoids races when tests share an X server.
+            let text = "Copied from Warp \u{2713}";
+            clipboard.write_to_primary_clipboard(ClipboardContent::plain_text(text.to_string()));
+
+            for target in [
+                "UTF8_STRING",
+                "text/plain;charset=utf-8",
+                "text/plain;charset=UTF-8",
+            ] {
+                assert_eq!(
+                    request_primary_selection_as(target).as_deref(),
+                    Some(text.as_bytes()),
+                    "Text was not served as `{target}`"
+                );
+            }
         });
     }
 

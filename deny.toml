@@ -47,6 +47,9 @@ allow-git = [
     # Allow git reference to Core Foundation crates until they publish an updated
     # version to crates.io.
     "https://github.com/servo/core-foundation-rs",
+    # Allow git reference to arboard until a crates.io release contains the fix
+    # from 1Password/arboard#261.
+    "https://github.com/1Password/arboard",
 ]
 # Allow git references to all GitHub repositories in the warpdotdev organization.
 allow-org = { github = ["warpdotdev"] }
