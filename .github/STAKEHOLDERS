@@ -160,8 +160,8 @@
 # Vim
 /crates/vim/ @liliwilson
 /app/src/vim_registers.rs @liliwilson
-/app/src/code/editor/view/vim_handler.rs @liliwilson
-/app/src/code/editor/view/vim_handler_tests.rs @liliwilson
+/crates/warp_code_editor/src/view/vim_handler.rs @liliwilson
+/crates/warp_code_editor/src/view/vim_handler_tests.rs @liliwilson
 /app/src/editor/view/vim_handler_test.rs @liliwilson
 /app/src/terminal/view/inline_banner/vim_mode.rs @liliwilson
 /app/src/settings/vim_banner.rs @liliwilson

@@ -1,0 +1,60 @@
+[package]
+name = "warp_code_editor"
+authors.workspace = true
+version = "0.1.0"
+edition = "2024"
+description = "Code editor view, model, diff gutter, find/replace, go-to-line, and Vim handling for Warp"
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+integration_tests = []
+
+[dependencies]
+ai.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+enum-iterator.workspace = true
+futures.workspace = true
+futures-lite.workspace = true
+itertools.workspace = true
+languages.workspace = true
+lazy_static.workspace = true
+line-ending.workspace = true
+log.workspace = true
+lsp.workspace = true
+num-traits.workspace = true
+parking_lot.workspace = true
+pathfinder_color = "0.5.0"
+pathfinder_geometry.workspace = true
+rangemap.workspace = true
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+settings.workspace = true
+settings_value = { workspace = true, features = ["derive"] }
+similar.workspace = true
+string-offset.workspace = true
+syntax_tree.workspace = true
+uuid.workspace = true
+vec1.workspace = true
+vim.workspace = true
+warp_ai_agent.workspace = true
+warp_core.workspace = true
+warp_editor.workspace = true
+warp_editor_view.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[dev-dependencies]
+unindent = "0.1.7"
+warp_core = { workspace = true, features = ["test-util"] }
+warp_editor = { workspace = true, features = ["test-util"] }
+warp_editor_view = { workspace = true, features = ["test-util"] }
+warp_multi_agent_api.workspace = true
+warp_server_auth = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }

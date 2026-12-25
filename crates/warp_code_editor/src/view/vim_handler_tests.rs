@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ::settings::Setting;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use unindent::Unindent;
 use vim::vim::{MotionType, VimMode};
@@ -11,6 +10,10 @@ use warp_editor::content::buffer::{InitialBufferState, ToBufferCharOffset, ToBuf
 use warp_editor::model::CoreEditorModel;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warp_editor::render::model::viewport::SizeInfo;
+use warp_editor_view::vim_registers::VimRegisters;
+use warp_editor_view::{
+    DefaultEditorHost, EditorAction, EditorHostModel, EditorSettingsSnapshot, EditorView,
+};
 use warp_features::FeatureFlag;
 use warp_server_auth::auth_state::AuthStateProvider;
 use warp_util::user_input::UserInput;
@@ -19,24 +22,13 @@ use warpui::platform::WindowStyle;
 use warpui::text::point::Point;
 use warpui::units::IntoPixels;
 use warpui::{
-    App, EntityId, EntityIdSet, Event, Presenter, SingletonEntity, TypedActionView, UpdateModel,
-    ViewHandle, WindowId, WindowInvalidation,
+    App, EntityId, EntityIdSet, Event, Presenter, SingletonEntity, TypedActionView, ViewHandle,
+    WindowId, WindowInvalidation,
 };
 
-use crate::cloud_object::model::persistence::CloudModel;
-use crate::code::editor::find::view::CodeEditorFind;
-use crate::code::editor::view::{CodeEditorRenderOptions, CodeEditorView, CodeEditorViewAction};
-use crate::editor::{EditorAction, EditorView};
-use crate::notebooks::editor::keys::NotebookKeybindings;
-use crate::server::server_api::team::MockTeamClient;
-use crate::server::server_api::workspace::MockWorkspaceClient;
-use crate::settings::AppEditorSettings;
-use crate::settings_view::keybindings::KeybindingChangedNotifier;
-use crate::test_util::settings::initialize_settings_for_tests;
-use crate::vim_registers::VimRegisters;
-use crate::workspace::ActiveSession;
-use crate::workspace::sync_inputs::SyncedInputState;
-use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::find::view::CodeEditorFind;
+use crate::host::{CodeEditorHostModel, CodeEditorSettingsSnapshot, DefaultCodeEditorHost};
+use crate::view::{CodeEditorRenderOptions, CodeEditorView, CodeEditorViewAction};
 
 // Await render/layout completion for a CodeEditorView in tests.
 async fn layout_editor_view(app: &mut App, editor: &ViewHandle<CodeEditorView>) {
@@ -49,41 +41,27 @@ async fn layout_editor_view(app: &mut App, editor: &ViewHandle<CodeEditorView>) 
 
 /// Helper function to initialize all required singleton models for CodeEditorView tests.
 fn initialize_code_editor_app(app: &mut App) {
-    initialize_settings_for_tests(app);
-
-    // Add required singleton models for CodeEditorView
     app.add_singleton_model(|_| AuthStateProvider::new_for_test());
     app.add_singleton_model(|_| Appearance::mock());
-    app.add_singleton_model(|_| SyncedInputState::mock());
     app.add_singleton_model(|_| VimRegisters::new());
-    app.add_singleton_model(|_| KeybindingChangedNotifier::mock());
-    #[cfg(feature = "voice_input")]
-    app.add_singleton_model(voice_input::VoiceInput::new);
 
-    // Add mocks required by rich text editor (used in the CommentEditor)
-    app.add_singleton_model(CloudModel::mock);
-    app.add_singleton_model(|_| ActiveSession::default());
-    app.add_singleton_model(NotebookKeybindings::new);
-
-    // Add UserWorkspaces mock (required by CodeEditorView)
-    let team_client_mock = Arc::new(MockTeamClient::new());
-    let workspace_client_mock = Arc::new(MockWorkspaceClient::new());
-    app.add_singleton_model(|ctx| {
-        UserWorkspaces::mock(
-            team_client_mock.clone(),
-            workspace_client_mock.clone(),
-            vec![],
-            ctx,
-        )
+    // Enable vim mode in both code editor and single-line editor hosts.
+    app.add_singleton_model(|_| {
+        CodeEditorHostModel::new(Arc::new(DefaultCodeEditorHost {
+            settings: CodeEditorSettingsSnapshot {
+                vim_mode_enabled: true,
+                ..Default::default()
+            },
+        }))
     });
-
-    // Enable vim mode in editor settings
-    app.update_model(
-        &AppEditorSettings::handle(app),
-        |settings: &mut AppEditorSettings, ctx| {
-            settings.vim_mode.set_value(true, ctx).unwrap();
-        },
-    );
+    app.add_singleton_model(|_| {
+        EditorHostModel::new(Arc::new(DefaultEditorHost {
+            settings: EditorSettingsSnapshot {
+                vim_mode_enabled: true,
+                ..Default::default()
+            },
+        }))
+    });
 }
 
 /// Helper function for creating a code editor with buffer text.

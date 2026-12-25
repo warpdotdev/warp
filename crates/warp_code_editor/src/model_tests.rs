@@ -9,14 +9,11 @@ use warp_util::content_version::ContentVersion;
 use warpui::App;
 
 use super::*;
-use crate::code::editor::line::EditorLineLocation;
-use crate::code::editor::view::code_text_styles;
-use crate::settings::FontSettings;
-use crate::test_util::settings::initialize_settings_for_tests;
+use crate::host::default_code_text_styles;
+use crate::line::EditorLineLocation;
 
 fn initialize_deps(app: &mut App) {
     app.add_singleton_model(|_| Appearance::mock());
-    initialize_settings_for_tests(app);
 }
 
 #[test]
@@ -28,7 +25,7 @@ fn test_apply_v4a_final_bytes() {
     App::test((), |mut app| async move {
         initialize_deps(&mut app);
         let fixtures: Vec<serde_json::Value> = serde_json::from_str(include_str!(
-            "../../../../crates/ai/src/diff_validation/testdata/blank_lines.json"
+            "../../ai/src/diff_validation/testdata/blank_lines.json"
         ))
         .unwrap();
         for fixture in fixtures {
@@ -97,7 +94,7 @@ fn test_apply_v4a_final_bytes() {
 
 fn mock_model(app: &mut App, text: &str, version: ContentVersion) -> ModelHandle<CodeEditorModel> {
     app.add_model(|ctx| {
-        let styles = code_text_styles(Appearance::as_ref(ctx), FontSettings::as_ref(ctx), None);
+        let styles = default_code_text_styles(Appearance::as_ref(ctx), None);
         let mut model = CodeEditorModel::new(styles, None, false, None, ctx);
         let state = InitialBufferState::plain_text(text).with_version(version);
         model.reset_content(state, ctx);
@@ -115,7 +112,7 @@ fn mock_model_with_buffer(
     buffer: ModelHandle<Buffer>,
 ) -> ModelHandle<CodeEditorModel> {
     app.add_model(|ctx| {
-        let styles = code_text_styles(Appearance::as_ref(ctx), FontSettings::as_ref(ctx), None);
+        let styles = default_code_text_styles(Appearance::as_ref(ctx), None);
         let mut model = CodeEditorModel::new(styles, None, false, Some(buffer), ctx);
         model.set_language_with_local_path(Path::new("/test.rs"), ctx);
         model
@@ -129,7 +126,7 @@ fn mock_model_with_diff(
     version: ContentVersion,
 ) -> ModelHandle<CodeEditorModel> {
     app.add_model(|ctx| {
-        let styles = code_text_styles(Appearance::as_ref(ctx), FontSettings::as_ref(ctx), None);
+        let styles = default_code_text_styles(Appearance::as_ref(ctx), None);
         let mut model = CodeEditorModel::new(styles, None, false, None, ctx);
         let state = InitialBufferState::plain_text(current_text).with_version(version);
         model.reset_content(state, ctx);

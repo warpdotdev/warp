@@ -5,7 +5,7 @@ use unindent::Unindent as _;
 use warp_editor::multiline::{MultilineStr, MultilineString};
 
 use super::{DiffModel, compute_unified_diff};
-use crate::code::editor::diff::ChangeType;
+use crate::diff::ChangeType;
 
 #[test]
 fn test_diff_generation() {

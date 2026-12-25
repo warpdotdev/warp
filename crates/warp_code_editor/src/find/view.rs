@@ -2,13 +2,16 @@
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 
 use pathfinder_color::ColorU;
-use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warp_core::ui::theme::Fill;
 use warp_core::ui::theme::color::internal_colors;
 use warp_editor::editor::NavigationKey;
 use warp_editor::search::{SearchEvent, Searcher};
+use warp_editor_view::{
+    EditorView, Event as EditorEvent, InteractionState, PropagateAndNoOpNavigationKeys,
+    SingleLineEditorOptions, TextOptions,
+};
 use warp_features::FeatureFlag;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::elements::{
@@ -26,14 +29,8 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use crate::editor::{
-    EditorView, Event as EditorEvent, InteractionState, PropagateAndNoOpNavigationKeys,
-    SingleLineEditorOptions, TextOptions,
-};
-use crate::server::telemetry::{FindOption, TelemetryEvent};
-use crate::settings::AppEditorSettings;
-use crate::view_components::action_button::{ActionButton, DisabledSecondaryTheme, SecondaryTheme};
-use crate::view_components::find::FindDirection;
+use crate::FindDirection;
+use crate::host::{CodeEditorButtonBridge, CodeEditorFindOption, CodeEditorHostModel};
 
 pub const FIND_BAR_WIDTH: f32 = 500.;
 const ICON_PADDING: f32 = 4.;
@@ -85,8 +82,8 @@ pub struct CodeEditorFind {
     preserve_case_enabled: bool,
     is_open: bool,
     is_replace_open: bool,
-    select_all_button: ViewHandle<ActionButton>,
-    replace_all_button: ViewHandle<ActionButton>,
+    select_all_button: Box<dyn CodeEditorButtonBridge>,
+    replace_all_button: Box<dyn CodeEditorButtonBridge>,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -176,27 +173,28 @@ impl CodeEditorFind {
         // - 5px: Additional spacing to account for button border width
         let editor_height = line_height + (2. * FIND_EDITOR_PADDING) + 5.;
 
-        let select_all_button = ctx.add_typed_action_view(|_ctx| {
-            ActionButton::new("Select all", SecondaryTheme)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(FindAction::SelectAll);
-                })
-                .with_width(72.)
-                .with_height(editor_height)
-                .with_disabled_theme(DisabledSecondaryTheme)
-        });
+        let host = CodeEditorHostModel::current(ctx);
+        let select_all_button = host.create_find_action_button(
+            "Select all",
+            72.,
+            editor_height,
+            false,
+            Box::new(|ctx| {
+                ctx.dispatch_typed_action(FindAction::SelectAll);
+            }),
+            ctx,
+        );
 
-        let replace_all_button = ctx.add_typed_action_view(|ctx| {
-            let mut button = ActionButton::new("Replace all", SecondaryTheme)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(FindAction::ReplaceAll);
-                })
-                .with_width(72.)
-                .with_height(editor_height)
-                .with_disabled_theme(DisabledSecondaryTheme);
-            button.set_disabled(true, ctx);
-            button
-        });
+        let replace_all_button = host.create_find_action_button(
+            "Replace all",
+            72.,
+            editor_height,
+            true,
+            Box::new(|ctx| {
+                ctx.dispatch_typed_action(FindAction::ReplaceAll);
+            }),
+            ctx,
+        );
 
         ctx.subscribe_to_view(&find_editor, move |me, _, event, ctx| {
             me.handle_find_editor_event(event, ctx);
@@ -214,9 +212,7 @@ impl CodeEditorFind {
             match event {
                 SearchEvent::Updated => {
                     let has_matches = me.searcher.as_ref(ctx).match_count() > 0;
-                    me.select_all_button.update(ctx, |button, ctx| {
-                        button.set_disabled(!has_matches, ctx);
-                    });
+                    me.select_all_button.set_disabled(!has_matches, ctx);
                     ctx.notify();
                 }
                 SearchEvent::SelectedResultChanged => {
@@ -311,7 +307,9 @@ impl CodeEditorFind {
             }
             EditorEvent::Enter => {
                 let vim_enabled = FeatureFlag::VimCodeEditor.is_enabled()
-                    && AppEditorSettings::as_ref(ctx).vim_mode_enabled();
+                    && CodeEditorHostModel::current(ctx)
+                        .settings(ctx)
+                        .vim_mode_enabled;
 
                 if !vim_enabled {
                     self.focus_next_match(FindDirection::Down, ctx);
@@ -326,7 +324,9 @@ impl CodeEditorFind {
             }
             EditorEvent::ShiftEnter | EditorEvent::AltEnter => {
                 let vim_enabled = FeatureFlag::VimCodeEditor.is_enabled()
-                    && AppEditorSettings::as_ref(ctx).vim_mode_enabled();
+                    && CodeEditorHostModel::current(ctx)
+                        .settings(ctx)
+                        .vim_mode_enabled;
                 if !vim_enabled {
                     self.focus_next_match(FindDirection::Up, ctx);
                 }
@@ -368,9 +368,8 @@ impl CodeEditorFind {
             self.searcher.as_ref(ctx).match_count() > 0,
         );
         let should_enable_replace = has_replace_query && has_match;
-        self.replace_all_button.update(ctx, |button, ctx| {
-            button.set_disabled(!should_enable_replace, ctx);
-        });
+        self.replace_all_button
+            .set_disabled(!should_enable_replace, ctx);
     }
 
     fn focus_next_match(&mut self, direction: FindDirection, ctx: &mut ViewContext<Self>) {
@@ -432,12 +431,10 @@ impl CodeEditorFind {
         self.searcher.update(ctx, |searcher, ctx| {
             searcher.set_case_sensitive(new_case_sensitive, ctx);
         });
-        send_telemetry_from_ctx!(
-            TelemetryEvent::ToggleFindOption {
-                option: FindOption::CaseSensitive,
-                enabled: new_case_sensitive
-            },
-            ctx
+        CodeEditorHostModel::current(ctx).record_toggle_find_option(
+            CodeEditorFindOption::CaseSensitive,
+            new_case_sensitive,
+            ctx,
         );
     }
 
@@ -446,12 +443,10 @@ impl CodeEditorFind {
         self.searcher.update(ctx, |searcher, ctx| {
             searcher.set_regex(new_regex_enabled, ctx);
         });
-        send_telemetry_from_ctx!(
-            TelemetryEvent::ToggleFindOption {
-                option: FindOption::Regex,
-                enabled: new_regex_enabled
-            },
-            ctx
+        CodeEditorHostModel::current(ctx).record_toggle_find_option(
+            CodeEditorFindOption::Regex,
+            new_regex_enabled,
+            ctx,
         );
     }
 
@@ -852,8 +847,7 @@ impl CodeEditorFind {
             )
             .finish(),
         );
-        find_row
-            .add_child(Container::new(ChildView::new(&self.select_all_button).finish()).finish());
+        find_row.add_child(Container::new(self.select_all_button.render()).finish());
         find_row.finish()
     }
 
@@ -906,8 +900,7 @@ impl CodeEditorFind {
             )
             .finish(),
         );
-        replace_row
-            .add_child(Container::new(ChildView::new(&self.replace_all_button).finish()).finish());
+        replace_row.add_child(Container::new(self.replace_all_button.render()).finish());
         replace_row.finish()
     }
 }
@@ -1005,20 +998,22 @@ impl View for CodeEditorFind {
         // Check if the currently focused view is one of our child components
         let focused_view_id = ctx.focused_view_id(ctx.window_id());
         let is_focus_within_find_bar = [
-            self.find_editor.id(),
-            self.replace_editor.id(),
-            self.select_all_button.id(),
-            self.replace_all_button.id(),
+            Some(self.find_editor.id()),
+            Some(self.replace_editor.id()),
+            self.select_all_button.entity_id(),
+            self.replace_all_button.entity_id(),
         ]
         .iter()
-        .any(|entity_id| focused_view_id == Some(*entity_id));
+        .any(|entity_id| entity_id.is_some() && focused_view_id == *entity_id);
 
         // On blur, should clear selected result and disable auto-select.
         // Exception: in vim mode, Enter moves focus back to the editor while the find bar stays
         // open as a status indicator; we want to preserve the selected match so it stays
         // highlighted and n/N can cycle from it.
         let vim_enabled = FeatureFlag::VimCodeEditor.is_enabled()
-            && AppEditorSettings::as_ref(ctx).vim_mode_enabled();
+            && CodeEditorHostModel::current(ctx)
+                .settings(ctx)
+                .vim_mode_enabled;
         let keep_selection_for_vim = vim_enabled && self.is_open;
 
         if !is_focus_within_find_bar && !keep_selection_for_vim {

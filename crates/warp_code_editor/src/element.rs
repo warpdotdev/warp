@@ -35,11 +35,10 @@ use warpui::{
 
 use super::diff::{DiffHunkDisplay, DiffStatus};
 use super::model::DiffNavigationState;
-use crate::code::editor::element::gutter_button::GutterButton;
-use crate::code::editor::line::EditorLineLocation;
-use crate::code::editor::view::{CodeEditorViewAction, SavedComment};
-use crate::settings::CodeEditorLineNumberMode;
-use crate::view_components::action_button::{ActionButtonTheme, SecondaryTheme};
+use crate::CodeEditorLineNumberMode;
+use crate::element::gutter_button::GutterButton;
+use crate::line::EditorLineLocation;
+use crate::view::{CodeEditorViewAction, SavedComment};
 
 pub const GUTTER_WIDTH: f32 = 94.;
 const VERTICAL_DIFF_HUNK_INDICATOR_WIDTH: f32 = 3.;
@@ -991,7 +990,7 @@ impl<V: EditorView> EditorWrapper<V> {
             let button_background = gutter_button.background_color(state, appearance);
             let icon_color = gutter_button.icon_color(state, appearance);
 
-            let border = SecondaryTheme.border(appearance);
+            let border = Some(internal_colors::neutral_4(appearance.theme()));
 
             let container = Container::new(
                 ConstrainedBox::new(

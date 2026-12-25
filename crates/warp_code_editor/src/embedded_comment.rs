@@ -6,6 +6,7 @@ use std::sync::Arc;
 use pathfinder_geometry::vector::{Vector2F, vec2f};
 use serde_yaml::Mapping;
 use uuid::Uuid;
+use warp_ai_agent::review_comments::CommentId;
 use warp_editor::content::markdown::MarkdownStyle;
 use warp_editor::editor::EmbeddedItemModel;
 use warp_editor::render::element::{RenderContext, RenderableBlock};
@@ -18,10 +19,9 @@ use warp_editor::render::model::{
 use warp_errors::report_error;
 use warpui::event::DispatchedEvent;
 use warpui::units::Pixels;
-use warpui::{AppContext, EntityId, EventContext, LayoutContext, ViewHandle, WindowId};
+use warpui::{AppContext, EntityId, EventContext, LayoutContext, WindowId};
 
-use crate::code::editor::comment_editor::CommentEditor;
-use crate::code_review::comments::CommentId;
+use crate::host::CodeEditorHostModel;
 
 const COMMENT_ID_MAPPING_KEY: &str = "comment_id";
 const ENTITY_ID_MAPPING_KEY: &str = "entity_id";
@@ -44,25 +44,12 @@ impl EmbeddedCommentSpace {
             window_id,
         }
     }
-
-    // Fetch the underlying comment editor view
-    fn get_comment_editor(&self, app: &AppContext) -> Option<ViewHandle<CommentEditor>> {
-        app.view_with_id::<CommentEditor>(self.window_id, self.editor_entity_id)
-    }
 }
 
 impl EmbeddedItem for EmbeddedCommentSpace {
     fn layout(&self, _text_layout: &TextLayout, app: &AppContext) -> Box<dyn LaidOutEmbeddedItem> {
-        let comment_editor = self.get_comment_editor(app);
-        if comment_editor.is_none() {
-            report_error!(
-                "EmbeddedComment can't layout missing comment editor",
-                extra: { "comment_id" => ?self.id_string }
-            );
-        };
-
-        let size = comment_editor
-            .and_then(|editor| editor.read(app, |editor, _ctx| editor.get_laid_out_size()))
+        let size = CodeEditorHostModel::current(app)
+            .comment_editor_laid_out_size(self.window_id, self.editor_entity_id, app)
             .unwrap_or_else(|| {
                 report_error!(
                     "Didn't find laid out size for editor",
@@ -90,10 +77,11 @@ impl EmbeddedItem for EmbeddedCommentSpace {
     }
 
     fn to_rich_format(&self, app: &AppContext) -> EmbeddedItemRichFormat<'_> {
-        let text = match self.get_comment_editor(app) {
-            Some(editor) => editor.read(app, |editor, app| editor.comment_text(app)),
-            _ => String::new(),
-        };
+        let text = CodeEditorHostModel::current(app).comment_editor_text(
+            self.window_id,
+            self.editor_entity_id,
+            app,
+        );
 
         EmbeddedItemRichFormat {
             plain_text: text.to_string(),

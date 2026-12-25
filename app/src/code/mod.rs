@@ -1,8 +1,7 @@
 use std::any::Any;
 use std::fmt::Debug;
-use std::ops::AddAssign;
 
-use pathfinder_geometry::rect::RectF;
+pub use warp_code_editor::{DiffResult, ShowCommentEditorProvider, ShowFindReferencesCardProvider};
 use warp_errors::{ErrorExt, register_error};
 use warp_util::file::FileSaveError;
 use warpui::AppContext;
@@ -53,50 +52,6 @@ impl ErrorExt for ImmediateSaveError {
 }
 register_error!(ImmediateSaveError);
 
-/// Trait to determine whether we should show the comment editor based on state held
-/// by the parent of the [`CodeEditorView`].
-pub trait ShowCommentEditorProvider: Debug + 'static {
-    /// Returns whether the comment editor should be shown given the location of the line where
-    /// the editor would be shown.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-    fn should_show_comment_editor(&self, editor_line_location: RectF, app: &AppContext) -> bool;
-}
-
-#[derive(Debug)]
-struct NoopCommentEditorProvider;
-
-impl ShowCommentEditorProvider for NoopCommentEditorProvider {
-    fn should_show_comment_editor(&self, _editor_line_location: RectF, _app: &AppContext) -> bool {
-        false
-    }
-}
-
-/// Trait to determine whether we should show the find references card based on state held
-/// by the parent of the [`CodeEditorView`].
-pub trait ShowFindReferencesCardProvider: Debug + 'static {
-    /// Returns whether the find references card should be shown given the location of the anchor
-    /// point where the card would be positioned.
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-    fn should_show_find_references_card(
-        &self,
-        card_anchor_location: RectF,
-        app: &AppContext,
-    ) -> bool;
-}
-
-#[derive(Debug)]
-pub struct NoopFindReferencesCardProvider;
-
-impl ShowFindReferencesCardProvider for NoopFindReferencesCardProvider {
-    fn should_show_find_references_card(
-        &self,
-        _card_anchor_location: RectF,
-        _app: &AppContext,
-    ) -> bool {
-        false
-    }
-}
-
 #[cfg_attr(target_family = "wasm", expect(dead_code))]
 #[derive(Debug)]
 pub enum SaveStatus {
@@ -133,31 +88,6 @@ pub fn init(app: &mut AppContext) {
     self::file_tree::init(app);
     #[cfg(not(target_family = "wasm"))]
     self::find_references_view::init(app);
-}
-
-/// The diff that results from editing a file.
-#[derive(Debug, Default, Clone)]
-pub struct DiffResult {
-    /// The changes in unified diff format.
-    pub unified_diff: String,
-    /// Number of lines added.
-    pub lines_added: usize,
-    /// Number of lines removed.
-    pub lines_removed: usize,
-}
-
-impl AddAssign<&DiffResult> for DiffResult {
-    fn add_assign(&mut self, other: &DiffResult) {
-        self.lines_added += other.lines_added;
-        self.lines_removed += other.lines_removed;
-
-        // There's not a standardized multi-file diff format, but concatenating the diffs is enough
-        // for our needs: https://en.wikipedia.org/wiki/Diff#Extensions
-        if !self.unified_diff.is_empty() && !other.unified_diff.is_empty() {
-            self.unified_diff.push('\n');
-        }
-        self.unified_diff.push_str(&other.unified_diff);
-    }
 }
 
 #[derive(Debug)]

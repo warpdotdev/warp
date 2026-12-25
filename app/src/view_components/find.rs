@@ -1,5 +1,5 @@
 use pathfinder_color::ColorU;
-use serde::Serialize;
+pub use warp_code_editor::FindDirection;
 use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
@@ -81,12 +81,6 @@ pub enum Event {
     ToggleFindInBlock { value: bool },
     ToggleCaseSensitivity { is_case_sensitive: bool },
     ToggleRegexSearch { is_regex_enabled: bool },
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Serialize)]
-pub enum FindDirection {
-    Up,
-    Down,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

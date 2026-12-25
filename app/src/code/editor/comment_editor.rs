@@ -19,7 +19,7 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
-use crate::code::editor::comments::{EditorCommentsModel, PendingCommentEvent};
+use crate::code::editor::comments::{CommentEditorEvent, EditorCommentsModel, PendingCommentEvent};
 use crate::code::editor::line::EditorLineLocation;
 use crate::code_review::comments::{CommentId, CommentOrigin};
 use crate::editor::InteractionState;
@@ -34,21 +34,6 @@ use crate::view_components::action_button::{
 
 /// Default width of the comment editor, in pixels.
 pub(crate) const DEFAULT_COMMENT_MAX_WIDTH: f32 = 750.0;
-
-#[derive(Debug)]
-pub enum CommentEditorEvent {
-    ContentChanged,
-    CommentSaved {
-        id: Option<CommentId>,
-        comment_text: String,
-        #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-        line: Option<EditorLineLocation>,
-    },
-    CloseEditor,
-    DeleteComment {
-        id: CommentId,
-    },
-}
 
 #[derive(Debug)]
 pub enum CommentEditorAction {
