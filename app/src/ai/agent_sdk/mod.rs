@@ -2363,19 +2363,28 @@ fn command_requires_auth(command: &CliCommand) -> bool {
     }
 }
 
-/// Launch a CLI command, checking authentication first if needed.
+/// Returns `true` if the given CLI command contacts `warp-server` and must wait for IAP access.
+fn command_requires_iap_access(command: &CliCommand) -> bool {
+    command_requires_auth(command) || matches!(command, CliCommand::Login)
+}
+
+/// Launch a CLI command, establishing IAP access and authenticating first as needed.
 ///
-/// If auth is not required, dispatches the command immediately.
-/// If auth is required, validates an explicit API key or refreshes persisted
-/// credentials before launching the command.
+/// Commands that require neither IAP access nor authentication dispatch immediately.
+/// Commands that require IAP access without cached credentials wait for IAP readiness before
+/// dispatching. Authenticated commands validate an explicit API key or refresh persisted
+/// credentials after IAP access is ready.
 fn launch_command(
     ctx: &mut AppContext,
     command: CliCommand,
     global_options: GlobalOptions,
 ) -> anyhow::Result<()> {
-    let requires_auth = command_requires_auth(&command);
-
-    if !requires_auth {
+    if !command_requires_auth(&command) {
+        if command_requires_iap_access(&command) {
+            return execute_after_iap_access(ctx, move |ctx| {
+                dispatch_command(ctx, command, global_options)
+            });
+        }
         return dispatch_command(ctx, command, global_options);
     }
 
@@ -2384,8 +2393,61 @@ fn launch_command(
         global_options.api_key.clone(),
         &format!("Please log in again with `{cli_name} login` to continue."),
         ctx,
-        move |ctx| dispatch_command(ctx, command.clone(), global_options.clone()),
+        move |ctx| dispatch_command(ctx, command, global_options),
     )
+}
+
+/// Establishes IAP access before executing `execute` once.
+///
+/// Executes immediately when IAP is disabled or already holds a valid token, propagating any error
+/// to the caller. Otherwise waits for a valid token before executing, reporting deferred errors or
+/// IAP timeouts as fatal errors.
+fn execute_after_iap_access(
+    ctx: &mut AppContext,
+    execute: impl FnOnce(&mut AppContext) -> anyhow::Result<()> + 'static,
+) -> anyhow::Result<()> {
+    let parent_span = tracing::Span::current();
+
+    // On staging the warp-server is fronted by IAP, so establish an IAP token
+    // before *any* warp-server request.
+    let iap = IapManager::handle(ctx);
+    if !iap.as_ref(ctx).is_enabled() || iap.as_ref(ctx).has_valid_token() {
+        return execute(ctx);
+    }
+
+    let mut execute = Some(execute);
+    let mut handled = false;
+    ctx.subscribe_to_model(&iap, move |_, event, ctx| {
+        let _guard = parent_span.enter();
+        if handled {
+            return;
+        }
+        match event {
+            IapManagerEvent::StateChanged
+                if IapManager::handle(ctx).as_ref(ctx).has_valid_token() =>
+            {
+                handled = true;
+                if let Some(execute) = execute.take()
+                    && let Err(err) = execute(ctx)
+                {
+                    report_fatal_error(err, ctx);
+                }
+            }
+            IapManagerEvent::AccessUnavailable => {
+                handled = true;
+                execute = None;
+                report_fatal_error(
+                    anyhow::anyhow!("Timed out establishing IAP access to warp-server."),
+                    ctx,
+                );
+            }
+            IapManagerEvent::StateChanged | IapManagerEvent::RefreshFailed { .. } => {}
+        }
+    });
+
+    iap.update(ctx, |manager, ctx| manager.ensure_access(ctx));
+
+    Ok(())
 }
 
 /// Establishes IAP access and validates credentials before executing a command once.
@@ -2400,62 +2462,14 @@ pub fn authenticate_then_execute(
     let auth_state = AuthStateProvider::handle(ctx).as_ref(ctx).get();
     let Some(authentication) = command_authentication(pending_api_key, auth_state.is_logged_in())
     else {
-        return Err(anyhow::anyhow!("You are not logged in. {}", login_hint));
+        return Err(anyhow::anyhow!("You are not logged in. {login_hint}"));
     };
 
-    // On staging the warp-server is fronted by IAP, so establish an IAP token
-    // before *any* warp-server request.
-    let iap = IapManager::handle(ctx);
-    if !iap.as_ref(ctx).is_enabled() || iap.as_ref(ctx).has_valid_token() {
-        authenticate_and_execute(
-            ctx,
-            parent_span,
-            authentication,
-            login_hint.to_owned(),
-            execute,
-        );
-        return Ok(());
-    }
-
-    let mut execute = Some(execute);
-    let mut handled = false;
-    let parent_span_for_iap = parent_span.clone();
     let login_hint = login_hint.to_owned();
-    ctx.subscribe_to_model(&iap, move |_, event, ctx| {
-        let _guard = parent_span_for_iap.enter();
-        if handled {
-            return;
-        }
-        match event {
-            IapManagerEvent::StateChanged
-                if IapManager::handle(ctx).as_ref(ctx).has_valid_token() =>
-            {
-                handled = true;
-                if let Some(execute) = execute.take() {
-                    authenticate_and_execute(
-                        ctx,
-                        parent_span.clone(),
-                        authentication.clone(),
-                        login_hint.clone(),
-                        execute,
-                    );
-                }
-            }
-            IapManagerEvent::AccessUnavailable => {
-                handled = true;
-                execute = None;
-                report_fatal_error(
-                    anyhow::anyhow!("Timed out establishing IAP access to warp-server."),
-                    ctx,
-                );
-            }
-            _ => {}
-        }
-    });
-
-    iap.update(ctx, |manager, ctx| manager.ensure_access(ctx));
-
-    Ok(())
+    execute_after_iap_access(ctx, move |ctx| {
+        authenticate_and_execute(ctx, parent_span, authentication, login_hint, execute);
+        Ok(())
+    })
 }
 
 /// Subscribes to auth events, authenticates, and execute the closure once
