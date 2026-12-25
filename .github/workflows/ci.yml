@@ -24,9 +24,6 @@ env:
   CARGO_TERM_COLOR: always
   NEXTEST_PROFILE: ci
   WORKSPACE_TEST_ARGS: --workspace --locked
-  # Ensure we open up real windows that render their contents via the GPU,
-  # so that we can exercise the actual rendering logic.
-  WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS: 1
 
 concurrency:
   # Cancel any outstanding CI workflow runs against the same PR.
@@ -339,6 +336,9 @@ jobs:
         with:
           run: cargo nextest run ${{ env.WORKSPACE_TEST_ARGS }} -E "package(integration) and not test(shell_integration_tests)${{ env.EXCLUDE_SSH_TESTS_FILTER }}${{ env.EXCLUDE_REMOTE_SERVER_TESTS_FILTER }}"
         env:
+          # Exercise real GPU rendering on the shell-agnostic UI integration
+          # tests, while letting shell_integration_tests skip GPU rendering.
+          WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS: 1
           # We run shell-agnostic tests against zsh, as it has the shortest
           # bootstrap times and tends to be the most reliable.
           WARP_SHELL_PATH: ${{ steps.echo_shells_unix.outputs.zsh_path }}
