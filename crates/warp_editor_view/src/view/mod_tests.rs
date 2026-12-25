@@ -1,10 +1,9 @@
 use anyhow::Error;
 use itertools::Itertools;
 use pathfinder_geometry::vector::vec2f;
-use settings::ToggleableSetting;
+use settings::{Setting as _, ToggleableSetting as _};
 use unindent::Unindent;
 use warp_errors::report_if_error;
-use warp_server_auth::auth_state::AuthStateProvider;
 use warpui::color::ColorU;
 use warpui::platform::WindowStyle;
 use warpui::text_layout::TextFrame;
@@ -12,16 +11,35 @@ use warpui::windowing::WindowManager;
 use warpui::{AddSingletonModel, App, UpdateModel, UpdateView};
 
 use super::*;
-use crate::editor::EditorView;
-use crate::editor::soft_wrap::FrameLayouts;
-use crate::editor::tests::sample_text;
-use crate::server::server_api::team::MockTeamClient;
-use crate::server::server_api::workspace::MockWorkspaceClient;
-use crate::settings_view::keybindings::KeybindingChangedNotifier;
-use crate::test_util::settings::initialize_settings_for_tests;
-use crate::workspace::ToastStack;
-use crate::workspace::sync_inputs::SyncedInputState;
-use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::EditorView;
+use crate::host::{EditorHost, EditorHostModel, EditorSettingsSnapshot};
+use crate::soft_wrap::FrameLayouts;
+use crate::tests::sample_text;
+
+struct TestEditorHost {
+    settings: Arc<Mutex<EditorSettingsSnapshot>>,
+}
+
+impl EditorHost for TestEditorHost {
+    fn settings(&self, _ctx: &AppContext) -> EditorSettingsSnapshot {
+        *self.settings.lock()
+    }
+}
+
+struct TestEditorSettings(Arc<Mutex<EditorSettingsSnapshot>>);
+
+impl Entity for TestEditorSettings {
+    type Event = ();
+}
+
+impl SingletonEntity for TestEditorSettings {}
+
+pub(super) fn update_test_settings(app: &mut App, f: impl FnOnce(&mut EditorSettingsSnapshot)) {
+    app.update(|ctx| {
+        let mut settings = TestEditorSettings::as_ref(ctx).0.lock();
+        f(&mut settings);
+    });
+}
 
 impl EditorView {
     fn selected_ranges(&self, app: &AppContext) -> Vec<Range<DisplayPoint>> {
@@ -33,35 +51,32 @@ impl EditorView {
     }
 }
 
-fn initialize_app(app: &mut App) {
-    initialize_settings_for_tests(app);
-
+pub(super) fn initialize_app(app: &mut App) {
     app.update(|ctx| {
-        AppEditorSettings::handle(ctx).update(ctx, |editor_settings, ctx| {
-            let _ = editor_settings.vim_mode.set_value(true, ctx);
-        })
+        let public_prefs =
+            Box::<warpui_extras::user_preferences::in_memory::InMemoryPreferences>::default();
+        let private_prefs = settings::PrivatePreferences::new(Box::<
+            warpui_extras::user_preferences::in_memory::InMemoryPreferences,
+        >::default());
+        ctx.add_singleton_model(move |_| settings::PublicPreferences::new(public_prefs));
+        ctx.add_singleton_model(move |_| private_prefs);
     });
+    app.add_singleton_model(|_| settings::manager::SettingsManager::default());
+    SemanticSelection::register(app);
 
+    let settings = Arc::new(Mutex::new(EditorSettingsSnapshot {
+        vim_mode_enabled: true,
+        ..Default::default()
+    }));
+    let host_settings = Arc::clone(&settings);
+    app.add_singleton_model(move |_| TestEditorSettings(settings));
+    app.add_singleton_model(move |_| {
+        EditorHostModel::new(Arc::new(TestEditorHost {
+            settings: host_settings,
+        }))
+    });
     app.add_singleton_model(|_| Appearance::mock());
-    app.add_singleton_model(|_| ToastStack);
-
-    app.add_singleton_model(|_ctx| SyncedInputState::mock());
     app.add_singleton_model(|_ctx| VimRegisters::new());
-    app.add_singleton_model(|_| KeybindingChangedNotifier::mock());
-    app.add_singleton_model(|_| AuthStateProvider::new_for_test());
-    #[cfg(feature = "voice_input")]
-    app.add_singleton_model(voice_input::VoiceInput::new);
-
-    let team_client_mock = Arc::new(MockTeamClient::new());
-    let workspace_client_mock = Arc::new(MockWorkspaceClient::new());
-    app.add_singleton_model(|ctx| {
-        UserWorkspaces::mock(
-            team_client_mock.clone(),
-            workspace_client_mock.clone(),
-            vec![],
-            ctx,
-        )
-    });
 }
 
 #[test]
@@ -2957,7 +2972,7 @@ fn test_home_end_keybinding_resolution() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         // Register the EditorView key bindings.
-        app.update(super::init);
+        app.update(|ctx| super::init(Default::default(), ctx));
 
         let (_, view) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
             EditorView::new_with_base_text("hello", Default::default(), ctx)
@@ -3506,9 +3521,8 @@ fn test_autocomplete_symbols() {
         initialize_app(&mut app);
 
         // Emulate a user disabling symbol autocompletion in settings.
-        app.update_model(&AppEditorSettings::handle(&app), |editor_settings, ctx| {
-            let _ = editor_settings.autocomplete_symbols.set_value(false, ctx);
-            ctx.notify();
+        update_test_settings(&mut app, |settings| {
+            settings.autocomplete_symbols = false;
         });
         app.add_window(WindowStyle::NotStealFocus, |ctx| {
             // Construct an editor which allows for symbol autocompletion,
@@ -4094,10 +4108,8 @@ fn test_cursor_blink() {
             assert!(!editor.cursors_visible);
         });
         // change the blink setting to disabled
-        let editor_settings_handle = app.get_singleton_model_handle::<AppEditorSettings>();
-        app.update_model(&editor_settings_handle, |settings, ctx| {
-            let _ = settings.cursor_blink.set_value(CursorBlink::Disabled, ctx);
-            ctx.notify();
+        update_test_settings(&mut app, |settings| {
+            settings.cursor_blink = CursorBlink::Disabled;
         });
         app.update_view(&editor_handle, |editor, ctx| {
             let mut epoch = editor.next_blink_epoch();

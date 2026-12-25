@@ -4,7 +4,7 @@ use warpui::platform::WindowStyle;
 use warpui::{App, EntityIdSet, ViewHandle};
 
 use super::*;
-use crate::editor::EditorView;
+use crate::EditorView;
 
 /// Helper function for testing vim mode commands.
 /// This creates an editor with the given content and enters Vim Normal mode,
@@ -7260,12 +7260,10 @@ fn test_vim_unnamed_system_clipboard() {
 
         let editor = add_editor_vim_normal_mode("echo food bar", &mut app);
 
+        update_test_settings(&mut app, |settings| {
+            settings.vim_unnamed_system_clipboard = true;
+        });
         app.update(|ctx| {
-            AppEditorSettings::handle(ctx).update(ctx, |editor_settings, ctx| {
-                let _ = editor_settings
-                    .vim_unnamed_system_clipboard
-                    .set_value(true, ctx);
-            });
             ctx.clipboard()
                 .write(ClipboardContent::plain_text("sushi".to_owned()))
         });

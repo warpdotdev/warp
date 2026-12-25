@@ -4,7 +4,7 @@ use warpui::App;
 use warpui::text_layout::TextStyle;
 
 use super::{EditOrigin, EditorModel, Edits, InteractionState, UpdateBufferOption};
-use crate::editor::{EditorSnapshot, PlainTextEditorViewAction, TextRun, ValidInputType};
+use crate::{EditorSnapshot, PlainTextEditorViewAction, TextRun, ValidInputType};
 
 #[test]
 #[should_panic]

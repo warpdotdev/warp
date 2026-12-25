@@ -1,0 +1,66 @@
+[package]
+name = "warp_editor_view"
+authors.workspace = true
+version = "0.1.0"
+edition = "2024"
+description = "Editor view, model, buffer, soft-wrap, and Vim input handling for Warp"
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+test-util = []
+voice_input = ["dep:voice_input"]
+
+[dependencies]
+anyhow.workspace = true
+arrayvec.workspace = true
+async-channel.workspace = true
+async-fs.workspace = true
+base64.workspace = true
+bounded-vec-deque.workspace = true
+cfg-if.workspace = true
+enum-iterator.workspace = true
+futures.workspace = true
+input_classifier.workspace = true
+instant.workspace = true
+itertools.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+mime_guess = "2.0"
+num-traits.workspace = true
+parking_lot.workspace = true
+pathfinder_color = "0.5.0"
+pathfinder_geometry.workspace = true
+rand.workspace = true
+rayon.workspace = true
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+session-sharing-protocol.workspace = true
+settings.workspace = true
+settings_value = { workspace = true, features = ["derive"] }
+smallvec.workspace = true
+string-offset.workspace = true
+sum_tree.workspace = true
+uuid.workspace = true
+vec1.workspace = true
+vim.workspace = true
+voice_input = { workspace = true, optional = true }
+warp_completer.workspace = true
+warp_core.workspace = true
+warp_editor.workspace = true
+warp_errors.workspace = true
+warp_features.workspace = true
+warp_terminal.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[dev-dependencies]
+enclose = "1.1.8"
+sum_tree = { workspace = true, features = ["test-util"] }
+unindent = "0.1.7"
+warp_core = { workspace = true, features = ["test-util"] }
+warp_server_auth = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }
+warpui_extras = { workspace = true, features = ["default"] }

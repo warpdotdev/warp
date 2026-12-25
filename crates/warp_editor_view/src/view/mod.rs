@@ -3,8 +3,6 @@ mod figma_utils;
 mod model;
 mod movement;
 mod snapshot;
-#[cfg(feature = "voice_input")]
-mod voice;
 
 use core::f32;
 use std::borrow::Cow;
@@ -18,7 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use async_fs;
 use base64::Engine as _;
 use base64::engine::general_purpose;
 use element::CommandXRayMouseStateHandle;
@@ -33,9 +30,7 @@ use model::{
 };
 use num_traits::SaturatingSub;
 use parking_lot::Mutex;
-use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::Vector2F;
-use settings::Setting as _;
 use snapshot::{EditorHeightShrinkDelay, ViewSnapshot};
 use string_offset::{ByteOffset, CharOffset};
 use vec1::{Vec1, vec1};
@@ -52,13 +47,13 @@ use vim::{
 };
 use warp_completer::completer::Description;
 use warp_core::channel::{Channel, ChannelState};
+use warp_core::safe_error;
 use warp_core::semantic_selection::SemanticSelection;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;
 use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warp_core::ui::icons;
 use warp_core::ui::theme::Fill;
-use warp_core::{safe_error, send_telemetry_from_ctx};
 use warp_editor::editor::NavigationKey;
 use warp_features::FeatureFlag;
 use warp_terminal::model::BlockId;
@@ -69,10 +64,12 @@ use warpui::actions::StandardAction;
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::{
-    ChildView, Container, CornerRadius, CrossAxisAlignment, DEFAULT_UI_LINE_HEIGHT_RATIO, Flex,
-    Hoverable, MainAxisSize, MouseStateHandle, ParentElement, Radius, Shrinkable,
+    Container, CrossAxisAlignment, DEFAULT_UI_LINE_HEIGHT_RATIO, Flex, Hoverable, MainAxisSize,
+    MouseStateHandle, ParentElement, Shrinkable,
 };
-use warpui::fonts::{Cache as FontCache, FamilyId, Properties, Weight};
+#[cfg(feature = "voice_input")]
+use warpui::elements::{CornerRadius, Radius};
+use warpui::fonts::{Cache as FontCache, FamilyId, Properties};
 use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystroke};
 use warpui::platform::keyboard::KeyCode;
 use warpui::platform::{Cursor, FilePickerConfiguration, OperatingSystem};
@@ -102,38 +99,22 @@ pub use {
 
 use self::model::{LocalSelections, Selection, UpdateBufferOption};
 use super::soft_wrap::{ClampDirection, DisplayPointAndClampDirection};
-use crate::BlocklistAIHistoryModel;
-use crate::ai::agent::ImageContext;
-use crate::ai::blocklist::{BlocklistAIContextModel, PendingAttachment, PendingFile};
-use crate::ai::predict::next_command_model::{NextCommandModel, NextCommandSuggestionState};
-use crate::editor::RangeExt;
-use crate::editor::accept_autosuggestion_keybinding_view::AcceptAutosuggestionKeybinding;
-use crate::editor::autosuggestion_ignore_view::{AutosuggestionIgnore, AutosuggestionIgnoreEvent};
-use crate::search::ai_context_menu::mixer::AIContextMenuSearchableAction;
-use crate::search::ai_context_menu::view::{
-    AIContextMenu, AIContextMenuCategory, AIContextMenuEvent,
-};
-use crate::server::telemetry::TelemetryEvent;
+use crate::RangeExt;
+use crate::autosuggestion_ignore_view::{AutosuggestionIgnore, AutosuggestionIgnoreEvent};
+use crate::cursor_settings::{CursorBlink, CursorDisplayType};
+use crate::grid_size_util::grid_cell_dimensions;
 #[cfg(feature = "voice_input")]
-use crate::settings::AISettingsChangedEvent;
-use crate::settings::{
-    AISettings, AppEditorSettings, AppEditorSettingsChangedEvent, CursorBlink, CursorDisplayType,
-    InputSettings, SelectionSettings,
+use crate::host::EditorVoiceDelegate;
+use crate::host::{
+    AIContextMenuBridge, AcceptAutosuggestionKeybindingBridge, EditorAttachmentSink,
+    EditorCustomActions, EditorHostModel, NextCommandProvider, OpaqueEventPayload,
+    PendingFileAttachment, ProcessedAttachedImage, keymap_flags as flags,
 };
-use crate::settings_view::flags;
-use crate::suggestions::ignored_suggestions_model::{IgnoredSuggestionsModel, SuggestionType};
-use crate::terminal::grid_size_util::grid_cell_dimensions;
-use crate::ui_components::avatar::{Avatar, AvatarContent};
-use crate::ui_components::buttons::icon_button;
-use crate::util::bindings::{CustomAction, cmd_or_ctrl_shift, keybinding_name_to_keystroke};
-use crate::util::clipboard::clipboard_content_with_escaped_paths;
-use crate::util::image::{MAX_IMAGE_COUNT_FOR_QUERY, MAX_IMAGE_SIZE_BYTES, resize_image};
-use crate::util::merge_ranges;
-use crate::view_components::DismissibleToast;
-#[cfg(feature = "voice_input")]
-use crate::view_components::FeaturePopup;
+use crate::util::{
+    MAX_IMAGE_COUNT_FOR_QUERY, MAX_IMAGE_SIZE_BYTES, clipboard_content_with_escaped_paths,
+    cmd_or_ctrl_shift, merge_ranges,
+};
 use crate::vim_registers::{RegisterContent, VimRegisters};
-use crate::workspace::{ToastStack, Workspace};
 
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const DEFAULT_TAB_SIZE: usize = 4;
@@ -185,10 +166,10 @@ impl fmt::Display for AutosuggestionLocation {
 pub const SELECT_UP_ACTION_NAME: &str = "editor_view:select_up";
 pub const SELECT_DOWN_ACTION_NAME: &str = "editor_view:select_down";
 
-pub fn init(ctx: &mut AppContext) {
+pub fn init(custom_actions: EditorCustomActions, ctx: &mut AppContext) {
     use warpui::keymap::macros::*;
 
-    ctx.register_fixed_bindings(vec![
+    let mut fixed_bindings = vec![
         // Below are default bindings that are similar to the behavior in all other text editors.
         // Those are not exposed to change, however, there may be editable bindings with different
         // bindings/triggers defined (so users can still adjust).
@@ -235,35 +216,9 @@ pub fn init(ctx: &mut AppContext) {
             EditorAction::ShiftEnter,
             id!("EditorView") & !id!("IMEOpen"),
         ),
-        FixedBinding::custom(
-            CustomAction::Copy,
-            EditorAction::Copy,
-            "Copy",
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
-        FixedBinding::custom(
-            CustomAction::Cut,
-            EditorAction::Cut,
-            "Cut",
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
-        // Bindings for paste require the StandardAction and CustomAction binding to work on all platforms.
-        FixedBinding::custom(
-            CustomAction::Paste,
-            EditorAction::Paste,
-            "Paste",
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
         FixedBinding::standard(
             StandardAction::Paste,
             EditorAction::Paste,
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
-        #[cfg(windows)]
-        FixedBinding::custom(
-            CustomAction::WindowsPaste,
-            EditorAction::Paste,
-            "Paste",
             id!("EditorView") & !id!("IMEOpen"),
         ),
         FixedBinding::new(
@@ -394,18 +349,6 @@ pub fn init(ctx: &mut AppContext) {
             EditorAction::AltEnter,
             id!("EditorView") & !id!("IMEOpen"),
         ),
-        FixedBinding::custom(
-            CustomAction::Undo,
-            EditorAction::Undo,
-            "Undo",
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
-        FixedBinding::custom(
-            CustomAction::Redo,
-            EditorAction::Redo,
-            "Redo",
-            id!("EditorView") & !id!("IMEOpen"),
-        ),
         // This might seem like a no-op since `ctrl-right` changes desktops on Mac by default.
         // However, many Mac users coming from fish shell have asked for this binding.
         // They've already disabled the desktop change shortcut, and are expecting that this
@@ -455,7 +398,57 @@ pub fn init(ctx: &mut AppContext) {
             EditorAction::MoveToParagraphEnd,
             id!("EditorView") & !id!("IMEOpen"),
         ),
-    ]);
+    ];
+    if let Some(tag) = custom_actions.copy {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Copy,
+            "Copy",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    if let Some(tag) = custom_actions.cut {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Cut,
+            "Cut",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    if let Some(tag) = custom_actions.paste {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Paste,
+            "Paste",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    #[cfg(windows)]
+    if let Some(tag) = custom_actions.windows_paste {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Paste,
+            "Paste",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    if let Some(tag) = custom_actions.undo {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Undo,
+            "Undo",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    if let Some(tag) = custom_actions.redo {
+        fixed_bindings.push(FixedBinding::custom(
+            tag,
+            EditorAction::Redo,
+            "Redo",
+            id!("EditorView") & !id!("IMEOpen"),
+        ));
+    }
+    ctx.register_fixed_bindings(fixed_bindings);
 
     // Register mac-only `FixedBinding`s.
     if OperatingSystem::get().is_mac() {
@@ -560,13 +553,18 @@ pub fn init(ctx: &mut AppContext) {
         )
         .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
         .with_mac_key_binding("shift-ctrl-N"),
-        EditableBinding::new(
-            "editor_view:select_all",
-            "Select all",
-            EditorAction::SelectAll,
-        )
-        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
-        .with_custom_action(CustomAction::SelectAll),
+        {
+            let mut binding = EditableBinding::new(
+                "editor_view:select_all",
+                "Select all",
+                EditorAction::SelectAll,
+            )
+            .with_context_predicate(id!("EditorView") & !id!("IMEOpen"));
+            if let Some(tag) = custom_actions.select_all {
+                binding = binding.with_custom_action(tag);
+            }
+            binding
+        },
         EditableBinding::new(
             "editor:select_to_line_start",
             "Select to start of line",
@@ -588,15 +586,20 @@ pub fn init(ctx: &mut AppContext) {
         )
         .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
         .with_key_binding("ctrl-u"),
-        EditableBinding::new(
-            "editor_view:add_next_occurrence",
-            "Add selection for next occurrence",
-            EditorAction::AddNextOccurrence,
-        )
-        .with_custom_action(CustomAction::AddNextOccurrence)
-        .with_context_predicate(
-            id!("EditorView") & !id!("IMEOpen") & !id!(flags::CLI_AGENT_RICH_INPUT_OPEN),
-        ),
+        {
+            let mut binding = EditableBinding::new(
+                "editor_view:add_next_occurrence",
+                "Add selection for next occurrence",
+                EditorAction::AddNextOccurrence,
+            )
+            .with_context_predicate(
+                id!("EditorView") & !id!("IMEOpen") & !id!(flags::CLI_AGENT_RICH_INPUT_OPEN),
+            );
+            if let Some(tag) = custom_actions.add_next_occurrence {
+                binding = binding.with_custom_action(tag);
+            }
+            binding
+        },
         // `shift-end` is registered on all platforms for this action.
         EditableBinding::new(
             "editor_view:select_to_line_end",
@@ -946,30 +949,40 @@ pub fn init(ctx: &mut AppContext) {
         .with_key_binding("cmdorctrl-i"),
     ]);
 
-    ctx.register_editable_bindings([EditableBinding::new(
-        "editor_view:clear_buffer",
-        "Clear command editor",
-        EditorAction::CtrlC,
-    )
-    .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
-    .with_custom_action(CustomAction::ClearEditor)]);
+    {
+        let mut clear_binding = EditableBinding::new(
+            "editor_view:clear_buffer",
+            "Clear command editor",
+            EditorAction::CtrlC,
+        )
+        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"));
+        if let Some(tag) = custom_actions.clear_editor {
+            clear_binding = clear_binding.with_custom_action(tag);
+        }
+        ctx.register_editable_bindings([clear_binding]);
+    }
 
-    ctx.register_editable_bindings([
-        EditableBinding::new(
+    {
+        let mut add_above = EditableBinding::new(
             "editor_view:add_cursor_above",
             "Add cursor above",
             EditorAction::AddCursorAbove,
         )
-        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
-        .with_custom_action(CustomAction::AddCursorAbove),
-        EditableBinding::new(
+        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"));
+        if let Some(tag) = custom_actions.add_cursor_above {
+            add_above = add_above.with_custom_action(tag);
+        }
+        let mut add_below = EditableBinding::new(
             "editor_view:add_cursor_below",
             "Add cursor below",
             EditorAction::AddCursorBelow,
         )
-        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"))
-        .with_custom_action(CustomAction::AddCursorBelow),
-    ]);
+        .with_context_predicate(id!("EditorView") & !id!("IMEOpen"));
+        if let Some(tag) = custom_actions.add_cursor_below {
+            add_below = add_below.with_custom_action(tag);
+        }
+        ctx.register_editable_bindings([add_above, add_below]);
+    }
 
     ctx.register_editable_bindings([EditableBinding::new(
         "editor_view:insert_nonexpanding_space",
@@ -1413,12 +1426,9 @@ pub enum BaselinePositionComputationMethod {
     Default,
 }
 
-// Re-export voice transcription types for backwards compatibility
 use warp_errors::report_error;
 
-pub use crate::voice::transcriber::{Transcriber, VoiceTranscriber};
-
-/// Similar to [`ImageContext`], but contains un-processed and un-resized image data.
+/// Un-processed and un-resized image data pending attachment.
 #[derive(Clone)]
 pub struct AttachedImage {
     pub data: Vec<u8>,
@@ -1758,7 +1768,7 @@ impl ImageContextOptions {
 }
 
 pub struct AIContextMenuState {
-    ai_context_menu: ViewHandle<AIContextMenu>,
+    ai_context_menu: Box<dyn AIContextMenuBridge>,
 
     /// The mouse handle for the at context menu icon.
     at_context_menu_button_mouse_handle: MouseStateHandle,
@@ -1799,7 +1809,7 @@ pub struct EditorView {
     cursor_display_override: Option<CursorDisplayType>,
     window_id: WindowId,
     autosuggestion_state: Option<Arc<AutosuggestionState>>,
-    next_command_model: Option<ModelHandle<NextCommandModel>>,
+    next_command_provider: Option<Box<dyn NextCommandProvider>>,
 
     /// The height of the editor at the last render.
     /// This is needed because autosuggestions soft wrap and can increase the height of the editor.
@@ -1866,34 +1876,20 @@ pub struct EditorView {
     /// Shell-specific behavior for this editor, e.g. how to escape special characters in paths.
     shell_family: Option<ShellFamily>,
 
-    accept_autosuggestion_keybinding_view: ViewHandle<AcceptAutosuggestionKeybinding>,
+    accept_autosuggestion_keybinding_view: Option<Box<dyn AcceptAutosuggestionKeybindingBridge>>,
     autosuggestion_ignore_view: ViewHandle<AutosuggestionIgnore>,
     show_autosuggestion_keybinding_hint: bool,
     show_autosuggestion_ignore_button: bool,
-
-    /// The state of voice input for this editor.
-    /// Must only be mutated through [`Self::set_voice_input_state`], which keeps
-    /// the editor's [`InteractionState`] in sync (locking input during voice).
-    #[cfg(feature = "voice_input")]
-    voice_input_state: voice::VoiceInputState,
 
     /// The interaction state before voice input was activated, to restore when voice input ends.
     #[cfg(feature = "voice_input")]
     interaction_state_before_voice: Option<InteractionState>,
 
-    /// Options for voice transcription.
+    /// Host-provided voice input delegate.
     #[cfg(feature = "voice_input")]
-    voice_transcription_options: VoiceTranscriptionOptions,
+    voice_delegate: Option<Box<dyn EditorVoiceDelegate>>,
 
-    /// The mouse handle for the voice transcription icon.
-    #[cfg(feature = "voice_input")]
-    voice_transcription_button_mouse_handle: MouseStateHandle,
-
-    /// The new feature popup for voice transcription.
-    #[cfg(feature = "voice_input")]
-    voice_new_feature_popup: ViewHandle<FeaturePopup>,
-
-    context_model: Option<ModelHandle<BlocklistAIContextModel>>,
+    attachment_sink: Option<Box<dyn EditorAttachmentSink>>,
 
     /// Options for attaching image context.
     /// Made public to allow terminal input to access image attachment state and limits.
@@ -2957,7 +2953,7 @@ impl EditorView {
             baseline_position_computation_method: self.baseline_position_computation_method.clone(),
 
             #[cfg(feature = "voice_input")]
-            voice_input_state: self.voice_input_state.clone(),
+            voice_input_active: self.is_voice_input_active(),
 
             editor_height_shrink_delay: self.editor_height_shrink_delay.clone(),
         }
@@ -2989,9 +2985,8 @@ impl EditorView {
     }
 
     fn middle_click_paste_content(&mut self, ctx: &mut ViewContext<Self>) -> Option<String> {
-        let content = SelectionSettings::handle(ctx).update(ctx, |selection, ctx| {
-            selection.read_for_middle_click_paste(ctx)
-        });
+        let host = EditorHostModel::current(ctx);
+        let content = host.read_for_middle_click_paste(ctx);
         content.map(|content| self.clipboard_text_content(content))
     }
 
@@ -3008,19 +3003,19 @@ impl EditorView {
         Self::new_internal("", options, ctx)
     }
 
-    pub fn with_next_command_model(
+    pub fn with_next_command_provider(
         self,
-        next_command_model: ModelHandle<NextCommandModel>,
+        next_command_provider: Box<dyn NextCommandProvider>,
     ) -> Self {
         Self {
-            next_command_model: Some(next_command_model),
+            next_command_provider: Some(next_command_provider),
             ..self
         }
     }
 
-    pub fn with_context_model(self, context_model: ModelHandle<BlocklistAIContextModel>) -> Self {
+    pub fn with_attachment_sink(self, attachment_sink: Box<dyn EditorAttachmentSink>) -> Self {
         Self {
-            context_model: Some(context_model),
+            attachment_sink: Some(attachment_sink),
             ..self
         }
     }
@@ -3052,27 +3047,9 @@ impl EditorView {
             },
         );
 
-        #[cfg(feature = "voice_input")]
-        {
-            use crate::workspaces::user_workspaces::UserWorkspaces;
-
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _handle, _event, ctx| {
-                me.update_voice_transcription_options(Self::voice_options(ctx), ctx);
-                // Re-render if teams-related data changed that may affect whether features such as voice input are enabled.
-                ctx.notify();
-            });
-
-            ctx.subscribe_to_model(
-                &AISettings::handle(ctx),
-                |editor, _, event, ctx| match event {
-                    AISettingsChangedEvent::VoiceInputEnabled { .. } => {
-                        editor.update_voice_transcription_options(Self::voice_options(ctx), ctx)
-                    }
-                    AISettingsChangedEvent::VoiceInputToggleKey { .. } => ctx.notify(),
-                    _ => {}
-                },
-            );
-        }
+        let host = EditorHostModel::current(ctx);
+        let host_settings = host.settings(ctx);
+        host.subscribe_editor_view(ctx);
 
         let editor_model = ctx.add_model(|ctx| {
             EditorModel::new(
@@ -3089,17 +3066,11 @@ impl EditorView {
 
         ctx.subscribe_to_model(&vim_model, Self::handle_vim_event);
 
-        let editor_settings_handle = &AppEditorSettings::handle(ctx);
-        ctx.subscribe_to_model(
-            editor_settings_handle,
-            Self::handle_app_editor_settings_update,
-        );
-
         let accept_autosuggestion_keybinding_view =
-            ctx.add_typed_action_view(AcceptAutosuggestionKeybinding::new);
+            host.create_accept_autosuggestion_keybinding(ctx);
         let autosuggestion_ignore_view = ctx.add_typed_action_view(|_| AutosuggestionIgnore::new());
         let cursor_display_override = if options.allow_user_cursor_preference {
-            Some(*editor_settings_handle.as_ref(ctx).cursor_display_type)
+            Some(host_settings.cursor_display_type)
         } else {
             None
         };
@@ -3116,73 +3087,17 @@ impl EditorView {
         );
 
         let ai_context_menu_state = if options.include_ai_context_menu {
-            let ai_context_menu = ctx.add_typed_action_view(AIContextMenu::new);
-            ctx.subscribe_to_view(
-                &ai_context_menu,
-                |me, _, event: &AIContextMenuEvent, ctx| {
-                    let is_udi_enabled =
-                        InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
-                    let current_input_mode = if me.is_ai_input {
-                        InputType::AI
-                    } else {
-                        InputType::Shell
-                    };
-                    match event {
-                        AIContextMenuEvent::Close {
-                            item_count,
-                            query_length,
-                        } => {
-                            send_telemetry_from_ctx!(
-                                TelemetryEvent::AtMenuInteracted {
-                                    action: "cancelled".to_string(),
-                                    item_count: *item_count,
-                                    query_length: Some(*query_length),
-                                    is_udi_enabled,
-                                    current_input_mode,
-                                },
-                                ctx
-                            );
-
-                            ctx.emit(Event::SetAIContextMenuOpen(false));
-                            ctx.focus_self();
-                            ctx.notify();
-                        }
-                        AIContextMenuEvent::ResultAccepted {
-                            action,
-                            item_count,
-                            query_length,
-                        } => {
-                            send_telemetry_from_ctx!(
-                                TelemetryEvent::AtMenuInteracted {
-                                    action: "item_selected".to_string(),
-                                    item_count: *item_count,
-                                    query_length: Some(*query_length),
-                                    is_udi_enabled,
-                                    current_input_mode,
-                                },
-                                ctx
-                            );
-
-                            ctx.emit(Event::AcceptAIContextMenuItem(action.clone()));
-                            ctx.focus_self();
-                            ctx.notify();
-                        }
-                        AIContextMenuEvent::CategorySelected { category } => {
-                            ctx.emit(Event::SelectAIContextMenuCategory(*category));
-                            ctx.focus_self();
-                            ctx.notify();
-                        }
-                    }
-                },
-            );
-
-            Some(AIContextMenuState {
-                at_context_menu_button_mouse_handle: Default::default(),
-                ai_context_menu,
-            })
+            host.create_ai_context_menu(ctx)
+                .map(|ai_context_menu| AIContextMenuState {
+                    at_context_menu_button_mouse_handle: Default::default(),
+                    ai_context_menu,
+                })
         } else {
             None
         };
+
+        #[cfg(feature = "voice_input")]
+        let voice_delegate = host.create_voice_delegate(ctx);
 
         Self {
             view_id: ctx.view_id(),
@@ -3204,10 +3119,10 @@ impl EditorView {
             autogrow: options.autogrow,
             window_id: ctx.window_id(),
             autocomplete_symbols_allowed: options.autocomplete_symbols,
-            autocomplete_symbols_setting: *editor_settings_handle.as_ref(ctx).autocomplete_symbols,
+            autocomplete_symbols_setting: host_settings.autocomplete_symbols,
             cursor_display_override,
             autosuggestion_state: None,
-            next_command_model: None,
+            next_command_provider: None,
             editor_height_shrink_delay: Arc::new(Mutex::new(EditorHeightShrinkDelay {
                 editor_height_before_shrink: 0.,
                 editor_height_shrink_start: None,
@@ -3232,25 +3147,15 @@ impl EditorView {
             shell_family: None,
             accept_autosuggestion_keybinding_view,
             autosuggestion_ignore_view,
-            show_autosuggestion_keybinding_hint: *editor_settings_handle
-                .as_ref(ctx)
-                .autosuggestion_keybinding_hint,
-            show_autosuggestion_ignore_button: *editor_settings_handle
-                .as_ref(ctx)
-                .show_autosuggestion_ignore_button,
-            #[cfg(feature = "voice_input")]
-            voice_transcription_button_mouse_handle: Default::default(),
-            #[cfg(feature = "voice_input")]
-            voice_input_state: Default::default(),
+            show_autosuggestion_keybinding_hint: host_settings.autosuggestion_keybinding_hint,
+            show_autosuggestion_ignore_button: host_settings.show_autosuggestion_ignore_button,
             #[cfg(feature = "voice_input")]
             interaction_state_before_voice: None,
             #[cfg(feature = "voice_input")]
-            voice_transcription_options: Self::voice_options(ctx),
-            #[cfg(feature = "voice_input")]
-            voice_new_feature_popup: Self::create_voice_new_feature_popup(ctx),
+            voice_delegate,
             is_ai_input: false,
             convert_newline_to_space: options.convert_newline_to_space,
-            context_model: None,
+            attachment_sink: None,
             image_context_options: ImageContextOptions::Disabled,
             image_context_button_mouse_handle: Default::default(),
             ai_context_menu_state,
@@ -3260,6 +3165,10 @@ impl EditorView {
             is_password: options.is_password,
             keymap_context_modifier: options.keymap_context_modifier,
         }
+    }
+
+    pub fn is_ai_input(&self) -> bool {
+        self.is_ai_input
     }
 
     pub fn set_is_ai_input(&mut self, is_ai_input: bool, ctx: &mut ViewContext<Self>) {
@@ -3459,7 +3368,7 @@ impl EditorView {
         ctx.notify();
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn get_cached_buffer_point(
         &self,
         position_id: impl Into<Cow<'static, str>>,
@@ -3467,34 +3376,15 @@ impl EditorView {
         self.cached_buffer_points.get(&position_id.into()).cloned()
     }
 
-    fn handle_app_editor_settings_update(
-        &mut self,
-        _: ModelHandle<AppEditorSettings>,
-        evt: &AppEditorSettingsChangedEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        // Ensure our cached copy of these settings are up-to-date.
-        match evt {
-            AppEditorSettingsChangedEvent::CursorDisplayState { .. } => {
-                if self.cursor_display_override.is_some() {
-                    self.cursor_display_override =
-                        Some(*AppEditorSettings::as_ref(ctx).cursor_display_type);
-                }
-            }
-            AppEditorSettingsChangedEvent::AutocompleteSymbols { .. } => {
-                self.autocomplete_symbols_setting =
-                    *AppEditorSettings::as_ref(ctx).autocomplete_symbols;
-            }
-            AppEditorSettingsChangedEvent::AutosuggestionKeybindingHint { .. } => {
-                self.show_autosuggestion_keybinding_hint =
-                    *AppEditorSettings::as_ref(ctx).autosuggestion_keybinding_hint;
-            }
-            AppEditorSettingsChangedEvent::ShowAutosuggestionIgnoreButton { .. } => {
-                self.show_autosuggestion_ignore_button =
-                    *AppEditorSettings::as_ref(ctx).show_autosuggestion_ignore_button;
-            }
-            _ => {}
+    /// Refreshes cached settings fields from the active [`EditorHost`].
+    pub fn sync_settings_from_host(&mut self, ctx: &AppContext) {
+        let settings = EditorHostModel::current(ctx).settings(ctx);
+        if self.cursor_display_override.is_some() {
+            self.cursor_display_override = Some(settings.cursor_display_type);
         }
+        self.autocomplete_symbols_setting = settings.autocomplete_symbols;
+        self.show_autosuggestion_keybinding_hint = settings.autosuggestion_keybinding_hint;
+        self.show_autosuggestion_ignore_button = settings.show_autosuggestion_ignore_button;
     }
 
     /// Returns the buffer point for the corresponding offset.
@@ -3504,12 +3394,16 @@ impl EditorView {
         buffer.to_point(char_offset)
     }
 
-    fn next_command_state<'a, A: ModelAsRef>(&self, ctx: &'a A) -> &'a NextCommandSuggestionState {
-        self.next_command_model
+    fn next_command_suggestion(&self, ctx: &AppContext) -> Option<String> {
+        self.next_command_provider
             .as_ref()
-            .map_or(&NextCommandSuggestionState::None, |model| {
-                model.as_ref(ctx).get_state()
-            })
+            .and_then(|provider| provider.command_suggestion(ctx))
+    }
+
+    fn next_command_is_cycling(&self, ctx: &AppContext) -> bool {
+        self.next_command_provider
+            .as_ref()
+            .is_some_and(|provider| provider.is_cycling(ctx))
     }
 
     /// Set an autosuggestion that is rendered natively within the editor as "ghosted" text. This
@@ -3564,14 +3458,10 @@ impl EditorView {
             // If we switched to AI input, clear the next command state.
             // This way when switching back to shell input, there should be no next command suggestion populated.
             self.clear_next_command_state(ctx);
-        } else if let Some(command) = self
-            .next_command_state(ctx)
-            .command_suggestion()
-            .map(|command| command.to_owned())
-        {
+        } else if let Some(command) = self.next_command_suggestion(ctx) {
             // Check if this suggestion is ignored before applying it
-            let is_ignored = IgnoredSuggestionsModel::as_ref(ctx)
-                .is_ignored(&command, SuggestionType::ShellCommand);
+            let is_ignored =
+                EditorHostModel::current(ctx).is_shell_command_suggestion_ignored(&command, ctx);
 
             if !is_ignored {
                 // If input type is shell, populate with suggested shell command.
@@ -3609,7 +3499,7 @@ impl EditorView {
         self.set_placeholder_text_with_prefix("", text, ctx);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn placeholder_text(&self, prefix: &str) -> Option<&str> {
         self.placeholder_texts.get(prefix).map(String::as_str)
     }
@@ -3659,10 +3549,8 @@ impl EditorView {
 
     /// Clears any next command state. Autosuggestion (ghosted text) is not cleared.
     fn clear_next_command_state(&mut self, ctx: &mut ViewContext<Self>) {
-        if let Some(next_command_model) = &self.next_command_model {
-            next_command_model.update(ctx, |model, _| {
-                model.clear_state();
-            });
+        if let Some(next_command_provider) = &self.next_command_provider {
+            next_command_provider.clear(ctx);
         }
         ctx.notify();
     }
@@ -4227,7 +4115,7 @@ impl EditorView {
         self.editor_model.as_ref(ctx).is_selecting(ctx)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn select_ranges<T>(&mut self, ranges: T, ctx: &mut ViewContext<Self>) -> Result<()>
     where
         T: IntoIterator<Item = Range<DisplayPoint>>,
@@ -4402,52 +4290,8 @@ impl EditorView {
             return;
         }
 
-        let terminal_view = ctx
-            .windows()
-            .active_window()
-            .and_then(|active_window| {
-                ctx
-                    // Need to get the workspace info since we don't have access to the terminal view
-                    // from the ClearBuffer action.
-                    .views_of_type::<Workspace>(active_window)
-                    .and_then(|views| views.first().cloned())
-            })
-            .and_then(|workspace| {
-                workspace
-                    .as_ref(ctx)
-                    .active_tab_pane_group()
-                    .as_ref(ctx)
-                    .active_session_view(ctx)
-            });
-
-        // If an agent is responding, we don't want ctrl+c to clear the persistent input.
-        let is_agent_responding = terminal_view
-            .as_ref()
-            .and_then(|terminal_view| {
-                BlocklistAIHistoryModel::as_ref(ctx).active_conversation(terminal_view.id())
-            })
-            .is_some_and(|conversation| {
-                conversation.status().is_in_progress() && conversation.exchange_count() > 0
-            });
-
-        // If there is a pending passive ai block, we don't want ctrl+c to clear the buffer.
-        let is_pending_passive_ai_block = terminal_view.is_some_and(|terminal_view| {
-            let terminal_model = terminal_view.as_ref(ctx).model.lock();
-            terminal_model
-                .block_list()
-                .last_non_hidden_ai_block_handle(ctx)
-                .is_some_and(|ai_block| {
-                    let block = ai_block.as_ref(ctx);
-                    // Ctrl+c should dismiss the passive ai block only if the keybindings for the block are not hidden.
-                    block.is_passive_conversation()
-                        && (block.find_undismissed_code_diff(ctx).is_some()
-                            || block.pending_unit_test_suggestion(ctx).is_some_and(
-                                |suggested_prompt| {
-                                    !suggested_prompt.as_ref(ctx).is_keybindings_hidden()
-                                },
-                            ))
-                })
-        });
+        let (is_agent_responding, is_pending_passive_ai_block) =
+            EditorHostModel::current(ctx).ctrl_c_blockers(ctx);
 
         let mut cleared_buffer_len = 0;
         if (!self.vim_mode_enabled(ctx)
@@ -5012,7 +4856,7 @@ impl EditorView {
     }
 
     pub fn vim_mode_enabled(&self, ctx: &AppContext) -> bool {
-        self.supports_vim_mode && AppEditorSettings::as_ref(ctx).vim_mode_enabled()
+        self.supports_vim_mode && EditorHostModel::current(ctx).settings(ctx).vim_mode_enabled
     }
 
     pub fn user_insert(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
@@ -5032,12 +4876,105 @@ impl EditorView {
     }
 
     fn voice_input_toggle_key_code(&self, ctx: &AppContext) -> Option<KeyCode> {
-        let ai_settings_handle = &AISettings::handle(ctx);
-        ai_settings_handle
-            .as_ref(ctx)
-            .voice_input_toggle_key
-            .value()
-            .to_key_code()
+        EditorHostModel::current(ctx)
+            .settings(ctx)
+            .voice_input_toggle_key_code
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn is_voice_input_active(&self) -> bool {
+        self.voice_delegate
+            .as_ref()
+            .is_some_and(|delegate| delegate.is_voice_input_active())
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn voice_delegate(&self) -> Option<&dyn EditorVoiceDelegate> {
+        self.voice_delegate.as_deref()
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn voice_delegate_mut(&mut self) -> Option<&mut dyn EditorVoiceDelegate> {
+        self.voice_delegate.as_deref_mut()
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn with_voice_delegate<R>(
+        &mut self,
+        f: impl FnOnce(&mut EditorView, &mut dyn EditorVoiceDelegate) -> R,
+    ) -> Option<R> {
+        let mut delegate = self.voice_delegate.take()?;
+        let result = f(self, delegate.as_mut());
+        self.voice_delegate = Some(delegate);
+        Some(result)
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn lock_interaction_state_for_voice(&mut self, locked: bool, ctx: &mut ViewContext<Self>) {
+        if locked {
+            self.interaction_state_before_voice = Some(self.interaction_state(ctx));
+            self.editor_model.update(ctx, |model, _| {
+                model.set_interaction_state(InteractionState::Selectable);
+            });
+            ctx.notify();
+        } else if let Some(state) = self.interaction_state_before_voice.take() {
+            self.editor_model.update(ctx, |model, _| {
+                model.set_interaction_state(state);
+            });
+            ctx.notify();
+        }
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn update_voice_transcription_options(
+        &mut self,
+        options: VoiceTranscriptionOptions,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let was_active = self.is_voice_input_active();
+        if let Some(mut delegate) = self.voice_delegate.take() {
+            delegate.update_voice_transcription_options(options, ctx);
+            let is_active = delegate.is_voice_input_active();
+            self.voice_delegate = Some(delegate);
+            if was_active != is_active {
+                self.lock_interaction_state_for_voice(is_active, ctx);
+            }
+        }
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn toggle_voice_input(
+        &mut self,
+        source: &voice_input::VoiceInputToggledFrom,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
+        let was_active = self.is_voice_input_active();
+        let is_focused = self.focused;
+        let is_ai_input = self.is_ai_input;
+        if let Some(mut delegate) = self.voice_delegate.take() {
+            let result = delegate.toggle_voice_input(source, is_focused, is_ai_input, ctx);
+            let is_active = delegate.is_voice_input_active();
+            self.voice_delegate = Some(delegate);
+            if was_active != is_active {
+                self.lock_interaction_state_for_voice(is_active, ctx);
+            }
+            result
+        } else {
+            false
+        }
+    }
+
+    #[cfg(feature = "voice_input")]
+    pub fn stop_voice_input(&mut self, cancel_transcription: bool, ctx: &mut ViewContext<Self>) {
+        let was_active = self.is_voice_input_active();
+        if let Some(mut delegate) = self.voice_delegate.take() {
+            delegate.stop_voice_input(cancel_transcription, ctx);
+            let is_active = delegate.is_voice_input_active();
+            self.voice_delegate = Some(delegate);
+            if was_active != is_active {
+                self.lock_interaction_state_for_voice(is_active, ctx);
+            }
+        }
     }
 
     pub fn attach_files(&mut self, ctx: &mut ViewContext<Self>) {
@@ -5070,16 +5007,13 @@ impl EditorView {
 
                         // If the model doesn't support vision, show toast and clear images.
                         if !image_paths.is_empty() && is_unsupported_model {
-                            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                                toast_stack.add_ephemeral_toast(
-                                    DismissibleToast::error(
-                                        "The selected model does not support images as context."
-                                            .to_string(),
-                                    ),
-                                    window_id,
-                                    ctx,
-                                );
-                            });
+                            EditorHostModel::current(ctx).show_error_toast(
+                                "The selected model does not support images as context."
+                                    .to_string(),
+                                false,
+                                window_id,
+                                ctx,
+                            );
                             image_paths.clear();
                         }
 
@@ -5111,13 +5045,8 @@ impl EditorView {
                                 )
                             };
 
-                            ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                                toast_stack.add_persistent_toast(
-                                    DismissibleToast::error(message),
-                                    window_id,
-                                    ctx,
-                                );
-                            });
+                            EditorHostModel::current(ctx)
+                                .show_error_toast(message, true, window_id, ctx);
                         }
 
                         // Process image paths (excluding excess).
@@ -5147,13 +5076,12 @@ impl EditorView {
                         }
                     }
                     Err(err) => {
-                        ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                            toast_stack.add_persistent_toast(
-                                DismissibleToast::error(format!("{err}")),
-                                window_id,
-                                ctx,
-                            );
-                        });
+                        EditorHostModel::current(ctx).show_error_toast(
+                            format!("{err}"),
+                            true,
+                            window_id,
+                            ctx,
+                        );
                     }
                 }
             },
@@ -5176,15 +5104,12 @@ impl EditorView {
         if !self.image_context_options.is_enabled() {
             if self.image_context_options.is_unsupported_model() {
                 let window_id = ctx.window_id();
-                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(
-                            "The selected model does not support images as context".to_owned(),
-                        ),
-                        window_id,
-                        ctx,
-                    );
-                });
+                EditorHostModel::current(ctx).show_error_toast(
+                    "The selected model does not support images as context".to_owned(),
+                    false,
+                    window_id,
+                    ctx,
+                );
             }
             return;
         }
@@ -5244,13 +5169,9 @@ impl EditorView {
                         format!("{num_unsupported_images} images weren't attached - supported types are PNG, JPG, GIF, WEBP.")
                     };
 
-                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                        toast_stack.add_persistent_toast(
-                            DismissibleToast::error(message),
-                            window_id,
-                            ctx,
-                        );
-                    });
+                    EditorHostModel::current(ctx).show_error_toast(
+                        message, true, window_id, ctx,
+                    );
                 }
 
                 if num_read_errors > 0 {
@@ -5262,13 +5183,9 @@ impl EditorView {
                         format!("{num_read_errors} images weren't attached - failed to read files.")
                     };
 
-                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                        toast_stack.add_persistent_toast(
-                            DismissibleToast::error(message),
-                            window_id,
-                            ctx,
-                        );
-                    });
+                    EditorHostModel::current(ctx).show_error_toast(
+                        message, true, window_id, ctx,
+                    );
                 }
 
                 if !images.is_empty() {
@@ -5288,31 +5205,23 @@ impl EditorView {
         pending_images: Vec<AttachedImage>,
         ctx: &mut ViewContext<Self>,
     ) {
+        let host = EditorHostModel::current(ctx);
         if !self.image_context_options.is_enabled() {
             if self.image_context_options.is_unsupported_model() {
                 let window_id = ctx.window_id();
-                ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                    toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(
-                            "The selected model does not support images as context".to_owned(),
-                        ),
-                        window_id,
-                        ctx,
-                    );
-                });
+                host.show_error_toast(
+                    "The selected model does not support images as context".to_owned(),
+                    false,
+                    window_id,
+                    ctx,
+                );
             }
             return;
         }
 
-        let is_udi_enabled = InputSettings::as_ref(ctx).is_universal_developer_input_enabled(ctx);
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AttachedImagesToAgentModeQuery {
-                num_images: pending_images.len(),
-                is_udi_enabled,
-            },
-            ctx
-        );
+        let is_udi_enabled = host.settings(ctx).is_universal_developer_input_enabled;
+        host.send_attached_images_telemetry(pending_images.len(), is_udi_enabled, ctx);
+        let resize_image = host.image_resizer();
 
         self.process_attached_images_future_handle = Some(ctx.spawn(
             async move {
@@ -5339,7 +5248,7 @@ impl EditorView {
 
                     let base64_str = general_purpose::STANDARD.encode(&resized_image_bytes);
 
-                    processed_pending_images.push(ImageContext {
+                    processed_pending_images.push(ProcessedAttachedImage {
                         data: base64_str,
                         mime_type: image.mime_type,
                         file_name: image.file_name,
@@ -5372,13 +5281,7 @@ impl EditorView {
                         )
                     };
 
-                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                        toast_stack.add_persistent_toast(
-                            DismissibleToast::error(message),
-                            window_id,
-                            ctx,
-                        );
-                    });
+                    EditorHostModel::current(ctx).show_error_toast(message, true, window_id, ctx);
                 }
 
                 if num_unprocessed_images > 0 {
@@ -5392,19 +5295,11 @@ impl EditorView {
                         )
                     };
 
-                    ToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-                        toast_stack.add_persistent_toast(
-                            DismissibleToast::error(message),
-                            window_id,
-                            ctx,
-                        );
-                    });
+                    EditorHostModel::current(ctx).show_error_toast(message, true, window_id, ctx);
                 }
 
-                if let Some(context_model) = &this.context_model {
-                    context_model.update(ctx, |context_model, ctx| {
-                        context_model.append_pending_images(pending_images, ctx);
-                    });
+                if let Some(attachment_sink) = &this.attachment_sink {
+                    attachment_sink.append_pending_images(pending_images, ctx);
                 }
 
                 ctx.emit(Event::ProcessingAttachedImages(false));
@@ -5416,7 +5311,7 @@ impl EditorView {
 
     /// Stores non-image files selected via the file picker into the pending files context.
     fn process_non_image_files(&mut self, file_paths: Vec<String>, ctx: &mut ViewContext<Self>) {
-        let attachments: Vec<PendingAttachment> = file_paths
+        let attachments: Vec<PendingFileAttachment> = file_paths
             .iter()
             .filter_map(|path_str| {
                 let path = std::path::Path::new(path_str);
@@ -5425,18 +5320,16 @@ impl EditorView {
                     .and_then(|n| n.to_str())
                     .map(|s| s.to_string())?;
                 let mime_type = from_path(path).first_or_octet_stream().to_string();
-                Some(PendingAttachment::File(PendingFile {
+                Some(PendingFileAttachment {
                     file_name,
                     file_path: path.to_path_buf(),
                     mime_type,
-                }))
+                })
             })
             .collect();
 
-        if let Some(context_model) = &self.context_model {
-            context_model.update(ctx, |context_model, ctx| {
-                context_model.append_pending_attachments(attachments, ctx);
-            });
+        if let Some(attachment_sink) = &self.attachment_sink {
+            attachment_sink.append_pending_files(attachments, ctx);
         }
     }
 
@@ -5972,10 +5865,10 @@ impl EditorView {
     fn insert_autosuggestion_from_action(&mut self, ctx: &mut ViewContext<Self>) {
         // This method is only called from an `InsertAutosuggestion` action, so if
         // this boolean is true, then this method was triggered by a Tab keypress.
-        let is_insert_autosuggestion_bound_to_tab =
-            keybinding_name_to_keystroke(ACCEPT_AUTOSUGGESTION_KEYBINDING_NAME, ctx)
-                .map(|keystroke| keystroke.key == "tab")
-                .unwrap_or_default();
+        let is_insert_autosuggestion_bound_to_tab = EditorHostModel::current(ctx)
+            .keybinding_name_to_keystroke(ACCEPT_AUTOSUGGESTION_KEYBINDING_NAME, ctx)
+            .map(|keystroke| keystroke.key == "tab")
+            .unwrap_or_default();
 
         // If there is an active autosuggestion, we always insert it. Otherwise,
         // if a Tab keypress triggered this handler, we fall back to the handler
@@ -7571,7 +7464,7 @@ impl EditorView {
     }
 
     fn blink_cursors(&mut self, epoch: usize, ctx: &mut ViewContext<Self>) {
-        let cursor_blink = &AppEditorSettings::as_ref(ctx).cursor_blink;
+        let cursor_blink = EditorHostModel::current(ctx).settings(ctx).cursor_blink;
         if epoch == self.blink_epoch
             && self.focused_in_active_window(ctx)
             && (
@@ -7581,7 +7474,7 @@ impl EditorView {
                 // to make the cursor visible again and remain that way. We need
                 // to allow that in case blinking gets disabled while
                 // cursors_visible is false
-                cursor_blink.value() == &CursorBlink::Enabled || !self.cursors_visible
+                cursor_blink == CursorBlink::Enabled || !self.cursors_visible
             )
         {
             self.cursors_visible = !self.cursors_visible;
@@ -7610,7 +7503,7 @@ impl EditorView {
     fn should_draw_cursors(&self, ctx: &AppContext) -> bool {
         // Always draw cursors when voice input is active.
         #[cfg(feature = "voice_input")]
-        if self.voice_input_state.is_active() {
+        if self.is_voice_input_active() {
             return true;
         }
 
@@ -7628,8 +7521,9 @@ impl EditorView {
                 // Update the autosuggestion state after an edit.
                 self.update_autosuggestion_state(ctx);
                 self.vim_maybe_enforce_cursor_line_cap(ctx);
-                self.accept_autosuggestion_keybinding_view
-                    .update(ctx, |view, ctx| view.close_menu(ctx));
+                if let Some(view) = &self.accept_autosuggestion_keybinding_view {
+                    view.close_menu(ctx);
+                }
                 ctx.emit(Event::Edited(*edit_origin))
             }
             EditorModelEvent::BufferReplaced => ctx.emit(Event::BufferReplaced),
@@ -7997,17 +7891,7 @@ impl EditorView {
 
         // Convert a remote peer's selection data into an avatar component
         let appearance = Appearance::as_ref(ctx);
-        let avatar_styles = UiComponentStyles {
-            width: Some(avatar_size),
-            height: Some(avatar_size),
-            border_radius: Some(CornerRadius::with_all(Radius::Percentage(50.))),
-            border_width: Some(1.),
-            font_color: Some(ColorU::black()),
-            font_family_id: Some(appearance.ui_font_family()),
-            font_weight: Some(Weight::Bold),
-            font_size: Some(font_size),
-            ..Default::default()
-        };
+        let host = EditorHostModel::current(ctx);
 
         let remote_selections_data = self
             .editor_model
@@ -8016,22 +7900,13 @@ impl EditorView {
             .iter()
             .map(|(replica_id, peer)| {
                 let color = peer.selection_data.colors.cursor;
-                let avatar = Avatar::new(
-                    peer.selection_data
-                        .image_url
-                        .clone()
-                        .map(|url| AvatarContent::Image {
-                            url,
-                            display_name: peer.selection_data.display_name.clone(),
-                        })
-                        .unwrap_or(AvatarContent::DisplayName(
-                            peer.selection_data.display_name.clone(),
-                        )),
-                    UiComponentStyles {
-                        border_color: Some(color.into()),
-                        background: Some(color.into()),
-                        ..avatar_styles
-                    },
+                let avatar = host.render_peer_avatar(
+                    peer.selection_data.image_url.clone(),
+                    peer.selection_data.display_name.clone(),
+                    color,
+                    font_size,
+                    avatar_size,
+                    appearance,
                 );
 
                 let drawable_selections_data = RemoteDrawableSelectionData {
@@ -8109,21 +7984,23 @@ impl EditorView {
         tooltip_text: String,
         icon_size: f32,
         appearance: &Appearance,
+        ctx: &AppContext,
     ) -> Box<dyn Element> {
-        let button = icon_button(
-            appearance,
-            icons::Icon::Image,
-            false,
-            self.image_context_button_mouse_handle.clone(),
-        )
-        .with_tooltip_position(ButtonTooltipPosition::Above)
-        .with_tooltip(self.render_menu_button_tooltip(tooltip_text, appearance))
-        .with_style(UiComponentStyles {
-            width: Some(icon_size),
-            height: Some(icon_size),
-            padding: Some(Coords::uniform(icon_size / 10.)),
-            ..Default::default()
-        });
+        let button = EditorHostModel::current(ctx)
+            .render_icon_button(
+                appearance,
+                icons::Icon::Image,
+                false,
+                self.image_context_button_mouse_handle.clone(),
+            )
+            .with_tooltip_position(ButtonTooltipPosition::Above)
+            .with_tooltip(self.render_menu_button_tooltip(tooltip_text, appearance))
+            .with_style(UiComponentStyles {
+                width: Some(icon_size),
+                height: Some(icon_size),
+                padding: Some(Coords::uniform(icon_size / 10.)),
+                ..Default::default()
+            });
 
         let button = if disabled {
             button
@@ -8155,42 +8032,42 @@ impl EditorView {
     }
 
     pub fn render_ai_context_menu(&self) -> Option<Box<dyn Element>> {
-        if let Some(ai_context_menu_state) = &self.ai_context_menu_state {
-            Some(ChildView::new(&ai_context_menu_state.ai_context_menu).finish())
-        } else {
-            None
-        }
-    }
-
-    pub fn ai_context_menu(&self) -> Option<&ViewHandle<AIContextMenu>> {
         self.ai_context_menu_state
             .as_ref()
-            .map(|state| &state.ai_context_menu)
+            .map(|state| state.ai_context_menu.render())
+    }
+
+    pub fn ai_context_menu_bridge(&self) -> Option<&dyn AIContextMenuBridge> {
+        self.ai_context_menu_state
+            .as_ref()
+            .map(|state| state.ai_context_menu.as_ref())
     }
 
     fn render_at_context_menu_button(
         &self,
         icon_size: f32,
         appearance: &Appearance,
+        ctx: &AppContext,
     ) -> Option<Box<dyn Element>> {
         let Some(ai_context_menu_state) = &self.ai_context_menu_state else {
             return None;
         };
 
-        let button = icon_button(
-            appearance,
-            icons::Icon::AtSign,
-            false,
-            ai_context_menu_state
-                .at_context_menu_button_mouse_handle
-                .clone(),
-        )
-        .with_style(UiComponentStyles {
-            width: Some(icon_size),
-            height: Some(icon_size),
-            padding: Some(Coords::uniform(icon_size / 10.)),
-            ..Default::default()
-        });
+        let button = EditorHostModel::current(ctx)
+            .render_icon_button(
+                appearance,
+                icons::Icon::AtSign,
+                false,
+                ai_context_menu_state
+                    .at_context_menu_button_mouse_handle
+                    .clone(),
+            )
+            .with_style(UiComponentStyles {
+                width: Some(icon_size),
+                height: Some(icon_size),
+                padding: Some(Coords::uniform(icon_size / 10.)),
+                ..Default::default()
+            });
         let button =
             button
                 .with_tooltip_position(ButtonTooltipPosition::Above)
@@ -8285,14 +8162,17 @@ impl EditorView {
     fn render_controls(&self, ctx: &AppContext) -> Option<Box<dyn Element>> {
         cfg_if::cfg_if! {
             if #[cfg(feature = "voice_input")] {
-                let should_show_voice = self.voice_transcription_options.should_show_button();
+                let should_show_voice = self
+                    .voice_delegate
+                    .as_ref()
+                    .is_some_and(|delegate| delegate.should_show_button());
             } else {
                 let should_show_voice = false;
             }
         }
-        let input_settings = InputSettings::as_ref(ctx);
-        let is_universal_input_enabled = input_settings.is_universal_developer_input_enabled(ctx);
-        let is_any_ai_enabled = AISettings::as_ref(ctx).is_any_ai_enabled(ctx);
+        let host_settings = EditorHostModel::current(ctx).settings(ctx);
+        let is_universal_input_enabled = host_settings.is_universal_developer_input_enabled;
+        let is_any_ai_enabled = host_settings.is_any_ai_enabled;
         let should_show_image = !FeatureFlag::AgentView.is_enabled()
             && self.image_context_options.should_show_button()
             && !is_universal_input_enabled;
@@ -8302,19 +8182,19 @@ impl EditorView {
             && {
                 if !self.is_ai_input {
                     // In terminal mode, check the setting
-                    if !*InputSettings::as_ref(ctx).at_context_menu_in_terminal_mode {
+                    if !host_settings.at_context_menu_in_terminal_mode {
                         false
                     } else {
                         self.ai_context_menu_state
                             .as_ref()
-                            .map(|state| state.ai_context_menu.as_ref(ctx).should_render(ctx))
+                            .map(|state| state.ai_context_menu.should_render(ctx))
                             .unwrap_or(false)
                     }
                 } else {
                     // In AI mode, always allow if available
                     self.ai_context_menu_state
                         .as_ref()
-                        .map(|state| state.ai_context_menu.as_ref(ctx).should_render(ctx))
+                        .map(|state| state.ai_context_menu.should_render(ctx))
                         .unwrap_or(false)
                 }
             };
@@ -8330,7 +8210,8 @@ impl EditorView {
         let mut controls = Flex::row().with_main_axis_size(MainAxisSize::Min);
 
         if should_show_at_context_menu {
-            let at_context_menu_button = self.render_at_context_menu_button(icon_size, appearance);
+            let at_context_menu_button =
+                self.render_at_context_menu_button(icon_size, appearance, ctx);
             if let Some(at_context_menu_button) = at_context_menu_button {
                 controls.add_child(
                     Container::new(at_context_menu_button)
@@ -8347,6 +8228,7 @@ impl EditorView {
                     self.image_context_options.tooltip_text(),
                     icon_size,
                     appearance,
+                    ctx,
                 ))
                 .with_margin_left(4.)
                 .finish(),
@@ -8354,19 +8236,9 @@ impl EditorView {
         }
 
         #[cfg(feature = "voice_input")]
-        if should_show_voice {
-            controls.add_child(
-                Container::new(self.render_voice_transcription_button(icon_size, appearance, ctx))
-                    .with_margin_left(4.)
-                    .finish(),
-            );
-
-            if self.should_show_voice_new_feature_popup(ctx) {
-                controls.add_child(
-                    Container::new(ChildView::new(&self.voice_new_feature_popup).finish())
-                        .with_margin_left(4.)
-                        .finish(),
-                );
+        if should_show_voice && let Some(voice_delegate) = &self.voice_delegate {
+            for control in voice_delegate.render_voice_controls(icon_size, appearance, ctx) {
+                controls.add_child(Container::new(control).with_margin_left(4.).finish());
             }
         }
 
@@ -8480,8 +8352,8 @@ pub enum Event {
         operations: Rc<Vec<CrdtOperation>>,
     },
     SetAIContextMenuOpen(bool),
-    AcceptAIContextMenuItem(AIContextMenuSearchableAction),
-    SelectAIContextMenuCategory(AIContextMenuCategory),
+    AcceptAIContextMenuItem(OpaqueEventPayload),
+    SelectAIContextMenuCategory(OpaqueEventPayload),
     ProcessingAttachedImages(bool),
     VoiceStateUpdated {
         is_listening: bool,
@@ -8704,8 +8576,10 @@ impl TypedActionView for EditorView {
             SetAIContextMenuOpen(open) => {
                 if !self.is_ai_input && *open {
                     // In terminal mode, check the setting before opening
-                    let input_settings = InputSettings::as_ref(ctx);
-                    if *input_settings.at_context_menu_in_terminal_mode {
+                    if EditorHostModel::current(ctx)
+                        .settings(ctx)
+                        .at_context_menu_in_terminal_mode
+                    {
                         ctx.emit(Event::SetAIContextMenuOpen(*open));
                     }
                     // If setting is false, don't emit the event to open the menu
@@ -8727,12 +8601,11 @@ impl TypedActionView for EditorView {
                 ctx.report_active_cursor_position_update();
             }
             if action.is_new_selection() {
-                SelectionSettings::handle(ctx).update(ctx, |selection_settings, ctx| {
-                    selection_settings.maybe_write_to_linux_selection_clipboard(
-                        |ctx| ClipboardContent::plain_text(self.selected_text(ctx)),
-                        ctx,
-                    );
-                });
+                let selected_text = self.selected_text(ctx);
+                EditorHostModel::current(ctx).maybe_write_to_linux_selection_clipboard(
+                    Box::new(move |_| ClipboardContent::plain_text(selected_text)),
+                    ctx,
+                );
             }
         }
     }
@@ -8780,16 +8653,38 @@ impl View for EditorView {
             self.voice_input_toggle_key_code(ctx),
         )
         .with_input_editor_icons(
-            &self.accept_autosuggestion_keybinding_view,
+            self.accept_autosuggestion_keybinding_view
+                .as_ref()
+                .map(|view| view.render()),
             &self.autosuggestion_ignore_view,
             self.show_autosuggestion_keybinding_hint,
             self.show_autosuggestion_ignore_button,
-            self.next_command_state(ctx).is_cycling(),
+            self.next_command_is_cycling(ctx),
             ctx,
         );
 
         #[cfg(feature = "voice_input")]
-        let editor_element = self.configure_editor_element_voice(editor_element, appearance);
+        let editor_element = if let Some(icon) = self
+            .voice_delegate
+            .as_ref()
+            .and_then(|delegate| delegate.voice_cursor_icon())
+        {
+            editor_element.with_voice_input_cursor_icon(
+                Container::new(
+                    elements::Icon::new(
+                        icon.into(),
+                        warp_core::ui::theme::color::internal_colors::neutral_1(appearance.theme()),
+                    )
+                    .finish(),
+                )
+                .with_background(Fill::Solid(appearance.theme().accent().into()))
+                .with_uniform_padding(4.)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
+                .finish(),
+            )
+        } else {
+            editor_element
+        };
 
         let hoverable = Hoverable::new(self.hover_handle.clone(), |_state| editor_element.finish())
             .with_cursor(Cursor::IBeam)
@@ -8815,8 +8710,10 @@ impl View for EditorView {
             context.set.insert("EditorView_SingleCursorBufferEnd");
         }
 
-        let editor_settings = AppEditorSettings::as_ref(ctx);
-        if *editor_settings.enable_autosuggestions {
+        if EditorHostModel::current(ctx)
+            .settings(ctx)
+            .enable_autosuggestions
+        {
             context.set.insert(flags::AUTOSUGGESTIONS_ENABLED_FLAG);
         }
 

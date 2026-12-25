@@ -6,15 +6,14 @@ use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use string_offset::{ByteOffset, CharOffset};
 use vec1::Vec1;
-use warpui::AppContext;
 use warpui::text::point::Point;
+use warpui::{AppContext, Element};
 
 use super::buffer::{Anchor, Buffer, LamportValue, ToBufferOffset, ToCharOffset, ToPoint};
 use super::display_map::{DisplayMap, ToDisplayPoint};
 use super::{DisplayPoint, ReplicaId};
-use crate::editor::soft_wrap::{ClampDirection, DisplayPointAndClampDirection};
-use crate::editor::{CursorColors, RangeExt};
-use crate::ui_components::avatar::Avatar;
+use crate::soft_wrap::{ClampDirection, DisplayPointAndClampDirection};
+use crate::{CursorColors, RangeExt};
 
 /// This type encapsulates enough information about a selection to be able to
 /// draw it. Compared to the `Selection` type, the points are converted based on
@@ -37,7 +36,7 @@ pub struct LocalDrawableSelectionData {
 pub struct RemoteDrawableSelectionData {
     pub colors: CursorColors,
     pub should_draw_cursors: bool,
-    pub avatar: Avatar,
+    pub avatar: Option<Box<dyn Element>>,
 }
 
 /// The minimal set of data to identify a selection
@@ -528,7 +527,7 @@ pub enum SelectAction {
 impl SelectAction {
     /// Create an action for beginning a selection - use this in tests that need to simulate
     /// clicking on an editor.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn begin(point: DisplayPoint) -> Self {
         Self::Begin {
             position: DisplayPointAndClampDirection {

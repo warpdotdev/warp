@@ -28,10 +28,8 @@ use super::{
     BaselinePositionComputationMethod, Bias, DisplayPoint, DrawableSelection, ScrollState,
     ToBufferOffset, ToCharOffset, ToDisplayPoint, ToPoint,
 };
-use crate::editor::soft_wrap::FrameLayouts;
-#[cfg(feature = "voice_input")]
-use crate::editor::view::voice::VoiceInputState;
-use crate::terminal::grid_size_util::grid_compute_baseline_position_fn;
+use crate::grid_size_util::grid_compute_baseline_position_fn;
+use crate::soft_wrap::FrameLayouts;
 
 /// Ratio to calculate font size of cursor avatar.
 /// Found experimentally to scale the best proportionally with
@@ -89,7 +87,7 @@ pub struct ViewSnapshot {
     pub baseline_position_computation_method: BaselinePositionComputationMethod,
 
     #[cfg(feature = "voice_input")]
-    pub voice_input_state: VoiceInputState,
+    pub voice_input_active: bool,
 
     pub editor_height_shrink_delay: Arc<Mutex<EditorHeightShrinkDelay>>,
 }

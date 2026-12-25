@@ -11,7 +11,7 @@ use warpui::text::point::Point;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle};
 
 use super::buffer::{self, Anchor, Buffer, Edit, StylizedChar, ToCharOffset, ToPoint};
-use crate::editor::soft_wrap::{self, DisplayPointAndClampDirection, SoftWrapPoint, SoftWrapState};
+use crate::soft_wrap::{self, DisplayPointAndClampDirection, SoftWrapPoint, SoftWrapState};
 
 #[derive(Copy, Clone)]
 pub enum Bias {
