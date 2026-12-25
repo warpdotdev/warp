@@ -78,6 +78,8 @@ pub fn main() -> Result<()> {
         }
     }
 
+    warp::features::init_feature_flags();
+
     let tests = register_tests();
     let test_name = args
         .integration_test_name
