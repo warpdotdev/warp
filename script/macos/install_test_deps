@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#
+# Install all dependencies required to build, run, and test Warp on macOS.
+
+set -e
+
+"$PWD"/script/macos/install_build_deps
+
+# Install shells and vim needed by integration tests. Skip Homebrew's auto-update
+# because running `brew update` multiple times in a macOS CI job hits a runner
+# lockf regression (actions/runner-images#14298), and the runner's cached index
+# is sufficient for these formulae.
+HOMEBREW_NO_AUTO_UPDATE=1 brew install fish bash vim
