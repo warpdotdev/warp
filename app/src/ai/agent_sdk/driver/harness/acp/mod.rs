@@ -16,21 +16,8 @@
 //! --idle-on-complete 15m --prompt "..."`. For a scripted agent, put a `codex-acp` shim on
 //! `PATH` that runs `node app/src/ai/agent_sdk/driver/harness/acp/testdata/fake_agent.mjs`.
 use super::super::gateway::{GatewayLaunchConfig, ResolvedGateway};
-mod attachments;
-mod bridge;
-mod cli_transcript;
-mod connection;
 mod inbox;
-mod launch;
-mod manifest;
-mod mapping;
-mod mcp_projection;
-mod model_config;
 mod policy;
-mod protocol;
-mod resume;
-mod turn_driver;
-mod turn_failure;
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -50,6 +37,10 @@ use prost::Message as _;
 use serde_json::Value;
 use session_sharing_protocol::common::ParticipantId;
 use uuid::Uuid;
+use warp_agent_sdk_harness::acp::{
+    attachments, bridge, cli_transcript, connection, launch, manifest, mapping, mcp_projection,
+    model_config, protocol, resume, turn_driver,
+};
 use warp_cli::agent::{Harness, HarnessTransport};
 use warp_core::channel::ChannelState;
 use warp_core::safe_warn;
@@ -72,9 +63,7 @@ use self::launch::AcpLaunchSpec;
 use self::manifest::HarnessManifest;
 use self::mapping::AcpTurnMapper;
 use self::mcp_projection::KnownMcpServers;
-use self::model_config::{
-    ConfigMethod, ModelConfigMethods, configure_model_and_thinking_through_acp,
-};
+use self::model_config::configure_model_and_thinking_through_acp;
 use self::policy::{PolicyDecision, PolicyRequest};
 use self::protocol::{
     CancelParams, ClientCapabilities, ClientInfo, FsCapabilities, InitializeParams,
@@ -116,14 +105,18 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
 use crate::ai::agent::{BaseUserQuery, CancellationReason};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
-use crate::ai::attachment_utils::{DownloadedAttachment, attachments_download_dir};
+use crate::ai::attachment_utils::{
+    DownloadedAttachment, attachments_download_dir, download_task_file_attachments,
+    resolve_agent_attachments,
+};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::{
     BlocklistAIController, BlocklistAIHistoryModel, ExternalHarnessCancel, ExternalHarnessPrompt,
     ExternalHarnessTurn, QueuedQueryId, ResponseStreamId,
 };
 use crate::server::server_api::ServerApi;
-use crate::server::server_api::harness_support::HarnessSupportClient;
+use crate::server::server_api::ai::AIClient;
+use crate::server::server_api::harness_support::{HarnessSupportClient, HarnessSupportEnvAdapter};
 use crate::terminal::CLIAgent;
 
 /// Format slug sent to the server when creating the conversation: its history is stored as
@@ -150,29 +143,53 @@ pub(super) struct AcpHarness {
     initial_attachments: Vec<DownloadedAttachment>,
 }
 
-impl AcpHarness {
-    fn model_config_methods(harness: Harness) -> ModelConfigMethods {
-        match harness {
-            // Resume can retain the old model, but Codex loads effort from its startup config.
-            Harness::Codex => ModelConfigMethods {
-                model: ConfigMethod::Acp,
-                reasoning: ConfigMethod::NativeConfig,
-            },
-            Harness::Claude => ModelConfigMethods {
-                model: ConfigMethod::NativeConfig,
-                reasoning: ConfigMethod::Acp,
-            },
-            Harness::Pi | Harness::Gemini | Harness::Antigravity => ModelConfigMethods {
-                model: ConfigMethod::Acp,
-                reasoning: ConfigMethod::Acp,
-            },
-            Harness::Oz | Harness::OpenCode | Harness::Unknown => ModelConfigMethods {
-                model: ConfigMethod::Unsupported,
-                reasoning: ConfigMethod::Unsupported,
-            },
-        }
-    }
+struct AppAttachmentDownloader {
+    ai_client: Arc<dyn AIClient>,
+    http_client: Arc<http_client::Client>,
+    task_id: Option<AmbientAgentTaskId>,
+    download_dir: PathBuf,
+}
 
+#[async_trait]
+impl warp_agent_sdk_harness::AttachmentDownloader for AppAttachmentDownloader {
+    async fn resolve_and_download(
+        &self,
+        attachments: Vec<session_sharing_protocol::common::AgentAttachment>,
+    ) -> (Vec<String>, Vec<DownloadedAttachment>) {
+        let (block_ids, selected_text, file_downloads) = resolve_agent_attachments(attachments);
+        if !block_ids.is_empty() {
+            log::warn!(
+                "Ignoring {} block reference(s) on an ACP follow-up; block contents are not \
+                 forwarded to the agent yet",
+                block_ids.len()
+            );
+        }
+        let downloaded = match (self.task_id, file_downloads.is_empty()) {
+            (_, true) => Vec::new(),
+            (Some(task_id), false) => {
+                download_task_file_attachments(
+                    self.ai_client.clone(),
+                    self.http_client.clone(),
+                    task_id,
+                    self.download_dir.clone(),
+                    file_downloads,
+                )
+                .await
+            }
+            (None, false) => {
+                log::warn!(
+                    "Ignoring {} file attachment(s) on an ACP follow-up; the run has no task to \
+                     download them from",
+                    file_downloads.len()
+                );
+                Vec::new()
+            }
+        };
+        (selected_text, downloaded)
+    }
+}
+
+impl AcpHarness {
     pub(super) fn new(harness: Harness) -> Result<Self, AgentDriverError> {
         Ok(Self {
             harness,
@@ -487,12 +504,12 @@ impl ThirdPartyHarness for AcpHarness {
             context,
             false,
         );
-        let attachments = AttachmentResolver::new(
-            server_api.clone(),
-            server_api.owned_http_client(),
+        let attachments = AttachmentResolver::new(Arc::new(AppAttachmentDownloader {
+            ai_client: server_api.clone(),
+            http_client: server_api.owned_http_client(),
             task_id,
-            attachments_download_dir(harness_working_dir),
-        );
+            download_dir: attachments_download_dir(harness_working_dir),
+        }));
         // ACP runs resume by restoring the native conversation, never through a harness payload.
         if resume.is_some() {
             log::error!("ACP harness given a resume payload for a terminal-driven harness");
@@ -604,6 +621,12 @@ impl From<anyhow::Error> for HandshakeError {
 impl From<AgentDriverError> for HandshakeError {
     fn from(error: AgentDriverError) -> Self {
         Self::Rehydration(error)
+    }
+}
+
+impl From<warp_agent_sdk_harness::HarnessError> for HandshakeError {
+    fn from(error: warp_agent_sdk_harness::HarnessError) -> Self {
+        Self::Rehydration(error.into())
     }
 }
 
@@ -859,7 +882,8 @@ impl AcpHarnessRunner {
                     "Uploading {:?} transcript to conversation {server_id}",
                     cli.kind
                 );
-                upload_captured_transcript(self.client.as_ref(), server_id, capture).await
+                let adapter = HarnessSupportEnvAdapter(self.client.clone());
+                upload_captured_transcript(&adapter, server_id, capture).await
             }
             None => Ok(cli.kind.missing_transcript(is_final)),
         }
@@ -1004,7 +1028,7 @@ impl HarnessRunner for AcpHarnessRunner {
                     &background,
                     kind,
                     restored.server_id.clone(),
-                    self.client.clone(),
+                    Arc::new(HarnessSupportEnvAdapter(self.client.clone())),
                     self.harness_working_dir.clone(),
                     self.cli_session
                         .as_ref()

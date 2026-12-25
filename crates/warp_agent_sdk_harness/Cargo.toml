@@ -1,0 +1,92 @@
+[package]
+name = "warp_agent_sdk_harness"
+authors.workspace = true
+version = "0.1.0"
+edition = "2024"
+description = "Third-party agent harness configuration, ACP protocol/turn driver, transcript persistence, and usage reporting"
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+test-util = ["dep:mockall"]
+
+[dependencies]
+ai.workspace = true
+ai_types.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+async-fs.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+cloud_object_models.workspace = true
+command.workspace = true
+dirs.workspace = true
+event-listener.workspace = true
+futures.workspace = true
+hex.workspace = true
+http_client.workspace = true
+infer = "0.19.0"
+instant.workspace = true
+log.workspace = true
+mime_guess = "2.0"
+mockall = { workspace = true, optional = true }
+parking_lot = { version = "0.12.1", features = ["serde"] }
+prost-types.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+session-sharing-protocol.workspace = true
+shell-words = "1.1.0"
+strum.workspace = true
+strum_macros.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+toml_edit.workspace = true
+tracing.workspace = true
+typed-path.workspace = true
+url = { workspace = true, features = ["serde"] }
+uuid.workspace = true
+walkdir.workspace = true
+warp_agent_sdk_env.workspace = true
+warp_ai_agent.workspace = true
+warp_ai_skills.workspace = true
+warp_cli.workspace = true
+warp_cli_agent_sessions.workspace = true
+warp_core.workspace = true
+warp_errors = { workspace = true, features = ["reqwest-errors"] }
+warp_features.workspace = true
+warp_graphql.workspace = true
+warp_harness_usage.workspace = true
+warp_isolation_platform.workspace = true
+warp_managed_secrets.workspace = true
+warp_multi_agent_api.workspace = true
+warp_terminal.workspace = true
+warp_util.workspace = true
+warpui.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+async-io.workspace = true
+git2 = { version = "0.20.4", default-features = false, features = [
+    "vendored-libgit2",
+] }
+sysinfo.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["process", "signal", "term"] }
+
+[dev-dependencies]
+ai = { workspace = true, features = ["test-util"] }
+mockall.workspace = true
+serial_test = "0.8.0"
+toml = "0.8.13"
+virtual-fs.workspace = true
+warp_core = { workspace = true, features = ["test-util"] }
+warp_features = { workspace = true, features = ["test-util"] }
+warpui = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process", "time", "test-util"] }

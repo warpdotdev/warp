@@ -19,11 +19,9 @@ use ai_types::{AIConversationId, AmbientAgentTaskId};
 use futures_lite::Stream;
 pub use r#impl::generate_multi_agent_output;
 use mcp::TemplatableMCPServerInfo;
-pub use warp_ai_agent::api::{
-    ServerConversationToken, convert_input, mcp_server_identity, serde_json_to_prost,
-};
+pub use warp_ai_agent::api::{ServerConversationToken, convert_input};
 #[cfg(test)]
-pub use warp_ai_agent::api::{convert_from, convert_to};
+pub use warp_ai_agent::api::{convert_from, convert_to, serde_json_to_prost};
 use warp_core::execution_mode::AppExecutionMode;
 use warp_core::send_telemetry_from_app_ctx;
 use warp_core::user_preferences::GetUserPreferences;

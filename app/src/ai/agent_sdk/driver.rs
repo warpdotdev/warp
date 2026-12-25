@@ -1326,36 +1326,7 @@ pub enum AgentRunPrompt {
     },
 }
 
-/// The stage of bringing up a third-party harness over ACP at which setup failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HarnessSetupStage {
-    Manifest,
-    Validate,
-    BridgeSpawn,
-    BridgeAccept,
-    Initialize,
-    SessionOpen,
-    ModelConfig,
-    ExternalConversation,
-    BeginTurn,
-}
-
-impl HarnessSetupStage {
-    /// The stage's snake_case label, as recorded on failure metrics.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Manifest => "manifest",
-            Self::Validate => "validate",
-            Self::BridgeSpawn => "bridge_spawn",
-            Self::BridgeAccept => "bridge_accept",
-            Self::Initialize => "initialize",
-            Self::SessionOpen => "session_open",
-            Self::ModelConfig => "model_config",
-            Self::ExternalConversation => "external_conversation",
-            Self::BeginTurn => "begin_turn",
-        }
-    }
-}
+pub use warp_agent_sdk_harness::HarnessSetupStage;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentDriverError {
@@ -1608,6 +1579,47 @@ impl ErrorExt for AgentDriverError {
     }
 }
 register_error!(AgentDriverError);
+
+impl From<warp_agent_sdk_harness::HarnessError> for AgentDriverError {
+    fn from(error: warp_agent_sdk_harness::HarnessError) -> Self {
+        match error {
+            warp_agent_sdk_harness::HarnessError::InvalidRuntimeState => {
+                AgentDriverError::InvalidRuntimeState
+            }
+            warp_agent_sdk_harness::HarnessError::ConfigBuildFailed(err) => {
+                AgentDriverError::ConfigBuildFailed(err)
+            }
+            warp_agent_sdk_harness::HarnessError::HarnessSetupFailed {
+                harness,
+                stage,
+                reason,
+            } => AgentDriverError::HarnessSetupFailed {
+                harness,
+                stage,
+                reason,
+            },
+            warp_agent_sdk_harness::HarnessError::HarnessConfigSetupFailed { harness, error } => {
+                AgentDriverError::HarnessConfigSetupFailed { harness, error }
+            }
+            warp_agent_sdk_harness::HarnessError::ConversationLoadFailed(msg) => {
+                AgentDriverError::ConversationLoadFailed(msg)
+            }
+            warp_agent_sdk_harness::HarnessError::ConversationResumeStateMissing {
+                harness,
+                conversation_id,
+            } => AgentDriverError::ConversationResumeStateMissing {
+                harness,
+                conversation_id,
+            },
+            warp_agent_sdk_harness::HarnessError::AcpTurnTimedOut { harness, timeout } => {
+                AgentDriverError::AcpTurnTimedOut { harness, timeout }
+            }
+            warp_agent_sdk_harness::HarnessError::HarnessExitTimedOut { harness } => {
+                AgentDriverError::HarnessExitTimedOut { harness }
+            }
+        }
+    }
+}
 
 impl From<warpui::ModelDropped> for AgentDriverError {
     fn from(_: warpui::ModelDropped) -> Self {

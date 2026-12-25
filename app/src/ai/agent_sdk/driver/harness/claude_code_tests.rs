@@ -3,9 +3,15 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use cloud_object_models::JSONTransportType;
 use mockall::predicate::eq;
+use serde_json::Value;
 use tempfile::TempDir;
 use uuid::Uuid;
+use warp_agent_sdk_harness::claude_config::{
+    ANTHROPIC_API_KEY_ENV, CLAUDE_JSON_FILE_NAME, CLAUDE_SETTINGS_FILE_NAME, prepare_claude_config,
+    prepare_claude_settings, resolve_anthropic_api_key_suffix, set_manual_permission_mode_if_unset,
+};
 use warp_cli::{OZ_HARNESS_ENV, OZ_PARENT_RUN_ID_ENV, OZ_RUN_ID_ENV};
 
 use super::*;

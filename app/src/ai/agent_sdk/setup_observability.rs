@@ -8,8 +8,8 @@ use chrono::{DateTime, Utc};
 use enum_iterator::Sequence;
 use futures::FutureExt as _;
 use futures::future::lazy;
-use instant::Instant;
 use tracing::Instrument as _;
+pub(crate) use warp_agent_sdk_harness::{AcpActionEvent, SetupTimestamp};
 use warp_cli::agent::HarnessTransport;
 use warpui::r#async::executor::Background;
 
@@ -17,31 +17,6 @@ use crate::server::server_api::ai::{
     AIClient, AgentRunClientEventPayload, AgentRunClientEventRequest, AgentRunClientMcpWait,
     AgentRunClientSetupMetricPayload,
 };
-
-#[derive(Clone, Copy)]
-pub(crate) struct SetupTimestamp {
-    pub(crate) wall: DateTime<Utc>,
-    pub(crate) monotonic: Instant,
-}
-
-impl SetupTimestamp {
-    pub(crate) fn now() -> Self {
-        Self {
-            wall: Utc::now(),
-            monotonic: Instant::now(),
-        }
-    }
-
-    pub(crate) fn elapsed_ms(self, finish: Self) -> i64 {
-        i64::try_from(
-            finish
-                .monotonic
-                .saturating_duration_since(self.monotonic)
-                .as_millis(),
-        )
-        .unwrap_or(i64::MAX)
-    }
-}
 
 /// A first-turn observation shared between clones of a native request, including retries.
 #[derive(Clone)]
@@ -389,27 +364,36 @@ impl OzRunTimelineEvent {
     }
 }
 
-/// Names ACP actions whose latency and outcome are reported as client events.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AcpActionEvent {
-    /// A follow-up steered into the running turn.
-    Steer,
-    /// A `session/cancel` of the running turn.
-    Cancel,
-    /// A prompt turn, from its prompt to its response.
-    Turn,
-    /// Held follow-ups that could not be sent; counted through the error flag.
-    FollowupsDropped,
+impl warp_agent_sdk_harness::LaunchWarmupSpawner for SetupClientEventReporter {
+    fn spawn_warmup(&self, fut: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
+        self.record_value_detached(SetupStep::HarnessLaunchFileWarmup, fut);
+    }
 }
 
-impl AcpActionEvent {
-    fn as_event_name(self) -> &'static str {
-        match self {
-            Self::Steer => "acp_steer",
-            Self::Cancel => "acp_cancel",
-            Self::Turn => "acp_turn",
-            Self::FollowupsDropped => "acp_followups_dropped",
-        }
+impl warp_agent_sdk_harness::acp::turn_driver::TurnTelemetry for SetupClientEventReporter {
+    fn action(
+        &self,
+        event: AcpActionEvent,
+        outcome: &'static str,
+        started: DateTime<Utc>,
+        is_error: bool,
+    ) {
+        self.post_action_event(event, outcome, started, is_error);
+    }
+
+    fn initial_prompt_prepared(&self, start: SetupTimestamp, is_error: bool) {
+        self.post_timing(
+            "setup_acp_first_prompt_prepare",
+            start,
+            SetupTimestamp::now(),
+            is_error,
+            None,
+            Vec::new(),
+        );
+    }
+
+    fn initial_prompt_sent(&self, sent: SetupTimestamp) {
+        self.post_first_turn_send("setup_acp_first_prompt_send", sent);
     }
 }
 

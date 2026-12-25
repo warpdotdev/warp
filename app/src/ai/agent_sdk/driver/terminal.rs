@@ -48,7 +48,7 @@ use crate::workspaces::user_workspaces::{HeadlessTeamScope, TeamScope, UserWorks
 
 /// Describes why a terminal session bootstrap failed.
 #[derive(Debug, Clone)]
-pub(crate) enum BootstrapError {
+pub enum BootstrapError {
     /// The PTY or shell process failed before the bootstrap script completed.
     /// When `reason` is `Some`, the message is
     /// "Shell spawn failed: {reason}. Check the Warp logs for details."
@@ -90,7 +90,7 @@ impl std::error::Error for BootstrapError {}
 
 /// Describes why an agent's session-sharing request failed.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum ShareSessionError {
+pub enum ShareSessionError {
     /// Connection to the session-sharing server failed.
     #[error("Internal error")]
     Internal(#[source] Arc<anyhow::Error>),

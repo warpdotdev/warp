@@ -1,12 +1,8 @@
-use std::collections::HashMap;
-use std::ffi::OsString;
-
-pub(crate) use crate::server::server_api::gateway::*;
-
-pub(crate) struct GatewayLaunchConfig {
-    pub model: String,
-    pub env: HashMap<OsString, OsString>,
-}
+#[cfg(test)]
+pub(crate) use warp_agent_sdk_harness::gateway::GatewayCredential;
+pub(crate) use warp_agent_sdk_harness::gateway::{
+    GatewayLaunchConfig, GatewayProtocol, ResolvedGateway,
+};
 
 #[cfg(test)]
 #[path = "gateway_tests.rs"]

@@ -16,7 +16,7 @@ pub(crate) type Result<T> = std::result::Result<T, CloudProviderSetupError>;
 
 #[derive(Debug, thiserror::Error)]
 #[error("{provider_name} setup failed")]
-pub(crate) struct CloudProviderSetupError {
+pub struct CloudProviderSetupError {
     provider_name: &'static str,
     #[source]
     source: Error,
