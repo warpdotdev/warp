@@ -47,6 +47,7 @@ cfg_if::cfg_if! {
         use diesel::SqliteConnection;
         use std::path::PathBuf;
         use warp_completer::parsers::hir::ArgType;
+        use warp_util::path::expand_session_home;
     }
 }
 
@@ -639,10 +640,18 @@ async fn is_arg_valid(
             // If the argument has one or more generators, validate these last because they're more expensive
             // and we can check all generators together using completions suggestions.
             let mut has_generator_arg_type = false;
+            // Expand a leading `~` to the session's home directory, as the shell would, so that
+            // e.g. `cd ~/foo` is validated against `$HOME/foo` rather than `<cwd>/~/foo`.
+            let arg_path = PathBuf::try_from(expand_session_home(
+                arg.value().as_str(),
+                ctx.session.home_dir(),
+                ctx.session.path_separators().all,
+            ))
+            .unwrap_or_else(|_| PathBuf::from(arg.value().as_str()));
             for arg_type in arg_types_to_validate {
                 match arg_type {
                     ArgType::File => {
-                        let mut path_arg = PathBuf::from(arg.value().as_str());
+                        let mut path_arg = arg_path.clone();
                         if path_arg.is_relative()
                             && let Ok(working_dir) = PathBuf::try_from(ctx.current_working_directory.clone()) {
                                 path_arg = working_dir.join(path_arg);
@@ -652,7 +661,7 @@ async fn is_arg_valid(
                         }
                     }
                     ArgType::Folder => {
-                        let mut path_arg = PathBuf::from(arg.value().as_str());
+                        let mut path_arg = arg_path.clone();
                         if path_arg.is_relative()
                             && let Ok(working_dir) = PathBuf::try_from(ctx.current_working_directory.clone()) {
                                 path_arg = working_dir.join(path_arg);

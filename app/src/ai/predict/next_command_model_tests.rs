@@ -235,3 +235,37 @@ fn test_feature_flag_arg_is_valid_with_no_whitespace_before_arg() {
         assert!(is_valid);
     });
 }
+
+#[test]
+fn test_folder_arg_with_tilde_is_expanded_to_home_dir() {
+    App::test((), |app| async move {
+        let home_dir = tempfile::tempdir().expect("failed to create temp home dir");
+        std::fs::create_dir(home_dir.path().join("projects")).expect("failed to create dir");
+        let cwd = tempfile::tempdir().expect("failed to create temp cwd");
+
+        let session = Session::new(
+            SessionInfo::new_for_test().with_home_dir(home_dir.path().to_string_lossy().into()),
+            Arc::new(TestCommandExecutor::default()),
+        );
+        let ctx = app.read(|ctx| {
+            SessionContext::new(
+                session,
+                CommandRegistry::default().into(),
+                TypedPathBuf::from(cwd.path().to_str().expect("temp dir path is UTF-8")),
+                ctx,
+            )
+        });
+
+        let folder_arg = |value: &str| {
+            ParsedExpression::new(
+                Expression::ValidatableArgument(vec![ArgType::Folder]),
+                ParsedToken::new(value.to_string()),
+            )
+            .spanned((3, 3 + value.len()))
+        };
+
+        assert!(is_arg_valid("cd ~/projects", &folder_arg("~/projects"), &ctx, None).await);
+        assert!(is_arg_valid("cd ~", &folder_arg("~"), &ctx, None).await);
+        assert!(!is_arg_valid("cd ~/missing", &folder_arg("~/missing"), &ctx, None).await);
+    });
+}
