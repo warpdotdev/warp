@@ -10,6 +10,7 @@ license.workspace = true
 name = "onboarding"
 path = "src/bin/main.rs"
 required-features = ["bin"]
+test = false
 
 [features]
 bin = ["dep:warpui", "dep:warp_logging", "warpui_core/log_named_telemetry_events"]
