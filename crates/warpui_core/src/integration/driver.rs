@@ -234,6 +234,19 @@ enum StepResult {
 }
 
 impl TestDriver {
+    /// Evaluates the test's `should_run_test` predicate before booting the full
+    /// application. If it returns `false`, cleans up setup state and returns
+    /// `false`; if `true`, caches the result so the predicate is not run twice.
+    pub fn check_should_run_or_cleanup(&mut self) -> bool {
+        if (self.should_run_test)() {
+            self.should_run_test = Box::new(|| true);
+            true
+        } else {
+            self.cleanup();
+            false
+        }
+    }
+
     /// Executes the test steps, performing assertions against application state,
     /// and then cleans up test-only state as necessary.
     ///
