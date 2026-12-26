@@ -1,6 +1,25 @@
-//! Unit tests for format_command_text in requested_command.rs
+//! Unit tests for requested_command.rs
 
-use super::{format_command_text, mcp_blocked_title_text, mcp_viewing_detail_title_text};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ai_types::AIAgentActionId;
+use parking_lot::FairMutex;
+use warpui::elements::MouseStateHandle;
+use warpui::platform::WindowStyle;
+use warpui::{App, EntityId, ViewHandle};
+
+use super::{
+    RequestedActionViewType, RequestedCommandView, format_command_text, mcp_blocked_title_text,
+    mcp_viewing_detail_title_text,
+};
+use crate::ai::agent::AIAgentExchangeId;
+use crate::ai::blocklist::block::AutonomySettingSpeedbump;
+use crate::ai::blocklist::hooks::test_utils::{action_model, hook_test_app};
+use crate::ai::blocklist::model::AIBlockModel;
+use crate::ai::blocklist::model::testing::FakeAIBlockModel;
+use crate::ai::blocklist::{AIBlock, ClientIdentifiers};
+use crate::terminal::TerminalModel;
 
 #[test]
 fn single_line_without_newline_is_unchanged_ascii() {
@@ -117,4 +136,120 @@ fn mcp_viewing_detail_title_falls_back_to_generic_message_when_tool_name_empty()
         mcp_viewing_detail_title_text("", Some("github")),
         "Viewing MCP tool call detail"
     );
+}
+
+fn new_requested_command_view(
+    app: &mut App,
+    with_editor: bool,
+) -> ViewHandle<RequestedCommandView> {
+    let harness = hook_test_app(app);
+    let action_model = action_model(app, &harness);
+    let terminal_model = Arc::new(FairMutex::new(TerminalModel::mock(None, None)));
+    let block_model: Rc<dyn AIBlockModel<View = AIBlock>> =
+        Rc::new(FakeAIBlockModel::new_streaming(Vec::new()));
+    let client_ids = ClientIdentifiers {
+        conversation_id: harness.conversation_id,
+        client_exchange_id: AIAgentExchangeId::new(),
+        response_stream_id: None,
+    };
+    let (_window, view) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
+        let mut view = RequestedCommandView::new(
+            AIAgentActionId::from("action-1".to_owned()),
+            client_ids,
+            RequestedActionViewType::Command,
+            block_model,
+            &action_model,
+            terminal_model,
+            AutonomySettingSpeedbump::None,
+            MouseStateHandle::default(),
+            EntityId::new(),
+            ctx,
+        );
+        if with_editor {
+            view.ensure_editor(ctx);
+        }
+        view
+    });
+    view
+}
+
+#[test]
+fn apply_streamed_update_handles_shorter_update_splitting_multibyte_char() {
+    App::test((), |mut app| async move {
+        let view = new_requested_command_view(&mut app, true);
+
+        view.update(&mut app, |view, ctx| {
+            view.apply_streamed_update("echo 🚀", ctx);
+            view.apply_streamed_update("echo a", ctx);
+        });
+
+        view.read(&app, |view, ctx| {
+            assert_eq!(view.command_text(), "echo a");
+            let editor = view.editor.as_ref().expect("editor should be initialized");
+            assert_eq!(editor.as_ref(ctx).text(ctx).as_str(), "echo a");
+        });
+    });
+}
+
+#[test]
+fn apply_streamed_update_handles_prefix_appends_and_truncations_with_multibyte_utf8() {
+    App::test((), |mut app| async move {
+        let view = new_requested_command_view(&mut app, true);
+
+        for expected in ["echo ", "echo 🚀", "echo 🚀✨", "echo 🚀", ""] {
+            view.update(&mut app, |view, ctx| {
+                view.apply_streamed_update(expected, ctx);
+            });
+
+            view.read(&app, |view, ctx| {
+                assert_eq!(view.command_text(), expected);
+                let editor = view.editor.as_ref().expect("editor should be initialized");
+                assert_eq!(editor.as_ref(ctx).text(ctx).as_str(), expected);
+            });
+        }
+    });
+}
+
+#[test]
+fn apply_streamed_update_rewrites_on_non_prefix_updates() {
+    App::test((), |mut app| async move {
+        let view = new_requested_command_view(&mut app, true);
+
+        for expected in [
+            "echo 🚀",
+            "ls -la /tmp/dir",
+            "pwd",
+            "cat",
+            "echo 🚀",
+            "echo abcd",
+        ] {
+            view.update(&mut app, |view, ctx| {
+                view.apply_streamed_update(expected, ctx);
+            });
+
+            view.read(&app, |view, ctx| {
+                assert_eq!(view.command_text(), expected);
+                let editor = view.editor.as_ref().expect("editor should be initialized");
+                assert_eq!(editor.as_ref(ctx).text(ctx).as_str(), expected);
+            });
+        }
+    });
+}
+
+#[test]
+fn apply_streamed_update_handles_noop_and_missing_editor() {
+    App::test((), |mut app| async move {
+        let view = new_requested_command_view(&mut app, false);
+
+        view.update(&mut app, |view, ctx| {
+            view.apply_streamed_update("echo 🚀", ctx);
+            view.apply_streamed_update("echo 🚀", ctx);
+            view.apply_streamed_update("echo a", ctx);
+        });
+
+        view.read(&app, |view, _ctx| {
+            assert!(view.editor.is_none());
+            assert_eq!(view.command_text(), "echo a");
+        });
+    });
 }
