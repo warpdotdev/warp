@@ -252,3 +252,21 @@ fn supported_tools_gate_narration_behind_feature_flag_and_cloud_run() {
         assert!(!local_tools.contains(&api::ToolType::Narrate));
     }
 }
+
+#[test]
+fn supported_tools_gate_run_code_behind_flag_and_local_session() {
+    let local_params = request_params_with_ask_user_question_enabled(false);
+    let remote_params = request_params_for_remote(Some(HostId::new("host-1".to_string())));
+
+    {
+        let _flag = FeatureFlag::AgentCodeMode.override_enabled(false);
+        assert!(!get_supported_tools(&local_params).contains(&api::ToolType::RunCode));
+        assert!(!get_supported_tools(&remote_params).contains(&api::ToolType::RunCode));
+    }
+
+    {
+        let _flag = FeatureFlag::AgentCodeMode.override_enabled(true);
+        assert!(get_supported_tools(&local_params).contains(&api::ToolType::RunCode));
+        assert!(!get_supported_tools(&remote_params).contains(&api::ToolType::RunCode));
+    }
+}

@@ -253,6 +253,7 @@ pub fn test_tool_name(action: &AIAgentActionType) -> &'static str {
         | AIAgentActionType::StartRecording { .. }
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::Narrate { .. }
+        | AIAgentActionType::RunCode(_)
         | AIAgentActionType::ReadDocuments(_)
         | AIAgentActionType::EditDocuments(_)
         | AIAgentActionType::CreateDocuments(_)

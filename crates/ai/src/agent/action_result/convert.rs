@@ -1723,3 +1723,130 @@ impl TryFrom<StopRecordingResult> for api::request::input::tool_call_result::Res
 #[cfg(test)]
 #[path = "convert_tests.rs"]
 mod tests;
+
+impl From<RunCodeErrorKind> for api::run_code_result::ErrorKind {
+    fn from(kind: RunCodeErrorKind) -> Self {
+        match kind {
+            RunCodeErrorKind::Unspecified => Self::Unspecified,
+            RunCodeErrorKind::Syntax => Self::Syntax,
+            RunCodeErrorKind::Runtime => Self::Runtime,
+            RunCodeErrorKind::Timeout => Self::Timeout,
+            RunCodeErrorKind::Bridge => Self::Bridge,
+            RunCodeErrorKind::RuntimeUnavailable => Self::RuntimeUnavailable,
+            RunCodeErrorKind::UnsupportedLanguage => Self::UnsupportedLanguage,
+            RunCodeErrorKind::ResourceLimit => Self::ResourceLimit,
+        }
+    }
+}
+
+impl From<api::run_code_result::ErrorKind> for RunCodeErrorKind {
+    fn from(kind: api::run_code_result::ErrorKind) -> Self {
+        match kind {
+            api::run_code_result::ErrorKind::Unspecified => Self::Unspecified,
+            api::run_code_result::ErrorKind::Syntax => Self::Syntax,
+            api::run_code_result::ErrorKind::Runtime => Self::Runtime,
+            api::run_code_result::ErrorKind::Timeout => Self::Timeout,
+            api::run_code_result::ErrorKind::Bridge => Self::Bridge,
+            api::run_code_result::ErrorKind::RuntimeUnavailable => Self::RuntimeUnavailable,
+            api::run_code_result::ErrorKind::UnsupportedLanguage => Self::UnsupportedLanguage,
+            api::run_code_result::ErrorKind::ResourceLimit => Self::ResourceLimit,
+        }
+    }
+}
+
+impl From<RunCodeExecutionStats> for api::run_code_result::ExecutionStats {
+    fn from(stats: RunCodeExecutionStats) -> Self {
+        Self {
+            duration_ms: stats.duration_ms,
+            total_bridged_tool_calls: stats.total_bridged_tool_calls,
+            bridged_tool_call_counts: stats.bridged_tool_call_counts,
+            raw_output_bytes: stats.raw_output_bytes,
+            returned_output_bytes: stats.returned_output_bytes,
+        }
+    }
+}
+
+impl From<api::run_code_result::ExecutionStats> for RunCodeExecutionStats {
+    fn from(stats: api::run_code_result::ExecutionStats) -> Self {
+        Self {
+            duration_ms: stats.duration_ms,
+            total_bridged_tool_calls: stats.total_bridged_tool_calls,
+            bridged_tool_call_counts: stats.bridged_tool_call_counts,
+            raw_output_bytes: stats.raw_output_bytes,
+            returned_output_bytes: stats.returned_output_bytes,
+        }
+    }
+}
+
+impl TryFrom<RunCodeResult> for api::request::input::tool_call_result::Result {
+    type Error = ConvertToAPITypeError;
+
+    fn try_from(result: RunCodeResult) -> Result<Self, Self::Error> {
+        use api::run_code_result::Result as Wire;
+        let (wire_result, stats) = match result {
+            RunCodeResult::Success {
+                output,
+                stderr,
+                truncated,
+                stats,
+            } => (
+                Wire::Success(api::run_code_result::Success {
+                    output,
+                    stderr,
+                    truncated,
+                }),
+                stats,
+            ),
+            RunCodeResult::Error {
+                message,
+                kind,
+                traceback,
+                partial_output,
+                truncated,
+                stats,
+            } => (
+                Wire::Error(api::run_code_result::Error {
+                    message,
+                    kind: api::run_code_result::ErrorKind::from(kind).into(),
+                    traceback,
+                    partial_output,
+                    truncated,
+                }),
+                stats,
+            ),
+            RunCodeResult::Cancelled => return Err(ConvertToAPITypeError::Ignore),
+        };
+        Ok(Self::RunCode(api::RunCodeResult {
+            result: Some(wire_result),
+            stats: Some(stats.into()),
+        }))
+    }
+}
+
+impl From<api::RunCodeResult> for RunCodeResult {
+    fn from(result: api::RunCodeResult) -> Self {
+        let stats = result.stats.map(Into::into).unwrap_or_default();
+        match result.result {
+            Some(api::run_code_result::Result::Success(success)) => Self::Success {
+                output: success.output,
+                stderr: success.stderr,
+                truncated: success.truncated,
+                stats,
+            },
+            Some(api::run_code_result::Result::Error(error)) => {
+                let kind = api::run_code_result::ErrorKind::try_from(error.kind)
+                    .map(Into::into)
+                    .unwrap_or(RunCodeErrorKind::Unspecified);
+                Self::Error {
+                    message: error.message,
+                    kind,
+                    traceback: error.traceback,
+                    partial_output: error.partial_output,
+                    truncated: error.truncated,
+                    stats,
+                }
+            }
+            None => Self::Cancelled,
+        }
+    }
+}

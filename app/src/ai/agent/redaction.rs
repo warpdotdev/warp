@@ -272,6 +272,10 @@ pub(crate) fn redact_inputs(inputs: &mut [AIAgentInput]) {
                     | AIAgentActionResultType::Narrate(_)
                     | AIAgentActionResultType::StopRecording(_) => {}
 
+                    AIAgentActionResultType::RunCode(result) => {
+                        ai::agent::code_mode::redact_run_code_result(result);
+                    }
+
                     // Hook authors may echo command text or file contents into the reason.
                     AIAgentActionResultType::DeniedByHook { reason } => redact_secrets(reason),
                 }

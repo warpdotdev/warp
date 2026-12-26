@@ -805,7 +805,8 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             ));
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
-                            action: AIAgentActionType::Narrate { .. },
+                            action:
+                                AIAgentActionType::Narrate { .. } | AIAgentActionType::RunCode(_),
                             ..
                         }) => {}
                         AIAgentOutputMessageType::Action(AIAgentAction {
