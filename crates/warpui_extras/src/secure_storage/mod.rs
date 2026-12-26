@@ -109,6 +109,12 @@ pub trait SecureStorage {
     fn write_value_with_owner_only_fallback(&self, key: &str, value: &str) -> Result<(), Error> {
         self.write_value(key, value)
     }
+    /// Writes a value only to the OS-provided store, failing rather than using a file fallback.
+    /// The fallback's encryption key is built into the application, so it is no real protection
+    /// for secrets the user chose to save.
+    fn write_value_without_file_fallback(&self, key: &str, value: &str) -> Result<(), Error> {
+        self.write_value(key, value)
+    }
 
     /// Reads the value stored at the given key.
     fn read_value(&self, key: &str) -> Result<String, Error>;
