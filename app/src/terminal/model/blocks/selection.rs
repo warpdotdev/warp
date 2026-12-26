@@ -869,7 +869,10 @@ impl BlockList {
     /// [`selection`](Self::selection); tracking it explicitly lets copy/insert
     /// paths find the selected text via
     /// [`rich_content_blocks_in_selection`](Self::rich_content_blocks_in_selection).
-    pub fn set_rich_content_selection(&mut self, view_id: EntityId) {
+    /// Records `view_id` as the active rich content selection. Returns `true` if `view_id` now
+    /// owns the model selection, or `false` if a spanning point-based selection remains the source
+    /// of truth.
+    pub fn set_rich_content_selection(&mut self, view_id: EntityId) -> bool {
         if self.selection.is_some() {
             // A point-based selection is active. If it already spans this rich
             // content block (e.g. a selection dragged from a command block
@@ -877,7 +880,7 @@ impl BlockList {
             // of truth and already accounts for the AI block's text via its row
             // range — don't override it, or we'd drop the command-block portion.
             if self.rich_content_blocks_in_selection().contains(&view_id) {
-                return;
+                return false;
             }
             // Otherwise the point selection doesn't involve this block (e.g. a
             // stale command-block selection elsewhere); a fresh rich content
@@ -887,6 +890,7 @@ impl BlockList {
         self.rich_content_selections = vec![view_id];
         self.event_proxy
             .send_app_event(TerminalEvent::TextSelectionChanged);
+        true
     }
 
     /// Clears the tracked text selection for the given rich content (AI) block

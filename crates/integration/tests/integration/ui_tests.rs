@@ -296,6 +296,7 @@ integration_tests! {
     test_settings_agent_mcp_servers_renders_standalone_page,
 
     test_copy_selection_within_ai_block,
+    test_copy_on_select_within_ai_block,
     #[ignore = "Affected by agent_view feature flag UI changes"]
     test_selection_first_to_last_through_ai_simple,
     #[ignore = "Affected by agent_view feature flag UI changes"]
