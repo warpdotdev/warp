@@ -24,32 +24,34 @@ pub(crate) fn look_for_wayland_compositor() -> Option<String> {
     // have false positives, like processes that name-clash with these compositors.
     let uid = nix::unistd::getuid();
     let euid = nix::unistd::geteuid();
-    if let Some(ps_output) = Command::new("ps")
+    let mut ps = Command::new("ps")
         .args(["-u", &format!("{euid}"), "-U", &format!("{uid}")])
         .stdout(Stdio::piped())
         .spawn()
+        .ok()?;
+    let Some(ps_stdout) = ps.stdout.take() else {
+        let _ = ps.wait();
+        return None;
+    };
+    let wm_match_cmd = Command::new("grep")
+        .args(
+            ["-m", "1", "-o", "-F", "-i"].iter().chain(
+                WAYLAND_TILING_WM
+                    .iter()
+                    .flat_map(|wm_name| [&"-e", wm_name]),
+            ),
+        )
+        .stdin(Stdio::from(ps_stdout))
+        .output()
         .ok()
-        .and_then(|output| output.stdout)
-    {
-        let wm_match_cmd = Command::new("grep")
-            .args(
-                ["-m", "1", "-o", "-F", "-i"].iter().chain(
-                    WAYLAND_TILING_WM
-                        .iter()
-                        .flat_map(|wm_name| [&"-e", wm_name]),
-                ),
-            )
-            .stdin(Stdio::from(ps_output))
-            .output()
-            .ok()
-            .filter(|out| out.status.success());
+        .filter(|out| out.status.success());
+    let _ = ps.wait();
 
-        if let Some(wm_name_raw) = wm_match_cmd
-            && let Ok(wm_name) = String::from_utf8(wm_name_raw.stdout)
-            && !wm_name.is_empty()
-        {
-            return Some(wm_name);
-        }
+    if let Some(wm_name_raw) = wm_match_cmd
+        && let Ok(wm_name) = String::from_utf8(wm_name_raw.stdout)
+        && !wm_name.is_empty()
+    {
+        return Some(wm_name);
     }
     None
 }
@@ -140,3 +142,7 @@ pub(crate) fn is_tiling_window_manager(name: &str) -> bool {
         || X11_DYNAMIC_WM.contains(&normalized.as_str())
         || WAYLAND_TILING_WM.contains(&normalized.as_str())
 }
+
+#[cfg(test)]
+#[path = "window_manager_tests.rs"]
+mod tests;
