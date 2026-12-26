@@ -141,6 +141,7 @@ fn make_mock_tab_config(name: &str, source_path: Option<&str>) -> TabConfig {
         name: name.to_string(),
         title: None,
         color: None,
+        group: None,
         panes: vec![],
         params: HashMap::new(),
         source_path: source_path.map(PathBuf::from),
