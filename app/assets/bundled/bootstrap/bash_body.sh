@@ -73,7 +73,8 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
         # Note that because the JSON string may contain characters that we don't control (including
         # unicode), we encode it as hexadecimal string to avoid prematurely calling unhook if
         # one of the bytes in JSON is 9c (ST) or other (CAN, SUB, ESC).
-        encoded_message=$(warp_hex_encode_string "$1")
+        local encoded_message
+        warp_completions_hex_encode_into encoded_message "$1"
         # We send the InitShell hook via OSCs when on WSL or MSYS2 or SSH from Windows and via DCSs otherwise.
         # Note that $WARP_USING_WINDOWS_CON_PTY is set in the init shell script.
         if [ "$WARP_USING_WINDOWS_CON_PTY" = true ]; then
@@ -784,14 +785,35 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
           # default PATH. Instead, we rely on the active PATH, as if the user doesn't have git
           # available to their session, it is unlikely they will be looking for git branch
           # information from the prompt.
-          if command -v git >/dev/null 2>&1; then
+          # Walk parent directories in pure bash first so non-git directories (such as $HOME
+          # on new tabs) avoid spawning `git` twice on every prompt.
+          local __warp_in_git_repo=false
+          if [[ -n "$GIT_DIR" ]]; then
+            __warp_in_git_repo=true
+          else
+            local __warp_git_dir="$PWD"
+            while [[ -n "$__warp_git_dir" ]]; do
+              if [[ -e "$__warp_git_dir/.git" ]] || { [[ -f "$__warp_git_dir/HEAD" && -d "$__warp_git_dir/objects" && -d "$__warp_git_dir/refs" ]]; }; then
+                __warp_in_git_repo=true
+                break
+              fi
+              [[ "$__warp_git_dir" == "/" ]] && break
+              __warp_git_dir="${__warp_git_dir%/*}"
+              [[ -z "$__warp_git_dir" ]] && __warp_git_dir="/"
+            done
+          fi
+          if [[ "$__warp_in_git_repo" = true ]] && command -v git >/dev/null 2>&1; then
             git_branch=$(warp_git symbolic-ref --short HEAD 2> /dev/null)
             # The git branch the user is on, or the git commit hash if they're not on a branch.
             git_head="${git_branch:-$(warp_git rev-parse --short HEAD 2> /dev/null)}"
           fi
           if [ "$WARP_IN_MSYS2" = false ]; then
-            escaped_git_head=$(warp_escape_json "$git_head")
-            escaped_git_branch=$(warp_escape_json "$git_branch")
+            if [[ -n "$git_branch" ]]; then
+              escaped_git_branch=$(warp_escape_json "$git_branch")
+              escaped_git_head="$escaped_git_branch"
+            elif [[ -n "$git_head" ]]; then
+              escaped_git_head=$(warp_escape_json "$git_head")
+            fi
           fi
         fi
 
@@ -845,27 +867,18 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
         warp_send_json_message '{"hook": "ClearOnNextBlock"}'
     }
 
-    # Format a string value according to JSON syntax.
+    # Format a string value according to JSON syntax in pure bash to avoid
+    # spawning `sed` and `tr` on every prompt and command hook.
     warp_escape_json () {
-        # Explanation of the sed replacements (each command is separated by a `;`):
-        # s/(["\\])/\\\1/g - Replace all double-quote (") and backslash (\) characters with the escaped versions (\" and \\)
-        # s/\b/\\b/g - Replace all backspace characters with \b
-        # s/\t/\\t/g - Replace all tab characters with \t
-        # s/\f/\\f/g - Replace all form feed characters with \f
-        # s/\r/\\r/g - Replace all carriage return characters with \r
-        # $!s/$/\\n/ - On every line except the last, insert the \n escape at the end of the line
-        #              Note: sed acts line-by-line, so it doesn't see the literal newline characters to replace
-        #
-        # tr -d '\n' - Remove the literal newlines from the final output
-        #
-        # Additional note: In a shell script between single quotes ('), no escape sequences are interpreted.
-        # To work around that and insert the literal values into the regular expressions, we stop the single-quote,
-        # then add the literal using ANSI-C syntax ($'\t'), then start a new single-quote. That is the meaning
-        # behind the various `'$'\b''` blocks in the command. All of these separate strings are then concatenated
-        # together to form the full argument to send to sed.
-        #
-        # We also use 'command sed' to ensure that we aren't accidentally executing an alias or function named 'sed'
-        command -p sed -E 's/(["\\])/\\\1/g; s/'$'\b''/\\b/g; s/'$'\t''/\\t/g; s/'$'\f''/\\f/g; s/'$'\r''/\\r/g; $!s/$/\\n/' <<<"$*" | command -p tr -d '\n'
+        local s="$*"
+        s="${s//\\/\\\\}"
+        s="${s//\"/\\\"}"
+        s="${s//$'\b'/\\b}"
+        s="${s//$'\t'/\\t}"
+        s="${s//$'\f'/\\f}"
+        s="${s//$'\r'/\\r}"
+        s="${s//$'\n'/\\n}"
+        printf '%s' "$s"
     }
 
     # Turns out that the processed prompt is a complicated data structure that includes lots of 
@@ -878,15 +891,20 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
     # Note: before converting the prompt to a hex string, we remove the multi-line newlines and replace
     # them with a single space (to avoid prompts that span multiple empty lines).
     warp_escape_ps1 () {
-       command -p tr '\n\n' ' ' <<< "$*" | command -p od -An -v -tx1 | command -p tr -d ' \n'
+      local __warp_ps1_in="$*"
+      __warp_ps1_in="${__warp_ps1_in//$'\n'/ } "
+      local __warp_ps1_hex
+      warp_completions_hex_encode_into __warp_ps1_hex "$__warp_ps1_in"
+      printf '%s' "$__warp_ps1_hex"
     }
 
-    # warp_hex_encode_string encodes the entire DCS string (JSON) with od making it essentially
-    # a very long hexadecimal string.
-    # Afterwards it's decoded in rust and parsed as usual.
+    # warp_hex_encode_string encodes the entire DCS string (JSON) into a single
+    # hexadecimal string. Afterwards it's decoded in rust and parsed as usual.
     # Accepts one argument: DCS JSON string
     warp_hex_encode_string () {
-      printf '%s' "$1" | command -p od -An -v -tx1 | command -p tr -d ' \n'
+      local __warp_hex_out
+      warp_completions_hex_encode_into __warp_hex_out "$1"
+      printf '%s' "$__warp_hex_out"
     }
 
     warp_completions_hex_encode_into () {
