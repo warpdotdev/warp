@@ -420,6 +420,37 @@ pub struct DiffMatchFailures {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiffMatchFailure {
     pub block_number: usize,
+    /// Why the block failed to match.
+    pub reason: DiffMatchFailureReason,
+}
+
+/// Why a search block failed to match. Hunk (V4A) failures are always [`Self::NotFound`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffMatchFailureReason {
+    /// The search text was not found in any whole-line window.
+    NotFound,
+    /// The search text exists in the file, but only at a position that is not the start of a line.
+    MidLineStart,
+}
+
+/// Returns true when `search` occurs in `file_content` only at positions that are not the first
+/// byte of a line.
+///
+/// Matching operates on whole-line windows, so a block that begins mid-line only matches when a
+/// fuzzy tier happens to absorb it. When every tier fails, naming the line boundary tells the agent
+/// what to change instead of implying the text is absent.
+fn occurs_only_mid_line(search: &str, file_content: &str) -> bool {
+    // Compare in the matcher's view: `lines()` drops `\r` and the trailing newline, and the
+    // scorers see CRLF files as `\n`-separated lines.
+    let search = lines(search).collect::<Vec<_>>().join("\n");
+    if search.is_empty() {
+        return false;
+    }
+    let content = file_content.replace("\r\n", "\n");
+    content.contains(&search)
+        && content
+            .match_indices(&search)
+            .all(|(offset, _)| offset > 0 && content.as_bytes()[offset - 1] != b'\n')
 }
 
 /// Fix two common issues with responses from the models that request code actions:
@@ -507,6 +538,7 @@ fn match_v4a_diffs(
             failures.fuzzy_match_failures += 1;
             failures.fuzzy_match_failure_details.push(DiffMatchFailure {
                 block_number: block_index + 1,
+                reason: DiffMatchFailureReason::NotFound,
             });
             continue;
         };
@@ -543,6 +575,7 @@ fn match_v4a_diffs(
                 failures.fuzzy_match_failures += 1;
                 failures.fuzzy_match_failure_details.push(DiffMatchFailure {
                     block_number: block_index + 1,
+                    reason: DiffMatchFailureReason::NotFound,
                 });
             }
         }
@@ -736,8 +769,14 @@ fn fuzzy_match_file_diffs(
             }
             None => {
                 failures.fuzzy_match_failures += 1;
+                let reason = if occurs_only_mid_line(&search, file_content) {
+                    DiffMatchFailureReason::MidLineStart
+                } else {
+                    DiffMatchFailureReason::NotFound
+                };
                 failures.fuzzy_match_failure_details.push(DiffMatchFailure {
                     block_number: block_index + 1,
+                    reason,
                 });
             }
         }

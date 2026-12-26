@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use ai::agent::action::FileEdit;
 use ai::diff_validation::{
-    AIRequestedCodeDiff, DiffDelta, DiffMatchFailure, DiffMatchFailures, DiffType, ParsedDiff,
-    SearchAndReplace, V4AHunk, fuzzy_match_diffs, fuzzy_match_v4a_diffs,
+    AIRequestedCodeDiff, DiffDelta, DiffMatchFailure, DiffMatchFailureReason, DiffMatchFailures,
+    DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs, fuzzy_match_v4a_diffs,
 };
 use ai::paths::host_native_absolute_path;
 use itertools::Itertools;
@@ -173,6 +173,11 @@ fn append_fuzzy_match_failure_details(message: &mut String, match_failures: &Dif
 
 fn append_fuzzy_match_failure(message: &mut String, failure: &DiffMatchFailure) {
     let _ = write!(message, "Search block {}.", failure.block_number);
+    if failure.reason == DiffMatchFailureReason::MidLineStart {
+        message.push_str(
+            " The text was found mid-line; start the search block at the beginning of a line.",
+        );
+    }
 }
 
 /// Given a list of suggested edits from the server API, parse it into applicable diffs to be shown

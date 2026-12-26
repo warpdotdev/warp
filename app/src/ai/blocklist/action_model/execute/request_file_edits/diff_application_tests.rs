@@ -117,6 +117,8 @@ fn test_apply_diffs_error_when_no_diffs_applied() {
                 .contains("The following search blocks did not match the current file contents:")
         );
         assert!(message.contains("Search block 1."));
+        // The needle is genuinely absent here, so the mid-line hint must not fire.
+        assert!(!message.contains("mid-line"), "{message}");
     });
 }
 
@@ -790,7 +792,10 @@ fn test_format_match_error() {
             fuzzy_match_failures: 1,
             noop_deltas: 0,
             missing_line_numbers: 0,
-            fuzzy_match_failure_details: vec![DiffMatchFailure { block_number: 1 }],
+            fuzzy_match_failure_details: vec![DiffMatchFailure {
+                block_number: 1,
+                reason: DiffMatchFailureReason::NotFound,
+            }],
         },
     };
 
@@ -837,7 +842,10 @@ fn test_format_match_error() {
             fuzzy_match_failures: 2,
             noop_deltas: 2,
             missing_line_numbers: 0,
-            fuzzy_match_failure_details: vec![DiffMatchFailure { block_number: 2 }],
+            fuzzy_match_failure_details: vec![DiffMatchFailure {
+                block_number: 2,
+                reason: DiffMatchFailureReason::NotFound,
+            }],
         },
     };
 
@@ -850,9 +858,18 @@ fn test_format_match_error() {
 #[test]
 fn test_format_match_error_includes_all_failure_details() {
     let details = vec![
-        DiffMatchFailure { block_number: 1 },
-        DiffMatchFailure { block_number: 5 },
-        DiffMatchFailure { block_number: 6 },
+        DiffMatchFailure {
+            block_number: 1,
+            reason: DiffMatchFailureReason::NotFound,
+        },
+        DiffMatchFailure {
+            block_number: 5,
+            reason: DiffMatchFailureReason::NotFound,
+        },
+        DiffMatchFailure {
+            block_number: 6,
+            reason: DiffMatchFailureReason::NotFound,
+        },
     ];
     let err = DiffApplicationError::UnmatchedDiffs {
         file: "file.txt".to_string(),
@@ -884,7 +901,10 @@ fn test_format_multiple_errors() {
                 fuzzy_match_failures: 1,
                 noop_deltas: 0,
                 missing_line_numbers: 0,
-                fuzzy_match_failure_details: vec![DiffMatchFailure { block_number: 1 }],
+                fuzzy_match_failure_details: vec![DiffMatchFailure {
+                    block_number: 1,
+                    reason: DiffMatchFailureReason::NotFound,
+                }],
             },
         },
     ];
@@ -1514,4 +1534,68 @@ fn test_apply_v4a_rename_to_existing_file_no_deltas() {
             other => panic!("Expected Update diff_type for target, got {other:?}"),
         }
     });
+}
+
+/// Regression for https://github.com/warpdotdev/warp/issues/17178.
+///
+/// The search/replace matcher scans whole-line windows, so a search block that starts mid-line
+/// can never match even when its text exists verbatim. The failure must say so explicitly instead
+/// of implying the text is absent, otherwise the agent keeps resending the same needle.
+#[test]
+fn test_mid_line_search_block_reports_line_boundary_hint() {
+    // Two-line scratch file from the issue body.
+    let file_content = "first line: alpha beta gamma\nsecond line: delta epsilon\n";
+
+    let apply = |search: &str| {
+        let requested = vec![FileEdit::Edit(ParsedDiff::StrReplaceEdit {
+            file: Some("scratch.md".into()),
+            search: Some(search.into()),
+            replace: Some("replacement".into()),
+        })];
+        block_on(async {
+            apply_edits_internal(requested, &SessionContext::new_for_test(), &|_| async {
+                FileReadResult::Found(file_content.into())
+            })
+            .await
+        })
+    };
+
+    // Mid-line start -> mid-line end: fails and explains the line-boundary constraint.
+    let errors = vec1::Vec1::try_from_vec(apply("alpha beta").errors)
+        .expect("mid-line search block should not match");
+    assert_eq!(errors.len(), 1);
+    let message = DiffApplicationError::error_for_conversation(&errors);
+    assert!(message.contains("Search block 1."), "{message}");
+    assert!(
+        message.contains("mid-line"),
+        "failure should name the mid-line constraint: {message}"
+    );
+
+    // Line start -> mid-line end: must keep matching (unchanged behavior). This particular
+    // needle clears the Jaro-Winkler threshold rather than matching a whole line.
+    let result = apply("first line: alpha");
+    assert!(
+        result.errors.is_empty(),
+        "line-start search block should still match: {:?}",
+        result.errors
+    );
+    assert_eq!(result.diffs.len(), 1);
+
+    // Mid-line start -> line end: fails with the same explanation.
+    let errors = vec1::Vec1::try_from_vec(apply("beta gamma").errors)
+        .expect("mid-line search block should not match");
+    let message = DiffApplicationError::error_for_conversation(&errors);
+    assert!(
+        message.contains("mid-line"),
+        "failure should name the mid-line constraint: {message}"
+    );
+
+    // Complete line: must keep matching (unchanged behavior).
+    let result = apply("first line: alpha beta gamma");
+    assert!(
+        result.errors.is_empty(),
+        "complete-line search block should still match: {:?}",
+        result.errors
+    );
+    assert_eq!(result.diffs.len(), 1);
 }
