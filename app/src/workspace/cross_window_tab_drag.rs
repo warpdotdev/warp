@@ -90,6 +90,7 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity, WindowId};
 use crate::tab::tab_position_id;
 use crate::workspace::WorkspaceRegistry;
 use crate::workspace::view::{TAB_BAR_POSITION_ID, TransferredTab, tab_bar_rects_for_window};
+use crate::workspaces::user_workspaces::UserWorkspaces;
 
 /// Identifies a window and tab-bar index where a dragged tab can be attached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -737,21 +738,22 @@ impl CrossWindowTabDrag {
 
         // Hit-test the target tab bar — same expanded margin as the entry check
         // so the cursor must leave the same area to clear the ghost.
-        let still_over_target = ctx
-            .window_bounds(&target_window_id)
-            .map(|wb| {
-                tab_bar_rects_for_window(target_window_id, ctx)
-                    .into_iter()
-                    .any(|tb| {
-                        let on_screen = RectF::new(
-                            vec2f(wb.min_x() + tb.min_x(), wb.min_y() + tb.min_y()),
-                            tb.size(),
-                        );
-                        expanded_rect(on_screen, TAB_BAR_HIT_MARGIN)
-                            .contains_point(drag_center_on_screen)
-                    })
-            })
-            .unwrap_or(false);
+        let still_over_target = windows_share_team(drag.source_window_id, target_window_id, ctx)
+            && ctx
+                .window_bounds(&target_window_id)
+                .map(|wb| {
+                    tab_bar_rects_for_window(target_window_id, ctx)
+                        .into_iter()
+                        .any(|tb| {
+                            let on_screen = RectF::new(
+                                vec2f(wb.min_x() + tb.min_x(), wb.min_y() + tb.min_y()),
+                                tb.size(),
+                            );
+                            expanded_rect(on_screen, TAB_BAR_HIT_MARGIN)
+                                .contains_point(drag_center_on_screen)
+                        })
+                })
+                .unwrap_or(false);
 
         if !still_over_target {
             // Cursor left the target — clear the ghost and go back to Floating.
@@ -1145,6 +1147,9 @@ impl CrossWindowTabDrag {
                 ..
             } = drag.phase
         {
+            if !windows_share_team(drag.source_window_id, target_window_id, ctx) {
+                return self.finalize(ctx);
+            }
             let target = AttachTarget {
                 window_id: target_window_id,
                 insertion_index: target_insertion_index,
@@ -1854,6 +1859,9 @@ fn cross_window_attach_target(
         .position(|id| *id == preview_window_id)
     {
         for &window_id in &ordered_windows[preview_idx + 1..] {
+            if !windows_share_team(source_window_id, window_id, ctx) {
+                continue;
+            }
             let Some(window_bounds) = ctx.window_bounds(&window_id) else {
                 continue;
             };
@@ -1944,7 +1952,10 @@ fn cross_window_attach_target(
     }
 
     for (window_id, workspace) in WorkspaceRegistry::as_ref(ctx).all_workspaces(ctx) {
-        if window_id == preview_window_id || window_id == source_window_id {
+        if window_id == preview_window_id
+            || window_id == source_window_id
+            || !windows_share_team(source_window_id, window_id, ctx)
+        {
             continue;
         }
 
@@ -1974,6 +1985,16 @@ fn cross_window_attach_target(
     }
 
     best_target.map(|(_, target)| target)
+}
+
+fn windows_share_team(
+    source_window_id: WindowId,
+    target_window_id: WindowId,
+    ctx: &AppContext,
+) -> bool {
+    let user_workspaces = UserWorkspaces::as_ref(ctx);
+    user_workspaces.team_uid_for_window(source_window_id)
+        == user_workspaces.team_uid_for_window(target_window_id)
 }
 
 /// Returns `rect` expanded outward by `margin` pixels on every side.
