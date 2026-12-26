@@ -16,8 +16,8 @@ stale against the server, and then reports confident, wrong diagnostics. When
 the server cannot be reached, the answer is that the tree was not checked.
 
 Use this skill for repository files. It is not the skill for operating a live
-factory: use `factory-mcp` to send work to a factory, inspect task status, or
-pull a task down locally. Playbooks under a factory's own `skills/` directories
+factory: use `factory-mcp` to send work to a factory, inspect run status, or
+pull work down locally. Playbooks under a factory's own `skills/` directories
 tell that factory's agents how to do their job; editing one is a prompt change,
 not a schema change, so this skill's rules do not apply to their contents,
 except for skill reference files (see "Reference skills from another repository").
