@@ -840,3 +840,127 @@ fn test_searcher_async_rebuild_is_not_delayed_when_its_marker_is_never_sent() {
          not delayed until the idle timeout"
     );
 }
+
+#[test]
+fn test_searcher_matches_original_case_index_regardless_of_query_case() {
+    define_search_schema!(
+        schema_name: CASE_SCHEMA,
+        config_name: CaseConfig,
+        search_doc: CaseDoc,
+        identifying_doc: CaseIdDoc,
+        search_fields: [name: 1.0],
+        id_fields: [id: u64]
+    );
+
+    let search_strings = [
+        "echo MyProject",
+        "echo SETUP",
+        "echo Makefile",
+        "echo İstanbul",
+    ];
+    let searcher = CASE_SCHEMA.create_searcher(MIN_MEMORY_BUDGET);
+    searcher
+        .build_index(search_strings.iter().enumerate().map(|(id, name)| CaseDoc {
+            name: (*name).to_owned(),
+            id: id as u64,
+        }))
+        .unwrap();
+
+    for query in ["myproject", "MyProject", "MYPROJECT"] {
+        let result = searcher.search_full_doc(query).unwrap();
+        assert_eq!(
+            result.len(),
+            1,
+            "query {query} should find the mixed-case command"
+        );
+        assert_eq!(result[0].values.name, "echo MyProject");
+        assert_eq!(
+            result[0].highlights.name,
+            (5..14).collect_vec(),
+            "highlights must stay aligned with the original characters for query {query}"
+        );
+    }
+
+    let result = searcher.search_full_doc("setup").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "an all-uppercase word should match when queried in lowercase"
+    );
+    assert_eq!(result[0].values.name, "echo SETUP");
+
+    let result = searcher.search_full_doc("makefile").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "a single-uppercase word should keep matching"
+    );
+    assert_eq!(result[0].values.name, "echo Makefile");
+
+    let result = searcher.search_full_doc("myproj").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "prefix queries should match a mixed-case word too"
+    );
+    assert_eq!(
+        result[0].highlights.name,
+        (5..11).collect_vec(),
+        "prefix highlights must point at the original characters"
+    );
+
+    let result = searcher.search_full_doc("i\u{0307}stanbul").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "multi-byte uppercase letters should match their lowercase form"
+    );
+    assert_eq!(result[0].values.name, "echo İstanbul");
+    assert_eq!(
+        result[0].highlights.name,
+        (5..14).collect_vec(),
+        "exact highlights must cover the original bytes of a multi-byte letter"
+    );
+
+    let result = searcher.search_full_doc("i\u{0307}").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "multi-byte prefix queries should match too"
+    );
+    assert_eq!(
+        result[0].highlights.name,
+        (5..7).collect_vec(),
+        "prefix highlights must not spill past the original multi-byte letter"
+    );
+
+    define_search_schema!(
+        schema_name: MULTI_SCHEMA,
+        config_name: MultiConfig,
+        search_doc: MultiDoc,
+        identifying_doc: MultiIdDoc,
+        search_fields: [name: 1.0],
+        id_fields: [id: u64]
+    );
+    let multi_searcher = MULTI_SCHEMA.create_searcher(MIN_MEMORY_BUDGET);
+    multi_searcher
+        .build_index([MultiDoc {
+            name: "run MyProject now".to_owned(),
+            id: 7,
+        }])
+        .unwrap();
+    let result = multi_searcher.search_full_doc("run myproject").unwrap();
+    assert_eq!(
+        result.len(),
+        1,
+        "a capitalized non-final word should match in multi-word queries"
+    );
+    assert_eq!(result[0].values.name, "run MyProject now");
+    let by_id = multi_searcher.search_id("run myproject").unwrap();
+    assert_eq!(
+        by_id.len(),
+        1,
+        "session search uses search_id(); the fix must apply there as well"
+    );
+    assert_eq!(by_id[0].values.id, 7);
+}
