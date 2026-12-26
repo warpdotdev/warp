@@ -1,0 +1,15 @@
+#!/bin/bash
+# Run the native AppKit regression without building the renderer or launching Warp.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../../crates/warpui"
+temp_dir="$(mktemp -d)"
+trap 'rm -rf "$temp_dir"' EXIT
+
+objc=src/platform/mac/objc
+xcrun clang -I"$objc" -Wno-deprecated-declarations \
+    -framework AppKit -framework QuartzCore -framework Carbon \
+    -framework Metal -framework UniformTypeIdentifiers \
+    "$objc"/{window,window_blur,fullscreen_queue,host_view}.m tests/window_key_focus.m \
+    -o "$temp_dir/window_key_focus"
+"$temp_dir/window_key_focus"
