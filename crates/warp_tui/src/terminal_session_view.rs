@@ -391,6 +391,7 @@ const ZERO_STATE_ASCII_RELOAD_FAILED_HINT: &str =
 const VOICE_USAGE_HINT: &str = "Usage: /voice (no arguments)";
 const AUTO_APPROVE_ENABLED_HINT: &str = "Auto approve on";
 const AUTO_APPROVE_DISABLED_HINT: &str = "Auto approve off";
+const MCP_DISABLED_HINT: &str = "MCP is disabled in settings.";
 const STATUSLINE_SAVED_HINT: &str = "Statusline configuration saved.";
 const STATUSLINE_RESET_HINT: &str = "Statusline reset to defaults.";
 const STATUSLINE_PERSISTENCE_FAILED_HINT: &str = "Could not save the statusline configuration.";
@@ -2153,6 +2154,14 @@ impl TuiTerminalSessionView {
             }
             if matches!(event, AISettingsChangedEvent::TuiStatusline { .. }) {
                 view.update_github_status_subscription(ctx);
+            }
+            if matches!(event, AISettingsChangedEvent::McpEnabled { .. })
+                && !AISettings::as_ref(ctx).is_mcp_enabled()
+            {
+                view.mcp_menu.update(ctx, |menu, ctx| menu.dismiss(ctx));
+                view.mcp_install_flow
+                    .update(ctx, |flow, ctx| flow.dismiss(ctx));
+                ctx.notify();
             }
         });
         ctx.subscribe_to_model(&LLMPreferences::handle(ctx), |_, _, event, ctx| {
@@ -4681,6 +4690,11 @@ impl TuiTerminalSessionView {
                 record_static_slash_command_accepted(command.name, true, ctx);
             }
             SlashCommandKind::Mcp => {
+                if !AISettings::as_ref(ctx).is_mcp_enabled() {
+                    self.input_view.update(ctx, |input, ctx| input.clear(ctx));
+                    self.show_transient_hint(MCP_DISABLED_HINT.to_owned(), ctx);
+                    return;
+                }
                 self.mcp_menu.update(ctx, |menu, ctx| menu.open(ctx));
                 record_static_slash_command_accepted(command.name, true, ctx);
             }

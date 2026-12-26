@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::settings::Setting as _;
 use ai::api_keys::{
     ApiKeyManager, CustomEndpoint, CustomEndpointDefinitions, CustomEndpointModel,
     CustomEndpointSchema,
@@ -9,6 +10,7 @@ use ai::api_keys::{
 use channel_versions::{Changelog, MarkdownSection, Section};
 use chrono::DateTime;
 use uuid::Uuid;
+use warp::settings::AISettings;
 use warp::tui_export::{
     TuiMcpConfigDiagnostic, TuiMcpServerId, TuiMcpServerSnapshot, TuiMcpServerSource,
     TuiMcpServerStatus, TuiMcpSnapshot, TuiMcpTransport, TuiUserInfoSnapshot,
@@ -232,6 +234,27 @@ fn mcp_summary_marks_config_errors() {
         mcp_status_label(&snapshot),
         ("2 config errors · /mcp".to_string(), true)
     );
+}
+
+#[test]
+fn zero_state_hides_mcp_when_mcp_is_disabled_in_settings() {
+    App::test((), |mut app| async move {
+        register_tui_session_view_test_singletons(&mut app);
+        app.read(|ctx| {
+            assert!(ZeroStateSectionVisibility::from_settings(ctx).mcp);
+        });
+
+        AISettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .mcp_enabled
+                .set_value(false, ctx)
+                .expect("mcp_enabled setting should persist");
+        });
+
+        app.read(|ctx| {
+            assert!(!ZeroStateSectionVisibility::from_settings(ctx).mcp);
+        });
+    });
 }
 
 #[test]

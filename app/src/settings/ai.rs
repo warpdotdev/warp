@@ -2056,6 +2056,19 @@ define_settings_group!(AISettings, settings: [
     }
 
 
+    // Whether MCP servers are enabled in Warp Agent CLI. When false, no MCP servers
+    // are started or exposed to the CLI, and `/mcp` is unavailable.
+    mcp_enabled: McpEnabled {
+        type: bool,
+        default: true,
+        supported_platforms: SupportedPlatforms::DESKTOP,
+        sync_to_cloud: SyncToCloud::Never,
+        surface: settings::SettingSurfaces::TUI,
+        private: false,
+        toml_path: "agents.mcp_servers.enabled",
+        description: "Whether MCP servers are enabled in Warp Agent CLI.",
+    }
+
     // Whether file-based MCP servers from third-party AI tools (e.g. Claude, Codex) should
     // be automatically detected and spawned. Warp-native config files (.warp/.mcp.json) are
     // always detected and spawned, regardless of this setting.
@@ -2419,6 +2432,10 @@ impl AISettings {
 
     pub fn is_warp_drive_context_enabled(&self, app: &warpui::AppContext) -> bool {
         self.is_any_ai_enabled(app) && *self.warp_drive_context_enabled
+    }
+
+    pub fn is_mcp_enabled(&self) -> bool {
+        *self.mcp_enabled
     }
 
     pub fn is_file_based_mcp_enabled(&self, app: &warpui::AppContext) -> bool {
