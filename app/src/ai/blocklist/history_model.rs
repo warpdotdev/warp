@@ -248,6 +248,13 @@ pub(crate) struct PromptHistoryEntry {
     pub(crate) start_ts: DateTime<Local>,
 }
 
+/// Stable key for a folded work run within a turn, derived from its first member message.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TurnWorkGroupKey {
+    pub exchange_id: AIAgentExchangeId,
+    pub message_id: MessageId,
+}
+
 /// Responsible for managing the history of user and AI exchanges.
 #[derive(Default)]
 pub struct BlocklistAIHistoryModel {
@@ -331,6 +338,10 @@ pub struct BlocklistAIHistoryModel {
     in_flight_conversation_renames: HashMap<AIConversationId, InFlightConversationRename>,
     /// Conversations with a server metadata request in progress.
     in_flight_server_metadata_fetches: HashSet<AIConversationId>,
+
+    /// Collapsible "Worked for" work groups that are currently expanded, keyed by the first
+    /// member message of each run.
+    expanded_turn_work: HashSet<TurnWorkGroupKey>,
 
     #[cfg(feature = "local_fs")]
     db_connection: Option<Arc<Mutex<SqliteConnection>>>,
@@ -3352,6 +3363,13 @@ pub enum BlocklistAIHistoryEvent {
         conversation_id: AIConversationId,
         session_id: session_sharing_protocol::common::SessionId,
     },
+
+    /// Emitted when the user expands or collapses a "Worked for" work group.
+    ToggledTurnWorkExpanded {
+        conversation_id: AIConversationId,
+        group_key: TurnWorkGroupKey,
+        is_expanded: bool,
+    },
 }
 
 impl BlocklistAIHistoryEvent {
@@ -3457,6 +3475,7 @@ impl BlocklistAIHistoryEvent {
             BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. } => None,
             // Conversation-scoped; subscribers resolve the owning view via conversation_id.
             BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => None,
+            BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => None,
         }
     }
 }
@@ -3473,6 +3492,30 @@ impl BlocklistAIHistoryModel {
             request_id,
             conversation_id,
         });
+    }
+
+    pub fn is_turn_work_expanded(&self, group_key: &TurnWorkGroupKey) -> bool {
+        self.expanded_turn_work.contains(group_key)
+    }
+
+    pub fn toggle_turn_work_expanded(
+        &mut self,
+        conversation_id: AIConversationId,
+        group_key: TurnWorkGroupKey,
+        ctx: &mut ModelContext<Self>,
+    ) -> bool {
+        let is_expanded = if self.expanded_turn_work.remove(&group_key) {
+            false
+        } else {
+            self.expanded_turn_work.insert(group_key.clone());
+            true
+        };
+        ctx.emit(BlocklistAIHistoryEvent::ToggledTurnWorkExpanded {
+            conversation_id,
+            group_key,
+            is_expanded,
+        });
+        is_expanded
     }
 }
 

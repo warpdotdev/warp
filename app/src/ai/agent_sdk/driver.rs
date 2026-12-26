@@ -4813,7 +4813,8 @@ impl AgentDriver {
                 | BlocklistAIHistoryEvent::NewConversationRequestComplete { .. }
                 | BlocklistAIHistoryEvent::OrchestrationConfigUpdated { .. }
                 | BlocklistAIHistoryEvent::ConversationUsageMetadataUpdated { .. }
-                | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. } => (),
+                | BlocklistAIHistoryEvent::LocalSharedSessionEstablished { .. }
+                | BlocklistAIHistoryEvent::ToggledTurnWorkExpanded { .. } => (),
             }
         });
 
