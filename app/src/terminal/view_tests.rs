@@ -79,6 +79,7 @@ use crate::terminal::cli_agent_sessions::{
 };
 use crate::terminal::model::block::AgentViewVisibility;
 use crate::terminal::model::blocks::{TotalIndex, insert_block};
+use crate::terminal::model::session::SessionInfo;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::AgentToolbarChipSelection;
 use crate::terminal::shared_session::shared_handlers::{
@@ -8956,6 +8957,130 @@ fn paste_raw_image_clipboard_in_cli_agent_sends_correct_bytes() {
     run_for_agent(CLIAgent::Claude);
     run_for_agent(CLIAgent::OpenCode);
     run_for_agent(CLIAgent::Codex);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn paste_image_in_remote_cli_agent_uploads_only_over_ssh_wrapper() {
+    fn run(
+        socket_path: Option<PathBuf>,
+        action: TerminalAction,
+        kitty_keyboard: bool,
+    ) -> Vec<Vec<u8>> {
+        App::test((), move |mut app| async move {
+            initialize_app_for_terminal_view(&mut app);
+            let _kitty = FeatureFlag::KittyKeyboardProtocol.override_enabled(true);
+            let _remote_image_paste = FeatureFlag::RemoteImagePaste.override_enabled(true);
+            app.add_singleton_model(|_| ToastStack);
+            let _agent_view = FeatureFlag::AgentView.override_enabled(true);
+
+            let terminal = add_window_with_terminal(&mut app, None);
+
+            let pty_writes: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
+            let writes = pty_writes.clone();
+            app.update(|ctx| {
+                ctx.subscribe_to_view(&terminal, move |_, event, _| {
+                    if let Event::WriteBytesToPty { bytes } = event {
+                        writes.borrow_mut().push(bytes.to_vec());
+                    }
+                });
+            });
+
+            terminal.update(&mut app, |view, ctx| {
+                let mut session_info = SessionInfo::new_for_test()
+                    .with_id(42)
+                    .with_session_type(BootstrapSessionType::WarpifiedRemote);
+                if let Some(socket_path) = socket_path {
+                    session_info = session_info.with_ssh_socket_path(socket_path);
+                }
+                view.sessions.update(ctx, |sessions, _| {
+                    sessions.register_session_for_test(session_info);
+                });
+                view.active_block_metadata =
+                    Some(BlockMetadata::new(Some(SessionId::from(42)), None));
+
+                CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
+                    sessions.set_session(
+                        view.view_id,
+                        CLIAgentSession {
+                            agent: CLIAgent::Claude,
+                            status: CLIAgentSessionStatus::InProgress,
+                            session_context: CLIAgentSessionContext::default(),
+                            input_state: CLIAgentInputState::Closed,
+                            should_auto_toggle_input: false,
+                            listener: None,
+                            remote_host: None,
+                            plugin_version: None,
+                            draft_text: None,
+                            custom_command_prefix: None,
+                            received_rich_notification: false,
+                        },
+                        ctx,
+                    );
+                });
+
+                {
+                    let mut model = view.model.lock();
+                    model.simulate_long_running_block(CLIAgent::Claude.command_prefix(), "");
+                    model.set_mode(ansi::Mode::BracketedPaste);
+                    if kitty_keyboard {
+                        // What Claude Code sends to push the kitty disambiguate flag.
+                        model.process_bytes("\x1b[>1u");
+                    }
+                }
+
+                ctx.clipboard().write(ClipboardContent {
+                    images: Some(vec![warpui::clipboard::ImageData {
+                        data: vec![0x89, 0x50, 0x4E, 0x47],
+                        mime_type: "image/png".to_string(),
+                        filename: None,
+                    }]),
+                    ..Default::default()
+                });
+
+                view.handle_action(&action, ctx);
+            });
+
+            pty_writes.borrow().clone()
+        })
+    }
+
+    let socket = || Some(PathBuf::from("/nonexistent/warp-test.sock"));
+    // Ctrl+V arrives as KeyDown or ControlSequence depending on the keyboard path.
+    let actions = || {
+        [
+            TerminalAction::Paste,
+            TerminalAction::KeyDown("\u{16}".to_owned()),
+            TerminalAction::ControlSequence(vec![C0::SYN]),
+        ]
+    };
+    for action in actions() {
+        // The upload is async, so nothing reaches the PTY synchronously; in particular no Ctrl+V.
+        assert!(run(socket(), action, false).is_empty());
+    }
+    // Without a ControlMaster to upload over, Ctrl+V reaches the agent either way.
+    for action in actions() {
+        assert_eq!(run(None, action, false), vec![vec![C0::SYN]]);
+    }
+
+    // Under the kitty keyboard protocol, Ctrl+V is encoded as CSI u.
+    let kitty_ctrl_v = b"\x1b[118;5u".to_vec();
+    assert!(
+        run(
+            socket(),
+            TerminalAction::ControlSequence(kitty_ctrl_v.clone()),
+            true
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        run(
+            None,
+            TerminalAction::ControlSequence(kitty_ctrl_v.clone()),
+            true
+        ),
+        vec![kitty_ctrl_v]
+    );
 }
 
 #[test]
