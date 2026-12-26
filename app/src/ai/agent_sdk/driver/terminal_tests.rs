@@ -18,6 +18,7 @@ use crate::ai::agent_sdk::driver::AgentDriverError;
 use crate::terminal::input::CommandExecutionSource;
 use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::shared_session::SharedSessionStatus;
+use crate::terminal::shared_session::sharer::network::SessionSharingStartupTimeout;
 use crate::terminal::view::{Event, ExecuteCommandEvent};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
@@ -454,5 +455,36 @@ fn shell_exit_fails_in_flight_and_subsequent_commands() {
                 "commands after shell exit should fail fast with SetupCommandExitedShell, got {other:?}"
             ),
         }
+    });
+}
+
+#[test]
+fn startup_timeout_is_preserved_through_terminal_view_event() {
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+
+        let terminal_view = add_window_with_terminal(&mut app, None);
+        let terminal_driver =
+            app.update(|ctx| TerminalDriver::create_from_existing_view(terminal_view.clone(), ctx));
+        let (share_tx, share_rx) = oneshot::channel();
+        terminal_driver.update(&mut app, |driver, _| {
+            driver.session_share_tx = Some(share_tx);
+            driver.session_share_rx = Some(share_rx);
+        });
+        let shared = terminal_driver.update(&mut app, |driver, _| driver.wait_for_session_shared());
+
+        terminal_view.update(&mut app, |_, ctx| {
+            ctx.emit(Event::FailedToShareSession {
+                reason: "An internal error occurred. Please try sharing again.".to_string(),
+                cause: Some(Arc::new(anyhow::Error::new(SessionSharingStartupTimeout))),
+            });
+        });
+
+        assert!(matches!(
+            shared.await,
+            Err(AgentDriverError::ShareSessionFailed {
+                error: ShareSessionError::Timeout,
+            })
+        ));
     });
 }

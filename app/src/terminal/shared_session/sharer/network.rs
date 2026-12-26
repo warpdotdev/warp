@@ -30,9 +30,9 @@ use session_sharing_protocol::common::{
     UniversalDeveloperInputContext, UniversalDeveloperInputContextUpdate, UserID, WindowSize,
     WriteToPtyFailureReason, WriteToPtyRequestId,
 };
-#[cfg(not(any(test, feature = "integration_tests")))]
+#[cfg(not(feature = "integration_tests"))]
 use session_sharing_protocol::common::{SelectedAgentModel, TelemetryContext};
-#[cfg(not(any(test, feature = "integration_tests")))]
+#[cfg(not(feature = "integration_tests"))]
 use session_sharing_protocol::sharer::InitPayload;
 use session_sharing_protocol::sharer::{
     AddGuestsResponse, DownstreamMessage, FailedToAddGuestsReason, FailedToInitializeSessionReason,
@@ -52,7 +52,7 @@ use websocket::{Message, Sink, Stream, WebSocket, WebsocketMessage as _};
 
 use crate::editor::{CrdtOperation, ReplicaId};
 use crate::server::server_api::ServerApiProvider;
-#[cfg(not(any(test, feature = "integration_tests")))]
+#[cfg(not(feature = "integration_tests"))]
 use crate::server::telemetry::telemetry_context;
 use crate::terminal::TerminalModel;
 #[cfg(not(any(test, feature = "integration_tests")))]
@@ -71,10 +71,15 @@ const PTY_READS_BATCH_THRESHOLD: Duration = Duration::from_millis(50);
 /// `test_handle_pty_read_event_while_not_batching`.
 #[cfg(any(test, feature = "integration_tests"))]
 const PTY_READS_BATCH_THRESHOLD: Duration = Duration::from_millis(250);
-#[cfg_attr(any(test, feature = "integration_tests"), allow(dead_code))]
-const CREATE_SESSION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg_attr(any(test, feature = "integration_tests"), allow(dead_code))]
+#[cfg_attr(feature = "integration_tests", allow(dead_code))]
+const CREATE_SESSION_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const AMBIENT_SESSION_STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
+#[cfg_attr(feature = "integration_tests", allow(dead_code))]
 const AMBIENT_CREATE_SESSION_MAX_ATTEMPTS: usize = 3;
+
+#[derive(Debug, thiserror::Error)]
+#[error("Timed out starting session sharing")]
+pub(crate) struct SessionSharingStartupTimeout;
 const RECONNECT_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(10);
 const RECONNECT_CYCLE_TIMEOUT: Duration = Duration::from_secs(128);
 const MAX_NO_PROGRESS_RECONNECTS: usize = 5;
@@ -259,22 +264,28 @@ struct StartupConfig {
     lifetime: Lifetime,
     selected_model_id: String,
     share_with_team_uid: Option<cloud_objects::ids::ServerId>,
+    #[cfg(test)]
+    endpoint: Option<String>,
 }
 
 #[derive(Debug)]
 struct StartupRetryState {
     current_attempt: usize,
     max_attempts: usize,
+    started_at: Instant,
+    initialization_sent: bool,
     timeout_abort_handle: Option<AbortHandle>,
     transport_abort_handle: Option<AbortHandle>,
 }
 
 impl StartupRetryState {
-    #[cfg_attr(any(test, feature = "integration_tests"), allow(dead_code))]
+    #[cfg_attr(feature = "integration_tests", allow(dead_code))]
     fn new(max_attempts: usize) -> Self {
         Self {
             current_attempt: 0,
             max_attempts,
+            started_at: Instant::now(),
+            initialization_sent: false,
             timeout_abort_handle: None,
             transport_abort_handle: None,
         }
@@ -416,6 +427,8 @@ pub struct Network {
 
     /// Input updates buffered while disconnected, to be flushed on reconnect.
     pending_input_updates: Vec<InputUpdate>,
+    #[cfg(test)]
+    test_max_websocket_message_bytes: Option<usize>,
 }
 
 impl Network {
@@ -465,6 +478,8 @@ impl Network {
             no_progress_reconnects: 0,
             next_buffer_seq_no: (init_block_id, InputOperationSeqNo::zero()),
             pending_input_updates: Vec::new(),
+            #[cfg(test)]
+            test_max_websocket_message_bytes: None,
         };
         let sharer_firebase_uid = UserUid::new("mock_firebase_uid");
         ctx.emit(NetworkEvent::SharedSessionCreatedSuccessfully {
@@ -598,6 +613,7 @@ impl Network {
     /// Close the websocket to the session-sharing-server.
     fn close(&mut self) {
         self.connection_generation += 1;
+        self.abort_startup_handles();
         if let Stage::Reconnecting { abort_handle, .. } = &self.stage {
             abort_handle.abort();
         }
@@ -883,7 +899,7 @@ impl Network {
             Some(update.merge_into(current));
     }
 
-    #[cfg(not(any(test, feature = "integration_tests")))]
+    #[cfg(not(feature = "integration_tests"))]
     fn start_create_session_attempt(&mut self, ctx: &mut ModelContext<Self>) {
         if !matches!(self.stage, Stage::BeforeStarted { .. }) {
             return;
@@ -899,10 +915,15 @@ impl Network {
         let (ws_proxy_tx, ws_proxy_rx) = async_channel::unbounded();
         self.ws_proxy_tx = ws_proxy_tx;
         self.ws_proxy_rx = ws_proxy_rx.clone();
-        let (attempt, max_attempts) = match &mut self.stage {
+        let (attempt, max_attempts, elapsed) = match &mut self.stage {
             Stage::BeforeStarted { startup_retry } => {
                 startup_retry.current_attempt += 1;
-                (startup_retry.current_attempt, startup_retry.max_attempts)
+                startup_retry.initialization_sent = false;
+                (
+                    startup_retry.current_attempt,
+                    startup_retry.max_attempts,
+                    startup_retry.started_at.elapsed(),
+                )
             }
             Stage::StartedSuccessfully { .. } | Stage::Reconnecting { .. } | Stage::Finished => {
                 return;
@@ -910,22 +931,36 @@ impl Network {
         };
 
         if max_attempts > 1 {
-            let timeout_handle = ctx.spawn(
-                async move { Timer::after(CREATE_SESSION_ATTEMPT_TIMEOUT).await },
-                move |network, _, ctx| {
-                    network.handle_startup_attempt_timeout(attempt, ctx);
-                },
-            );
-            if let Stage::BeforeStarted { startup_retry } = &mut self.stage {
-                startup_retry.timeout_abort_handle = Some(timeout_handle.abort_handle());
+            let remaining = AMBIENT_SESSION_STARTUP_TIMEOUT.saturating_sub(elapsed);
+            if remaining.is_zero() {
+                self.handle_startup_failure(StartupFailure::Timeout, ctx);
+                return;
             }
+            self.schedule_startup_timeout(
+                attempt,
+                remaining.min(CREATE_SESSION_ATTEMPT_TIMEOUT),
+                ctx,
+            );
         }
+
+        sharer_info!(
+            self,
+            "Starting shared session creation; phase=connecting attempt={attempt} max_attempts={max_attempts} elapsed_ms={}",
+            elapsed.as_millis()
+        );
 
         let auth_client = ServerApiProvider::as_ref(ctx).get_auth_client();
         let anonymous_id = AuthStateProvider::as_ref(ctx).get().anonymous_id();
+        #[cfg(test)]
+        let test_endpoint = config.endpoint.clone();
         let connect_handle = ctx.spawn(
             async move {
-                let Some(create_endpoint) = connect_endpoint("/sessions/create".to_owned()) else {
+                #[cfg(test)]
+                let create_endpoint = test_endpoint
+                    .or_else(|| connect_endpoint("/sessions/create".to_owned()));
+                #[cfg(not(test))]
+                let create_endpoint = connect_endpoint("/sessions/create".to_owned());
+                let Some(create_endpoint) = create_endpoint else {
                     anyhow::bail!("This channel does not support session-sharing.");
                 };
                 let user_id = UserID {
@@ -947,6 +982,13 @@ impl Network {
                         return;
                     }
                     network.clear_startup_transport_handle(attempt);
+                    if max_attempts > 1
+                        && let Stage::BeforeStarted { startup_retry } = &network.stage
+                        && startup_retry.started_at.elapsed() >= AMBIENT_SESSION_STARTUP_TIMEOUT
+                    {
+                        network.handle_startup_failure(StartupFailure::Timeout, ctx);
+                        return;
+                    }
                     // We don't use the `send_message_to_server` API here
                     // because we don't want to buffer this message.
                     let universal_developer_input_context = network
@@ -983,7 +1025,23 @@ impl Network {
                         network.handle_startup_failure(StartupFailure::InitializeSend, ctx);
                         return;
                     }
-                    sharer_info!(network, "Sent session sharing initialization message");
+                    let remaining = if let Stage::BeforeStarted { startup_retry } = &mut network.stage
+                    {
+                        startup_retry.initialization_sent = true;
+                        (max_attempts > 1).then(|| {
+                            AMBIENT_SESSION_STARTUP_TIMEOUT
+                                .saturating_sub(startup_retry.started_at.elapsed())
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(remaining) = remaining {
+                        network.schedule_startup_timeout(attempt, remaining, ctx);
+                    }
+                    sharer_info!(
+                        network,
+                        "Queued session sharing initialization; phase=initializing attempt={attempt}"
+                    );
                     network.on_websocket_connected(
                         Some(attempt),
                         ws_proxy_rx.clone(),
@@ -1011,7 +1069,30 @@ impl Network {
         }
     }
 
-    #[cfg(not(any(test, feature = "integration_tests")))]
+    #[cfg(not(feature = "integration_tests"))]
+    fn schedule_startup_timeout(
+        &mut self,
+        attempt: usize,
+        timeout: Duration,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        if let Stage::BeforeStarted { startup_retry } = &mut self.stage
+            && let Some(handle) = startup_retry.timeout_abort_handle.take()
+        {
+            handle.abort();
+        }
+        let timeout_handle = ctx.spawn(
+            async move { Timer::after(timeout).await },
+            move |network, _, ctx| {
+                network.handle_startup_attempt_timeout(attempt, ctx);
+            },
+        );
+        if let Stage::BeforeStarted { startup_retry } = &mut self.stage {
+            startup_retry.timeout_abort_handle = Some(timeout_handle.abort_handle());
+        }
+    }
+
+    #[cfg(not(feature = "integration_tests"))]
     fn handle_startup_attempt_timeout(&mut self, attempt: usize, ctx: &mut ModelContext<Self>) {
         if !self.is_active_startup_attempt_callback(attempt) {
             return;
@@ -1069,6 +1150,9 @@ impl Network {
                 &self.stage,
                 Stage::BeforeStarted { startup_retry }
                     if startup_retry.current_attempt < startup_retry.max_attempts
+                        && startup_retry.started_at.elapsed() < AMBIENT_SESSION_STARTUP_TIMEOUT
+                        && (!startup_retry.initialization_sent
+                            || matches!(failure, StartupFailure::ServerRejected(_)))
             )
     }
 
@@ -1114,23 +1198,29 @@ impl Network {
 
         let attempt = startup_retry.current_attempt;
         let max_attempts = startup_retry.max_attempts;
+        let phase = if startup_retry.initialization_sent {
+            "initializing"
+        } else {
+            "connecting"
+        };
+        let elapsed_ms = startup_retry.started_at.elapsed().as_millis();
         let reason = failure.diagnostic_label();
         if self.should_retry_startup_failure(&failure) {
             if let Some(cause) = cause.as_ref() {
                 sharer_warn!(
                     self,
-                    "Shared session creation attempt failed, will retry; attempt={attempt} max_attempts={max_attempts} reason={reason} cause={cause:#}"
+                    "Shared session creation attempt failed, will retry; attempt={attempt} max_attempts={max_attempts} phase={phase} elapsed_ms={elapsed_ms} reason={reason} cause={cause:#}"
                 );
             } else {
                 sharer_warn!(
                     self,
-                    "Shared session creation attempt failed, will retry; attempt={attempt} max_attempts={max_attempts} reason={reason}"
+                    "Shared session creation attempt failed, will retry; attempt={attempt} max_attempts={max_attempts} phase={phase} elapsed_ms={elapsed_ms} reason={reason}"
                 );
             }
             self.abort_startup_handles();
             self.close_startup_transport();
 
-            #[cfg(not(any(test, feature = "integration_tests")))]
+            #[cfg(not(feature = "integration_tests"))]
             self.start_create_session_attempt(ctx);
             return;
         }
@@ -1138,12 +1228,12 @@ impl Network {
         if let Some(cause) = cause.as_ref() {
             sharer_warn!(
                 self,
-                "Shared session creation failed, retries exhausted; attempt={attempt} max_attempts={max_attempts} reason={reason} cause={cause:#}"
+                "Shared session creation failed, retries exhausted; attempt={attempt} max_attempts={max_attempts} phase={phase} elapsed_ms={elapsed_ms} reason={reason} cause={cause:#}"
             );
         } else {
             sharer_warn!(
                 self,
-                "Shared session creation failed, retries exhausted; attempt={attempt} max_attempts={max_attempts} reason={reason}"
+                "Shared session creation failed, retries exhausted; attempt={attempt} max_attempts={max_attempts} phase={phase} elapsed_ms={elapsed_ms} reason={reason}"
             );
         }
         self.abort_startup_handles();
@@ -1155,6 +1245,11 @@ impl Network {
         if let Some(cause) = cause.as_ref() {
             report_error!(&**cause);
         }
+
+        let cause = cause.or_else(|| {
+            matches!(failure, StartupFailure::Timeout)
+                .then(|| Arc::new(anyhow::Error::new(SessionSharingStartupTimeout)))
+        });
 
         ctx.emit(NetworkEvent::FailedToCreateSharedSession {
             reason: failure.failed_reason(),
@@ -1401,6 +1496,7 @@ impl Network {
             },
         );
 
+        let max_websocket_message_bytes = self.max_websocket_message_bytes();
         // Spawn a task to send messages back up the websocket to the server.
         ctx.spawn(
             async move {
@@ -1411,12 +1507,12 @@ impl Network {
                     let serialized = message.to_json();
                     match serialized {
                         Ok(serialized) => {
-                            if serialized.len() > SERVER_MAX_WEBSOCKET_MESSAGE_BYTES {
+                            if serialized.len() > max_websocket_message_bytes {
                                 if is_startup_initialize {
                                     log::warn!(
                                         "Shared session initialization exceeds websocket message limit; bytes={} limit={}",
                                         serialized.len(),
-                                        SERVER_MAX_WEBSOCKET_MESSAGE_BYTES,
+                                        max_websocket_message_bytes,
                                     );
                                     startup_send_failure_pending.store(true, Ordering::Release);
                                     startup_failure = Some(StartupFailure::InitializeTooLarge);
@@ -1425,7 +1521,7 @@ impl Network {
                                 log::warn!(
                                     "Skipping oversized message to shared session server; bytes={} limit={}",
                                     serialized.len(),
-                                    SERVER_MAX_WEBSOCKET_MESSAGE_BYTES,
+                                    max_websocket_message_bytes,
                                 );
                                 continue;
                             }
@@ -1512,12 +1608,13 @@ impl Network {
                 };
                 let attempt = startup_retry.current_attempt;
                 let max_attempts = startup_retry.max_attempts;
+                let elapsed_ms = startup_retry.started_at.elapsed().as_millis();
                 self.session_id = Some(session_id);
                 self.reconnect_token = Some(reconnect_token);
                 self.sharer_id = Some(sharer_id.clone());
                 sharer_info!(
                     self,
-                    "Successfully created shared session; attempt={attempt} max_attempts={max_attempts}"
+                    "Successfully created shared session; attempt={attempt} max_attempts={max_attempts} elapsed_ms={elapsed_ms}"
                 );
                 self.abort_startup_handles();
                 self.startup_config = None;
@@ -1981,6 +2078,18 @@ impl Network {
     pub fn is_connected(&self) -> bool {
         matches!(self.stage, Stage::StartedSuccessfully { .. })
     }
+
+    fn max_websocket_message_bytes(&self) -> usize {
+        #[cfg(test)]
+        {
+            self.test_max_websocket_message_bytes
+                .unwrap_or(SERVER_MAX_WEBSOCKET_MESSAGE_BYTES)
+        }
+        #[cfg(not(test))]
+        {
+            SERVER_MAX_WEBSOCKET_MESSAGE_BYTES
+        }
+    }
 }
 
 const NO_QUOTA_REMAINING_MESSAGE: &str =
@@ -2147,3 +2256,7 @@ impl Drop for Network {
 #[cfg(test)]
 #[path = "network_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_family = "wasm"), not(feature = "integration_tests")))]
+#[path = "startup_loopback_tests.rs"]
+mod startup_loopback_tests;
