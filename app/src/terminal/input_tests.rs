@@ -352,11 +352,52 @@ fn exact_pending_command_retries_with_shared_session_attribution() {
         match &events.borrow()[0].1 {
             CommandExecutionSource::SharedSession {
                 participant_id: actual,
+                requested_by_viewer: false,
                 ..
             } => assert_eq!(actual, &participant_id),
             _ => panic!("expected shared-session attribution"),
         }
         assert!(!input.read(&app, |input, _| input.has_pending_command()));
+    });
+}
+
+#[test]
+fn viewer_attribution_belongs_only_to_the_accepted_command() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        finish_bootstrap_precmd(&terminal, &mut app);
+        terminal.read(&app, |view, _| {
+            let mut model = view.model.lock();
+            let id = model.active_block_id().clone();
+            assert!(
+                model
+                    .start_command_execution_for_shared_session(ParticipantId::new(), None, true)
+                    .is_accepted()
+            );
+            model.simulate_cmd("check setup");
+            assert!(
+                !model
+                    .start_command_execution_for_shared_session(ParticipantId::new(), None, false)
+                    .is_accepted()
+            );
+            model.finish_block();
+            let completed = model.block_list().block_with_id(&id).unwrap();
+            let BlockType::User(event) = BlockType::from(completed) else {
+                panic!("expected a user command");
+            };
+            assert!(event.requested_by_viewer);
+            assert!(model.start_command_execution().is_accepted());
+            assert!(
+                !model
+                    .start_command_execution_for_shared_session(ParticipantId::new(), None, true)
+                    .is_accepted()
+            );
+            let BlockType::User(next) = BlockType::from(model.block_list().active_block()) else {
+                panic!("expected a new user block");
+            };
+            assert!(!next.requested_by_viewer);
+        });
     });
 }
 

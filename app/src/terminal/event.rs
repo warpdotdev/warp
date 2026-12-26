@@ -340,6 +340,8 @@ pub struct UserBlockCompleted {
 
     /// `true` if the block was run as a requested command or was part of a CLI subagent interaction.
     pub was_part_of_agent_interaction: bool,
+    /// True on the host for commands submitted by a shared-session viewer.
+    pub requested_by_viewer: bool,
 
     /// Time that we started the command grid (i.e. immediately after the user
     /// hit enter).
@@ -363,6 +365,7 @@ impl UserBlockCompleted {
         output_truncated: Lazy<String, BlockList>,
         output_truncated_with_obfuscated_secrets: Lazy<String, BlockList>,
         was_part_of_agent_interaction: bool,
+        requested_by_viewer: bool,
         started_at: Option<Instant>,
         num_output_lines: u64,
         num_output_lines_truncated: u64,
@@ -375,6 +378,7 @@ impl UserBlockCompleted {
             output_truncated,
             output_truncated_with_obfuscated_secrets,
             was_part_of_agent_interaction,
+            requested_by_viewer,
             started_at,
             num_output_lines,
             num_output_lines_truncated,
@@ -404,6 +408,7 @@ impl UserBlockCompleted {
             Lazy::provided(output_truncated),
             Lazy::provided(output_truncated_with_obfuscated_secrets),
             was_part_of_agent_interaction,
+            false,
             started_at,
             num_output_lines,
             num_output_lines_truncated,

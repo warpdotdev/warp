@@ -909,13 +909,12 @@ pub enum CommandExecutionSource {
 
     /// A command execution request in a shared session (by a viewer or sharer).
     ///
-    /// For a sharer, this will be processed similar to [`CommandExecutionSource::User`]
-    /// except the resulting block will be annotated with the participant ID.
+    /// The sharer broadcasts the initiating participant's ID when execution starts.
     ///
     /// For a viewer, this will be handled by sending the request to the sharer.
     SharedSession {
-        /// The participant ID of the
         participant_id: ParticipantId,
+        requested_by_viewer: bool,
         /// The block ID associated to the active block when
         /// the request was fired.
         block_id: BlockId,
@@ -7766,6 +7765,7 @@ impl Input {
             command,
             CommandExecutionSource::SharedSession {
                 participant_id,
+                requested_by_viewer: is_participant_viewer,
                 block_id,
                 ai_metadata: None,
                 preserve_input,
