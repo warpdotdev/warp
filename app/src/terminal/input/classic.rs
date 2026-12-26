@@ -16,9 +16,9 @@ use crate::settings::{AppEditorSettings, InputModeSettings};
 use crate::terminal::block_list_settings::BlockListSettings;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::input::common::{
-    add_command_xray_overlay, add_input_suggestions_overlays, add_vim_status_to_stack,
-    add_voltron_overlay, add_workflow_info_overlay, should_show_terminal_input_message_bar,
-    wrap_input_with_terminal_padding_and_focus_handler,
+    add_command_xray_overlay, add_input_suggestions_overlays, add_terminal_vim_status,
+    add_vim_status_to_stack, add_voltron_overlay, add_workflow_info_overlay,
+    should_show_terminal_input_message_bar, wrap_input_with_terminal_padding_and_focus_handler,
 };
 use crate::terminal::input::{InputDropTargetData, get_input_box_top_border_width};
 use crate::terminal::settings::{SpacingMode, TerminalSettings};
@@ -91,9 +91,12 @@ impl Input {
             }
         }
 
-        let vim_state = self.editor.as_ref(app).vim_state(app);
-        let app_editor_settings = AppEditorSettings::as_ref(app);
-        let show_vim_status = vim_state.is_some() && *app_editor_settings.vim_status_bar.value();
+        let vim_status = self
+            .editor
+            .as_ref(app)
+            .vim_state(app)
+            .filter(|_| *AppEditorSettings::as_ref(app).vim_status_bar.value());
+        let agent_view = FeatureFlag::AgentView.is_enabled();
         let input_mode = *InputModeSettings::as_ref(app).input_mode.value();
 
         let is_compact_mode = matches!(
@@ -115,7 +118,7 @@ impl Input {
 
         if FeatureFlag::ImageAsContext.is_enabled()
             && matches!(ai_input_model.input_type(), InputType::AI)
-            && !FeatureFlag::AgentView.is_enabled()
+            && !agent_view
             && let Some(images) = self.render_attachment_chips(appearance)
         {
             column.add_child(
@@ -125,9 +128,10 @@ impl Input {
             );
         }
 
-        column.add_child(self.render_input_box(show_vim_status, appearance, app));
+        column.add_child(self.render_input_box(vim_status.is_some(), appearance, app));
 
-        if should_show_terminal_input_message_bar(&model, app) {
+        let show_message_bar = should_show_terminal_input_message_bar(&model, app);
+        if show_message_bar {
             column.add_child(
                 Clipped::new(ChildView::new(&self.terminal_input_message_bar).finish()).finish(),
             );
@@ -144,9 +148,15 @@ impl Input {
             );
         }
 
+        // Without a message bar, the usual negative banner inset would cover the Vim indicator.
+        let keep_banner_below_editor = agent_view && vim_status.is_some() && !show_message_bar;
         if matches!(input_mode, InputMode::PinnedToTop)
-            && let Some(banner) =
-                self.render_input_banner(appearance, app, input_mode, is_compact_mode)
+            && let Some(banner) = self.render_input_banner(
+                appearance,
+                app,
+                input_mode,
+                is_compact_mode || keep_banner_below_editor,
+            )
         {
             column.add_child(banner);
         }
@@ -186,14 +196,8 @@ impl Input {
             );
         }
 
-        if !FeatureFlag::AgentView.is_enabled()
-            && let Some(vim_state) = vim_state.as_ref()
-            && show_vim_status
-        {
-            add_vim_status_to_stack(
-                &mut stack, vim_state, appearance,
-                false, // legacy doesn't use adjusted padding for vim status
-            );
+        if !agent_view && let Some(vim_state) = &vim_status {
+            add_vim_status_to_stack(&mut stack, vim_state, appearance, false);
         }
 
         stack.add_child(wrap_input_with_terminal_padding_and_focus_handler(
@@ -201,6 +205,10 @@ impl Input {
             column.finish(),
             false, // legacy uses full padding
         ));
+
+        if agent_view && let Some(vim_state) = &vim_status {
+            add_terminal_vim_status(self, &mut stack, vim_state, appearance);
+        }
 
         if let Some(selected_workflow_state) = self.workflows_state.selected_workflow_state.as_ref()
             && selected_workflow_state.should_show_more_info_view
@@ -237,7 +245,7 @@ impl Input {
         // When AgentView is enabled, match terminal-mode input behavior and only render the
         // divider adjacent to the status/message line when block dividers are enabled.
         let show_block_dividers = *BlockListSettings::as_ref(app).show_block_dividers.value();
-        let should_render_divider = !FeatureFlag::AgentView.is_enabled() || show_block_dividers;
+        let should_render_divider = !agent_view || show_block_dividers;
 
         let border = match input_mode {
             InputMode::PinnedToBottom => Border::top(if should_render_divider {

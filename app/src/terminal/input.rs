@@ -16479,25 +16479,17 @@ impl Input {
         let terminal_settings = TerminalSettings::as_ref(app);
         let terminal_spacing =
             terminal_settings.terminal_input_spacing(appearance.line_height_ratio(), app);
-        let mut bottom_padding = terminal_spacing.editor_bottom_padding;
-
-        // When `FeatureFlag::AgentView` is enabled, always render with UDI-style spacing values,
-        // regardless of terminal/agent mode or prompt setting.
-        let is_udi_style_spacing =
-            self.should_show_universal_developer_input(app) || FeatureFlag::AgentView.is_enabled();
-
-        let is_compact_mode =
-            matches!(terminal_settings.spacing_mode.value(), SpacingMode::Compact)
-                && !is_udi_style_spacing;
-
-        // In compact mode, allocate some extra padding for the Vim status bar.
-        if is_compact_mode && show_vim_status {
-            bottom_padding = VIM_STATUS_BAR_BOTTOM_PADDING;
-        }
-
-        if is_udi_style_spacing {
-            bottom_padding = terminal_spacing.editor_bottom_padding - 4.;
-        }
+        let is_universal_input = self.should_show_universal_developer_input(app);
+        let bottom_padding = if show_vim_status
+            && !is_universal_input
+            && matches!(terminal_settings.spacing_mode.value(), SpacingMode::Compact)
+        {
+            VIM_STATUS_BAR_BOTTOM_PADDING
+        } else if is_universal_input || FeatureFlag::AgentView.is_enabled() {
+            terminal_spacing.editor_bottom_padding - 4.
+        } else {
+            terminal_spacing.editor_bottom_padding
+        };
 
         let input_box = Container::new(
             ConstrainedBox::new(Clipped::new(ChildView::new(&self.editor).finish()).finish())
