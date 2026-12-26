@@ -1,23 +1,32 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use regex::Regex;
+use settings::Setting;
 use warp::integration_testing::pane_group::assert_focused_pane_index;
 use warp::integration_testing::settings::set_window_custom_size;
 use warp::integration_testing::step::new_step_with_default_assertions;
+use warp::integration_testing::terminal::util::ExpectedExitStatus;
 use warp::integration_testing::terminal::{
-    validate_block_output, wait_until_bootstrapped_single_pane_for_tab,
+    execute_command_for_single_terminal_in_tab, validate_block_output,
+    wait_until_bootstrapped_pane, wait_until_bootstrapped_single_pane_for_tab,
 };
 use warp::integration_testing::type_getters::get_launch_config_ui_location;
+use warp::integration_testing::view_getters::workspace_view;
 use warp::integration_testing::window::assert_num_windows_open;
 use warp::integration_testing::workspace::{assert_focused_tab_index, assert_tab_count};
 use warp::integration_testing::{self};
 use warp::search::command_palette::launch_config;
-use warp::workspace::NEW_TAB_BUTTON_POSITION_ID;
+use warp::tab_configs::TabConfig;
+use warp::terminal::session_settings::{
+    SessionSettings, WorkingDirectoryConfig, WorkingDirectoryMode, WorkingDirectoryPerSourceConfig,
+};
+use warp::workspace::{NEW_TAB_BUTTON_POSITION_ID, WorkspaceAction};
 use warp_features::FeatureFlag;
 use warp_search_core::data_source::Query;
 use warp_search_core::mixer::SyncDataSource;
 use warpui_core::integration::{AssertionOutcome, TestStep};
-use warpui_core::{ModelHandle, async_assert};
+use warpui_core::{ModelHandle, SingletonEntity, async_assert};
 
 use super::{TEST_ONLY_ASSETS, assert_approx_eq, new_builder};
 use crate::Builder;
@@ -121,6 +130,87 @@ pub fn test_with_launch_config() -> Builder {
                 .add_named_assertion("Validate second tab", move |app, window_id| {
                     validate_block_output("test_command_on_another_tab", 1, 0, window_id, app)
                 }),
+        )
+}
+
+pub fn test_tab_config_uses_new_tab_working_directory() -> Builder {
+    let working_directory_config = WorkingDirectoryConfig {
+        advanced_mode: true,
+        split_pane: WorkingDirectoryPerSourceConfig {
+            mode: WorkingDirectoryMode::HomeDir,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let config: TabConfig = serde_json::from_value(serde_json::json!({
+        "name": "Working directory test",
+        "panes": [
+            {
+                "id": "root",
+                "split": "vertical",
+                "children": ["inherited", "explicit"]
+            },
+            {
+                "id": "inherited",
+                "type": "terminal",
+                "commands": ["pwd"]
+            },
+            {
+                "id": "explicit",
+                "type": "terminal",
+                "directory": "~/tab-config-explicit",
+                "commands": ["pwd"]
+            }
+        ]
+    }))
+    .expect("valid tab config");
+    let inherited = Regex::new(r"(?m)[\\/]tab-config-inherited$").expect("valid path regex");
+    let explicit = Regex::new(r"(?m)[\\/]tab-config-explicit$").expect("valid path regex");
+
+    new_builder()
+        .with_setup(|utils| {
+            std::fs::create_dir(utils.test_dir().join("tab-config-inherited"))
+                .expect("create inherited directory");
+            std::fs::create_dir(utils.test_dir().join("tab-config-explicit"))
+                .expect("create explicit directory");
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "cd ~/tab-config-inherited".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(
+            TestStep::new("Open the tab config")
+                .with_action(move |app, window_id, _| {
+                    SessionSettings::handle(app).update(app, |settings, ctx| {
+                        settings
+                            .working_directory_config
+                            .set_value(working_directory_config.clone(), ctx)
+                            .expect("set working directory preference");
+                    });
+                    let workspace = workspace_view(app, window_id);
+                    app.dispatch_typed_action(
+                        window_id,
+                        &[workspace.id()],
+                        &WorkspaceAction::SelectTabConfig(config.clone()),
+                    );
+                })
+                .add_assertion(assert_tab_count(2)),
+        )
+        .with_step(wait_until_bootstrapped_pane(1, 0))
+        .with_step(wait_until_bootstrapped_pane(1, 1))
+        .with_step(
+            TestStep::new("Check the pane working directories")
+                .add_named_assertion(
+                    "The first pane inherits the active directory",
+                    move |app, window_id| validate_block_output(&inherited, 1, 0, window_id, app),
+                )
+                .add_named_assertion(
+                    "The second pane uses its explicit directory",
+                    move |app, window_id| validate_block_output(&explicit, 1, 1, window_id, app),
+                ),
         )
 }
 
