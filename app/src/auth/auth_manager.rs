@@ -68,6 +68,8 @@ pub enum AuthManagerEvent {
     /// event might be triggered instead, but there are some code paths where we don't
     /// refresh the entire user, only their token, which is when this event might be emitted.
     NeedsReauth,
+    /// The server rejected the current non-SSO session with `X-Warp-SSO-Required`.
+    SsoRequired,
     /// The user is anonymous and has attempted to access a login-gated feature or link.
     AttemptedLoginGatedFeature {
         auth_view_variant: AuthViewVariant,
@@ -425,6 +427,7 @@ impl AuthManager {
                 self.complete_authentication(user.clone(), credentials, ctx);
 
                 self.set_needs_reauth(false, ctx);
+                self.clear_sso_required();
 
                 // Must be called on the main thread.
                 #[cfg(feature = "crash_reporting")]
@@ -652,6 +655,7 @@ impl AuthManager {
         // completed before this logout, so it can't be replayed against the next session
         // in the same process.
         self.pending_auth_state = None;
+        self.clear_sso_required();
         self.set_and_persist(None, None, ctx);
     }
 
@@ -663,6 +667,20 @@ impl AuthManager {
             send_telemetry_from_ctx!(TelemetryEvent::NeedsReauth, ctx);
             ctx.emit(AuthManagerEvent::NeedsReauth);
         }
+    }
+
+    /// Records that the server rejected the current session with 401 `X-Warp-SSO-Required`.
+    /// Emits [`AuthManagerEvent::SsoRequired`] only on the first transition so concurrent 401s
+    /// do not spam UI prompts.
+    pub fn set_sso_required(&self, organization_id: Option<String>, ctx: &mut ModelContext<Self>) {
+        if self.auth_state.set_sso_required(organization_id) {
+            ctx.emit(AuthManagerEvent::SsoRequired);
+        }
+    }
+
+    /// Clears any active SSO-required state.
+    pub fn clear_sso_required(&self) {
+        self.auth_state.clear_sso_required();
     }
 
     pub fn create_anonymous_user(
@@ -908,6 +926,22 @@ impl AuthManager {
             ChannelState::server_root_url(),
             ChannelState::url_scheme(),
             state,
+        )
+    }
+
+    /// Builds the browser URL for 1-click desktop SSO re-authentication and binds
+    /// `pending_auth_state` so the deep-link callback can replace the stale session.
+    pub fn sso_sign_in_url(&mut self) -> String {
+        let state = self.generate_auth_state();
+        let organization_id = self
+            .auth_state
+            .sso_required()
+            .and_then(|sso| sso.organization_id);
+        http_client::sso::build_sso_sign_in_url(
+            &ChannelState::server_root_url(),
+            ChannelState::url_scheme(),
+            &state,
+            organization_id.as_deref(),
         )
     }
 

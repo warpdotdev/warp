@@ -399,6 +399,7 @@ impl TemplatableMCPServerManager {
                 AuthManagerEvent::AuthComplete => me.sync_builtin_servers(true, ctx),
                 AuthManagerEvent::AuthFailed(_)
                 | AuthManagerEvent::NeedsReauth
+                | AuthManagerEvent::SsoRequired
                 | AuthManagerEvent::SkippedLogin => me.sync_builtin_servers(false, ctx),
                 AuthManagerEvent::CreateAnonymousUserFailed
                 | AuthManagerEvent::AttemptedLoginGatedFeature { .. }
@@ -415,7 +416,8 @@ impl TemplatableMCPServerManager {
                 AuthEvent::StagingAccessBlocked
                 | AuthEvent::NeedsReauth
                 | AuthEvent::UserAccountDisabled
-                | AuthEvent::IapChallengeReceived => {}
+                | AuthEvent::IapChallengeReceived
+                | AuthEvent::SsoRequired { .. } => {}
             });
         }
 

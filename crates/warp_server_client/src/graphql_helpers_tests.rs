@@ -179,6 +179,59 @@ fn refreshable_anonymous_session_rejection_emits_needs_reauth_event() {
 }
 
 #[test]
+fn refreshable_sso_required_emits_sso_required_event() {
+    let (base_client, event_receiver) = refreshable_base_client();
+    let send_count = Arc::new(AtomicUsize::new(0));
+
+    let error = block_on(send_graphql_request(
+        &base_client,
+        FakeGraphqlOperation::sso_required(None, Some("org_01ABC"), send_count.clone()),
+        None,
+    ))
+    .unwrap_err();
+
+    assert!(matches!(
+        error.downcast_ref::<GraphQLError>(),
+        Some(GraphQLError::SsoRequired {
+            organization_id: Some(org_id)
+        }) if org_id == "org_01ABC"
+    ));
+    assert!(super::is_auth_rejection(&error));
+    assert_eq!(send_count.load(Ordering::SeqCst), 1);
+    match event_receiver.try_recv().unwrap() {
+        AuthEvent::SsoRequired { organization_id } => {
+            assert_eq!(organization_id.as_deref(), Some("org_01ABC"));
+        }
+        event => panic!("Expected SsoRequired event, got {event:?}"),
+    }
+    assert_no_events(&event_receiver);
+}
+
+#[test]
+fn external_sso_required_returns_credentials_rejected_without_event() {
+    let (base_client, event_receiver) = externally_authenticated_base_client("daemon-token");
+    let send_count = Arc::new(AtomicUsize::new(0));
+
+    let error = block_on(send_graphql_request(
+        &base_client,
+        FakeGraphqlOperation::sso_required(
+            Some("daemon-token"),
+            Some("org_01ABC"),
+            send_count.clone(),
+        ),
+        None,
+    ))
+    .unwrap_err();
+
+    assert!(has_error_message(
+        &error,
+        "server rejected authentication credentials"
+    ));
+    assert_eq!(send_count.load(Ordering::SeqCst), 1);
+    assert_no_events(&event_receiver);
+}
+
+#[test]
 fn external_anonymous_session_rejection_returns_credentials_rejected_without_event() {
     let (base_client, event_receiver) = externally_authenticated_base_client("daemon-token");
     let send_count = Arc::new(AtomicUsize::new(0));
@@ -237,6 +290,7 @@ enum FakeGraphqlResult {
     Success,
     Rejected(StatusCode),
     AnonymousSessionRejected,
+    SsoRequired(Option<String>),
     ResponseErrors(Vec<String>),
 }
 
@@ -288,6 +342,20 @@ impl FakeGraphqlOperation {
             expected_team_uid: None,
             send_count,
             result: FakeGraphqlResult::AnonymousSessionRejected,
+            expected_ambient: None,
+        }
+    }
+
+    fn sso_required(
+        expected_auth_token: Option<&str>,
+        organization_id: Option<&str>,
+        send_count: Arc<AtomicUsize>,
+    ) -> Self {
+        Self {
+            expected_auth_token: expected_auth_token.map(ToOwned::to_owned),
+            expected_team_uid: None,
+            send_count,
+            result: FakeGraphqlResult::SsoRequired(organization_id.map(ToOwned::to_owned)),
             expected_ambient: None,
         }
     }
@@ -357,6 +425,9 @@ impl warp_graphql::client::Operation<()> for FakeGraphqlOperation {
                 }),
                 FakeGraphqlResult::AnonymousSessionRejected => {
                     Err(GraphQLError::AnonymousSessionRejected)
+                }
+                FakeGraphqlResult::SsoRequired(organization_id) => {
+                    Err(GraphQLError::SsoRequired { organization_id })
                 }
                 FakeGraphqlResult::ResponseErrors(messages) => Ok(GraphQlResponse {
                     data: None,

@@ -164,6 +164,7 @@ impl BaseClient {
             Ok(response)
         } else {
             self.observe_iap_challenge(&response);
+            self.observe_sso_required(&response);
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
             let status_error = HttpStatusError::new(status.as_u16(), body);

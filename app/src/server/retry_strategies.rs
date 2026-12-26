@@ -76,6 +76,7 @@ pub(crate) fn is_transient_graphql_or_http_error(e: &anyhow::Error) -> bool {
                 GraphQLError::StagingAccessBlocked
                 | GraphQLError::IapChallengeBlocked
                 | GraphQLError::AnonymousSessionRejected
+                | GraphQLError::SsoRequired { .. }
                 | GraphQLError::ResponseError(_) => false,
             };
         }

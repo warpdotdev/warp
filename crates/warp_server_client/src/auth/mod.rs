@@ -308,11 +308,25 @@ impl AuthClient for AuthClientImpl {
             EXPERIMENT_ID_HEADER.to_string(),
             self.base_client.anonymous_id(),
         );
-        let response = operation
+        let response = match operation
             .send_request(self.base_client.owned_http_client(), options)
-            .await?
-            .data
-            .ok_or_else(|| anyhow!("Expected valid response.data"))?;
+            .await
+        {
+            Ok(response) => response,
+            Err(warp_graphql::client::GraphQLError::SsoRequired { organization_id }) => {
+                if self.base_client.is_auth_refresh_allowed() {
+                    let _ = self.base_client.send_auth_event(AuthEvent::SsoRequired {
+                        organization_id: organization_id.clone(),
+                    });
+                }
+                return Err(
+                    warp_graphql::client::GraphQLError::SsoRequired { organization_id }.into(),
+                );
+            }
+            Err(err) => return Err(err.into()),
+        }
+        .data
+        .ok_or_else(|| anyhow!("Expected valid response.data"))?;
         match response.user {
             warp_graphql::queries::get_user::UserResult::UserOutput(user_output) => Ok(user_output),
             warp_graphql::queries::get_user::UserResult::Unknown => {

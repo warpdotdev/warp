@@ -513,28 +513,66 @@ impl BaseClient {
         true
     }
 
-    /// Wraps an eventsource stream so IAP challenges notify the application without changing the
-    /// original stream result or reconnecting it.
+    /// Notifies the application when a 401 response carries `X-Warp-SSO-Required`.
+    pub fn observe_sso_required(&self, response: &http_client::Response) -> bool {
+        if !self.is_auth_refresh_allowed() {
+            return false;
+        }
+        let Some(sso_required) =
+            http_client::sso::parse_sso_required_response(response.status(), response.headers())
+        else {
+            return false;
+        };
+        log::warn!("Received 401 with X-Warp-SSO-Required; notifying AuthManager");
+        if let Err(error) = self.send_auth_event(AuthEvent::SsoRequired {
+            organization_id: sso_required.organization_id,
+        }) {
+            log::warn!("Failed to enqueue SsoRequired event: {error}");
+        }
+        true
+    }
+
+    /// Wraps an eventsource stream so IAP challenges and SSO-required 401 responses notify the
+    /// application without changing the original stream result or reconnecting it.
     #[allow(clippy::result_large_err)]
     pub fn wrap_eventsource_with_iap_detection(
         &self,
         stream: http_client::EventSourceStream,
     ) -> http_client::EventSourceStream {
-        if self.iap_token_provider.is_none() {
+        let check_iap = self.iap_token_provider.is_some();
+        let check_sso = self.is_auth_refresh_allowed();
+        if !check_iap && !check_sso {
             return stream;
         }
         let event_sender = self.event_sender();
         let wrapped = stream.map(move |event| {
             if let Err(reqwest_eventsource::Error::InvalidStatusCode(status, ref response)) = event
-                && http_client::iap::is_iap_challenge(status, response.headers())
             {
-                log::warn!(
-                    "Received IAP challenge on eventsource (status {status}); notifying IapManager"
-                );
-                if let Err(error) = event_sender.try_send(AuthEvent::IapChallengeReceived) {
+                if check_iap && http_client::iap::is_iap_challenge(status, response.headers()) {
                     log::warn!(
-                        "Failed to enqueue IapChallengeReceived event from eventsource: {error}"
+                        "Received IAP challenge on eventsource (status {status}); notifying IapManager"
                     );
+                    if let Err(error) = event_sender.try_send(AuthEvent::IapChallengeReceived) {
+                        log::warn!(
+                            "Failed to enqueue IapChallengeReceived event from eventsource: {error}"
+                        );
+                    }
+                } else if check_sso
+                    && let Some(sso_required) = http_client::sso::parse_sso_required_response(
+                        status,
+                        response.headers(),
+                    )
+                {
+                    log::warn!(
+                        "Received 401 with X-Warp-SSO-Required on eventsource; notifying AuthManager"
+                    );
+                    if let Err(error) = event_sender.try_send(AuthEvent::SsoRequired {
+                        organization_id: sso_required.organization_id,
+                    }) {
+                        log::warn!(
+                            "Failed to enqueue SsoRequired event from eventsource: {error}"
+                        );
+                    }
                 }
             }
             event
