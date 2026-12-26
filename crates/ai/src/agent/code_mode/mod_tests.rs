@@ -267,7 +267,6 @@ async fn batched_tools_filtering_and_stats() {
         }
         other => panic!("expected Success, got {other:?}"),
     }
-    secret_redaction::set_user_and_enterprise_secret_regexes(&[], &[]);
 }
 
 #[tokio::test]
@@ -470,6 +469,14 @@ async fn enforces_timeout_and_cancellation() {
 #[tokio::test]
 #[serial_test::serial]
 async fn redacts_secrets_in_output() {
+    struct ResetSecretRegexes;
+    impl Drop for ResetSecretRegexes {
+        fn drop(&mut self) {
+            secret_redaction::set_user_and_enterprise_secret_regexes(&[], &[]);
+        }
+    }
+
+    let _reset = ResetSecretRegexes;
     let token_re =
         regex::Regex::new(secret_redaction::regexes::GITHUB_CLASSIC_PERSONAL_ACCESS_TOKEN).unwrap();
     secret_redaction::set_user_and_enterprise_secret_regexes(&[token_re], &[]);
