@@ -640,7 +640,7 @@ fn run_scoped_mcp_servers_are_not_written_to_config_toml() {
 
 #[test]
 fn run_scoped_mcp_servers_become_config_overrides() {
-    let overrides = codex_config_overrides(&run_scoped_computer_use_servers());
+    let overrides = codex_config_overrides(&run_scoped_computer_use_servers(), None).unwrap();
     let [config_override] = overrides.as_slice() else {
         panic!("expected one override, got {overrides:?}");
     };
@@ -1238,4 +1238,86 @@ fn codex_command_passes_config_overrides_to_new_and_resumed_sessions() {
         };
         assert_eq!(&words[..flag], expected_prefix, "{cmd}");
     }
+}
+
+#[test]
+#[serial_test::serial]
+fn gateway_context_override_is_scoped_to_the_codex_invocation() {
+    let home = TempDir::new().unwrap();
+    let previous = std::env::var_os(CODEX_HOME_ENV);
+    unsafe { std::env::set_var(CODEX_HOME_ENV, home.path()) };
+    let gateway: ResolvedGateway = serde_json::from_value(serde_json::json!({
+        "version": 1, "modelId": Uuid::new_v4(), "protocol": "OPENAI_RESPONSES", "baseUrl": "https://gateway.example/v1", "model": "deployment", "credential": {"type":"api_key", "apiKey":"test-key"},
+        "modelConfiguration": {"contextWindow":1000000, "maxOutputTokens":128000, "vision":true}
+    })).unwrap();
+    let result = codex_config_overrides(&ResolvedMCPServers::default(), Some(&gateway));
+    match previous {
+        Some(value) => unsafe { std::env::set_var(CODEX_HOME_ENV, value) },
+        None => unsafe { std::env::remove_var(CODEX_HOME_ENV) },
+    }
+    let overrides = result.unwrap();
+    let command = codex_command("codex", &overrides, None, "/tmp/prompt", ShellType::Bash);
+    assert!(command.contains("model_context_window=1000000"));
+    let words = shell_words::split(&command).unwrap();
+    let catalog_override = words
+        .iter()
+        .find(|word| word.starts_with("model_catalog_json="))
+        .unwrap();
+    let doc: toml_edit::DocumentMut = catalog_override.parse().unwrap();
+    let catalog: Value =
+        serde_json::from_slice(&fs::read(doc[CODEX_MODEL_CATALOG_KEY].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(catalog["models"][0]["max_context_window"], 1000000);
+    assert!(!home.path().join(CODEX_CONFIG_TOML_FILE_NAME).exists());
+    assert!(
+        codex_config_overrides(&ResolvedMCPServers::default(), None)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn gateway_catalog_preserves_configured_models_and_isolates_limits() {
+    let home = TempDir::new().unwrap();
+    let original = serde_json::json!({"models": [
+        {"slug": "deployment", "context_window": 272000, "supported_reasoning_levels": [{"effort": "high"}], "model_messages": {"instructions_template": "custom instructions"}},
+        {"slug": "unrelated", "context_window": 64000}
+    ]});
+    fs::write(
+        home.path().join("custom.json"),
+        serde_json::to_vec(&original).unwrap(),
+    )
+    .unwrap();
+    let config = "model_catalog_json = 'custom.json'\n";
+    fs::write(home.path().join(CODEX_CONFIG_TOML_FILE_NAME), config).unwrap();
+    let mut gateway: ResolvedGateway = serde_json::from_value(serde_json::json!({
+        "version": 1, "modelId": Uuid::new_v4(), "protocol": "OPENAI_RESPONSES", "baseUrl": "https://gateway.example/v1", "model": "deployment", "credential": {"type":"api_key", "apiKey":"test-key"},
+        "modelConfiguration": {"contextWindow":1000000, "maxOutputTokens":128000, "vision":true}
+    })).unwrap();
+    let first_path = prepare_codex_gateway_model_catalog(home.path(), &gateway).unwrap();
+    gateway.model_configuration.as_mut().unwrap().context_window = 128000;
+    let second_path = prepare_codex_gateway_model_catalog(home.path(), &gateway).unwrap();
+    let first: Value = serde_json::from_slice(&fs::read(first_path).unwrap()).unwrap();
+    let second: Value = serde_json::from_slice(&fs::read(second_path).unwrap()).unwrap();
+
+    assert_eq!(first["models"][0]["max_context_window"], 1000000);
+    assert_eq!(second["models"][0]["max_context_window"], 128000);
+    assert_eq!(
+        first["models"][0]["supported_reasoning_levels"],
+        original["models"][0]["supported_reasoning_levels"]
+    );
+    assert_eq!(
+        first["models"][0]["model_messages"],
+        original["models"][0]["model_messages"]
+    );
+    assert_eq!(first["models"][1], original["models"][1]);
+    assert_eq!(
+        fs::read_to_string(home.path().join(CODEX_CONFIG_TOML_FILE_NAME)).unwrap(),
+        config
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(home.path().join("custom.json")).unwrap())
+            .unwrap(),
+        original
+    );
 }
