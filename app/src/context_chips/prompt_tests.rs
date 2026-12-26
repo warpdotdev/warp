@@ -5,7 +5,7 @@ use warpui::{App, SingletonEntity};
 use super::Prompt;
 use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::{PromptConfiguration, PromptSelection};
-use crate::settings::WarpPromptSeparator;
+use crate::settings::{FocusedTerminalInfo, FocusedTerminalInfoEvent, WarpPromptSeparator};
 use crate::terminal::session_settings::SessionSettings;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -64,6 +64,39 @@ fn test_prompt_config_after_nomalization() {
         normalized.chip_kinds(),
         vec![ContextChipKind::ShellGitBranch]
     );
+}
+
+#[test]
+fn terminal_focus_changes_do_not_invalidate_all_prompts() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let prompt = app.add_singleton_model(Prompt::new);
+        let (sender, changes) = async_channel::unbounded();
+        app.update(|ctx| {
+            ctx.subscribe_to_model(&prompt, move |_, _, _| {
+                sender.try_send(()).unwrap();
+            });
+        });
+
+        // AI settings forward focus changes even when switching between two local tabs.
+        FocusedTerminalInfo::handle(&app).update(&mut app, |_, ctx| {
+            ctx.emit(FocusedTerminalInfoEvent::TerminalInfoUpdated);
+        });
+        assert!(changes.is_empty());
+
+        // A real prompt edit must still reach all subscribers.
+        prompt.update(&mut app, |prompt, ctx| {
+            prompt
+                .update(
+                    [ContextChipKind::WorkingDirectory],
+                    false,
+                    WarpPromptSeparator::None,
+                    ctx,
+                )
+                .unwrap();
+        });
+        assert!(changes.try_recv().is_ok());
+    });
 }
 
 #[test]
