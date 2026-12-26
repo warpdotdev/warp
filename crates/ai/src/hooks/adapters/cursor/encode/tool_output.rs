@@ -494,6 +494,24 @@ pub(super) fn result_view(result: &AIAgentActionResultType) -> Value {
                 NarrateResult::Cancelled => json!({"kind":"cancelled"}),
             }
         }
+        AIAgentActionResultType::RunCode(result) => {
+            use crate::agent::action_result::RunCodeResult;
+            match result {
+                RunCodeResult::Success {
+                    output,
+                    stderr,
+                    truncated,
+                    ..
+                } => json!({
+                    "kind": "success",
+                    "output": output,
+                    "stderr": stderr,
+                    "truncated": truncated,
+                }),
+                RunCodeResult::Error { message, .. } => error_view(message),
+                RunCodeResult::Cancelled => json!({ "kind": "cancelled" }),
+            }
+        }
         AIAgentActionResultType::StopRecording(result) => match result {
             StopRecordingResult::Success(stopped) => json!({
                 "kind": "success",

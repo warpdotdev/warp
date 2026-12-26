@@ -396,6 +396,7 @@ fn extract_action_paths(
         | AIAgentActionType::RequestComputerUse(_)
         | AIAgentActionType::StartRecording { .. }
         | AIAgentActionType::Narrate { .. }
+        | AIAgentActionType::RunCode(_)
         | AIAgentActionType::StopRecording { .. }
         | AIAgentActionType::ReadSkill(_)
         | AIAgentActionType::FetchConversation { .. }

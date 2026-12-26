@@ -516,6 +516,7 @@ fn write_tool_call_args(out: &mut String, tool: &Tool) {
         | Tool::RequestComputerUse(_)
         | Tool::StartRecording(_)
         | Tool::Narrate(_)
+        | Tool::RunCode(_)
         | Tool::StopRecording(_)
         | Tool::SuggestPlan(_)
         | Tool::SuggestCreatePlan(_)
@@ -587,6 +588,7 @@ fn write_tool_call_result_content(out: &mut String, result: &ToolCallResultType)
         ToolCallResultType::WaitForEvents(_) => {}
         ToolCallResultType::StartRecording(_)
         | ToolCallResultType::Narrate(_)
+        | ToolCallResultType::RunCode(_)
         | ToolCallResultType::StopRecording(_) => {}
         ToolCallResultType::RunShellCommand(r) => {
             if let Some(res) = &r.result {

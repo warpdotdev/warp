@@ -34,7 +34,7 @@ const NON_ZERO_EXIT_CODE_ERROR: &str = "Grep command exited with non-zero exit c
 
 /// Information about the Grep call that resulted in an error, used to send
 /// telemetry about the error.
-struct GrepError {
+pub(super) struct GrepError {
     command: Option<String>,
     output: Option<String>,
     /// The error message from the Grep call. This should NOT contain UGC.
@@ -337,7 +337,7 @@ impl GrepExecutor {
 /// - otherwise, if the search is against the local file system, we run `ripgrep` via the library.
 ///   `ripgrep` is a more optimized version of `grep`.
 /// - otherwise, we run vanilla `grep` in the session
-async fn run_grep(
+pub(super) async fn run_grep(
     queries: Vec<String>,
     absolute_path: String,
     session: Option<Arc<Session>>,

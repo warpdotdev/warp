@@ -267,6 +267,10 @@ fn get_supported_tools(params: &RequestParams) -> Vec<api::ToolType> {
             if FeatureFlag::ArtifactCommand.is_enabled() {
                 supported_tools.push(api::ToolType::UploadFileArtifact);
             }
+
+            if ai::agent::code_mode::is_code_mode_enabled() {
+                supported_tools.push(api::ToolType::RunCode);
+            }
         }
         Some(SessionType::WarpifiedRemote { host_id: Some(_) }) => {
             // Remote session with a known host — enable tools that route

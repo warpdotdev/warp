@@ -10,8 +10,9 @@ use crate::agent::FileLocations;
 use crate::agent::action::{
     AIAgentActionType, AIAgentPtyWriteMode, CommentSide, CreateDocumentsRequest, DocumentDiff,
     DocumentToCreate, EditDocumentsRequest, FileEdit, InsertReviewComment, InsertedCommentLine,
-    InsertedCommentLocation, ReadDocumentsRequest, ReadFilesRequest, SearchCodebaseRequest,
-    ShellCommandDelay, SuggestPromptRequest, UploadArtifactRequest, UseComputerRequest,
+    InsertedCommentLocation, ReadDocumentsRequest, ReadFilesRequest, RunCodeRequest,
+    SearchCodebaseRequest, ShellCommandDelay, SuggestPromptRequest, UploadArtifactRequest,
+    UseComputerRequest,
 };
 use crate::agent::action_result::{AnyFileContent, FileContext};
 use crate::agent::convert::ToolToAIAgentActionError;
@@ -813,5 +814,16 @@ impl From<api::message::tool_call::insert_review_comments::Comment> for InsertRe
             comment_location: location,
             html_url: value.html_url.none_if_default(),
         }
+    }
+}
+
+impl From<api::message::tool_call::RunCode> for AIAgentActionType {
+    fn from(run_code: api::message::tool_call::RunCode) -> Self {
+        Self::RunCode(RunCodeRequest {
+            code: run_code.code,
+            language: run_code.language,
+            timeout_ms: run_code.timeout_ms,
+            working_directory: run_code.working_directory,
+        })
     }
 }

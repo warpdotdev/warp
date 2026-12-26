@@ -23,8 +23,8 @@ use crate::agent::action_result::{
     EditDocumentsResult, FetchConversationResult, FileGlobResult, FileGlobV2Result, GrepResult,
     InsertReviewCommentsResult, ReadDocumentsResult, ReadFilesResult, ReadMCPResourceResult,
     ReadShellCommandOutputResult, ReadSkillResult, RequestCommandOutputResult,
-    RequestComputerUseResult, RequestFileEditsResult, RunAgentsResult, SearchCodebaseResult,
-    SendMessageToAgentResult, StartRecordingResult, StopRecordingResult,
+    RequestComputerUseResult, RequestFileEditsResult, RunAgentsResult, RunCodeResult,
+    SearchCodebaseResult, SendMessageToAgentResult, StartRecordingResult, StopRecordingResult,
     SuggestNewConversationResult, SuggestPromptResult, TransferShellCommandControlToUserResult,
     UploadArtifactResult, UseComputerResult, WaitForEventsResult,
     WriteToLongRunningShellCommandResult,
@@ -164,6 +164,9 @@ pub enum AIAgentActionType {
     Narrate {
         text: String,
     },
+
+    /// AI requested executing a script in a sandbox with bridged local read/search tools.
+    RunCode(RunCodeRequest),
 
     /// AI requested to stop an in-progress recording. When `should_persist` is
     /// false the recording is discarded instead of uploaded; an unset proto
@@ -402,6 +405,7 @@ impl AIAgentActionType {
             Self::Narrate { .. } => AIAgentActionResultType::Narrate(
                 crate::agent::action_result::NarrateResult::Cancelled,
             ),
+            Self::RunCode(_) => AIAgentActionResultType::RunCode(RunCodeResult::Cancelled),
             Self::StopRecording { .. } => {
                 AIAgentActionResultType::StopRecording(StopRecordingResult::Cancelled)
             }
@@ -461,6 +465,7 @@ impl AIAgentActionType {
             Self::RequestComputerUse(_) => "Request computer use".to_string(),
             Self::StartRecording { .. } => "Start recording".to_string(),
             Self::Narrate { .. } => "Narrate".to_owned(),
+            Self::RunCode(_) => "Run code".to_string(),
             Self::StopRecording { .. } => "Stop recording".to_string(),
             Self::ReadSkill(_) => "Read skill".to_string(),
             Self::FetchConversation { .. } => "Fetch conversation".to_string(),
@@ -627,6 +632,14 @@ impl Display for AIAgentActionType {
                 write!(f, "StartRecording")
             }
             AIAgentActionType::Narrate { .. } => write!(f, "Narrate"),
+            AIAgentActionType::RunCode(req) => {
+                let lang = if req.language.is_empty() {
+                    "javascript"
+                } else {
+                    req.language.as_str()
+                };
+                write!(f, "RunCode ({lang})")
+            }
             AIAgentActionType::StopRecording {
                 recording_id,
                 should_persist,
@@ -966,4 +979,12 @@ impl FileEdit {
             Self::Delete { file } => file.as_deref(),
         }
     }
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RunCodeRequest {
+    pub code: String,
+    pub language: String,
+    pub timeout_ms: u32,
+    pub working_directory: String,
 }
