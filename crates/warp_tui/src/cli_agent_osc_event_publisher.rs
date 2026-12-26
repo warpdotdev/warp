@@ -3,6 +3,8 @@ use std::ffi::OsStr;
 use std::io::{self, Write};
 
 use ai_types::AIConversationId;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use warp::tui_export::{
     AIActionStatus, AIAgentActionResultType, AIAgentActionType, AIAgentTextSection, ActiveSession,
     BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryEvent,
@@ -45,15 +47,26 @@ struct StatusOscEvent {
     error_type: Option<&'static str>,
 }
 
-/// Publishes this TUI session's agent lifecycle through the CLI-agent OSC protocol.
+/// Publishes this TUI session's agent lifecycle through terminal OSC protocols.
+///
+/// Emits Warp's structured `OSC 777` events when the host terminal advertises
+/// Warp CLI-agent notification support, and always emits generic Program Status
+/// Protocol (`OSC 7501`) reports for compatible host terminals.
 pub(crate) struct CliAgentOscEventPublisher {
     terminal_surface_id: EntityId,
     active_session: ModelHandle<ActiveSession>,
     conversation_selection: ConversationSelectionHandle,
+    emit_warp_osc_777: bool,
 }
 
 impl Entity for CliAgentOscEventPublisher {
     type Event = ();
+}
+
+impl Drop for CliAgentOscEventPublisher {
+    fn drop(&mut self) {
+        write_osc_sequence(&format_osc_7501_clear());
+    }
 }
 
 impl CliAgentOscEventPublisher {
@@ -62,6 +75,7 @@ impl CliAgentOscEventPublisher {
         active_session: ModelHandle<ActiveSession>,
         conversation_selection: ConversationSelectionHandle,
         action_model: &ModelHandle<BlocklistAIActionModel>,
+        emit_warp_osc_777: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         ctx.subscribe_to_model(action_model, |publisher, action_model, event, ctx| {
@@ -75,6 +89,7 @@ impl CliAgentOscEventPublisher {
             terminal_surface_id,
             active_session,
             conversation_selection,
+            emit_warp_osc_777,
         }
     }
 
@@ -276,22 +291,160 @@ impl CliAgentOscEventPublisher {
     }
 
     fn publish(&self, notification: CLIAgentNotification) {
-        let json =
-            serde_json::to_string(&notification).expect("CLI-agent notification is serializable");
-        let osc = C1::to_utf8(C1::OSC);
-        let bell = char::from(C0::BEL);
-        let sequence = format!("{osc}777;notify;{CLI_AGENT_NOTIFICATION_SENTINEL};{json}{bell}");
-        let sequence = if env::var_os("TMUX").is_some() {
-            tmux_passthrough(&sequence)
-        } else {
-            sequence
-        };
+        if self.emit_warp_osc_777 {
+            let json = serde_json::to_string(&notification)
+                .expect("CLI-agent notification is serializable");
+            let osc = C1::to_utf8(C1::OSC);
+            let bell = char::from(C0::BEL);
+            let sequence =
+                format!("{osc}777;notify;{CLI_AGENT_NOTIFICATION_SENTINEL};{json}{bell}");
+            write_osc_sequence(&sequence);
+        }
 
-        // Lifecycle notifications are best-effort and must not disrupt the TUI
-        // if its stdout is unavailable.
-        let mut stdout = io::stdout().lock();
-        let _ = stdout.write_all(sequence.as_bytes());
-        let _ = stdout.flush();
+        if let Some(sequence) = format_osc_7501_for_notification(&notification) {
+            write_osc_sequence(&sequence);
+        }
+    }
+}
+
+fn write_osc_sequence(sequence: &str) {
+    let sequence = if env::var_os("TMUX").is_some() {
+        tmux_passthrough(sequence)
+    } else {
+        sequence.to_owned()
+    };
+
+    // Lifecycle notifications are best-effort and must not disrupt the TUI
+    // if its stdout is unavailable.
+    let mut stdout = io::stdout().lock();
+    let _ = stdout.write_all(sequence.as_bytes());
+    let _ = stdout.flush();
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Osc7501State {
+    Idle,
+    Working,
+    Done,
+    Blocked,
+    Error,
+}
+
+impl Osc7501State {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Done => "done",
+            Self::Blocked => "blocked",
+            Self::Error => "error",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Osc7501BlockedKind {
+    Permission,
+    Question,
+}
+
+impl Osc7501BlockedKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::Question => "question",
+        }
+    }
+}
+
+fn sanitize_osc_7501_msg(text: &str) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .filter(|ch| !ch.is_control())
+        .collect();
+    notification_excerpt(&cleaned)
+}
+
+fn format_osc_7501_report(
+    state: Osc7501State,
+    kind: Option<Osc7501BlockedKind>,
+    msg: Option<&str>,
+) -> String {
+    let osc = C1::to_utf8(C1::OSC);
+    let st = C1::to_utf8(C1::ST);
+    let mut pairs = format!("state={}", state.as_str());
+    if state == Osc7501State::Blocked
+        && let Some(kind) = kind
+    {
+        pairs.push_str(":kind=");
+        pairs.push_str(kind.as_str());
+    }
+    pairs.push_str(":app=");
+    pairs.push_str(WARP_TUI_AGENT_NAME);
+    if let Some(msg) = msg.and_then(sanitize_osc_7501_msg) {
+        pairs.push_str(":msg=");
+        pairs.push_str(&BASE64_STANDARD.encode(msg.as_bytes()));
+    }
+    format!("{osc}7501;{pairs}{st}")
+}
+
+fn format_osc_7501_clear() -> String {
+    let osc = C1::to_utf8(C1::OSC);
+    let st = C1::to_utf8(C1::ST);
+    format!("{osc}7501;state=clear{st}")
+}
+
+fn format_osc_7501_for_notification(notification: &CLIAgentNotification) -> Option<String> {
+    match notification.event.as_str() {
+        "session_start" => Some(format_osc_7501_report(Osc7501State::Idle, None, None)),
+        "prompt_submit" => Some(format_osc_7501_report(
+            Osc7501State::Working,
+            None,
+            notification
+                .query
+                .as_deref()
+                .or(notification.summary.as_deref()),
+        )),
+        "tool_complete" | "permission_replied" => {
+            Some(format_osc_7501_report(Osc7501State::Working, None, None))
+        }
+        "question_asked" => Some(format_osc_7501_report(
+            Osc7501State::Blocked,
+            Some(Osc7501BlockedKind::Question),
+            notification.summary.as_deref(),
+        )),
+        "permission_request" => Some(format_osc_7501_report(
+            Osc7501State::Blocked,
+            Some(Osc7501BlockedKind::Permission),
+            notification.summary.as_deref(),
+        )),
+        "stop" => Some(format_osc_7501_report(
+            Osc7501State::Done,
+            None,
+            notification
+                .response
+                .as_deref()
+                .or(notification.summary.as_deref()),
+        )),
+        "stop_failure" if notification.error_type.as_deref() == Some("cancelled") => {
+            Some(format_osc_7501_report(Osc7501State::Idle, None, None))
+        }
+        "stop_failure" => Some(format_osc_7501_report(
+            Osc7501State::Error,
+            None,
+            notification
+                .response
+                .as_deref()
+                .or(notification.summary.as_deref()),
+        )),
+        _ => None,
     }
 }
 
