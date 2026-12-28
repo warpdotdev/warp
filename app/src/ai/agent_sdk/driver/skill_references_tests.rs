@@ -1240,3 +1240,16 @@ fn a_failed_download_or_an_unusable_skill_is_recorded_and_the_rest_still_loads()
     assert!(!fixture.root.join("out/outside.md").exists());
     assert_eq!(report.warning_count(), 3);
 }
+
+#[test]
+fn the_hosted_skill_digest_matches_the_servers() {
+    let files = HashMap::from([
+        (SKILL_FILE.to_owned(), "---\nname: github\n---\n".to_owned()),
+        ("scripts/pr.sh".to_owned(), "gh pr view\n".to_owned()),
+    ]);
+    // warp-server's SkillDefinition.Digest returns the same value for these files.
+    assert_eq!(
+        hosted_skill_digest(&files),
+        "a60763daf844be8407b484efc0f2d113b78546f1ea3036d4d9555b18af486cf4"
+    );
+}
