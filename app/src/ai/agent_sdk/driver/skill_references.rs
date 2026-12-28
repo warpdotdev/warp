@@ -909,17 +909,24 @@ fn materialize(
     )
 }
 
-/// The digest the server computes for a skill: the SHA-256 of each path and content in path order,
-/// each followed by a NUL byte, as hex.
+/// The digest the server computes for a skill: the SHA-256 of each path and its content in path
+/// order, each prefixed with its length as an unsigned LEB128 varint, with CRLF read as LF, as hex.
 fn hosted_skill_digest(files: &HashMap<String, String>) -> String {
     let mut paths = files.keys().collect::<Vec<_>>();
     paths.sort();
     let mut hasher = Sha256::new();
+    let mut framed = |bytes: &[u8]| {
+        let mut length = bytes.len();
+        while length >= 0x80 {
+            hasher.update([(length as u8 & 0x7f) | 0x80]);
+            length >>= 7;
+        }
+        hasher.update([length as u8]);
+        hasher.update(bytes);
+    };
     for path in paths {
-        hasher.update(path.as_bytes());
-        hasher.update([0]);
-        hasher.update(files[path].as_bytes());
-        hasher.update([0]);
+        framed(path.as_bytes());
+        framed(files[path].replace("\r\n", "\n").as_bytes());
     }
     hex::encode(hasher.finalize())
 }

@@ -1250,6 +1250,6 @@ fn the_hosted_skill_digest_matches_the_servers() {
     // warp-server's SkillDefinition.Digest returns the same value for these files.
     assert_eq!(
         hosted_skill_digest(&files),
-        "a60763daf844be8407b484efc0f2d113b78546f1ea3036d4d9555b18af486cf4"
+        "93c2f9e32d8e7410a1f99399039839d521ffab39eda1b20a2daa6e08fbb17abb"
     );
 }
