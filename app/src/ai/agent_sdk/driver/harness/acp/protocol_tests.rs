@@ -365,6 +365,20 @@ fn steering_outcomes_parse_with_a_fallback_for_unknown_ones() {
 }
 
 #[test]
+fn antigravity_preserves_input_that_already_includes_cached_reads() {
+    let turn = AntigravityTurnUsage {
+        input_tokens: Some(100),
+        output_tokens: Some(10),
+        cached_read_tokens: Some(90),
+        thought_tokens: Some(3),
+        total_tokens: Some(110),
+    };
+
+    let usage = warp_harness_usage::api::AntigravityUsage::from(turn);
+    assert_eq!(usage.input_tokens, Some(100));
+}
+
+#[test]
 fn usage_update_deserializes_antigravity_turn_usage_and_other_adapters() {
     let antigravity: SessionUpdateParams = serde_json::from_value(json!({
         "update": {

@@ -3236,96 +3236,61 @@ fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
     driver.harness = Harness::Antigravity;
     driver.antigravity_usage = Some(usage.clone());
 
+    let update = |update: Value| {
+        json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {"sessionId": SESSION, "update": update}
+        })
+    };
+    let usage_update = |turn_usage: Value| {
+        update(json!({
+            "sessionUpdate": "usage_update",
+            "used": 110,
+            "size": 32768,
+            "_meta": {"antigravity": {"turnUsage": turn_usage}}
+        }))
+    };
+    let single_request = usage_update(json!({
+        "inputTokens": 10, "outputTokens": 10, "cachedReadTokens": 90,
+        "thoughtTokens": 3, "totalTokens": 110
+    }));
     let script = async {
         let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.send(single_request.clone()).await;
         fixture
             .agent
-            .send(json!({
-                "jsonrpc": "2.0",
-                "method": "session/update",
-                "params": {
-                    "sessionId": SESSION,
-                    "update": {
-                        "sessionUpdate": "usage_update",
-                        "used": 1250,
-                        "size": 1000000,
-                        "_meta": {
-                            "antigravity": {
-                                "turnUsage": {
-                                    "inputTokens": 1000,
-                                    "outputTokens": 200,
-                                    "cachedReadTokens": 300,
-                                    "thoughtTokens": 50,
-                                    "totalTokens": 1250
-                                }
-                            }
-                        }
-                    }
-                }
-            }))
-            .await;
-        // Other ACP adapters' usage_update without _meta.antigravity is ignored cleanly.
-        fixture
-            .agent
-            .send(json!({
-                "jsonrpc": "2.0",
-                "method": "session/update",
-                "params": {
-                    "sessionId": SESSION,
-                    "update": {
-                        "sessionUpdate": "usage_update",
-                        "used": 2000,
-                        "size": 1000000
-                    }
-                }
-            }))
+            .send(update(json!({
+                "sessionUpdate": "usage_update", "used": 110, "size": 32768
+            })))
             .await;
         fixture
             .agent
-            .send(json!({
-                "jsonrpc": "2.0",
-                "method": "session/update",
-                "params": {
-                    "sessionId": SESSION,
-                    "update": {
-                        "sessionUpdate": "config_option_update",
-                        "configOptions": [{
-                            "id": "model",
-                            "category": "model",
-                            "type": "select",
-                            "currentValue": "gemini-2.5-flash"
-                        }]
-                    }
-                }
-            }))
+            .send(update(json!({
+                "sessionUpdate": "config_option_update",
+                "configOptions": [{
+                    "id": "model", "category": "model", "type": "select",
+                    "currentValue": "gemini-2.5-flash"
+                }]
+            })))
             .await;
         fixture
             .agent
-            .send(json!({
-                "jsonrpc": "2.0",
-                "method": "session/update",
-                "params": {
-                    "sessionId": SESSION,
-                    "update": {
-                        "sessionUpdate": "usage_update",
-                        "used": 1750,
-                        "size": 1000000,
-                        "_meta": {
-                            "antigravity": {
-                                "turnUsage": {
-                                    "inputTokens": 400,
-                                    "outputTokens": 80,
-                                    "cachedReadTokens": 100,
-                                    "thoughtTokens": 20,
-                                    "totalTokens": 500
-                                }
-                            }
-                        }
-                    }
-                }
-            }))
+            .send(usage_update(json!({
+                "inputTokens": 20, "outputTokens": 20, "cachedReadTokens": 180,
+                "thoughtTokens": 6, "totalTokens": 220
+            })))
             .await;
         fixture.agent.respond(&prompt, "end_turn").await;
+        fixture
+            .host
+            .wait_for(|events| matches!(events.last(), Some(HostEvent::Finished { .. })))
+            .await;
+
+        fixture.send_follow_up("next").await;
+        let next = fixture.agent.next_prompt().await;
+        fixture.agent.send(single_request).await;
+        fixture.agent.respond(&next, "end_turn").await;
         fixture
             .host
             .wait_for(|events| matches!(events.last(), Some(HostEvent::Finished { .. })))
@@ -3345,11 +3310,11 @@ fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
     assert_eq!(
         snapshot.payload.usage,
         Some(AntigravityUsage {
-            input_tokens: Some(1400),
-            output_tokens: Some(280),
-            cached_read_tokens: Some(400),
-            thought_tokens: Some(70),
-            total_tokens: Some(1750),
+            input_tokens: Some(300),
+            output_tokens: Some(30),
+            cached_read_tokens: Some(270),
+            thought_tokens: Some(9),
+            total_tokens: Some(330),
         })
     );
     assert_eq!(snapshot.payload.attribution.len(), 2);
@@ -3359,7 +3324,7 @@ fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
     );
     assert_eq!(
         snapshot.payload.attribution[0].usage.input_tokens,
-        Some(400)
+        Some(200)
     );
     assert_eq!(
         snapshot.payload.attribution[1].attribution.model.as_deref(),
@@ -3367,6 +3332,6 @@ fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
     );
     assert_eq!(
         snapshot.payload.attribution[1].usage.input_tokens,
-        Some(1000)
+        Some(100)
     );
 }

@@ -681,8 +681,23 @@ pub(super) struct AntigravityTurnUsage {
 
 impl From<AntigravityTurnUsage> for warp_harness_usage::api::AntigravityUsage {
     fn from(turn: AntigravityTurnUsage) -> Self {
+        // Gateway turns can report cache reads separately from input. The server expects inclusive
+        // input, so add them only when the reported total confirms they were excluded.
+        let mut input_tokens = turn.input_tokens;
+        if let (Some(input), Some(cached), Some(output), Some(total)) = (
+            turn.input_tokens,
+            turn.cached_read_tokens,
+            turn.output_tokens,
+            turn.total_tokens,
+        ) && input >= 0
+            && cached > 0
+            && let Some(inclusive) = input.checked_add(cached)
+            && inclusive.checked_add(output) == Some(total)
+        {
+            input_tokens = Some(inclusive);
+        }
         Self {
-            input_tokens: turn.input_tokens,
+            input_tokens,
             output_tokens: turn.output_tokens,
             cached_read_tokens: turn.cached_read_tokens,
             thought_tokens: turn.thought_tokens,

@@ -28,6 +28,7 @@ impl From<Counters<5>> for AntigravityUsage {
 #[derive(Clone, Debug, Default)]
 pub struct AntigravityUsageAccumulator {
     active_model: Option<String>,
+    turn: Counters<5>,
     accounting: Accounting<5>,
     findings: Findings,
 }
@@ -36,8 +37,7 @@ impl AntigravityUsageAccumulator {
     pub fn new(active_model: Option<String>) -> Self {
         Self {
             active_model: normalize_model(active_model),
-            accounting: Accounting::default(),
-            findings: Findings::default(),
+            ..Self::default()
         }
     }
 
@@ -50,8 +50,13 @@ impl AntigravityUsageAccumulator {
         self.findings.token(ReasonCode::InvalidData);
     }
 
-    /// Adds one turn's Antigravity token counters to the cumulative total and active-model bucket.
-    pub fn observe_turn(&mut self, usage: AntigravityUsage) {
+    /// `turnUsage` accumulates across tool calls but resets with each `session/prompt`.
+    pub fn begin_turn(&mut self) {
+        self.turn = Counters::default();
+    }
+
+    /// Attributes the increase in this prompt's usage to the active model.
+    pub fn observe_update(&mut self, usage: AntigravityUsage) {
         let values = [
             usage.input_tokens,
             usage.output_tokens,
@@ -63,12 +68,19 @@ impl AntigravityUsageAccumulator {
             self.findings.token(ReasonCode::InvalidData);
             return;
         }
-        let mut counters = Counters::<5>::default();
-        counters.values = values;
-        if !counters.any() {
+        let mut current = Counters::<5>::default();
+        current.values = values;
+        if !current.any() {
             self.findings.token(ReasonCode::IncompleteInput);
             return;
         }
+        if current.decreased(&self.turn) {
+            self.findings.token(ReasonCode::AmbiguousAccounting);
+            return;
+        }
+        let mut counters = current.delta(&self.turn);
+        counters.add(&current.new_fields(&self.turn), &mut self.findings);
+        self.turn.add(&counters, &mut self.findings);
         if self.accounting.total.any() && !self.accounting.total.same_fields(&counters) {
             self.findings.token(ReasonCode::IncompleteInput);
         }

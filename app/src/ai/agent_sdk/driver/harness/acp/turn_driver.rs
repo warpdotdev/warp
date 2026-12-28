@@ -816,6 +816,9 @@ impl TurnDriver {
         initial: bool,
     ) -> Result<TurnOutcome> {
         let connection = self.connection.clone();
+        if let Some(usage) = &self.antigravity_usage {
+            usage.lock().begin_turn();
+        }
         self.host.on_prompt_submitted().await;
         // Flushing orders our cancel after the prompt, but ACP has no registration acknowledgement.
         let prompt_fut = connection
@@ -1445,7 +1448,7 @@ impl TurnDriver {
                     && let Some(usage) = &self.antigravity_usage
                 {
                     match protocol::antigravity_turn_usage(meta) {
-                        Ok(Some(turn_usage)) => usage.lock().observe_turn(turn_usage.into()),
+                        Ok(Some(turn_usage)) => usage.lock().observe_update(turn_usage.into()),
                         Ok(None) => {}
                         Err(error) => {
                             log::warn!("Ignoring malformed Antigravity turnUsage: {error}");
