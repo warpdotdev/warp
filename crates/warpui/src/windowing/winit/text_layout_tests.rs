@@ -854,26 +854,36 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
     Ok(())
 }
 
-/// Patches `hhea.descender` in a TTF buffer so a bundled font simulates a fallback font with a
-/// deep descender (like Noto Sans Symbols 2, whose descender is -630/1000 em).
-fn patch_ttf_hhea_descender(mut data: Vec<u8>, new_descender: i16) -> Vec<u8> {
+/// Patches `hhea.descender` and `OS/2` descender fields in a TTF buffer so a bundled font
+/// simulates a fallback font with a deep descender (like Noto Sans Symbols 2 at -630/1000 em).
+fn patch_ttf_descender(mut data: Vec<u8>, new_descender: i16) -> Vec<u8> {
     let num_tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+    let desc_bytes = new_descender.to_be_bytes();
+    let win_desc_bytes = new_descender.unsigned_abs().to_be_bytes();
+    let mut patched_hhea = false;
     for i in 0..num_tables {
         let entry = 12 + i * 16;
-        if &data[entry..entry + 4] == b"hhea" {
-            let offset = u32::from_be_bytes([
-                data[entry + 8],
-                data[entry + 9],
-                data[entry + 10],
-                data[entry + 11],
-            ]) as usize;
-            let bytes = new_descender.to_be_bytes();
-            data[offset + 6] = bytes[0];
-            data[offset + 7] = bytes[1];
-            return data;
+        let tag = &data[entry..entry + 4];
+        let offset = u32::from_be_bytes([
+            data[entry + 8],
+            data[entry + 9],
+            data[entry + 10],
+            data[entry + 11],
+        ]) as usize;
+        if tag == b"hhea" {
+            data[offset + 6] = desc_bytes[0];
+            data[offset + 7] = desc_bytes[1];
+            patched_hhea = true;
+        } else if tag == b"OS/2" {
+            // sTypoDescender (offset 70) and usWinDescent (offset 76)
+            data[offset + 70] = desc_bytes[0];
+            data[offset + 71] = desc_bytes[1];
+            data[offset + 76] = win_desc_bytes[0];
+            data[offset + 77] = win_desc_bytes[1];
         }
     }
-    panic!("hhea table not found in test font");
+    assert!(patched_hhea, "hhea table not found in test font");
+    data
 }
 
 #[test]
@@ -902,7 +912,9 @@ fn test_fallback_font_does_not_shift_line_baseline() -> Result<()> {
             vec![std::fs::read(roboto_path).expect("should read bundled Roboto-Regular.ttf")],
         )
         .expect("should load Roboto");
-    let hack_path: PathBuf = [
+    // Use RobotoFlex-Semibold (not Hack, which cosmic_text forbids as a fallback donor) as the
+    // fallback face: it covers U+2191 (↑) while Roboto-Regular does not.
+    let fallback_path: PathBuf = [
         env!("CARGO_MANIFEST_DIR"),
         "..",
         "..",
@@ -910,13 +922,13 @@ fn test_fallback_font_does_not_shift_line_baseline() -> Result<()> {
         "assets",
         "bundled",
         "fonts",
-        "hack",
-        "Hack-Regular.ttf",
+        "roboto",
+        "RobotoFlex-Semibold.ttf",
     ]
     .iter()
     .collect();
-    let deep_fallback_bytes = patch_ttf_hhea_descender(
-        std::fs::read(hack_path).expect("should read bundled Hack-Regular.ttf"),
+    let deep_fallback_bytes = patch_ttf_descender(
+        std::fs::read(fallback_path).expect("should read bundled RobotoFlex-Semibold.ttf"),
         -1300,
     );
     font_db
@@ -943,8 +955,8 @@ fn test_fallback_font_does_not_shift_line_baseline() -> Result<()> {
         crate::text_layout::ClipConfig::default(),
     );
 
-    // Roboto does not cover U+21E7 (⇧), so cosmic_text resolves it via a fallback font.
-    let shortcut_text = "\u{21E7}G";
+    // Roboto-Regular does not cover U+2191 (↑), so cosmic_text resolves it via a fallback font.
+    let shortcut_text = "\u{2191}G";
     let shortcut_line = font_db.text_layout_system().layout_line(
         shortcut_text,
         line_style,
@@ -960,7 +972,7 @@ fn test_fallback_font_does_not_shift_line_baseline() -> Result<()> {
         .runs
         .iter()
         .find(|run| run.font_id != roboto_font_id)
-        .expect("expected shortcut line to use a fallback font for U+21E7");
+        .expect("expected shortcut line to use a fallback font for U+2191");
     let fallback_metrics = font_db.font_metrics(fallback_run.font_id);
     let roboto_metrics = font_db.font_metrics(roboto_font_id);
     assert!(
