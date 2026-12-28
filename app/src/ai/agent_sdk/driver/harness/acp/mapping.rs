@@ -441,7 +441,9 @@ impl AcpTurnMapper {
             SessionUpdate::ToolCall { call } => self.tool_call(call),
             SessionUpdate::ToolCallUpdate { call } => self.tool_call_update(call),
             SessionUpdate::Plan { entries } => actions(self.plan(&entries)),
-            SessionUpdate::UsageUpdate { .. } | SessionUpdate::Unsupported => Vec::new(),
+            SessionUpdate::ConfigOptionUpdate { .. }
+            | SessionUpdate::UsageUpdate { .. }
+            | SessionUpdate::Unsupported => Vec::new(),
         }
     }
 
