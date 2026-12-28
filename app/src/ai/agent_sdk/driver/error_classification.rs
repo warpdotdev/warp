@@ -229,23 +229,17 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
             setup_command_status_update(error, command, output.as_deref()),
         ),
         AgentDriverError::SetupCommandTimedOut { .. }
-        | AgentDriverError::AssignmentCommandTimedOut { .. }
-        | AgentDriverError::AssignmentCommandExitedShell { .. } => (
+        | AgentDriverError::AssignmentCommandTimedOut { .. } => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
                 error.to_string(),
                 PlatformErrorCode::EnvironmentSetupFailed,
             ),
         ),
-        // The shell died while an environment setup command was running
-        // (e.g. the command ran `exit`). This is a user-side environment
-        // configuration problem, so classify as FAILED.
-        AgentDriverError::SetupCommandExitedShell { .. } => (
+        AgentDriverError::SetupCommandExitedShell { command, output }
+        | AgentDriverError::AssignmentCommandExitedShell { command, output } => (
             AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                error.to_string(),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
+            shell_exited_status_update(error, command, output.as_deref()),
         ),
         AgentDriverError::InvalidWorkingDirectory { path, .. } => (
             AgentTaskState::Failed,
@@ -533,6 +527,39 @@ pub(super) fn setup_command_status_update(
         // Indentation keeps arbitrary backticks in the output from closing a fenced code block.
         let markdown = format!(
             "Failed to run {kind} command {}:\n\n    {}\n\n{guidance}",
+            markdown_code_span(command),
+            output.replace('\n', "\n    "),
+        );
+        let info = update.platform_error.as_mut().expect("platform error");
+        info.user_facing_messages
+            .insert(PlatformErrorMessageFormat::PlainText, plain_text);
+        info.user_facing_messages
+            .insert(PlatformErrorMessageFormat::Markdown, markdown);
+    }
+    update
+}
+
+pub(super) fn shell_exited_status_update(
+    error: &AgentDriverError,
+    command: &str,
+    output: Option<&str>,
+) -> TaskStatusUpdate {
+    let (kind, check_guidance) = match error {
+        AgentDriverError::AssignmentCommandExitedShell { .. } => {
+            ("assignment", "Check your assignment commands.")
+        }
+        _ => ("setup", "Check the setup commands for this environment."),
+    };
+    let plain_text = error.to_string();
+    let mut update = TaskStatusUpdate::with_error_code(
+        plain_text.clone(),
+        PlatformErrorCode::EnvironmentSetupFailed,
+    );
+
+    if let Some(output) = output.filter(|output| !output.is_empty()) {
+        // Indentation keeps arbitrary backticks in the output from closing a fenced code block.
+        let markdown = format!(
+            "The shell exited during {kind} command {}, so the run could not continue.\n\n    {}\n\nCommands that run `exit` or fail under `set -e` terminate the persistent setup shell; run fallible steps in a subshell or check why the command exited. {check_guidance}",
             markdown_code_span(command),
             output.replace('\n', "\n    "),
         );

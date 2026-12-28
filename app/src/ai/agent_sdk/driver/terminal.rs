@@ -32,10 +32,11 @@ use warpui::r#async::FutureExt;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity as _, ViewHandle};
 
 use super::super::setup_observability::SetupTimestamp;
-use super::AgentDriverError;
+use super::{AgentDriverError, environment, failure_output};
 use crate::ai::attachment_utils::attachments_download_dir;
 use crate::pane_group::{NewTerminalOptions, PaneGroup};
 use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
+use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
 use crate::terminal::TerminalView;
 use crate::terminal::model::block::{BlockState, SerializedBlock};
 use crate::terminal::model::session::ExecuteCommandOptions;
@@ -213,6 +214,8 @@ pub(crate) struct TerminalDriver {
     /// Stored redacted because it flows into error reports (server task
     /// status, Sentry) via [`AgentDriverError::SetupCommandExitedShell`].
     last_command: Option<String>,
+    last_command_block_id: Option<BlockId>,
+    last_command_output: Option<String>,
 }
 
 impl Entity for TerminalDriver {
@@ -396,6 +399,8 @@ impl TerminalDriver {
             pending_command_start: None,
             shell_exited: false,
             last_command: None,
+            last_command_block_id: None,
+            last_command_output: None,
         }
     }
 
@@ -669,6 +674,32 @@ impl TerminalDriver {
         })
     }
 
+    /// Captures bounded, secret-redacted output from the failing command's output grid.
+    fn capture_shell_exit_output(&self, ctx: &AppContext) -> Option<String> {
+        self.last_command.as_ref()?;
+        let tracked_block_id = self
+            .waiting_command
+            .as_ref()
+            .and_then(|command| command.started_block_id.as_ref())
+            .or(self.last_command_block_id.as_ref());
+        let raw = self.terminal_view.read(ctx, |terminal, _| {
+            let model = terminal.model.lock();
+            let block_list = model.block_list();
+            let block = match tracked_block_id {
+                Some(block_id) => block_list.block_with_id(block_id)?,
+                None => block_list.active_block(),
+            };
+            Some(block.output_grid().contents_to_string(false, None))
+        })?;
+        let mut redacted = raw;
+        redact_secrets(&mut redacted);
+        let prepared = failure_output::prepare_failure_output(
+            &redacted,
+            environment::SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER,
+        );
+        (!prepared.is_empty()).then_some(prepared)
+    }
+
     /// The error reported for commands affected by a shell exit, attributing
     /// the most recently submitted command as the cause.
     fn shell_exited_error(&self) -> AgentDriverError {
@@ -677,6 +708,7 @@ impl TerminalDriver {
                 .last_command
                 .clone()
                 .unwrap_or_else(|| "<unknown>".to_string()),
+            output: self.last_command_output.clone(),
         }
     }
 
@@ -719,7 +751,10 @@ impl TerminalDriver {
         // dies, so never retain the raw command here.
         let mut redacted_command = command_string.clone();
         redact_secrets(&mut redacted_command);
+        redact_secrets_in_string(&mut redacted_command);
         self.last_command = Some(redacted_command);
+        self.last_command_block_id = None;
+        self.last_command_output = None;
         self.terminal_view.update(ctx, |terminal, ctx| {
             self.waiting_command = Some(WaitingCommand {
                 exit_tx,
@@ -1073,7 +1108,10 @@ impl TerminalDriver {
                 // Fail any in-flight command (e.g. an environment setup
                 // command) with the shell-exit error so the run reports the
                 // failure instead of hanging until the sandbox is killed.
-                self.shell_exited = true;
+                if !self.shell_exited {
+                    self.last_command_output = self.capture_shell_exit_output(ctx);
+                    self.shell_exited = true;
+                }
                 if let Some((_, sender)) = self.pending_command_start.take() {
                     let _ = sender.send(Err(self.shell_exited_error()));
                 }
@@ -1123,6 +1161,7 @@ impl TerminalDriver {
                     let block_id = self.terminal_view.read(ctx, |terminal, _| {
                         terminal.model.lock().block_list().active_block_id().clone()
                     });
+                    self.last_command_block_id = Some(block_id.clone());
                     if let Some(command) = self.waiting_command.as_mut() {
                         command.started_block_id = Some(block_id.clone());
                     }
