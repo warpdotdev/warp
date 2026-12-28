@@ -315,6 +315,7 @@ impl AcpHarness {
                 workspace_root,
                 skill_dirs,
                 factory_repository_contract,
+                gateway,
             ),
             Harness::Oz | Harness::OpenCode | Harness::Unknown => Ok(()),
         }
@@ -417,6 +418,7 @@ impl ThirdPartyHarness for AcpHarness {
             Harness::Claude => super::claude_code::gateway_config(gateway),
             Harness::Codex => super::codex::gateway_config(gateway),
             Harness::Pi => super::pi::gateway_config(gateway),
+            Harness::Antigravity => super::antigravity::gateway_config(gateway),
             _ => Err(anyhow::anyhow!(
                 "Harness does not support gateway configuration"
             )),

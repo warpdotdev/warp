@@ -143,3 +143,41 @@ fn legacy_launch_keeps_model_credentials_and_auth_preflight() {
     );
     assert!(config.gateway.is_none());
 }
+
+#[test]
+fn antigravity_chat_completions_route_exports_gateway_env_vars() {
+    let mut gateway = gateway(GatewayProtocol::OpenAiChatCompletions);
+    gateway.base_url = "https://gateway.example/proxy/v1/chat/completions/".into();
+    let settings = config(Harness::Antigravity, &gateway).unwrap();
+    assert_eq!(
+        settings.env[&OsString::from("AGY_LLM_GATEWAY_URL")],
+        "https://gateway.example/proxy/v1"
+    );
+    assert_eq!(
+        settings.env[&OsString::from("AGY_LLM_GATEWAY_API_KEY")],
+        "private-test-key"
+    );
+    assert_eq!(
+        settings.env[&OsString::from("AGY_LLM_GATEWAY_WIRE_PROTOCOL")],
+        "openai"
+    );
+    assert_eq!(
+        settings.env[&OsString::from("AGY_LLM_GATEWAY_MODELS")],
+        "deployment"
+    );
+    assert_eq!(settings.model, "deployment");
+    assert!(
+        config(
+            Harness::Antigravity,
+            &self::gateway(GatewayProtocol::OpenAiResponses)
+        )
+        .is_err()
+    );
+    assert!(
+        config(
+            Harness::Antigravity,
+            &self::gateway(GatewayProtocol::AnthropicMessages)
+        )
+        .is_err()
+    );
+}
