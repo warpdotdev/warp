@@ -853,3 +853,145 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
 
     Ok(())
 }
+
+/// Patches `hhea.descender` in a TTF buffer so a bundled font simulates a fallback font with a
+/// deep descender (like Noto Sans Symbols 2, whose descender is -630/1000 em).
+fn patch_ttf_hhea_descender(mut data: Vec<u8>, new_descender: i16) -> Vec<u8> {
+    let num_tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+    for i in 0..num_tables {
+        let entry = 12 + i * 16;
+        if &data[entry..entry + 4] == b"hhea" {
+            let offset = u32::from_be_bytes([
+                data[entry + 8],
+                data[entry + 9],
+                data[entry + 10],
+                data[entry + 11],
+            ]) as usize;
+            let bytes = new_descender.to_be_bytes();
+            data[offset + 6] = bytes[0];
+            data[offset + 7] = bytes[1];
+            return data;
+        }
+    }
+    panic!("hhea table not found in test font");
+}
+
+#[test]
+fn test_fallback_font_does_not_shift_line_baseline() -> Result<()> {
+    use std::path::PathBuf;
+
+    use crate::text_layout::default_compute_baseline_position;
+
+    let mut font_db = FontDB::new();
+    let roboto_path: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "..",
+        "app",
+        "assets",
+        "bundled",
+        "fonts",
+        "roboto",
+        "Roboto-Regular.ttf",
+    ]
+    .iter()
+    .collect();
+    let roboto = font_db
+        .load_from_bytes(
+            "Roboto",
+            vec![std::fs::read(roboto_path).expect("should read bundled Roboto-Regular.ttf")],
+        )
+        .expect("should load Roboto");
+    let hack_path: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "..",
+        "..",
+        "app",
+        "assets",
+        "bundled",
+        "fonts",
+        "hack",
+        "Hack-Regular.ttf",
+    ]
+    .iter()
+    .collect();
+    let deep_fallback_bytes = patch_ttf_hhea_descender(
+        std::fs::read(hack_path).expect("should read bundled Hack-Regular.ttf"),
+        -1300,
+    );
+    font_db
+        .load_from_bytes("DeepDescenderFallback", vec![deep_fallback_bytes])
+        .expect("should load fallback font");
+    let roboto_font_id = font_db.select_font(roboto, Properties::default());
+
+    let line_style = LineStyle {
+        font_size: FONT_SIZE,
+        line_height_ratio: DEFAULT_UI_LINE_HEIGHT_RATIO,
+        baseline_ratio: DEFAULT_TOP_BOTTOM_RATIO,
+        fixed_width_tab_size: None,
+    };
+
+    let primary_text = "Hide responses";
+    let primary_line = font_db.text_layout_system().layout_line(
+        primary_text,
+        line_style,
+        &[(
+            0..primary_text.chars().count(),
+            StyleAndFont::new(roboto, Properties::default(), TextStyle::new()),
+        )],
+        f32::MAX,
+        crate::text_layout::ClipConfig::default(),
+    );
+
+    // Roboto does not cover U+21E7 (⇧), so cosmic_text resolves it via a fallback font.
+    let shortcut_text = "\u{21E7}G";
+    let shortcut_line = font_db.text_layout_system().layout_line(
+        shortcut_text,
+        line_style,
+        &[(
+            0..shortcut_text.chars().count(),
+            StyleAndFont::new(roboto, Properties::default(), TextStyle::new()),
+        )],
+        f32::MAX,
+        crate::text_layout::ClipConfig::default(),
+    );
+
+    let fallback_run = shortcut_line
+        .runs
+        .iter()
+        .find(|run| run.font_id != roboto_font_id)
+        .expect("expected shortcut line to use a fallback font for U+21E7");
+    let fallback_metrics = font_db.font_metrics(fallback_run.font_id);
+    let roboto_metrics = font_db.font_metrics(roboto_font_id);
+    assert!(
+        fallback_metrics.ascent != roboto_metrics.ascent
+            || fallback_metrics.descent != roboto_metrics.descent,
+        "test requires fallback font metrics ({fallback_metrics:?}) to differ from Roboto ({roboto_metrics:?})"
+    );
+    assert!(
+        shortcut_line
+            .runs
+            .iter()
+            .any(|run| run.font_id == roboto_font_id),
+        "expected 'G' to stay in Roboto"
+    );
+
+    let primary_baseline = default_compute_baseline_position(
+        primary_line.font_size,
+        primary_line.line_height_ratio,
+        primary_line.ascent,
+        primary_line.descent,
+    );
+    let shortcut_baseline = default_compute_baseline_position(
+        shortcut_line.font_size,
+        shortcut_line.line_height_ratio,
+        shortcut_line.ascent,
+        shortcut_line.descent,
+    );
+
+    assert_eq!(shortcut_line.ascent, primary_line.ascent);
+    assert_eq!(shortcut_line.descent, primary_line.descent);
+    assert_eq!(shortcut_baseline, primary_baseline);
+
+    Ok(())
+}
