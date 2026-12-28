@@ -39,7 +39,7 @@ use warpui::{App, ModelContext, ModelHandle, SingletonEntity as _};
 use super::{
     AgentDriver, AgentDriverError, McpStartupMode, ResolvedMcpSpecs, attach_builtin_mcp_servers,
     attach_computer_use_mcp, computer_use_mcp_env, computer_use_mcp_server,
-    start_task_and_profile_mcp_servers,
+    harness_hosts_computer_use_mcp, start_task_and_profile_mcp_servers,
 };
 use crate::ai::agent_sdk::driver::environment::WorkspaceConfiguration;
 use crate::ai::agent_sdk::driver::harness::{HarnessKind, ResolvedMCPServers};
@@ -2366,11 +2366,13 @@ fn computer_use_server_on(harness: Harness, model_id: Option<&str>) -> Option<JS
 
 #[test]
 fn computer_use_mcp_server_matches_the_harness_model_family() {
-    // Claude Code and Codex each run one family of models, whichever model the run names.
+    // Claude Code, Codex, and Antigravity each use one model family, whichever model the run names.
     for (harness, model_id, model_family) in [
         (Harness::Claude, "openai/gpt-5", "anthropic"),
         (Harness::Codex, "anthropic/claude-sonnet-4", "openai"),
+        (Harness::Antigravity, "google/gemini-2.5-pro", "anthropic"),
     ] {
+        assert!(harness_hosts_computer_use_mcp(harness), "{harness}");
         let server =
             computer_use_server_on(harness, Some(model_id)).expect("harness takes MCP servers");
         let (command, args, _) = stdio_server(&server);
@@ -2383,6 +2385,7 @@ fn computer_use_mcp_server_matches_the_harness_model_family() {
         Harness::OpenCode,
         Harness::Unknown,
     ] {
+        assert!(!harness_hosts_computer_use_mcp(harness), "{harness}");
         assert!(computer_use_server(harness).is_none(), "{harness}");
     }
 }

@@ -1789,11 +1789,11 @@ pub(crate) fn harness_takes_computer_use_config(harness: Harness) -> bool {
 /// Whether `harness` can be given the computer use MCP server for the length of one run.
 fn harness_hosts_computer_use_mcp(harness: Harness) -> bool {
     match harness {
-        Harness::Claude | Harness::Codex | Harness::Pi => true,
+        Harness::Claude | Harness::Codex | Harness::Pi | Harness::Antigravity => true,
         // Gemini only reads MCP servers from settings files that outlive the run, which would
         // leave it in control of the computer after the run ends.
         Harness::Gemini => false,
-        Harness::Oz | Harness::OpenCode | Harness::Antigravity | Harness::Unknown => false,
+        Harness::Oz | Harness::OpenCode | Harness::Unknown => false,
     }
 }
 
@@ -1805,13 +1805,12 @@ fn computer_use_model_family(
 ) -> Option<&'static str> {
     match harness {
         Harness::Claude => Some("anthropic"),
+        // `computer-use-mcp` only has `anthropic` and `openai` families; `anthropic` has the
+        // smaller screenshot limits.
+        Harness::Antigravity => Some("anthropic"),
         Harness::Codex => Some("openai"),
         Harness::Pi => Some(pi_computer_use_model_family(model)),
-        Harness::Gemini
-        | Harness::Antigravity
-        | Harness::Oz
-        | Harness::OpenCode
-        | Harness::Unknown => None,
+        Harness::Gemini | Harness::Oz | Harness::OpenCode | Harness::Unknown => None,
     }
 }
 
