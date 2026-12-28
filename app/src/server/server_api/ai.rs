@@ -2351,9 +2351,8 @@ impl ServerApi {
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut response = None;
-        for (factory_skill_references, factory_hosted_skills) in
-            [(true, true), (true, false), (false, false)]
-        {
+        let (mut factory_skill_references, mut factory_hosted_skills) = (true, true);
+        while response.is_none() {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
@@ -2376,16 +2375,20 @@ impl ServerApi {
                 factory_hosted_skills,
             )?;
             match self.send_graphql_request(operation, None).await {
-                // A server released before imported skill references or hosted skills rejects the
-                // field, and the run then loads none of them.
+                // A server released before hosted skills rejects the field, and the run then loads
+                // none. One released before imported skill references predates both fields.
                 Err(error)
-                    if factory_hosted_skills && unknown_factory_hosted_skills_schema(&error)
-                        || factory_skill_references
-                            && unknown_factory_skill_references_schema(&error) => {}
-                result => {
-                    response = Some(result?);
-                    break;
+                    if factory_hosted_skills && unknown_factory_hosted_skills_schema(&error) =>
+                {
+                    factory_hosted_skills = false;
                 }
+                Err(error)
+                    if factory_skill_references
+                        && unknown_factory_skill_references_schema(&error) =>
+                {
+                    (factory_skill_references, factory_hosted_skills) = (false, false);
+                }
+                result => response = Some(result?),
             }
         }
         let response = response.context("Execution bootstrap returned no response")?;

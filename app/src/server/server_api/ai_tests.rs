@@ -2760,3 +2760,50 @@ fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
     rejected.assert();
     accepted.assert();
 }
+
+#[test]
+fn execution_bootstrap_retries_without_hosted_skills_for_an_older_server() {
+    let query_selects = |request: &Request, field: &str| {
+        let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+        body["query"].as_str().unwrap().contains(field)
+    };
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let rejected = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
+        .match_request(move |request| query_selects(request, "factoryHostedSkills"))
+        .with_status(200)
+        .with_body(
+            json!({"errors": [{
+                "message": "Cannot query field \"factoryHostedSkills\" on type \"ExecutionConfiguration\"."
+            }]})
+            .to_string(),
+        )
+        .expect(1)
+        .create();
+    let accepted = server
+        .mock("POST", "/graphql/v2")
+        .match_query(Matcher::UrlEncoded(
+            "op".into(),
+            "ExecutionBootstrap".into(),
+        ))
+        .match_request(move |request| {
+            !query_selects(request, "factoryHostedSkills")
+                && query_selects(request, "factorySkillReferences")
+        })
+        .with_status(200)
+        .with_body(execution_bootstrap_response().to_string())
+        .expect(1)
+        .create();
+
+    block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-success".into(),
+        false,
+    ))
+    .unwrap();
+
+    rejected.assert();
+    accepted.assert();
+}
