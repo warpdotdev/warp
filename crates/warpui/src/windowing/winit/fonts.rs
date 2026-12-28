@@ -1072,9 +1072,11 @@ impl TextLayoutSystem {
             font_size: line_style.font_size,
             line_height_ratio: line_style.line_height_ratio,
             baseline_ratio: line_style.baseline_ratio,
-            // Compute baseline metrics from the requested font(s) rather than cosmic_text's
-            // fallback-inclusive max_ascent/max_descent. Fallback symbol fonts (e.g. Noto Sans
-            // Symbols 2) can declare extreme font-wide descenders that would otherwise shift this
+            // Anchor baseline metrics to the requested primary font's strut rather than
+            // cosmic_text's fallback-inclusive max_ascent/max_descent. Because Line::height() is
+            // fixed to `font_size * line_height_ratio` and Flex rows center-align sibling text
+            // elements, letting a fallback font with extreme table-wide vertical metrics (e.g.
+            // Noto Sans Symbols 2's -630/1000em descender) inflate max_descent shifts the entire
             // line's baseline upward relative to adjacent text in the same requested font.
             ascent: requested_max_ascent.unwrap_or(layout_line.max_ascent),
             descent: requested_max_descent.unwrap_or(layout_line.max_descent),
@@ -1131,6 +1133,9 @@ impl TextLayoutSystem {
                 continue;
             };
 
+            // Precompute the requested font's (ascent, descent) while font_store is read-locked
+            // here: layout_text holds font_store.write() across create_line, so querying
+            // font_metrics inside create_line would deadlock.
             let requested_ascent_descent = font_store
                 .db()
                 .with_face_data(id, |font_data, face_index| {
