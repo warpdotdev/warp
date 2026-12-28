@@ -1534,7 +1534,10 @@ fn write_fake_gcloud_for_iap_token(dir: &std::path::Path) -> String {
 #[cfg(unix)]
 fn add_gated_iap_manager(
     app: &mut App,
-) -> (futures::channel::oneshot::Sender<Option<String>>, Arc<IapState>) {
+) -> (
+    futures::channel::oneshot::Sender<Option<String>>,
+    Arc<IapState>,
+) {
     use std::cell::RefCell;
 
     let (path_tx, path_rx) = futures::channel::oneshot::channel::<Option<String>>();
