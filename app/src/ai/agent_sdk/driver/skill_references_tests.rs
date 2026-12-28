@@ -1223,7 +1223,13 @@ fn a_failed_download_or_an_unusable_skill_is_recorded_and_the_rest_still_loads()
     fixture.hosted = vec![
         (failed, None),
         (tampered, files),
-        hosted("escape", &[("../outside.md", "x")]),
+        hosted(
+            "escape",
+            &[
+                (SKILL_FILE, "---\nname: escape\n---\n"),
+                ("../outside.md", "x"),
+            ],
+        ),
         hosted("linear", &[(SKILL_FILE, "---\nname: linear\n---\n")]),
     ];
     let (skill_dirs, report) = fixture.resolve(GITHUB, &[]);
@@ -1238,6 +1244,10 @@ fn a_failed_download_or_an_unusable_skill_is_recorded_and_the_rest_still_loads()
     assert_eq!(report.hosted[0].loaded, ["linear"]);
     assert_eq!(skill_dirs.last(), Some(&fixture.root.join("out/hosted")));
     assert!(!fixture.root.join("out/outside.md").exists());
+    assert!(
+        !fixture.root.join("out/hosted/escape").exists(),
+        "an invalid skill leaves no files"
+    );
     assert_eq!(report.warning_count(), 3);
 }
 

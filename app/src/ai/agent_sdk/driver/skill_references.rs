@@ -931,27 +931,32 @@ fn hosted_skill_digest(files: &HashMap<String, String>) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// Writes a hosted skill's files under `dir`. A path that leaves `dir` fails the whole skill.
+/// Writes a hosted skill's files under `dir`, or nothing: a path that leaves `dir` fails the whole
+/// skill before any file is written, and a failed write removes what was written.
 fn write_hosted_skill(dir: &Path, files: &HashMap<String, String>) -> std::io::Result<()> {
-    for (relative, content) in files {
-        let relative = Path::new(relative);
-        let contained = relative.components().count() > 0
+    let contained = |relative: &Path| {
+        relative.components().count() > 0
             && relative
                 .components()
-                .all(|component| matches!(component, std::path::Component::Normal(_)));
-        if !contained {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "hosted skill path leaves its folder",
-            ));
-        }
+                .all(|component| matches!(component, std::path::Component::Normal(_)))
+    };
+    if !files.keys().all(|relative| contained(Path::new(relative))) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "hosted skill path leaves its folder",
+        ));
+    }
+    let written = files.iter().try_for_each(|(relative, content)| {
         let path = dir.join(relative);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, content)?;
+        fs::write(path, content)
+    });
+    if written.is_err() {
+        let _ = fs::remove_dir_all(dir);
     }
-    Ok(())
+    written
 }
 
 /// A skill folder selected by an `include` entry.
