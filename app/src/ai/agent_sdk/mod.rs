@@ -767,6 +767,7 @@ fn build_execution_task_and_options(
             workspace.factory_definition_sha = factory_definition_sha;
             workspace.imported_skill_references =
                 execution_config::imported_skill_references(config.factory_skill_references);
+            workspace.hosted_skills = execution_config::hosted_skills(config.factory_hosted_skills);
             workspace.assignment_commands = config.assignment_commands.unwrap_or_default();
             workspace
         },

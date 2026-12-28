@@ -418,6 +418,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
     pub imported_skill_references: Vec<super::ImportedSkillReference>,
+    pub hosted_skills: Vec<super::HostedSkill>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -559,6 +560,7 @@ impl WorkspaceConfiguration {
             definition_skill_dirs: None,
             factory_definition_sha: None,
             imported_skill_references: Vec::new(),
+            hosted_skills: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -585,6 +587,7 @@ impl WorkspaceConfiguration {
             definition_skill_dirs: None,
             factory_definition_sha: None,
             imported_skill_references: Vec::new(),
+            hosted_skills: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -676,6 +679,7 @@ pub(crate) fn prepare_environment(
             definition_skill_dirs: _,
             factory_definition_sha: _,
             imported_skill_references: _,
+            hosted_skills: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,

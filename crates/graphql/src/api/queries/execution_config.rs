@@ -28,11 +28,12 @@ pub struct ExecutionBootstrap {
 }
 
 impl ExecutionBootstrap {
-    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it reject.
+    /// Builds the query. `supports_factory_skill_references` and `supports_factory_hosted_skills`
+    /// each select a field that servers released before it reject.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
         supports_factory_skill_references: bool,
+        supports_factory_hosted_skills: bool,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -54,6 +55,9 @@ impl ExecutionBootstrap {
         }
         if supports_factory_skill_references {
             builder = builder.with_feature_enabled("factory_skill_references");
+        }
+        if supports_factory_hosted_skills {
+            builder = builder.with_feature_enabled("factory_hosted_skills");
         }
         builder.build()
     }
@@ -106,6 +110,8 @@ pub struct ExecutionConfiguration {
     pub factory_skill_dirs: Vec<String>,
     #[cynic(feature = "factory_skill_references")]
     pub factory_skill_references: Option<Vec<FactoryImportedSkillReference>>,
+    #[cynic(feature = "factory_hosted_skills")]
+    pub factory_hosted_skills: Option<Vec<FactoryHostedSkill>>,
     pub factory_branch: Option<FactoryBranchExecutionConfig>,
     pub computer_use_enabled: bool,
     pub computer_use_model_id: Option<String>,
@@ -191,6 +197,14 @@ pub struct FactoryImportedSkillReference {
     pub requested_ref: Option<String>,
     pub include: Vec<FactorySkillSelector>,
     pub exclude: Vec<FactorySkillSelector>,
+}
+
+#[derive(cynic::QueryFragment, Clone, Debug)]
+pub struct FactoryHostedSkill {
+    pub bundle: String,
+    pub name: String,
+    pub version: String,
+    pub digest: String,
 }
 
 #[derive(cynic::QueryFragment, Clone, Debug)]

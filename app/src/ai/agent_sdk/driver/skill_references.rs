@@ -1,8 +1,10 @@
-//! Resolves the skill reference files in a Factory definition's skill folders, and the references
-//! the server resolved from the Factory's imports. Sources are checked out outside the working
-//! directory, and the selected skills are linked into a generated skill folder placed right after
-//! the folder that owns the references. Resolution never fails a run: each problem is recorded as
-//! an unresolved entry and the rest still loads.
+//! Resolves the skill reference files in a Factory definition's skill folders, the references the
+//! server resolved from the Factory's imports, and the hosted skills of the Warp bundle the
+//! Factory's blueprint extends. Sources are checked out outside the working directory, and the
+//! selected skills are linked into a generated skill folder placed right after the folder that owns
+//! the references. Hosted skills are downloaded into a folder placed last, so every other skill
+//! with the same name wins. Resolution never fails a run: each problem is recorded as an unresolved
+//! entry and the rest still loads.
 
 use std::collections::{HashMap, HashSet, hash_map};
 use std::ffi::OsStr;
@@ -18,15 +20,17 @@ use ai::skills::{
 use cloud_object_models::SourceRepo;
 use serde::Serialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 use warp_cli::agent::{RepositoryForge, RepositoryHeadRef, RepositoryIdentity};
-use warpui::ModelSpawner;
+use warpui::{ModelSpawner, SingletonEntity};
 
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutReport, CheckoutRequest, MAX_CHECKOUT_REQUESTS,
 };
 use super::harness::create_symlink;
 use super::{AgentDriver, environment};
+use crate::server::server_api::ServerApiProvider;
 
 /// Names the Factory's code forge; set only when the Factory has exactly one.
 const FACTORY_CODE_FORGE_ENV: &str = "WARP_FACTORY_CODE_FORGE";
@@ -61,6 +65,10 @@ pub(crate) enum UnresolvedReason {
     InvalidSkill,
     InvalidReferenceFile,
     Collision,
+    /// A hosted skill couldn't be downloaded.
+    DownloadFailed,
+    /// A skill loaded earlier has the hosted skill's name, so the hosted copy isn't loaded.
+    ShadowsHosted,
 }
 
 /// What a run resolved from its reference files.
@@ -68,14 +76,24 @@ pub(crate) enum UnresolvedReason {
 pub(crate) struct SkillSourcesReport {
     /// In skill folder order, then file-name order.
     pub references: Vec<ReferenceFileReport>,
+    /// One entry per bundle version, in the order the server listed their skills.
+    pub hosted: Vec<HostedSkillsReport>,
 }
 
 impl SkillSourcesReport {
+    /// A hosted skill that a local one shadows is expected, so it isn't a warning.
     pub fn warning_count(&self) -> usize {
+        let hosted = self
+            .hosted
+            .iter()
+            .flat_map(|bundle| &bundle.unresolved)
+            .filter(|entry| entry.reason != UnresolvedReason::ShadowsHosted)
+            .count();
         self.references
             .iter()
             .map(|file| file.unresolved.len())
-            .sum()
+            .sum::<usize>()
+            + hosted
     }
 
     /// The `skill_sources_resolved` timeline payload. Strings lose control characters and strings
@@ -98,7 +116,19 @@ impl SkillSourcesReport {
                 value
             })
             .collect::<Vec<_>>();
-        let payload = |references: &[Value]| json!({ "file_count": self.references.len(), "references": references });
+        let hosted = self
+            .hosted
+            .iter()
+            .map(|bundle| {
+                let mut recorded = bundle.clone();
+                recorded.loaded.truncate(MAX_RECORDED_ENTRIES);
+                recorded.unresolved.truncate(MAX_RECORDED_ENTRIES);
+                let mut value = serde_json::to_value(recorded).unwrap_or_default();
+                sanitize_strings(&mut value);
+                value
+            })
+            .collect::<Vec<_>>();
+        let payload = |references: &[Value]| json!({ "file_count": self.references.len(), "references": references, "hosted": hosted });
         let mut size = payload(&references).to_string().len();
         if size > MAX_RECORDED_PAYLOAD_BYTES {
             for file in &mut references {
@@ -174,6 +204,30 @@ pub(crate) struct UnresolvedEntry {
     pub reason: UnresolvedReason,
 }
 
+/// The outcome for the hosted skills of one bundle version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct HostedSkillsReport {
+    pub bundle: String,
+    pub version: String,
+    pub loaded: Vec<String>,
+    /// Each entry names a skill.
+    pub unresolved: Vec<UnresolvedEntry>,
+}
+
+/// One skill of the Warp bundle that the Factory's blueprint extends, as the server listed it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HostedSkill {
+    pub bundle: String,
+    pub name: String,
+    pub version: String,
+    /// The SHA-256 of the skill's files in path order, as hex.
+    pub digest: String,
+}
+
+/// A hosted skill and its files, by path relative to the skill folder; `None` when the download
+/// failed.
+pub(super) type HostedDownload = (HostedSkill, Option<HashMap<String, String>>);
+
 /// The skills one Factory import selects from its shared source, as the server resolved them at
 /// the commit the Factory applied.
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +250,7 @@ pub(super) struct SkillReferenceDiscovery {
     configured_dirs: Vec<PathBuf>,
     resolved_dirs: Vec<PathBuf>,
     levels: Vec<Level>,
+    hosted: Vec<HostedSkill>,
 }
 
 impl SkillReferenceDiscovery {
@@ -262,11 +317,12 @@ type Checkout = Result<(PathBuf, Option<String>), UnresolvedReason>;
 
 impl AgentDriver {
     /// Finds the reference files in this run's Factory definition skill folders. `None` for runs
-    /// without a task or without reference files, which then behave as if references didn't exist.
+    /// without a task, or without reference files and hosted skills, which then behave as if
+    /// references didn't exist.
     pub(super) async fn discover_skill_references(
         foreground: &ModelSpawner<Self>,
     ) -> Option<SkillReferenceDiscovery> {
-        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, imports) =
+        let (task_id, working_dir, configured_dirs, reference_dirs, factory_forge, imports, hosted) =
             foreground
                 .spawn(|me, _| {
                     let factory_forge = me
@@ -286,6 +342,7 @@ impl AgentDriver {
                         me.skill_reference_dirs.clone(),
                         factory_forge,
                         me.imported_skill_references.clone(),
+                        me.hosted_skills.clone(),
                     )
                 })
                 .await
@@ -294,7 +351,7 @@ impl AgentDriver {
         let resolved_dirs = resolve_skills_dirs(&working_dir, configured_dirs.clone());
         let reference_dirs = resolve_skills_dirs(&working_dir, reference_dirs);
         let levels = discover(&resolved_dirs, &reference_dirs, factory_forge, imports);
-        (!levels.is_empty()).then(|| SkillReferenceDiscovery {
+        (!levels.is_empty() || !hosted.is_empty()).then(|| SkillReferenceDiscovery {
             root: std::env::temp_dir()
                 .join("oz-skill-sources")
                 .join(task_id.to_string()),
@@ -302,6 +359,7 @@ impl AgentDriver {
             configured_dirs,
             resolved_dirs,
             levels,
+            hosted,
         })
     }
 
@@ -331,7 +389,9 @@ impl AgentDriver {
             Ok(()) | Err(_) => None,
         };
         let checkouts = checkouts(sources, &batch, report.as_ref());
-        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &checkouts);
+        let downloads = download_hosted_skills(&discovery.hosted, foreground).await;
+        let (skill_dirs, report, referenced_skill_sources) =
+            materialize(&discovery, &checkouts, &downloads);
         log::info!(
             "Skill references: {} file(s), {} warning(s)",
             report.references.len(),
@@ -346,6 +406,42 @@ impl AgentDriver {
             .await;
         report
     }
+}
+
+/// Downloads each hosted skill. A failed download is recorded later and never fails the run.
+async fn download_hosted_skills(
+    hosted: &[HostedSkill],
+    foreground: &ModelSpawner<AgentDriver>,
+) -> Vec<HostedDownload> {
+    if hosted.is_empty() {
+        return Vec::new();
+    }
+    let Ok(client) = foreground
+        .spawn(|_, ctx| ServerApiProvider::as_ref(ctx).get_ai_client())
+        .await
+    else {
+        return hosted.iter().map(|skill| (skill.clone(), None)).collect();
+    };
+    let mut downloads = Vec::with_capacity(hosted.len());
+    for skill in hosted {
+        let files = match client
+            .get_hosted_skill(&skill.bundle, &skill.name, &skill.version)
+            .await
+        {
+            Ok(downloaded) => Some(downloaded.files),
+            Err(error) => {
+                log::warn!(
+                    "Failed to download hosted skill {}/{}@{}: {error:#}",
+                    skill.bundle,
+                    skill.name,
+                    skill.version
+                );
+                None
+            }
+        };
+        downloads.push((skill.clone(), files));
+    }
+    downloads
 }
 
 /// Reads the reference files directly in each of `skill_dirs` that is one of `reference_dirs` and
@@ -594,10 +690,12 @@ fn finished_head(dir: &Path, head: Option<&RepositoryHeadRef>) -> Option<String>
 /// Selects each reference's skills, links them into a generated folder per level, and returns the
 /// run's skill folders with each generated folder after the folder that owns it. A skill whose name
 /// an earlier folder or level already provides is skipped, as is an imported skill whose name a
-/// reference file at the same level provides.
+/// reference file at the same level provides. The downloaded hosted skills go into one folder
+/// after all others, without those whose name an earlier skill has.
 fn materialize(
     discovery: &SkillReferenceDiscovery,
     checkouts: &HashMap<SourceIdentity, Checkout>,
+    downloads: &[HostedDownload],
 ) -> (
     Vec<PathBuf>,
     SkillSourcesReport,
@@ -750,6 +848,54 @@ fn materialize(
         }
         claimed.extend(level_names);
     }
+    let hosted_dir = discovery.root.join("hosted");
+    let mut hosted: Vec<HostedSkillsReport> = Vec::new();
+    for (skill, files) in downloads {
+        let index = match hosted
+            .iter()
+            .position(|report| report.bundle == skill.bundle && report.version == skill.version)
+        {
+            Some(index) => index,
+            None => {
+                hosted.push(HostedSkillsReport {
+                    bundle: skill.bundle.clone(),
+                    version: skill.version.clone(),
+                    loaded: Vec::new(),
+                    unresolved: Vec::new(),
+                });
+                hosted.len() - 1
+            }
+        };
+        let report = &mut hosted[index];
+        let reason = if claimed.contains(&skill.name) {
+            Some(UnresolvedReason::ShadowsHosted)
+        } else {
+            match files {
+                None => Some(UnresolvedReason::DownloadFailed),
+                Some(files)
+                    if !is_valid_link_name(&skill.name)
+                        || hosted_skill_digest(files) != skill.digest
+                        || write_hosted_skill(&hosted_dir.join(&skill.name), files).is_err() =>
+                {
+                    Some(UnresolvedReason::InvalidSkill)
+                }
+                Some(_) => None,
+            }
+        };
+        match reason {
+            Some(reason) => report.unresolved.push(UnresolvedEntry {
+                entry: skill.name.clone(),
+                reason,
+            }),
+            None => {
+                claimed.insert(skill.name.clone());
+                report.loaded.push(skill.name.clone());
+            }
+        }
+    }
+    if hosted.iter().any(|report| !report.loaded.is_empty()) {
+        skill_dirs.push(hosted_dir);
+    }
     for report in &mut references {
         let mut seen = HashSet::new();
         report
@@ -758,9 +904,47 @@ fn materialize(
     }
     (
         skill_dirs,
-        SkillSourcesReport { references },
+        SkillSourcesReport { references, hosted },
         referenced_skill_sources,
     )
+}
+
+/// The digest the server computes for a skill: the SHA-256 of each path and content in path order,
+/// each followed by a NUL byte, as hex.
+fn hosted_skill_digest(files: &HashMap<String, String>) -> String {
+    let mut paths = files.keys().collect::<Vec<_>>();
+    paths.sort();
+    let mut hasher = Sha256::new();
+    for path in paths {
+        hasher.update(path.as_bytes());
+        hasher.update([0]);
+        hasher.update(files[path].as_bytes());
+        hasher.update([0]);
+    }
+    hex::encode(hasher.finalize())
+}
+
+/// Writes a hosted skill's files under `dir`. A path that leaves `dir` fails the whole skill.
+fn write_hosted_skill(dir: &Path, files: &HashMap<String, String>) -> std::io::Result<()> {
+    for (relative, content) in files {
+        let relative = Path::new(relative);
+        let contained = relative.components().count() > 0
+            && relative
+                .components()
+                .all(|component| matches!(component, std::path::Component::Normal(_)));
+        if !contained {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "hosted skill path leaves its folder",
+            ));
+        }
+        let path = dir.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, content)?;
+    }
+    Ok(())
 }
 
 /// A skill folder selected by an `include` entry.

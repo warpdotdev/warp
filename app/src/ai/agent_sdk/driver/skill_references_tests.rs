@@ -34,6 +34,7 @@ struct Fixture {
     _temp: TempDir,
     root: PathBuf,
     imports: Vec<ImportedSkillReference>,
+    hosted: Vec<HostedDownload>,
 }
 
 impl Fixture {
@@ -43,6 +44,7 @@ impl Fixture {
             root: temp.path().canonicalize().unwrap(),
             _temp: temp,
             imports: Vec::new(),
+            hosted: Vec::new(),
         };
         fs::write(fixture.root.join(FACTORY_FILE), "").unwrap();
         for (path, contents) in files {
@@ -62,6 +64,7 @@ impl Fixture {
             levels: discover(&resolved_dirs, &resolved_dirs, forge, self.imports.clone()),
             configured_dirs,
             resolved_dirs,
+            hosted: self.hosted.iter().map(|(skill, _)| skill.clone()).collect(),
         }
     }
 
@@ -133,7 +136,11 @@ impl Fixture {
             outcomes: outcomes.collect(),
             identity_diagnostics: None,
         };
-        materialize(&discovery, &checkouts(planned, &batch, Some(&report)))
+        materialize(
+            &discovery,
+            &checkouts(planned, &batch, Some(&report)),
+            &self.hosted,
+        )
     }
 
     fn generated(&self, index: usize) -> PathBuf {
@@ -482,12 +489,13 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
         levels: discover(&resolved_dirs, &resolved_dirs, GITHUB, Vec::new()),
         configured_dirs,
         resolved_dirs,
+        hosted: Vec::new(),
     };
     let checkout = fixture.root.join("source");
     write_skill(&checkout.join(".agents/skills/shared"));
     let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
     let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
-    let (skill_dirs, report, _) = materialize(&discovery, &checkouts);
+    let (skill_dirs, report, _) = materialize(&discovery, &checkouts, &[]);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
     };
@@ -715,6 +723,15 @@ fn sample_report() -> SkillSourcesReport {
                 }],
             },
         ],
+        hosted: vec![HostedSkillsReport {
+            bundle: "suite".to_owned(),
+            version: "1.0.0".to_owned(),
+            loaded: vec!["github".to_owned()],
+            unresolved: vec![UnresolvedEntry {
+                entry: "jira".to_owned(),
+                reason: UnresolvedReason::DownloadFailed,
+            }],
+        }],
     }
 }
 
@@ -748,7 +765,12 @@ fn timeline_payload_has_the_agreed_shape() {
                 "unresolved": [{"entry": "legacy-*", "reason": "no_match"}],
                 "unresolved_count": 1,
             },
-        ]})
+        ], "hosted": [{
+            "bundle": "suite",
+            "version": "1.0.0",
+            "loaded": ["github"],
+            "unresolved": [{"entry": "jira", "reason": "download_failed"}],
+        }]})
     );
     let source = report.references[1].source.as_mut().unwrap();
     (source.code_forge, source.requested_ref, source.resolved_sha) = (None, None, None);
@@ -767,6 +789,7 @@ fn timeline_payload_stays_bounded_keeps_counts_and_drops_loaded_skills_first() {
     let loaded_lengths = |files| {
         let payload = SkillSourcesReport {
             references: vec![file.clone(); files],
+            hosted: Vec::new(),
         }
         .timeline_payload();
         assert!(payload.to_string().len() <= MAX_RECORDED_PAYLOAD_BYTES);
@@ -1104,4 +1127,116 @@ fn a_failed_pinned_checkout_reports_the_commit_and_each_selector() {
             ("skills/guard", UnresolvedReason::RefNotFound)
         ]
     );
+}
+
+/// A hosted skill named `name` of `warp/suite@1.0.0`, downloaded with `files` and listed with
+/// their digest.
+fn hosted(name: &str, files: &[(&str, &str)]) -> HostedDownload {
+    let files = files
+        .iter()
+        .map(|(path, content)| ((*path).to_owned(), (*content).to_owned()))
+        .collect::<HashMap<_, _>>();
+    let skill = HostedSkill {
+        bundle: "suite".to_owned(),
+        name: name.to_owned(),
+        version: "1.0.0".to_owned(),
+        digest: hosted_skill_digest(&files),
+    };
+    (skill, Some(files))
+}
+
+fn hosted_unresolved(report: &SkillSourcesReport) -> Vec<(&str, UnresolvedReason)> {
+    report
+        .hosted
+        .iter()
+        .flat_map(|bundle| &bundle.unresolved)
+        .map(|entry| (entry.entry.as_str(), entry.reason))
+        .collect()
+}
+
+#[test]
+fn hosted_skills_load_after_every_other_folder() {
+    let mut fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join(FACTORY_SKILLS).join("own"));
+    fixture.hosted = vec![hosted(
+        "github",
+        &[
+            (
+                SKILL_FILE,
+                "---\nname: github\ndescription: test\n---\nUse gh.\n",
+            ),
+            ("scripts/pr.sh", "gh pr view\n"),
+        ],
+    )];
+    let (skill_dirs, report) = fixture.resolve(GITHUB, &[]);
+    let hosted_dir = fixture.root.join("out/hosted");
+    assert_eq!(
+        skill_dirs,
+        [
+            AGENT_SKILLS.into(),
+            FACTORY_SKILLS.into(),
+            hosted_dir.clone()
+        ]
+    );
+    assert_eq!(
+        report.hosted,
+        [HostedSkillsReport {
+            bundle: "suite".to_owned(),
+            version: "1.0.0".to_owned(),
+            loaded: vec!["github".to_owned()],
+            unresolved: Vec::new(),
+        }]
+    );
+    assert_eq!(
+        fs::read_to_string(hosted_dir.join("github/scripts/pr.sh")).unwrap(),
+        "gh pr view\n"
+    );
+    assert_eq!(report.warning_count(), 0);
+}
+
+#[test]
+fn a_local_skill_with_the_same_name_wins_over_a_hosted_one() {
+    let mut fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join(FACTORY_SKILLS).join("github"));
+    fixture.hosted = vec![hosted(
+        "github",
+        &[(SKILL_FILE, "---\nname: github\n---\n")],
+    )];
+    let (skill_dirs, report) = fixture.resolve(GITHUB, &[]);
+    assert_eq!(
+        skill_dirs,
+        [PathBuf::from(AGENT_SKILLS), PathBuf::from(FACTORY_SKILLS)]
+    );
+    assert_eq!(
+        hosted_unresolved(&report),
+        [("github", UnresolvedReason::ShadowsHosted)]
+    );
+    assert_eq!(report.warning_count(), 0);
+}
+
+#[test]
+fn a_failed_download_or_an_unusable_skill_is_recorded_and_the_rest_still_loads() {
+    let mut fixture = Fixture::new(&[]);
+    let (failed, _) = hosted("jira", &[]);
+    let (mut tampered, files) = hosted("slack", &[(SKILL_FILE, "---\nname: slack\n---\n")]);
+    tampered.digest = "0".repeat(64);
+    fixture.hosted = vec![
+        (failed, None),
+        (tampered, files),
+        hosted("escape", &[("../outside.md", "x")]),
+        hosted("linear", &[(SKILL_FILE, "---\nname: linear\n---\n")]),
+    ];
+    let (skill_dirs, report) = fixture.resolve(GITHUB, &[]);
+    assert_eq!(
+        hosted_unresolved(&report),
+        [
+            ("jira", UnresolvedReason::DownloadFailed),
+            ("slack", UnresolvedReason::InvalidSkill),
+            ("escape", UnresolvedReason::InvalidSkill),
+        ]
+    );
+    assert_eq!(report.hosted[0].loaded, ["linear"]);
+    assert_eq!(skill_dirs.last(), Some(&fixture.root.join("out/hosted")));
+    assert!(!fixture.root.join("out/outside.md").exists());
+    assert_eq!(report.warning_count(), 3);
 }

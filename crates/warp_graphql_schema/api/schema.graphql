@@ -5485,6 +5485,21 @@ type FactoryImportedSkillReference {
   exclude: [FactorySkillSelector!]!
 }
 
+"""
+One skill of a Warp bundle that the Factory's blueprint extends, at the
+bundle version the Factory applied. A run downloads its files from
+GET /api/v1/agent/hosted-skills/{bundle}/{name}/{version}.
+"""
+type FactoryHostedSkill {
+  bundle: String!
+  name: String!
+  version: String!
+  """
+  The SHA-256 of the skill's files in path order, as hex.
+  """
+  digest: String!
+}
+
 enum FactorySkillSelectorKind {
   PATH
   PATH_GLOB
@@ -5524,6 +5539,11 @@ type ExecutionConfiguration {
   Factory level after the Factory's own skills and skill reference files.
   """
   factorySkillReferences: [FactoryImportedSkillReference!]!
+  """
+  Skills of the Warp bundle that the Factory's blueprint extends. They load
+  after every other skill, so a skill with the same name wins over them.
+  """
+  factoryHostedSkills: [FactoryHostedSkill!]!
   factoryBranch: FactoryBranchExecutionConfig
   computerUseEnabled: Boolean!
   computerUseModelId: String

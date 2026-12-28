@@ -17,14 +17,14 @@ use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
     CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
-    FactoryImportedSkillReference, FactorySkillSelector, FactorySkillSelectorKind,
-    SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
-    SourceRepo as ConfigSourceRepo,
+    FactoryHostedSkill, FactoryImportedSkillReference, FactorySkillSelector,
+    FactorySkillSelectorKind, SessionSharingAccessLevel, SessionSharingAclSpec,
+    SessionSharingSubjectType, SourceRepo as ConfigSourceRepo,
 };
 
-use super::driver::ImportedSkillReference;
 use super::driver::environment::ResolvedRepository;
 use super::driver::hooks::{ConfiguredHookLocation, ConfiguredHookSource};
+use super::driver::{HostedSkill, ImportedSkillReference};
 use super::{config_file, mcp_config};
 use crate::workspaces::user_workspaces::HeadlessTeamScope;
 pub(super) fn team_scope(team_id: Option<&cynic::Id>) -> anyhow::Result<HeadlessTeamScope> {
@@ -214,6 +214,20 @@ pub(super) fn imported_skill_references(
                 requested_ref,
                 labels,
             }
+        })
+        .collect()
+}
+
+/// The skills of the Warp bundle the Factory's blueprint extends; none when the server sent none.
+pub(super) fn hosted_skills(skills: Option<Vec<FactoryHostedSkill>>) -> Vec<HostedSkill> {
+    skills
+        .into_iter()
+        .flatten()
+        .map(|skill| HostedSkill {
+            bundle: skill.bundle,
+            name: skill.name,
+            version: skill.version,
+            digest: skill.digest,
         })
         .collect()
 }

@@ -9,6 +9,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
         let supports_assignment_commands = !supports_deferred_repositories;
         for supports_session_lifecycle_events in [false, true] {
             let supports_factory_skill_references = supports_session_lifecycle_events;
+            let supports_factory_hosted_skills = supports_deferred_repositories;
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
@@ -35,6 +36,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     },
                 },
                 supports_factory_skill_references,
+                supports_factory_hosted_skills,
             )
             .unwrap();
             let query = operation.query;
@@ -76,6 +78,10 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             assert_eq!(
                 query.contains("deferredRepositories"),
                 supports_deferred_repositories
+            );
+            assert_eq!(
+                query.contains("factoryHostedSkills"),
+                supports_factory_hosted_skills
             );
             assert!(query.contains("supportsAgentHooks: true"));
             assert!(query.contains("supportsDeferredAgentHooks: $supportsDeferredRepositories"));

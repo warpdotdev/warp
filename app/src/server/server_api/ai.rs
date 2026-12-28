@@ -1197,6 +1197,13 @@ pub struct HandoffSnapshotAttachmentInfo {
     pub mime_type: Option<String>,
 }
 
+/// The files of one skill of a Warp bundle, by path relative to the skill folder.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct HostedSkillFiles {
+    pub name: String,
+    pub files: HashMap<String, String>,
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ListHandoffSnapshotAttachmentsResponse {
     pub attachments: Vec<HandoffSnapshotAttachmentInfo>,
@@ -2225,6 +2232,14 @@ pub trait AIClient: 'static + Send + Sync {
         task_id: &AmbientAgentTaskId,
     ) -> anyhow::Result<Vec<TaskAttachment>, anyhow::Error>;
 
+    /// Downloads a skill of a Warp bundle that this run's execution config lists.
+    async fn get_hosted_skill(
+        &self,
+        bundle: &str,
+        name: &str,
+        version: &str,
+    ) -> anyhow::Result<HostedSkillFiles, anyhow::Error>;
+
     // --- Orchestrations V2 messaging ---
 
     async fn send_agent_message(
@@ -2336,7 +2351,9 @@ impl ServerApi {
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut response = None;
-        for factory_skill_references in [true, false] {
+        for (factory_skill_references, factory_hosted_skills) in
+            [(true, true), (true, false), (false, false)]
+        {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
@@ -2356,13 +2373,15 @@ impl ServerApi {
                     request_context: get_request_context(),
                 },
                 factory_skill_references,
+                factory_hosted_skills,
             )?;
             match self.send_graphql_request(operation, None).await {
-                // A server released before imported skill references rejects the field, and the
-                // run then loads none.
+                // A server released before imported skill references or hosted skills rejects the
+                // field, and the run then loads none of them.
                 Err(error)
-                    if factory_skill_references
-                        && unknown_factory_skill_references_schema(&error) => {}
+                    if factory_hosted_skills && unknown_factory_hosted_skills_schema(&error)
+                        || factory_skill_references
+                            && unknown_factory_skill_references_schema(&error) => {}
                 result => {
                     response = Some(result?);
                     break;
@@ -2675,6 +2694,13 @@ fn into_git_credential_with_refresh_after(
         host: credential.host,
         refresh_after: credential.refresh_after.map(|time| time.utc()),
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn unknown_factory_hosted_skills_schema(error: &anyhow::Error) -> bool {
+    error
+        .to_string()
+        .contains("Cannot query field \"factoryHostedSkills\" on type \"ExecutionConfiguration\"")
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -4175,6 +4201,16 @@ impl AIClient for ServerApi {
     }
 
     #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
+    async fn get_hosted_skill(
+        &self,
+        bundle: &str,
+        name: &str,
+        version: &str,
+    ) -> anyhow::Result<HostedSkillFiles, anyhow::Error> {
+        self.get_public_api(&format!("agent/hosted-skills/{bundle}/{name}/{version}"))
+            .await
+    }
+
     async fn get_handoff_snapshot_attachments(
         &self,
         task_id: &AmbientAgentTaskId,
