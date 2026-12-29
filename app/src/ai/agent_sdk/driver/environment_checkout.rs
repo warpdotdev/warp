@@ -776,6 +776,8 @@ impl Git {
                     "http.followRedirects=false",
                     "-c",
                     "fetch.fsckObjects=true",
+                    "-c",
+                    "init.templateDir=",
                 ]);
         }
         command
@@ -801,6 +803,42 @@ impl Git {
     /// is kept in the diagnostics for later reporting, described by `operation`.
     async fn run(&mut self, operation: &str, cwd: &Path, args: &[&str]) -> Result<String, ()> {
         self.run_with_env(operation, cwd, args, &[]).await
+    }
+
+    async fn fetch_ref(
+        &mut self,
+        operation: &str,
+        target: &Path,
+        remote: &str,
+        revision: &str,
+    ) -> Result<(), CheckoutFailureKind> {
+        if !self.anonymous_public {
+            return self
+                .run(
+                    operation,
+                    target,
+                    &["fetch", "--filter=blob:none", remote, revision],
+                )
+                .await
+                .map(|_| ())
+                .map_err(|_| CheckoutFailureKind::Checkout);
+        }
+        // A URL-only checkout cannot lazily fetch missing blobs from a promisor remote.
+        let args = [
+            "fetch",
+            "--depth=1",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-auto-maintenance",
+            "--",
+            remote,
+            revision,
+        ];
+        tokio::time::timeout(PUBLIC_FETCH_TIMEOUT, self.run(operation, target, &args))
+            .await
+            .map_err(|_| CheckoutFailureKind::Clone)?
+            .map(|_| ())
+            .map_err(|_| CheckoutFailureKind::Clone)
     }
 
     /// Like [`Git::run`], with additional environment variables set for the process.
@@ -1634,7 +1672,7 @@ async fn checkout_existing(
         .await
         .map_err(|_| CheckoutFailureKind::Checkout)?;
     }
-    checkout_requested_head(request, target, git).await
+    checkout_requested_head(request, "origin", target, git).await
 }
 
 /// Builds the checkout for `request` directly from the remote, without a mirror.
@@ -1646,47 +1684,6 @@ async fn checkout_direct(
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
     let result = async {
-        if request.anonymous_public {
-            let sha = request
-                .expected_sha
-                .as_deref()
-                .ok_or(CheckoutFailureKind::VerifyHead)?;
-            git.run(
-                "public skill initialization",
-                target,
-                &["init", "--quiet", "--template="],
-            )
-            .await
-            .map_err(|_| CheckoutFailureKind::Clone)?;
-            tokio::time::timeout(
-                PUBLIC_FETCH_TIMEOUT,
-                git.run(
-                    "public skill fetch",
-                    target,
-                    &[
-                        "fetch",
-                        "--depth=1",
-                        "--no-tags",
-                        "--no-recurse-submodules",
-                        "--no-auto-maintenance",
-                        "--",
-                        url,
-                        sha,
-                    ],
-                ),
-            )
-            .await
-            .map_err(|_| CheckoutFailureKind::Clone)?
-            .map_err(|_| CheckoutFailureKind::Clone)?;
-            git.run(
-                "public skill checkout",
-                target,
-                &["checkout", "--quiet", "--detach", sha],
-            )
-            .await
-            .map_err(|_| CheckoutFailureKind::Checkout)?;
-            return Ok(());
-        }
         // Branch-only and pinned-commit requests start from an empty repository because a clone would
         // also download the default branch's history, which they do not want.
         let pinned = matches!(request.head, Some(RepositoryHeadRef::CommitSha(_)));
@@ -1694,20 +1691,28 @@ async fn checkout_direct(
             git.run("checkout initialization", target, &["init", "--quiet"])
                 .await
                 .map_err(|_| CheckoutFailureKind::Clone)?;
-            git.run(
-                "origin remote creation",
-                target,
-                &["remote", "add", "origin", url],
-            )
-            .await
-            .map_err(|_| CheckoutFailureKind::Clone)?;
+            if !request.anonymous_public {
+                git.run(
+                    "origin remote creation",
+                    target,
+                    &["remote", "add", "origin", url],
+                )
+                .await
+                .map_err(|_| CheckoutFailureKind::Clone)?;
+            }
         } else {
             clone_repository(request, url, target, git).await?;
         }
-        let result = checkout_requested_head(request, target, git).await;
+        let remote = if request.anonymous_public {
+            url
+        } else {
+            "origin"
+        };
+        let result = checkout_requested_head(request, remote, target, git).await;
         // A pinned commit's fetch is the first time the remote is contacted, so a failure only
         // means the commit is missing if the remote answers.
         if pinned
+            && !request.anonymous_public
             && result == Err(CheckoutFailureKind::Checkout)
             && git
                 .run("remote probe", target, &["ls-remote", "origin", "HEAD"])
@@ -2055,15 +2060,14 @@ async fn clone_repository(
     result
 }
 
-/// Moves a repository that has an `origin` remote to the head requested by `request`, leaving
-/// it detached. Does nothing when the request has no head.
+/// Checks out the requested head in detached mode. Anonymous pins use a URL instead of a
+/// persistent `origin` remote.
 ///
 /// A branch-only request fetches just the requested branch and stores it under the default
 /// branch's tracking ref, so the repository holds a single remote-tracking branch that
 /// `origin/HEAD` resolves to. Any other head is fetched by name, which also reaches commits that
 /// no branch points to, except that a branch head is first fetched as `refs/heads/<name>`, because
-/// fetching a bare name prefers a tag of the same name. Fetches are blobless so file contents are
-/// downloaded only for what gets checked out.
+/// fetching a bare name prefers a tag of the same name.
 #[tracing::instrument(skip_all, fields(
     tags.cloud_agent = true,
     head_kind = head_kind(request.head.as_ref()),
@@ -2072,6 +2076,7 @@ async fn clone_repository(
 ))]
 async fn checkout_requested_head(
     request: &CheckoutRequest,
+    remote: &str,
     target: &Path,
     git: &mut Git,
 ) -> Result<(), CheckoutFailureKind> {
@@ -2080,8 +2085,8 @@ async fn checkout_requested_head(
         let Some(head) = &request.head else {
             return Ok(());
         };
-        if request.fetch_branch_only {
-            let default = remote_default_branch(target, "origin", git)
+        let default_branch = if request.fetch_branch_only {
+            let default = remote_default_branch(target, remote, git)
                 .await
                 .map_err(|_| checkout_error)?;
             let refspec = format!("+refs/heads/{}:refs/remotes/origin/{default}", head.value());
@@ -2096,20 +2101,41 @@ async fn checkout_requested_head(
             git.run(
                 "branch fetch",
                 target,
-                &["fetch", "--no-tags", "--filter=blob:none", "origin"],
+                &["fetch", "--no-tags", "--filter=blob:none", remote],
             )
             .await
             .map_err(|_| checkout_error)?;
-            // Detached, so the working tree is exactly the requested head and not a local branch
-            // that could drift from it.
-            git.run(
-                "requested head checkout",
-                target,
-                &["checkout", "--detach", "FETCH_HEAD"],
-            )
-            .await
-            .map_err(|_| checkout_error)?;
-            // Fetching never sets `origin/HEAD`, which tools use to find the default branch.
+            Some(default)
+        } else {
+            let fetched_branch = match head {
+                RepositoryHeadRef::Branch(branch) => git
+                    .fetch_ref(
+                        "requested branch fetch",
+                        target,
+                        remote,
+                        &format!("refs/heads/{branch}"),
+                    )
+                    .await
+                    .is_ok(),
+                RepositoryHeadRef::CommitSha(_) => false,
+            };
+            if !fetched_branch {
+                git.fetch_ref("requested head fetch", target, remote, head.value())
+                    .await?;
+            }
+            None
+        };
+        // Detached, so the working tree is exactly the requested head and not a local branch
+        // that could drift from it.
+        git.run(
+            "requested head checkout",
+            target,
+            &["checkout", "--detach", "FETCH_HEAD"],
+        )
+        .await
+        .map_err(|_| checkout_error)?;
+        // Fetching never sets `origin/HEAD`, which tools use to find the default branch.
+        if let Some(default) = default_branch {
             git.run(
                 "origin HEAD update",
                 target,
@@ -2118,39 +2144,6 @@ async fn checkout_requested_head(
                     "refs/remotes/origin/HEAD",
                     &format!("refs/remotes/origin/{default}"),
                 ],
-            )
-            .await
-            .map_err(|_| checkout_error)?;
-        } else {
-            let fetched_branch = match head {
-                RepositoryHeadRef::Branch(branch) => git
-                    .run(
-                        "requested branch fetch",
-                        target,
-                        &[
-                            "fetch",
-                            "--filter=blob:none",
-                            "origin",
-                            &format!("refs/heads/{branch}"),
-                        ],
-                    )
-                    .await
-                    .is_ok(),
-                RepositoryHeadRef::CommitSha(_) => false,
-            };
-            if !fetched_branch {
-                git.run(
-                    "requested head fetch",
-                    target,
-                    &["fetch", "--filter=blob:none", "origin", head.value()],
-                )
-                .await
-                .map_err(|_| checkout_error)?;
-            }
-            git.run(
-                "requested head checkout",
-                target,
-                &["checkout", "--detach", "FETCH_HEAD"],
             )
             .await
             .map_err(|_| checkout_error)?;

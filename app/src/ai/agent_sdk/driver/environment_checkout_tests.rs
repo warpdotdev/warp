@@ -59,7 +59,7 @@ case " $* " in
       *" https://github.com/warpdotdev/factory-components.git {sha}") ;;
       *) exit 1 ;;
     esac
-    GIT_ALLOW_PROTOCOL=file exec git fetch --depth=1 --no-tags 'file://{origin}' {sha} ;;
+    GIT_ALLOW_PROTOCOL=file exec git -c 'url.file://{origin}.insteadOf=https://github.com/warpdotdev/factory-components.git' "$@" ;;
   *) exec git "$@" ;;
 esac
 "#,
@@ -85,7 +85,12 @@ esac
             let outcomes = checkout_batch(&batch, None).unwrap();
             assert_succeeded(&outcomes);
             assert_eq!(outcomes[0].resolved_head.as_ref(), Some(&sha));
-            assert!(fixture.work().join("public/PINNED").is_file());
+            let target = fixture.work().join("public");
+            assert!(target.join("PINNED").is_file());
+            let repo = git2::Repository::open(&target).unwrap();
+            assert!(repo.head_detached().unwrap());
+            assert!(repo.is_shallow());
+            assert!(repo.remotes().unwrap().is_empty());
             let repeated = checkout_batch(&batch, None).unwrap();
             assert_eq!(repeated[0].failure, Some(CheckoutFailureKind::Clone));
         },
