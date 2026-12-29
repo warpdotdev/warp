@@ -19,7 +19,6 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
             supports_deferred_repositories: Some(true),
             supports_agent_hooks: Some(true),
             supports_deferred_agent_hooks: Some(true),
-            supports_runtime_skill_references: Some(true),
         },
         request_context: get_request_context(),
     };
@@ -60,7 +59,6 @@ fn serializes_configuration_mutation_without_workload_token_input() {
             supports_deferred_repositories: Some(true),
             supports_agent_hooks: Some(true),
             supports_deferred_agent_hooks: Some(true),
-            supports_runtime_skill_references: Some(true),
         },
         request_context: RequestContext {
             client_context: ClientContext { version: None },
@@ -145,8 +143,7 @@ fn serializes_configuration_mutation_without_workload_token_input() {
             "supportsAssignmentCommands": true,
             "supportsDeferredRepositories": true,
             "supportsAgentHooks": true,
-            "supportsDeferredAgentHooks": true,
-            "supportsRuntimeSkillReferences": true
+            "supportsDeferredAgentHooks": true
         })
     );
     assert!(request["variables"]["requestContext"].is_object());
@@ -250,7 +247,6 @@ fn rejects_invalid_workload_token_headers() {
                 supports_deferred_repositories: Some(true),
                 supports_agent_hooks: Some(true),
                 supports_deferred_agent_hooks: Some(true),
-                supports_runtime_skill_references: Some(true),
             },
             request_context: get_request_context(),
         });

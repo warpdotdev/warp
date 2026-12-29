@@ -536,7 +536,6 @@ impl PrewarmedSandboxClient for ServerApi {
                         supports_deferred_repositories: Some(supports_deferred_repositories),
                         supports_agent_hooks: Some(true),
                         supports_deferred_agent_hooks: Some(supports_deferred_repositories),
-                        supports_runtime_skill_references: Some(true),
                     },
                     request_context: get_request_context(),
                 },

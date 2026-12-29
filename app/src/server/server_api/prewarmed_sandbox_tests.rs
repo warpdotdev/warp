@@ -346,8 +346,7 @@ fn configuration_uses_default_graphql_timeout_and_authentication() {
                 "supportsAssignmentCommands": true,
                 "supportsDeferredRepositories": true,
                 "supportsAgentHooks": true,
-                "supportsDeferredAgentHooks": true,
-                "supportsRuntimeSkillReferences": true
+                "supportsDeferredAgentHooks": true
             })
         );
     }));

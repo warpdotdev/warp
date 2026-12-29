@@ -13,7 +13,6 @@ pub struct ExecutionBootstrapVariables {
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
     pub supports_session_lifecycle_events: bool,
-    pub supports_runtime_skill_references: bool,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -82,7 +81,7 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
-    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events, supportsRuntimeSkillReferences: $supports_runtime_skill_references)]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
     pub execution_config: ExecutionConfiguration,
     pub attachments: Vec<TaskAttachment>,
 }
@@ -188,7 +187,7 @@ pub struct FactoryImportedSkillReference {
     pub forge: CodeForge,
     pub owner: String,
     pub repo: String,
-    pub commit_sha: Option<String>,
+    pub commit_sha: String,
     pub requested_ref: Option<String>,
     pub include: Vec<FactorySkillSelector>,
     pub exclude: Vec<FactorySkillSelector>,
@@ -203,10 +202,6 @@ pub struct FactorySkillSelector {
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FactorySkillSelectorKind {
-    #[cynic(rename = "NAME")]
-    Name,
-    #[cynic(rename = "NAME_GLOB")]
-    NameGlob,
     #[cynic(rename = "PATH")]
     Path,
     #[cynic(rename = "PATH_GLOB")]

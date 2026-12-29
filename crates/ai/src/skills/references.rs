@@ -65,11 +65,6 @@ impl SkillSourceRef {
         is_lowercase_hex(value, 40).then(|| Self::Sha(value.to_owned()))
     }
 
-    /// Parses an authored ref string as a 40-character SHA or a branch/tag name.
-    pub fn parse(value: &str) -> Result<Self, SkillReferenceParseError> {
-        parse_ref(value.trim())
-    }
-
     pub fn value(&self) -> &str {
         match self {
             Self::Sha(value) | Self::Named(value) => value,
@@ -114,18 +109,6 @@ impl SkillReferenceEntry {
                 .map(|glob| SkillGlobMatcher::Path(glob.compile_matcher())),
             Self::Name(_) | Self::Path(_) => None,
         }
-    }
-
-    /// A skill name entry, or a name glob entry when `glob`, checked as an authored name is.
-    pub fn from_name(value: &str, glob: bool) -> Result<Self, SkillReferenceParseError> {
-        if value.is_empty() || value.contains('/') {
-            return Err(SkillReferenceParseError::NonStringEntry);
-        }
-        if glob {
-            compile_glob(value).map_err(|_| SkillReferenceParseError::InvalidGlob)?;
-            return Ok(Self::NameGlob(value.to_owned()));
-        }
-        Ok(Self::Name(value.to_owned()))
     }
 
     /// A repository path entry, or a path glob entry when `glob`, checked as an authored path is.

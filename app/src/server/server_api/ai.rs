@@ -2345,7 +2345,6 @@ impl ServerApi {
                     supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
                     supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
                         .is_enabled(),
-                    supports_runtime_skill_references: factory_skill_references,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: task_id.to_string().into(),

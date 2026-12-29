@@ -16,7 +16,6 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     supports_deferred_repositories,
                     supports_session_agent_messages: supports_deferred_repositories,
                     supports_session_lifecycle_events,
-                    supports_runtime_skill_references: supports_factory_skill_references,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: "task".into(),
@@ -50,9 +49,6 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             );
             assert!(
                 query.contains("supportsSessionLifecycleEvents: $supportsSessionLifecycleEvents")
-                    && query.contains(
-                        "supportsRuntimeSkillReferences: $supportsRuntimeSkillReferences"
-                    )
             );
             assert_eq!(query.matches("taskSecrets(").count(), 1);
             assert!(query.contains("gateway {"));
@@ -254,37 +250,4 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
     assert_eq!(sources[1].on_ask, super::AgentHookOnAsk::Unknown);
     assert!(!sources[1].allow_deferred);
     assert!(sources[1].repository.is_none());
-}
-
-#[test]
-fn factory_skill_references_decode_nullable_commit_and_all_selector_kinds() {
-    let mut json = configuration_json();
-    json["factorySkillReferences"] = serde_json::json!([{
-        "importFile": "imports/shared.yaml",
-        "forge": "GITHUB",
-        "owner": "warpdotdev",
-        "repo": "warp-server",
-        "commitSha": null,
-        "requestedRef": "develop",
-        "include": [
-            {"kind": "NAME", "value": "review", "label": "review"},
-            {"kind": "NAME_GLOB", "value": "qa-*", "label": "qa-*"},
-            {"kind": "PATH", "value": ".agents/skills/add-acp-harness", "label": ".agents/skills/add-acp-harness"},
-            {"kind": "PATH_GLOB", "value": ".agents/skills/*", "label": ".agents/skills/*"}
-        ],
-        "exclude": [{"kind": "NAME", "value": "legacy", "label": "legacy"}],
-    }]);
-    let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
-    let [reference] = config.factory_skill_references.unwrap().try_into().unwrap();
-    assert_eq!(reference.commit_sha, None);
-    assert_eq!(reference.requested_ref.as_deref(), Some("develop"));
-    assert_eq!(
-        reference.include.iter().map(|s| s.kind).collect::<Vec<_>>(),
-        vec![
-            super::FactorySkillSelectorKind::Name,
-            super::FactorySkillSelectorKind::NameGlob,
-            super::FactorySkillSelectorKind::Path,
-            super::FactorySkillSelectorKind::PathGlob,
-        ]
-    );
 }

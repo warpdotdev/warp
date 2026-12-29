@@ -193,7 +193,7 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         forge,
         owner: "acme".to_owned(),
         repo: "shared".to_owned(),
-        commit_sha: Some(commit_sha.to_owned()),
+        commit_sha: commit_sha.to_owned(),
         requested_ref: None,
         include: vec![selector(
             FactorySkillSelectorKind::PathGlob,
@@ -233,98 +233,4 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         assert_eq!(invalid.import_file, "imports/slim.yaml");
         assert!(invalid.reference.is_err());
     }
-}
-
-#[test]
-fn imported_skill_references_runtime_ref_precedence_and_all_selector_kinds() {
-    let sel = |kind, value: &str| FactorySkillSelector {
-        kind,
-        value: value.to_owned(),
-        label: value.to_owned(),
-    };
-    let make =
-        |commit_sha: Option<&str>, requested_ref: Option<&str>| FactoryImportedSkillReference {
-            import_file: "imports/shared.yaml".to_owned(),
-            forge: CodeForge::GitHub,
-            owner: "warpdotdev".to_owned(),
-            repo: "warp-server".to_owned(),
-            commit_sha: commit_sha.map(str::to_owned),
-            requested_ref: requested_ref.map(str::to_owned),
-            include: vec![
-                sel(FactorySkillSelectorKind::Name, "review"),
-                sel(FactorySkillSelectorKind::NameGlob, "qa-*"),
-                sel(
-                    FactorySkillSelectorKind::Path,
-                    ".agents/skills/add-acp-harness",
-                ),
-                sel(FactorySkillSelectorKind::PathGlob, ".agents/skills/*"),
-            ],
-            exclude: vec![
-                sel(FactorySkillSelectorKind::Name, "legacy"),
-                sel(FactorySkillSelectorKind::NameGlob, "wip-*"),
-            ],
-        };
-    let sha = "0123456789abcdef0123456789abcdef01234567";
-    let explicit_sha = "abcdef0123456789abcdef0123456789abcdef01";
-
-    let [pinned] = imported_skill_references(Some(vec![make(Some(sha), Some("develop"))]))
-        .try_into()
-        .unwrap();
-    assert_eq!(pinned.pinned_sha.as_deref(), Some(sha));
-    assert_eq!(
-        pinned.reference.unwrap().source.reference,
-        SkillSourceRef::sha(sha)
-    );
-
-    // Invalid commitSha fails closed and never falls back to requestedRef.
-    let [bad_pin] = imported_skill_references(Some(vec![make(Some("not-a-sha"), Some("develop"))]))
-        .try_into()
-        .unwrap();
-    assert_eq!(bad_pin.pinned_sha, None);
-    assert!(bad_pin.reference.is_err());
-
-    // Unpinned branch ref resolves as Named and keeps pinned_sha = None.
-    let [branch] = imported_skill_references(Some(vec![make(None, Some("develop"))]))
-        .try_into()
-        .unwrap();
-    assert_eq!(branch.pinned_sha, None);
-    assert_eq!(branch.requested_ref.as_deref(), Some("develop"));
-    let file = branch.reference.unwrap();
-    assert_eq!(
-        file.source.reference,
-        Some(SkillSourceRef::Named("develop".to_owned()))
-    );
-    assert_eq!(
-        file.include,
-        [
-            SkillReferenceEntry::Name("review".to_owned()),
-            SkillReferenceEntry::NameGlob("qa-*".to_owned()),
-            SkillReferenceEntry::Path(".agents/skills/add-acp-harness".to_owned()),
-            SkillReferenceEntry::PathGlob(".agents/skills/*".to_owned()),
-        ]
-    );
-    assert_eq!(
-        file.exclude,
-        [
-            SkillReferenceEntry::Name("legacy".to_owned()),
-            SkillReferenceEntry::NameGlob("wip-*".to_owned()),
-        ]
-    );
-
-    // Unpinned explicit SHA resolves as Sha without marking server pinned_sha.
-    let [authored_sha] = imported_skill_references(Some(vec![make(None, Some(explicit_sha))]))
-        .try_into()
-        .unwrap();
-    assert_eq!(authored_sha.pinned_sha, None);
-    assert_eq!(
-        authored_sha.reference.unwrap().source.reference,
-        SkillSourceRef::sha(explicit_sha)
-    );
-
-    // Absent commitSha and requestedRef resolves to default branch (None).
-    let [default_branch] = imported_skill_references(Some(vec![make(None, None)]))
-        .try_into()
-        .unwrap();
-    assert_eq!(default_branch.pinned_sha, None);
-    assert_eq!(default_branch.reference.unwrap().source.reference, None);
 }

@@ -206,13 +206,11 @@ pub(super) fn imported_skill_references(
         .flatten()
         .map(|reference| {
             let mut labels = Vec::new();
-            let mut pinned_sha = None;
             let import_file = reference.import_file.clone();
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
                 import_file,
-                reference: imported_skill_reference_file(reference, &mut labels, &mut pinned_sha),
-                pinned_sha,
+                reference: imported_skill_reference_file(reference, &mut labels),
                 requested_ref,
                 labels,
             }
@@ -223,7 +221,6 @@ pub(super) fn imported_skill_references(
 fn imported_skill_reference_file(
     reference: FactoryImportedSkillReference,
     labels: &mut Vec<String>,
-    pinned_sha: &mut Option<String>,
 ) -> Result<SkillReferenceFile, SkillReferenceParseError> {
     let code_forge = match reference.forge {
         CodeForge::GitHub => RepositoryForge::GitHub,
@@ -231,19 +228,8 @@ fn imported_skill_reference_file(
         CodeForge::AzureDevOps => RepositoryForge::AzureDevOps,
         CodeForge::Unknown => return Err(SkillReferenceParseError::UnknownCodeForge),
     };
-    // A supplied commitSha is an explicit pin; never fall back to a moving ref if it is invalid.
-    let source_ref = match reference.commit_sha {
-        Some(sha) => {
-            let commit = SkillSourceRef::sha(&sha).ok_or(SkillReferenceParseError::MalformedRef)?;
-            *pinned_sha = Some(commit.value().to_owned());
-            Some(commit)
-        }
-        None => reference
-            .requested_ref
-            .as_deref()
-            .map(SkillSourceRef::parse)
-            .transpose()?,
-    };
+    let commit =
+        SkillSourceRef::sha(&reference.commit_sha).ok_or(SkillReferenceParseError::MalformedRef)?;
     let mut include = Vec::with_capacity(reference.include.len());
     for selector in reference.include {
         let entry = skill_selector_entry(&selector)?;
@@ -255,7 +241,7 @@ fn imported_skill_reference_file(
             code_forge: Some(code_forge),
             owner: reference.owner,
             repo: reference.repo,
-            reference: source_ref,
+            reference: Some(commit),
         },
         include,
         exclude: reference
@@ -270,8 +256,6 @@ fn skill_selector_entry(
     selector: &FactorySkillSelector,
 ) -> Result<SkillReferenceEntry, SkillReferenceParseError> {
     match selector.kind {
-        FactorySkillSelectorKind::Name => SkillReferenceEntry::from_name(&selector.value, false),
-        FactorySkillSelectorKind::NameGlob => SkillReferenceEntry::from_name(&selector.value, true),
         FactorySkillSelectorKind::Path => SkillReferenceEntry::from_path(&selector.value, false),
         FactorySkillSelectorKind::PathGlob => SkillReferenceEntry::from_path(&selector.value, true),
         FactorySkillSelectorKind::Unknown => Err(SkillReferenceParseError::UnknownKey),

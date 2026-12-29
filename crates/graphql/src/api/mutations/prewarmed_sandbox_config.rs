@@ -28,8 +28,6 @@ pub struct PrewarmedSandboxConfigInput {
     pub supports_deferred_repositories: Option<bool>,
     pub supports_agent_hooks: Option<bool>,
     pub supports_deferred_agent_hooks: Option<bool>,
-    #[cynic(skip_serializing_if = "Option::is_none")]
-    pub supports_runtime_skill_references: Option<bool>,
 }
 
 #[derive(cynic::QueryFragment)]

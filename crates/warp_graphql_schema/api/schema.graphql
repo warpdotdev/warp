@@ -2971,7 +2971,6 @@ input PrewarmedSandboxConfigInput {
   sandboxId: ID!
   supportsAgentHooks: Boolean
   supportsAssignmentCommands: Boolean
-  supportsRuntimeSkillReferences: Boolean
   supportsDeferredAgentHooks: Boolean
   supportsDeferredRepositories: Boolean
 }
@@ -4075,7 +4074,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false, supportsRuntimeSkillReferences: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -5477,11 +5476,7 @@ type FactoryImportedSkillReference {
   forge: CodeForge!
   owner: String!
   repo: String!
-  """
-  The pinned commit SHA for local shared-source skills, or null when the
-  reference resolves requestedRef (or the default branch) at run time.
-  """
-  commitSha: String
+  commitSha: String!
   """
   The ref the import names, or null for the source's default branch.
   """
@@ -5491,8 +5486,6 @@ type FactoryImportedSkillReference {
 }
 
 enum FactorySkillSelectorKind {
-  NAME
-  NAME_GLOB
   PATH
   PATH_GLOB
 }
