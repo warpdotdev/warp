@@ -207,9 +207,10 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         )],
     };
     let commit = "0123456789abcdef0123456789abcdef01234567";
-    let [loaded] = imported_skill_references(Some(vec![reference(CodeForge::GitHub, commit)]))
-        .try_into()
-        .unwrap();
+    let [loaded] =
+        imported_skill_references(None, Some(vec![reference(CodeForge::GitHub, commit)]))
+            .try_into()
+            .unwrap();
     let file = loaded.reference.unwrap();
     assert_eq!(file.source.reference, SkillSourceRef::sha(commit));
     assert_eq!(
@@ -223,14 +224,131 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         [SkillReferenceEntry::Path("shared[1]/skills/old".to_owned())]
     );
     assert_eq!(loaded.labels, ["qa-*"]);
-    assert!(imported_skill_references(None).is_empty());
+    assert!(imported_skill_references(None, None).is_empty());
 
     // An unusable reference is kept so the run reports it under its import file.
     for (forge, commit_sha) in [(CodeForge::Unknown, commit), (CodeForge::GitHub, "main")] {
-        let [invalid] = imported_skill_references(Some(vec![reference(forge, commit_sha)]))
+        let [invalid] = imported_skill_references(None, Some(vec![reference(forge, commit_sha)]))
             .try_into()
             .unwrap();
         assert_eq!(invalid.import_file, "imports/slim.yaml");
         assert!(invalid.reference.is_err());
     }
+}
+
+#[test]
+fn imported_skill_references_v2_ref_precedence_selectors_and_deduplication() {
+    let sel = |kind, value: &str| FactorySkillSelectorV2 {
+        kind,
+        value: value.to_owned(),
+        label: value.to_owned(),
+    };
+    let v2 =
+        |commit_sha: Option<&str>, requested_ref: Option<&str>| FactoryImportedSkillReferenceV2 {
+            import_file: "imports/shared.yaml".to_owned(),
+            forge: CodeForge::GitHub,
+            owner: "warpdotdev".to_owned(),
+            repo: "warp-server".to_owned(),
+            commit_sha: commit_sha.map(str::to_owned),
+            requested_ref: requested_ref.map(str::to_owned),
+            include: vec![
+                sel(FactorySkillSelectorKindV2::Name, "review"),
+                sel(FactorySkillSelectorKindV2::NameGlob, "qa-*"),
+                sel(
+                    FactorySkillSelectorKindV2::Path,
+                    ".agents/skills/add-acp-harness",
+                ),
+                sel(FactorySkillSelectorKindV2::PathGlob, ".agents/skills/*"),
+            ],
+            exclude: vec![
+                sel(FactorySkillSelectorKindV2::Name, "legacy"),
+                sel(FactorySkillSelectorKindV2::NameGlob, "wip-*"),
+            ],
+        };
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let explicit_sha = "abcdef0123456789abcdef0123456789abcdef01";
+
+    // Pinned commitSha takes precedence and populates pinned_sha.
+    let [pinned] = imported_skill_references(Some(vec![v2(Some(sha), Some("develop"))]), None)
+        .try_into()
+        .unwrap();
+    assert_eq!(pinned.pinned_sha.as_deref(), Some(sha));
+    assert_eq!(pinned.requested_ref.as_deref(), Some("develop"));
+    assert_eq!(
+        pinned.reference.unwrap().source.reference,
+        SkillSourceRef::sha(sha)
+    );
+
+    // Invalid commitSha fails closed and never falls back to requestedRef.
+    let [bad_pin] =
+        imported_skill_references(Some(vec![v2(Some("not-a-sha"), Some("develop"))]), None)
+            .try_into()
+            .unwrap();
+    assert_eq!(bad_pin.pinned_sha, None);
+    assert!(bad_pin.reference.is_err());
+
+    // Unpinned branch ref resolves as Named and keeps pinned_sha = None.
+    let [branch] = imported_skill_references(Some(vec![v2(None, Some("develop"))]), None)
+        .try_into()
+        .unwrap();
+    assert_eq!(branch.pinned_sha, None);
+    assert_eq!(branch.requested_ref.as_deref(), Some("develop"));
+    let file = branch.reference.unwrap();
+    assert_eq!(
+        file.source.reference,
+        Some(SkillSourceRef::Named("develop".to_owned()))
+    );
+    assert_eq!(
+        file.include,
+        [
+            SkillReferenceEntry::Name("review".to_owned()),
+            SkillReferenceEntry::NameGlob("qa-*".to_owned()),
+            SkillReferenceEntry::Path(".agents/skills/add-acp-harness".to_owned()),
+            SkillReferenceEntry::PathGlob(".agents/skills/*".to_owned()),
+        ]
+    );
+    assert_eq!(
+        file.exclude,
+        [
+            SkillReferenceEntry::Name("legacy".to_owned()),
+            SkillReferenceEntry::NameGlob("wip-*".to_owned()),
+        ]
+    );
+
+    // Unpinned explicit SHA resolves as Sha without marking server pinned_sha.
+    let [authored_sha] = imported_skill_references(Some(vec![v2(None, Some(explicit_sha))]), None)
+        .try_into()
+        .unwrap();
+    assert_eq!(authored_sha.pinned_sha, None);
+    assert_eq!(
+        authored_sha.reference.unwrap().source.reference,
+        SkillSourceRef::sha(explicit_sha)
+    );
+
+    // Absent commitSha and requestedRef resolves to default branch (None).
+    let [default_branch] = imported_skill_references(Some(vec![v2(None, None)]), None)
+        .try_into()
+        .unwrap();
+    assert_eq!(default_branch.pinned_sha, None);
+    assert_eq!(default_branch.reference.unwrap().source.reference, None);
+
+    // When both V2 and legacy payloads are present (e.g., prewarmed), V2 wins without duplicates.
+    let legacy = FactoryImportedSkillReference {
+        import_file: "imports/shared.yaml".to_owned(),
+        forge: CodeForge::GitHub,
+        owner: "warpdotdev".to_owned(),
+        repo: "warp-server".to_owned(),
+        commit_sha: sha.to_owned(),
+        requested_ref: None,
+        include: vec![FactorySkillSelector {
+            kind: FactorySkillSelectorKind::Path,
+            value: "skills/guard".to_owned(),
+            label: "guard".to_owned(),
+        }],
+        exclude: vec![],
+    };
+    let loaded =
+        imported_skill_references(Some(vec![v2(None, Some("develop"))]), Some(vec![legacy]));
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].pinned_sha, None);
 }

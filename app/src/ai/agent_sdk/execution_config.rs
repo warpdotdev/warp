@@ -17,7 +17,8 @@ use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
     CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
-    FactoryImportedSkillReference, FactorySkillSelector, FactorySkillSelectorKind,
+    FactoryImportedSkillReference, FactoryImportedSkillReferenceV2, FactorySkillSelector,
+    FactorySkillSelectorKind, FactorySkillSelectorKindV2, FactorySkillSelectorV2,
     SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
     SourceRepo as ConfigSourceRepo,
 };
@@ -196,21 +197,47 @@ pub(super) fn factory_skill_dirs(dirs: Vec<String>) -> anyhow::Result<Vec<PathBu
         .collect()
 }
 
-/// The skills the Factory's imports select; none when the server sent none. A reference this client
-/// can't use is kept as an error so the run reports it.
+/// The skills the Factory's imports select; prefers `references_v2` when present and falls back to
+/// `legacy_references` only when `references_v2` is absent, avoiding duplicate imports. A reference
+/// this client can't use is kept as an error so the run reports it.
 pub(super) fn imported_skill_references(
-    references: Option<Vec<FactoryImportedSkillReference>>,
+    references_v2: Option<Vec<FactoryImportedSkillReferenceV2>>,
+    legacy_references: Option<Vec<FactoryImportedSkillReference>>,
 ) -> Vec<ImportedSkillReference> {
-    references
+    if let Some(references) = references_v2 {
+        return references
+            .into_iter()
+            .map(|reference| {
+                let mut labels = Vec::new();
+                let mut pinned_sha = None;
+                let import_file = reference.import_file.clone();
+                let requested_ref = reference.requested_ref.clone();
+                ImportedSkillReference {
+                    import_file,
+                    reference: imported_skill_reference_file_v2(
+                        reference,
+                        &mut labels,
+                        &mut pinned_sha,
+                    ),
+                    pinned_sha,
+                    requested_ref,
+                    labels,
+                }
+            })
+            .collect();
+    }
+    legacy_references
         .into_iter()
         .flatten()
         .map(|reference| {
             let mut labels = Vec::new();
+            let mut pinned_sha = None;
             let import_file = reference.import_file.clone();
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
                 import_file,
-                reference: imported_skill_reference_file(reference, &mut labels),
+                reference: imported_skill_reference_file(reference, &mut labels, &mut pinned_sha),
+                pinned_sha,
                 requested_ref,
                 labels,
             }
@@ -218,18 +245,24 @@ pub(super) fn imported_skill_references(
         .collect()
 }
 
+fn repository_forge(forge: CodeForge) -> Result<RepositoryForge, SkillReferenceParseError> {
+    match forge {
+        CodeForge::GitHub => Ok(RepositoryForge::GitHub),
+        CodeForge::GitLab => Ok(RepositoryForge::GitLab),
+        CodeForge::AzureDevOps => Ok(RepositoryForge::AzureDevOps),
+        CodeForge::Unknown => Err(SkillReferenceParseError::UnknownCodeForge),
+    }
+}
+
 fn imported_skill_reference_file(
     reference: FactoryImportedSkillReference,
     labels: &mut Vec<String>,
+    pinned_sha: &mut Option<String>,
 ) -> Result<SkillReferenceFile, SkillReferenceParseError> {
-    let code_forge = match reference.forge {
-        CodeForge::GitHub => RepositoryForge::GitHub,
-        CodeForge::GitLab => RepositoryForge::GitLab,
-        CodeForge::AzureDevOps => RepositoryForge::AzureDevOps,
-        CodeForge::Unknown => return Err(SkillReferenceParseError::UnknownCodeForge),
-    };
+    let code_forge = repository_forge(reference.forge)?;
     let commit =
         SkillSourceRef::sha(&reference.commit_sha).ok_or(SkillReferenceParseError::MalformedRef)?;
+    *pinned_sha = Some(commit.value().to_owned());
     let mut include = Vec::with_capacity(reference.include.len());
     for selector in reference.include {
         let entry = skill_selector_entry(&selector)?;
@@ -252,6 +285,47 @@ fn imported_skill_reference_file(
     })
 }
 
+fn imported_skill_reference_file_v2(
+    reference: FactoryImportedSkillReferenceV2,
+    labels: &mut Vec<String>,
+    pinned_sha: &mut Option<String>,
+) -> Result<SkillReferenceFile, SkillReferenceParseError> {
+    let code_forge = repository_forge(reference.forge)?;
+    // A supplied commitSha is an explicit pin; never fall back to a moving ref if it is invalid.
+    let source_ref = match reference.commit_sha {
+        Some(sha) => {
+            let commit = SkillSourceRef::sha(&sha).ok_or(SkillReferenceParseError::MalformedRef)?;
+            *pinned_sha = Some(commit.value().to_owned());
+            Some(commit)
+        }
+        None => reference
+            .requested_ref
+            .as_deref()
+            .map(SkillSourceRef::parse)
+            .transpose()?,
+    };
+    let mut include = Vec::with_capacity(reference.include.len());
+    for selector in reference.include {
+        let entry = skill_selector_entry_v2(&selector)?;
+        labels.push(selector.label);
+        include.push(entry);
+    }
+    Ok(SkillReferenceFile {
+        source: SkillSource {
+            code_forge: Some(code_forge),
+            owner: reference.owner,
+            repo: reference.repo,
+            reference: source_ref,
+        },
+        include,
+        exclude: reference
+            .exclude
+            .iter()
+            .map(skill_selector_entry_v2)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
 fn skill_selector_entry(
     selector: &FactorySkillSelector,
 ) -> Result<SkillReferenceEntry, SkillReferenceParseError> {
@@ -259,6 +333,22 @@ fn skill_selector_entry(
         FactorySkillSelectorKind::Path => SkillReferenceEntry::from_path(&selector.value, false),
         FactorySkillSelectorKind::PathGlob => SkillReferenceEntry::from_path(&selector.value, true),
         FactorySkillSelectorKind::Unknown => Err(SkillReferenceParseError::UnknownKey),
+    }
+}
+
+fn skill_selector_entry_v2(
+    selector: &FactorySkillSelectorV2,
+) -> Result<SkillReferenceEntry, SkillReferenceParseError> {
+    match selector.kind {
+        FactorySkillSelectorKindV2::Name => SkillReferenceEntry::from_name(&selector.value, false),
+        FactorySkillSelectorKindV2::NameGlob => {
+            SkillReferenceEntry::from_name(&selector.value, true)
+        }
+        FactorySkillSelectorKindV2::Path => SkillReferenceEntry::from_path(&selector.value, false),
+        FactorySkillSelectorKindV2::PathGlob => {
+            SkillReferenceEntry::from_path(&selector.value, true)
+        }
+        FactorySkillSelectorKindV2::Unknown => Err(SkillReferenceParseError::UnknownKey),
     }
 }
 

@@ -5503,6 +5503,51 @@ type FactorySkillSelector {
   label: String!
 }
 
+"""
+Skills that one Factory import selects from its shared source (pinned to the
+applied commit) or via a shared-source skills/*.yaml cross-repo reference
+(resolved at run time from requestedRef or the repository's default branch).
+"""
+type FactoryImportedSkillReferenceV2 {
+  """
+  The import file's path in the Factory definition.
+  """
+  importFile: String!
+  forge: CodeForge!
+  owner: String!
+  repo: String!
+  """
+  The pinned commit SHA for local shared-source skills, or null when the
+  reference resolves requestedRef (or the default branch) at run time.
+  """
+  commitSha: String
+  """
+  The authored ref, or null for the source's default branch.
+  """
+  requestedRef: String
+  include: [FactorySkillSelectorV2!]!
+  exclude: [FactorySkillSelectorV2!]!
+}
+
+enum FactorySkillSelectorKindV2 {
+  NAME
+  NAME_GLOB
+  PATH
+  PATH_GLOB
+}
+
+type FactorySkillSelectorV2 {
+  kind: FactorySkillSelectorKindV2!
+  """
+  A skill name, repository-relative skill folder path, or glob over either.
+  """
+  value: String!
+  """
+  The selector as the import, bundle, or shared skill reference wrote it.
+  """
+  label: String!
+}
+
 type ExecutionConfiguration {
   sessionAgentMessages: Boolean!
   sessionLifecycleEvents: Boolean!
@@ -5524,6 +5569,11 @@ type ExecutionConfiguration {
   Factory level after the Factory's own skills and skill reference files.
   """
   factorySkillReferences: [FactoryImportedSkillReference!]!
+  """
+  Skills the Factory's imports select, in import file order, including unpinned
+  cross-repo skills/*.yaml references and name/glob selectors.
+  """
+  factorySkillReferencesV2: [FactoryImportedSkillReferenceV2!]!
   factoryBranch: FactoryBranchExecutionConfig
   computerUseEnabled: Boolean!
   computerUseModelId: String

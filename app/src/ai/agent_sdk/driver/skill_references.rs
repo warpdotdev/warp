@@ -174,17 +174,19 @@ pub(crate) struct UnresolvedEntry {
     pub reason: UnresolvedReason,
 }
 
-/// The skills one Factory import selects from its shared source, as the server resolved them at
-/// the commit the Factory applied.
+/// The skills one Factory import selects from its shared source or via a shared-source
+/// `skills/*.yaml` reference.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ImportedSkillReference {
     /// The import file's path in the Factory definition.
     pub import_file: String,
-    /// Pinned to the applied commit. An error when the server's description is unusable.
+    /// The resolved reference file, or an error when the server's description is unusable.
     pub reference: Result<SkillReferenceFile, SkillReferenceParseError>,
-    /// The ref the import names; `None` for the source's default branch.
+    /// The server-pinned applied commit SHA, or `None` when resolved at run time.
+    pub pinned_sha: Option<String>,
+    /// The ref the import or shared skill reference names; `None` for the default branch.
     pub requested_ref: Option<String>,
-    /// The selector the import or its bundle wrote for each include entry, in the same order.
+    /// The selector the import, bundle, or shared skill reference wrote for each include entry.
     pub labels: Vec<String>,
 }
 
@@ -242,6 +244,7 @@ struct LevelFile {
 }
 
 struct ImportProvenance {
+    pinned_sha: Option<String>,
     requested_ref: Option<String>,
     labels: Vec<String>,
 }
@@ -416,6 +419,7 @@ fn discover(
                         reference_file: import.import_file,
                         parsed: import.reference,
                         import: Some(ImportProvenance {
+                            pinned_sha: import.pinned_sha,
                             requested_ref: import.requested_ref,
                             labels: import.labels,
                         }),
@@ -667,10 +671,7 @@ fn materialize(
                 owner: file.source.owner.clone(),
                 repo: file.source.repo.clone(),
                 requested_ref,
-                pinned_sha: import
-                    .as_ref()
-                    .and(file.source.reference.as_ref())
-                    .map(|reference| reference.value().to_owned()),
+                pinned_sha: import.as_ref().and_then(|import| import.pinned_sha.clone()),
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
             });
             let (checkout_dir, resolved_sha) = match checkout {

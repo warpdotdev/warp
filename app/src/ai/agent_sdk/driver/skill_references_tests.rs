@@ -933,6 +933,7 @@ fn imported(
                 .map(|(value, glob)| SkillReferenceEntry::from_path(value, *glob).unwrap())
                 .collect(),
         }),
+        pinned_sha: Some(APPLIED_COMMIT.to_owned()),
         requested_ref: Some("main".to_owned()),
         labels: include
             .iter()
@@ -1103,5 +1104,143 @@ fn a_failed_pinned_checkout_reports_the_commit_and_each_selector() {
             ("guard", UnresolvedReason::RefNotFound),
             ("skills/guard", UnresolvedReason::RefNotFound)
         ]
+    );
+}
+
+#[test]
+fn unpinned_imported_skill_reference_matches_direct_and_never_reports_branch_as_pinned_sha() {
+    let make_import = || ImportedSkillReference {
+        import_file: "imports/shared.yaml".to_owned(),
+        reference: Ok(SkillReferenceFile {
+            source: SkillSource {
+                code_forge: GITHUB,
+                owner: "acme".to_owned(),
+                repo: "external".to_owned(),
+                reference: Some(SkillSourceRef::Named("develop".to_owned())),
+            },
+            include: vec![
+                SkillReferenceEntry::Name("review".to_owned()),
+                SkillReferenceEntry::NameGlob("qa-*".to_owned()),
+                SkillReferenceEntry::Path(".agents/skills/acp".to_owned()),
+                SkillReferenceEntry::PathGlob(".agents/skills/ext-*".to_owned()),
+            ],
+            exclude: vec![SkillReferenceEntry::Name("qa-skip".to_owned())],
+        }),
+        pinned_sha: None,
+        requested_ref: Some("develop".to_owned()),
+        labels: vec![
+            "review".to_owned(),
+            "qa-*".to_owned(),
+            ".agents/skills/acp".to_owned(),
+            ".agents/skills/ext-*".to_owned(),
+        ],
+    };
+
+    // Paired direct skills/*.yaml vs imported cross-repo skills/*.yaml fixture.
+    let direct_fixture = Fixture::new(&[(
+        "skills/ext.yaml",
+        "source: acme/external@develop\ninclude: [review, \"qa-*\", .agents/skills/acp, .agents/skills/ext-*]\nexclude: [qa-skip]\n",
+    )]);
+    let mut imported_fixture = Fixture::new(&[]);
+    imported_fixture.imports = vec![
+        imported(
+            "imports/shared.yaml",
+            "shared",
+            &[("shared/skills/local", false, "local")],
+            &[],
+        ),
+        make_import(),
+    ];
+
+    // Checkout requests: local bundle stays pinned to APPLIED_COMMIT; external ref uses Branch("develop").
+    let (batch, _) = plan_checkouts(
+        &imported_fixture.discovery(GITHUB).levels,
+        &imported_fixture.root.join("sources"),
+    );
+    assert_eq!(batch.repositories.len(), 2);
+    assert_eq!(batch.repositories[0].source.repo_name, "shared");
+    assert_eq!(
+        batch.repositories[0].head,
+        Some(RepositoryHeadRef::CommitSha(APPLIED_COMMIT.to_owned()))
+    );
+    assert_eq!(batch.repositories[1].source.repo_name, "external");
+    assert_eq!(
+        batch.repositories[1].head,
+        Some(RepositoryHeadRef::Branch("develop".to_owned()))
+    );
+
+    // Run 1: external@develop has review, qa-one, qa-skip, acp, ext-a.
+    let sources_run1 = [
+        ("shared", Source::Skills(&["shared/skills/local"])),
+        (
+            "external",
+            Source::Skills(&[
+                ".agents/skills/review",
+                ".agents/skills/qa-one",
+                ".agents/skills/qa-skip",
+                ".agents/skills/acp",
+                ".agents/skills/ext-a",
+            ]),
+        ),
+    ];
+    let (_, direct_report) = direct_fixture.resolve(GITHUB, &sources_run1);
+    let (_, report1) = imported_fixture.resolve(GITHUB, &sources_run1);
+
+    assert_eq!(report1.references.len(), 2);
+    let local_source = report1.references[0].source.as_ref().unwrap();
+    assert_eq!(local_source.pinned_sha.as_deref(), Some(APPLIED_COMMIT));
+
+    let ext_source1 = report1.references[1].source.as_ref().unwrap();
+    assert_eq!(ext_source1.pinned_sha, None);
+    assert_eq!(ext_source1.requested_ref.as_deref(), Some("develop"));
+    assert!(ext_source1.resolved_sha.is_some());
+    assert_eq!(
+        report1.references[1].loaded,
+        direct_report.references[0].loaded
+    );
+    assert_eq!(
+        report1.references[1]
+            .loaded
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["review", "qa-one", "acp", "ext-a"]
+    );
+
+    // Run 2 (no Factory resync): external@develop adds ext-b while local stays pinned at APPLIED_COMMIT.
+    let sources_run2 = [
+        ("shared", Source::Skills(&["shared/skills/local"])),
+        (
+            "external",
+            Source::Skills(&[
+                ".agents/skills/review",
+                ".agents/skills/qa-one",
+                ".agents/skills/acp",
+                ".agents/skills/ext-a",
+                ".agents/skills/ext-b",
+            ]),
+        ),
+    ];
+    let mut imported_fixture2 = Fixture::new(&[]);
+    imported_fixture2.imports = imported_fixture.imports.clone();
+    let (_, report2) = imported_fixture2.resolve(GITHUB, &sources_run2);
+    let ext_source2 = report2.references[1].source.as_ref().unwrap();
+    assert_eq!(ext_source2.pinned_sha, None);
+    assert_eq!(
+        report2.references[1]
+            .loaded
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["review", "qa-one", "acp", "ext-a", "ext-b"]
+    );
+    assert_eq!(
+        report2.references[0]
+            .source
+            .as_ref()
+            .unwrap()
+            .pinned_sha
+            .as_deref(),
+        Some(APPLIED_COMMIT)
     );
 }
