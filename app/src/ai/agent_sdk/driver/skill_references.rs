@@ -193,15 +193,43 @@ pub(super) struct SkillReferenceDiscovery {
     /// Holds the source checkouts and generated skill folders.
     root: PathBuf,
     workspace_root: PathBuf,
+    factory_forge: Option<RepositoryForge>,
     configured_dirs: Vec<PathBuf>,
     resolved_dirs: Vec<PathBuf>,
     levels: Vec<Level>,
 }
 
 impl SkillReferenceDiscovery {
-    fn plan_sources(&self, workspace_repositories: &[SourceRepo]) -> (CheckoutBatch, Planned) {
-        let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join("sources"));
-        if self.workspace_root.is_absolute() {
+    async fn checkout_sources<F: Future<Output = Option<CheckoutReport>> + Send>(
+        &mut self,
+        workspace_repositories: &[SourceRepo],
+        checkout: impl Fn(CheckoutBatch) -> F,
+    ) -> HashMap<SourceIdentity, Checkout> {
+        let mut resolved = HashMap::new();
+        // Only the pinned shared source can export references. Its targets are not shared sources.
+        let (batch, planned) = self.plan_sources(workspace_repositories, &resolved);
+        let report = checkout(batch.clone()).await;
+        resolved.extend(checkouts(planned, &batch, report.as_ref()));
+        if self.expand_imports(&resolved) {
+            let (batch, planned) = self.plan_sources(workspace_repositories, &resolved);
+            let report = checkout(batch.clone()).await;
+            resolved.extend(checkouts(planned, &batch, report.as_ref()));
+        }
+        resolved
+    }
+
+    fn plan_sources(
+        &self,
+        workspace_repositories: &[SourceRepo],
+        existing: &HashMap<SourceIdentity, Checkout>,
+    ) -> (CheckoutBatch, Planned) {
+        let dir = if existing.is_empty() {
+            "sources"
+        } else {
+            "targets"
+        };
+        let (mut batch, sources) = plan_checkouts(&self.levels, &self.root.join(dir), existing);
+        if !batch.repositories.is_empty() && self.workspace_root.is_absolute() {
             let workspace_paths: HashMap<_, _> = workspace_repositories
                 .iter()
                 .filter_map(|repo| {
@@ -222,6 +250,19 @@ impl SkillReferenceDiscovery {
         }
         (batch, sources)
     }
+
+    fn expand_imports(&mut self, checkouts: &HashMap<SourceIdentity, Checkout>) -> bool {
+        let mut expanded = false;
+        for level in self.levels.iter_mut().filter(|level| level.agent.is_none()) {
+            for mut file in std::mem::take(&mut level.files) {
+                let targets = shared_references(&mut file, checkouts, self.factory_forge);
+                expanded |= !targets.is_empty();
+                level.files.push(file);
+                level.files.extend(targets);
+            }
+        }
+        expanded
+    }
 }
 
 /// The references of one skill folder: the reference files directly in it, in file-name order,
@@ -234,16 +275,20 @@ struct Level {
 }
 
 struct LevelFile {
-    /// Relative to the definition root.
+    /// Definition-relative path, including the shared path for an imported YAML file.
     reference_file: String,
     parsed: Result<SkillReferenceFile, SkillReferenceParseError>,
     /// Set for an import's references, which rank below the level's reference files.
     import: Option<ImportProvenance>,
 }
 
-struct ImportProvenance {
-    requested_ref: Option<String>,
-    labels: Vec<String>,
+enum ImportProvenance {
+    Bundle {
+        requested_ref: Option<String>,
+        labels: Vec<String>,
+        matched_yaml: HashSet<String>,
+    },
+    Reference,
 }
 
 /// Case-insensitive repository identity plus the requested ref.
@@ -299,6 +344,7 @@ impl AgentDriver {
                 .join("oz-skill-sources")
                 .join(task_id.to_string()),
             workspace_root: working_dir,
+            factory_forge,
             configured_dirs,
             resolved_dirs,
             levels,
@@ -308,30 +354,30 @@ impl AgentDriver {
     /// Checks out the referenced repositories, links the selected skills, and adds the generated
     /// folders to this run's skill folders.
     pub(super) async fn resolve_skill_references(
-        discovery: SkillReferenceDiscovery,
+        mut discovery: SkillReferenceDiscovery,
         workspace_repositories: &[SourceRepo],
         foreground: &ModelSpawner<Self>,
     ) -> SkillSourcesReport {
         // Starts empty so nothing from an earlier attempt in the same sandbox is reused.
         let _ = fs::remove_dir_all(&discovery.root);
-        let (batch, sources) = discovery.plan_sources(workspace_repositories);
-        let report = match fs::create_dir_all(&batch.working_dir) {
-            Ok(()) if !batch.repositories.is_empty() => {
-                let request = batch.clone();
-                let checkout = foreground.spawn(move |me, ctx| {
-                    me.terminal_driver.update(ctx, |_, ctx| {
-                        environment::checkout_skill_sources(request, ctx)
-                    })
-                });
-                match checkout.await {
-                    Ok(checkout) => checkout.await,
-                    Err(_) => None,
+        let resolved = discovery
+            .checkout_sources(workspace_repositories, |request| async move {
+                if request.repositories.is_empty() {
+                    return None;
                 }
-            }
-            Ok(()) | Err(_) => None,
-        };
-        let checkouts = checkouts(sources, &batch, report.as_ref());
-        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &checkouts);
+                fs::create_dir_all(&request.working_dir).ok()?;
+                foreground
+                    .spawn(move |me, ctx| {
+                        me.terminal_driver.update(ctx, |_, ctx| {
+                            environment::checkout_skill_sources(request, ctx)
+                        })
+                    })
+                    .await
+                    .ok()?
+                    .await
+            })
+            .await;
+        let (skill_dirs, report, referenced_skill_sources) = materialize(&discovery, &resolved);
         log::info!(
             "Skill references: {} file(s), {} warning(s)",
             report.references.len(),
@@ -346,6 +392,143 @@ impl AgentDriver {
             .await;
         report
     }
+}
+
+fn read_reference(
+    path: &Path,
+    factory_forge: Option<RepositoryForge>,
+) -> Result<SkillReferenceFile, SkillReferenceParseError> {
+    let contents = fs::read_to_string(path).map_err(|_| SkillReferenceParseError::InvalidYaml)?;
+    let mut file = parse_skill_reference_file(&contents)?;
+    file.source.code_forge = file.source.code_forge.or(factory_forge);
+    Ok(file)
+}
+
+// The wire format has no separate source root. A selector contains the root followed by the
+// authored path, or by skills/<name> for a bare name. Glob selectors escape the literal root.
+fn shared_skills_dir(entry: &SkillReferenceEntry, label: &str) -> Option<PathBuf> {
+    let suffix = if label.contains('/') {
+        label
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .collect::<Vec<_>>()
+            .join("/")
+    } else {
+        format!("skills/{label}")
+    };
+    let prefix = entry.value().strip_suffix(&suffix)?;
+    let root = if matches!(entry, SkillReferenceEntry::PathGlob(_)) {
+        prefix
+            .replace("[*]", "*")
+            .replace("[?]", "?")
+            .replace("[]]", "]")
+            .replace("[[]", "[")
+    } else {
+        prefix.to_owned()
+    };
+    Some(Path::new(&root).join("skills"))
+}
+
+fn reference_matcher(entry: &SkillReferenceEntry) -> impl Fn(&str) -> bool + '_ {
+    let glob = entry.glob_matcher();
+    move |path| {
+        let stem = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+        match &glob {
+            Some(glob) => glob.is_match(path) || glob.is_match(stem),
+            None => entry.value() == path || entry.value() == stem,
+        }
+    }
+}
+
+fn shared_references(
+    parent: &mut LevelFile,
+    checkouts: &HashMap<SourceIdentity, Checkout>,
+    factory_forge: Option<RepositoryForge>,
+) -> Vec<LevelFile> {
+    let (
+        Some(ImportProvenance::Bundle {
+            labels,
+            matched_yaml,
+            ..
+        }),
+        Ok(file),
+    ) = (&mut parent.import, &parent.parsed)
+    else {
+        return Vec::new();
+    };
+    let Some(Ok((root, _))) = checkouts.get(&identity(&file.source)) else {
+        return Vec::new();
+    };
+    let Some(dir) = file
+        .include
+        .iter()
+        .zip(labels.iter())
+        .find_map(|(entry, label)| shared_skills_dir(entry, label))
+    else {
+        return Vec::new();
+    };
+    let dir = root.join(dir);
+    let Ok(canonical_root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    if !dir
+        .canonicalize()
+        .is_ok_and(|path| path.starts_with(&canonical_root))
+    {
+        return Vec::new();
+    }
+    let mut files = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| is_skill_reference_file_name(name) && !name.contains('\\'))
+        })
+        .filter_map(|entry| relative(root, &entry.path()))
+        .collect::<Vec<_>>();
+    files.sort();
+    let exclusions = file
+        .exclude
+        .iter()
+        .map(reference_matcher)
+        .collect::<Vec<_>>();
+    let mut selected = Vec::new();
+    let mut seen = HashSet::new();
+    for (entry, label) in file.include.iter().zip(labels) {
+        let includes = reference_matcher(entry);
+        for path in &files {
+            if !includes(path) {
+                continue;
+            }
+            matched_yaml.insert(label.clone());
+            if !seen.insert(path) || exclusions.iter().any(|exclude| exclude(path)) {
+                continue;
+            }
+            let target = root.join(path);
+            let other_extension = if path.ends_with(".yaml") {
+                "yml"
+            } else {
+                "yaml"
+            };
+            let parsed = if target.with_extension("").is_dir()
+                || target.with_extension(other_extension).is_file()
+            {
+                Err(SkillReferenceParseError::InvalidYaml)
+            } else {
+                read_reference(&target, factory_forge)
+            };
+            selected.push(LevelFile {
+                reference_file: format!("{} -> {path}", parent.reference_file),
+                parsed,
+                import: Some(ImportProvenance::Reference),
+            });
+        }
+    }
+    selected
 }
 
 /// Reads the reference files directly in each of `skill_dirs` that is one of `reference_dirs` and
@@ -392,13 +575,7 @@ fn discover(
         let mut files = file_names
             .into_iter()
             .map(|name| {
-                let parsed = fs::read_to_string(skills_dir.join(&name))
-                    .map_err(|_| SkillReferenceParseError::InvalidYaml)
-                    .and_then(|contents| parse_skill_reference_file(&contents))
-                    .map(|mut file| {
-                        file.source.code_forge = file.source.code_forge.or(factory_forge);
-                        file
-                    });
+                let parsed = read_reference(&skills_dir.join(&name), factory_forge);
                 LevelFile {
                     reference_file: format!("{reference_dir}/{name}"),
                     parsed,
@@ -415,9 +592,10 @@ fn discover(
                     .map(|import| LevelFile {
                         reference_file: import.import_file,
                         parsed: import.reference,
-                        import: Some(ImportProvenance {
+                        import: Some(ImportProvenance::Bundle {
                             requested_ref: import.requested_ref,
                             labels: import.labels,
+                            matched_yaml: HashSet::new(),
                         }),
                     }),
             );
@@ -466,7 +644,11 @@ fn identity(source: &SkillSource) -> SourceIdentity {
 }
 
 /// One checkout request per distinct source, checked out into `sources_dir`.
-fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Planned) {
+fn plan_checkouts(
+    levels: &[Level],
+    sources_dir: &Path,
+    existing: &HashMap<SourceIdentity, Checkout>,
+) -> (CheckoutBatch, Planned) {
     let mut repositories = Vec::new();
     let mut planned = HashMap::new();
     let sources = levels
@@ -474,7 +656,11 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
         .flat_map(|level| &level.files)
         .filter_map(|file| file.parsed.as_ref().ok());
     for SkillReferenceFile { source, .. } in sources {
-        let hash_map::Entry::Vacant(slot) = planned.entry(identity(source)) else {
+        let key = identity(source);
+        if existing.contains_key(&key) {
+            continue;
+        }
+        let hash_map::Entry::Vacant(slot) = planned.entry(key) else {
             continue;
         };
         let Some(forge) = source.code_forge else {
@@ -503,7 +689,7 @@ fn plan_checkouts(levels: &[Level], sources_dir: &Path) -> (CheckoutBatch, Plann
         };
         // An invalid request would fail the helper's whole batch, so it's rejected here alone.
         slot.insert(match request.validate() {
-            Ok(()) if repositories.len() < MAX_CHECKOUT_REQUESTS => {
+            Ok(()) if existing.len() + repositories.len() < MAX_CHECKOUT_REQUESTS => {
                 repositories.push(request);
                 Ok(repositories.len() - 1)
             }
@@ -638,7 +824,10 @@ fn materialize(
                 loaded: Vec::new(),
                 unresolved: Vec::new(),
             };
-            let labels = import.as_ref().map_or(&[][..], |import| &import.labels[..]);
+            let labels = match import {
+                Some(ImportProvenance::Bundle { labels, .. }) => labels.as_slice(),
+                None | Some(ImportProvenance::Reference) => &[],
+            };
             let unresolve = |entry: &str, reason| UnresolvedEntry {
                 entry: entry.to_owned(),
                 reason,
@@ -654,23 +843,19 @@ fn materialize(
                 .get(&identity(&file.source))
                 .cloned()
                 .unwrap_or(Err(UnresolvedReason::CloneFailed));
-            let requested_ref = match import {
-                Some(import) => import.requested_ref.clone(),
-                None => file
-                    .source
-                    .reference
-                    .as_ref()
-                    .map(|reference| reference.value().to_owned()),
+            let source_ref = file.source.reference.as_ref().map(|r| r.value().to_owned());
+            let (requested_ref, pinned_sha) = match import {
+                Some(ImportProvenance::Bundle { requested_ref, .. }) => {
+                    (requested_ref.clone(), source_ref)
+                }
+                None | Some(ImportProvenance::Reference) => (source_ref, None),
             };
             report.source = Some(ReferencedSource {
                 code_forge: file.source.code_forge,
                 owner: file.source.owner.clone(),
                 repo: file.source.repo.clone(),
                 requested_ref,
-                pinned_sha: import
-                    .as_ref()
-                    .and(file.source.reference.as_ref())
-                    .map(|reference| reference.value().to_owned()),
+                pinned_sha,
                 resolved_sha: checkout.as_ref().ok().and_then(|(_, sha)| sha.clone()),
             });
             let (checkout_dir, resolved_sha) = match checkout {
@@ -688,6 +873,17 @@ fn materialize(
             };
             let (candidates, unresolved) = select_skills(file, labels, &checkout_dir);
             report.unresolved = unresolved;
+            if let Some(ImportProvenance::Bundle { matched_yaml, .. }) = import
+                && !matched_yaml.is_empty()
+            {
+                report.unresolved.retain(|entry| {
+                    entry.reason != UnresolvedReason::NoMatch
+                        || !matched_yaml.contains(&entry.entry)
+                });
+                if candidates.is_empty() && report.unresolved.is_empty() {
+                    continue;
+                }
+            }
             let (tier_names, outranked) = match import {
                 Some(_) => (&mut imported_names, Some(&referenced_names)),
                 None => (&mut referenced_names, None),
