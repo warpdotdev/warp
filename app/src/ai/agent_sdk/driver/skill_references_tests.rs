@@ -1252,6 +1252,68 @@ fn public_import(path: &str, sha: &str) -> ImportedSkillReference {
 }
 
 #[test]
+fn only_customer_bundles_expand_yaml_when_both_imports_use_the_same_commit() {
+    let mut fixture = Fixture::new(&[]);
+    let mut customer = public_import("skills/check", APPLIED_COMMIT);
+    customer.import_file = "imports/lib.yaml".into();
+    customer.anonymous_public = false;
+    fixture.imports = vec![public_import("skills/review", APPLIED_COMMIT), customer];
+    let source = &fixture.imports[0].reference.as_ref().unwrap().source;
+    let hosted = fixture.root.join("hosted");
+    let library = fixture.root.join("library");
+    for root in [&hosted, &library] {
+        write_skill(&root.join("skills/review"));
+        fs::write(
+            root.join("skills/check.yaml"),
+            "source: acme/tools@develop\ninclude: [review]",
+        )
+        .unwrap();
+        fs::write(
+            root.join("skills/review.yaml"),
+            "source: acme/unexpected\ninclude: [extra]",
+        )
+        .unwrap();
+    }
+    let mut discovery = fixture.discovery(GITHUB);
+    let mut resolved = HashMap::from([
+        (
+            identity(source, true),
+            Ok((hosted, Some(APPLIED_COMMIT.into()))),
+        ),
+        (
+            identity(source, false),
+            Ok((library, Some(APPLIED_COMMIT.into()))),
+        ),
+    ]);
+
+    assert!(discovery.expand_imports(&resolved));
+    let (batch, planned) = discovery.plan_sources(&[], &resolved);
+    let [target] = batch.repositories.as_slice() else {
+        panic!("{batch:?}")
+    };
+    assert_eq!(target.source.repo_name, "tools");
+    assert!(!target.anonymous_public);
+    let result = fake_checkout(
+        &batch,
+        &[("tools", Source::Skills(&[".agents/skills/review"]))],
+    );
+    resolved.extend(checkouts(planned, &batch, Some(&result)));
+    let (_, report, _) = materialize(&discovery, &resolved);
+
+    assert_eq!(report.warning_count(), 0);
+    let [customer, public] = report.references.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(loaded(customer), [".agents/skills/review"]);
+    assert_eq!(public.reference_file, "imports/warp.yaml");
+    assert_eq!(
+        public.source.as_ref().unwrap().pinned_sha.as_deref(),
+        Some(APPLIED_COMMIT)
+    );
+    assert!(public.loaded.is_empty());
+}
+
+#[test]
 fn public_skills_load_only_the_verified_folder_without_a_definition_checkout() {
     let fixture = Fixture::new(&[]);
     let checkout = fixture.root.join("out/sources/0-factory-components");
