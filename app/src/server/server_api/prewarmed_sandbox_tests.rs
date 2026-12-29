@@ -16,21 +16,30 @@ const CONFIGURATION_JSON: &str = include_str!(
 );
 
 #[test]
-fn renewal_contract_requires_known_provider_margin() {
+fn renewal_contract_validates_assignment_margin_bounds() {
     let legacy = parse_configuration();
     assert!(!legacy.standby_renewal);
     assert_eq!(legacy.assignment_margin, Duration::from_secs(300));
-    for (version, margin, valid) in [
-        (Some(1), Some(120), true),
-        (Some(1), Some(300), true),
-        (Some(1), None, false),
-        (Some(2), Some(300), false),
-        (Some(1), Some(0), false),
+    for (version, margin, expected) in [
+        (Some(1), Some(1), Some(1)),
+        (Some(1), Some(30), Some(30)),
+        (Some(1), Some(60), Some(60)),
+        (Some(1), Some(120), Some(120)),
+        (Some(1), Some(300), Some(300)),
+        (Some(1), Some(-1), None),
+        (Some(1), Some(0), None),
+        (Some(1), Some(301), None),
+        (Some(1), None, None),
+        (Some(2), Some(300), None),
     ] {
         let mut wire = wire_configuration();
         wire.standby_credential_renewal_contract_version = version;
         wire.standby_assignment_margin_seconds = margin;
-        assert_eq!(PrewarmedSandboxConfiguration::try_from(wire).is_ok(), valid);
+        let parsed = PrewarmedSandboxConfiguration::try_from(wire);
+        assert_eq!(
+            parsed.ok().map(|config| config.assignment_margin),
+            expected.map(Duration::from_secs),
+        );
     }
 }
 
