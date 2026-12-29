@@ -1,3 +1,4 @@
+use super::SkillReferenceSupport::{AnonymousPublic, Imports, None as NoSkills};
 use super::{ExecutionBootstrap, ExecutionBootstrapVariables};
 use crate::api::queries::task_attachments::TaskInput;
 use crate::api::queries::task_secrets::TaskSecretsInput;
@@ -7,8 +8,10 @@ use crate::request_context::{ClientContext, OsContext, RequestContext};
 fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
         let supports_assignment_commands = !supports_deferred_repositories;
-        for supports_session_lifecycle_events in [false, true] {
-            let supports_factory_skill_references = supports_session_lifecycle_events;
+        for (supports_session_lifecycle_events, skill_references) in [false, true]
+            .into_iter()
+            .flat_map(|enabled| [NoSkills, Imports, AnonymousPublic].map(|mode| (enabled, mode)))
+        {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
@@ -34,7 +37,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                         },
                     },
                 },
-                supports_factory_skill_references,
+                skill_references,
             )
             .unwrap();
             let query = operation.query;
@@ -92,10 +95,14 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                 supports_session_lifecycle_events
             );
             // Servers released before this field reject a query that selects it.
+            assert_eq!(
+                query.contains("anonymousPublic"),
+                skill_references == AnonymousPublic
+            );
             for field in ["factorySkillReferences", "commitSha", "requestedRef"] {
                 assert_eq!(
                     query.contains(field),
-                    supports_factory_skill_references,
+                    skill_references != NoSkills,
                     "{field}"
                 );
             }
@@ -153,6 +160,7 @@ fn factory_skill_references_decode_and_are_optional_for_older_servers() {
     let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
     let [reference] = config.factory_skill_references.unwrap().try_into().unwrap();
     assert_eq!(reference.import_file, "imports/slim.yaml");
+    assert_eq!(reference.anonymous_public, None);
     assert_eq!(reference.forge, super::CodeForge::GitHub);
     assert_eq!(
         reference.include[0].kind,

@@ -72,8 +72,7 @@ impl Fixture {
     }
 
     /// Resolves the reference files, standing in for the checkout helper with `sources`. A source
-    /// without an entry produces no outcome; successful checkouts are git repositories whose HEAD
-    /// the helper doesn't report.
+    /// without an entry produces no outcome. Only public checkouts report their HEAD.
     fn resolve(
         &self,
         forge: Option<RepositoryForge>,
@@ -116,6 +115,7 @@ fn fake_checkout(batch: &CheckoutBatch, sources: &[(&str, Source)]) -> CheckoutR
             let (_, source) = sources
                 .iter()
                 .find(|(name, _)| *name == request.source.repo_name)?;
+            let mut resolved_head = None;
             let failure = match source {
                 Source::Skills(folders)
                 | Source::Unreported(folders, _)
@@ -131,19 +131,13 @@ fn fake_checkout(batch: &CheckoutBatch, sources: &[(&str, Source)]) -> CheckoutR
                     for folder in *folders {
                         write_skill(&checkout.join(folder));
                     }
-                    let repository = git2::Repository::init(&checkout).unwrap();
-                    let signature = git2::Signature::now("Fixture", "fixture@example.com").unwrap();
-                    let tree = repository.index().unwrap().write_tree().unwrap();
-                    let tree = repository.find_tree(tree).unwrap();
-                    let commit = repository
-                        .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
-                        .unwrap();
-                    if let Source::Unreported(_, detached) = source {
-                        if *detached {
-                            repository.set_head_detached(commit).unwrap();
-                        }
+                    let detached =
+                        request.anonymous_public || matches!(source, Source::Unreported(_, true));
+                    let sha = init_checkout(&checkout, detached);
+                    if matches!(source, Source::Unreported(..)) {
                         return None;
                     }
+                    resolved_head = request.anonymous_public.then_some(sha);
                     None
                 }
                 Source::Fails(kind) => Some(*kind),
@@ -153,7 +147,7 @@ fn fake_checkout(batch: &CheckoutBatch, sources: &[(&str, Source)]) -> CheckoutR
                 failure,
                 diagnostics: String::new(),
                 duration_ms: 0,
-                resolved_head: None,
+                resolved_head,
             })
         });
     CheckoutReport {
@@ -161,6 +155,22 @@ fn fake_checkout(batch: &CheckoutBatch, sources: &[(&str, Source)]) -> CheckoutR
         outcomes: outcomes.collect(),
         identity_diagnostics: None,
     }
+}
+
+fn init_checkout(checkout: &Path, detached: bool) -> String {
+    let repo = git2::Repository::init(checkout).unwrap();
+    let signature =
+        git2::Signature::new("Fixture", "fixture@example.com", &git2::Time::new(0, 0)).unwrap();
+    let tree = repo
+        .find_tree(repo.index().unwrap().write_tree().unwrap())
+        .unwrap();
+    let commit = repo
+        .commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
+        .unwrap();
+    if detached {
+        repo.set_head_detached(commit).unwrap();
+    }
+    commit.to_string()
 }
 
 fn write_skill(folder: &Path) {
@@ -509,7 +519,7 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     let checkout = fixture.root.join("source");
     write_skill(&checkout.join(".agents/skills/shared"));
     let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
-    let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
+    let checkouts = HashMap::from([(identity(source, false), Ok((checkout, None)))]);
     let (skill_dirs, report, _) = materialize(&discovery, &checkouts);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
@@ -875,6 +885,7 @@ fn checkouts_stop_at_the_helper_batch_limit() {
         "acme".to_owned(),
         format!("repo-{MAX_CHECKOUT_REQUESTS}"),
         None,
+        false,
     );
     assert_eq!(planned[&last], Err(UnresolvedReason::CloneFailed));
 }
@@ -925,6 +936,7 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         "platform/backend".to_owned(),
         "skills".to_owned(),
         None,
+        false,
     );
     assert_eq!(planned[&nested], Err(UnresolvedReason::CloneFailed));
 }
@@ -940,6 +952,7 @@ fn imported(
 ) -> ImportedSkillReference {
     ImportedSkillReference {
         import_file: import_file.to_owned(),
+        anonymous_public: false,
         reference: Ok(SkillReferenceFile {
             source: SkillSource {
                 code_forge: GITHUB,
@@ -1203,6 +1216,120 @@ fn shared_targets_reuse_direct_checkouts_but_not_different_revisions() {
     );
 }
 
+fn public_import(path: &str, sha: &str) -> ImportedSkillReference {
+    let mut reference = imported(
+        "imports/warp.yaml",
+        "factory-components",
+        &[(path, false, path)],
+        &[],
+    );
+    reference.anonymous_public = true;
+    let source = &mut reference.reference.as_mut().unwrap().source;
+    source.owner = "warpdotdev".into();
+    source.reference = SkillSourceRef::sha(sha);
+    reference
+}
+
+#[test]
+fn hosted_imports_stay_isolated_and_rank_last_even_at_the_same_commit() {
+    let mut fixture = Fixture::new(&[]);
+    let sha = init_checkout(&fixture.root.join("origin"), false);
+    write_skill(&fixture.root.join("skills/local"));
+    let mut customer = public_import("skills/check", &sha);
+    customer.import_file = "imports/lib.yaml".into();
+    customer.anonymous_public = false;
+    fixture.imports = vec![
+        public_import("skills/local", &sha),
+        public_import("skills/review", &sha),
+        customer,
+    ];
+    let repo = SourceRepo::new(
+        CodeForge::GitHub,
+        "warpdotdev".into(),
+        "factory-components".into(),
+    );
+    let (batch, _) = fixture
+        .discovery(GITHUB)
+        .plan_sources(&[repo], &HashMap::new());
+    let [configured, public] = batch.repositories.as_slice() else {
+        panic!("{batch:?}")
+    };
+    assert!(!configured.anonymous_public && configured.reuse_objects_from.is_some());
+    assert!(public.anonymous_public && public.reuse_objects_from.is_none());
+    assert_eq!(public.expected_sha.as_ref(), Some(&sha));
+    batch.validate().unwrap();
+
+    let components = Source::Shared(
+        &["skills/local", "skills/review"],
+        &[
+            (
+                "skills/check.yaml",
+                "source: acme/tools@develop\ninclude: [review]",
+            ),
+            (
+                "skills/review.yaml",
+                "source: acme/unexpected\ninclude: [extra]",
+            ),
+        ],
+    );
+    let (_, report) = fixture.resolve(
+        GITHUB,
+        &[
+            ("factory-components", components),
+            ("tools", Source::Skills(&[".agents/skills/review"])),
+        ],
+    );
+
+    assert_eq!(report.warning_count(), 0);
+    let [customer, local, review] = report.references.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(loaded(customer), [".agents/skills/review"]);
+    assert!(local.loaded.is_empty() && review.loaded.is_empty());
+}
+
+#[test]
+fn public_skills_load_only_the_verified_folder_without_a_definition_checkout() {
+    let fixture = Fixture::new(&[]);
+    let sha = init_checkout(&fixture.root.join("origin"), false);
+    let discovery = SkillReferenceDiscovery {
+        root: fixture.root.join("out"),
+        workspace_root: fixture.root.clone(),
+        factory_forge: None,
+        configured_dirs: vec![],
+        resolved_dirs: vec![],
+        levels: discover(&[], &[], None, vec![public_import("skills/review", &sha)]),
+    };
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
+    let mut report = fake_checkout(
+        &batch,
+        &[(
+            "factory-components",
+            Source::Skills(&["skills/review", "skills/other"]),
+        )],
+    );
+    let (dirs, result, sources) = materialize(
+        &discovery,
+        &checkouts(planned.clone(), &batch, Some(&report)),
+    );
+    assert_eq!(dirs, [fixture.generated(0)]);
+    let reference = &result.references[0];
+    assert_eq!(reference.reference_file, "imports/warp.yaml");
+    assert_eq!(
+        reference.source.as_ref().unwrap().pinned_sha.as_ref(),
+        Some(&sha)
+    );
+    assert_eq!(loaded(reference), ["skills/review"]);
+    assert_eq!(sources[&dirs[0].join("review/SKILL.md")].resolved_sha, sha);
+    assert!(!dirs[0].join("other").exists());
+
+    report.outcomes[0].resolved_head = Some(APPLIED_COMMIT.to_owned());
+    for outcome in [Some(&report), None] {
+        let resolved = checkouts(planned.clone(), &batch, outcome);
+        assert!(resolved.values().all(Result::is_err));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn shared_yaml_cannot_follow_a_symlink_outside_the_checkout() {
@@ -1251,7 +1378,7 @@ fn shared_targets_share_the_initial_checkout_limit() {
     let mut resolved = checkouts(planned, &batch, Some(&result));
     resolved.extend((1..MAX_CHECKOUT_REQUESTS).map(|i| {
         (
-            (GITHUB, "acme".into(), format!("repo-{i}"), None),
+            (GITHUB, "acme".into(), format!("repo-{i}"), None, false),
             Err(UnresolvedReason::CloneFailed),
         )
     }));
@@ -1259,9 +1386,21 @@ fn shared_targets_share_the_initial_checkout_limit() {
     let (targets, planned) = discovery.plan_sources(&[], &resolved);
     assert!(targets.repositories.is_empty());
     assert_eq!(
-        planned[&(GITHUB, "acme".into(), "tools".into(), None)],
+        planned[&(GITHUB, "acme".into(), "tools".into(), None, false)],
         Err(UnresolvedReason::CloneFailed)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn public_skill_cannot_link_to_a_sibling_component() {
+    let fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join("skills/other"));
+    std::os::unix::fs::symlink("other", fixture.root.join("skills/alias")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/alias").is_err());
+    write_skill(&fixture.root.join("skills/review"));
+    std::os::unix::fs::symlink("../other", fixture.root.join("skills/review/link")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/review").is_err());
 }
 
 #[test]

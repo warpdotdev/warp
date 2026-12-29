@@ -27,12 +27,17 @@ pub struct ExecutionBootstrap {
     pub task: BootstrapTaskResult,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkillReferenceSupport {
+    None,
+    Imports,
+    AnonymousPublic,
+}
+
 impl ExecutionBootstrap {
-    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
-    /// before it reject.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
-        supports_factory_skill_references: bool,
+        skill_references: SkillReferenceSupport,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -52,8 +57,11 @@ impl ExecutionBootstrap {
         if supports_session_lifecycle_events {
             builder = builder.with_feature_enabled("session_lifecycle_events");
         }
-        if supports_factory_skill_references {
+        if skill_references != SkillReferenceSupport::None {
             builder = builder.with_feature_enabled("factory_skill_references");
+        }
+        if skill_references == SkillReferenceSupport::AnonymousPublic {
+            builder = builder.with_feature_enabled("anonymous_public");
         }
         builder.build()
     }
@@ -184,6 +192,8 @@ pub struct FactoryBranchExecutionConfig {
 #[derive(cynic::QueryFragment, Clone, Debug)]
 pub struct FactoryImportedSkillReference {
     pub import_file: String,
+    #[cynic(feature = "anonymous_public")]
+    pub anonymous_public: Option<bool>,
     pub forge: CodeForge,
     pub owner: String,
     pub repo: String,
