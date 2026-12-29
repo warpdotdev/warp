@@ -724,6 +724,7 @@ fn checkout_batch<const COUNT: usize>(checkout_names: [&str; COUNT]) -> Checkout
         repositories: checkout_names
             .into_iter()
             .map(|checkout_name| CheckoutRequest {
+                anonymous_public: false,
                 expected_sha: None,
                 remove_origin: false,
                 reuse_objects_from: None,

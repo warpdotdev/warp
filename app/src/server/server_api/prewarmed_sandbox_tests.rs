@@ -140,6 +140,10 @@ fn control_origin_override_leaves_status_on_the_server_root() {
 fn native_control_headers_are_sensitive() {
     let request =
         control_request("ws://localhost/control", "access-marker", "workload-marker").unwrap();
+    assert_eq!(
+        request.headers()["x-warp-supports-hosted-skill-references"],
+        "true"
+    );
     for name in ["authorization", PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER] {
         assert!(request.headers()[name].is_sensitive());
     }
@@ -582,6 +586,31 @@ fn request_deadline_preserves_completed_results() {
     }))
     .unwrap_err();
     assert_eq!(error.to_string(), "credential failure");
+}
+
+#[test]
+fn standby_assignment_preserves_public_skill_pins() {
+    let mut fixture: serde_json::Value =
+        serde_json::from_str(include_str!("testdata/prewarmed_assignment_fresh_run.json")).unwrap();
+    fixture["execution_config"]["factorySkillReferences"] = serde_json::json!([{
+        "importFile": "imports/warp.yaml", "anonymousPublic": true,
+        "forge": "GITHUB", "owner": "warpdotdev", "repo": "factory-components",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567", "requestedRef": null,
+        "include": [{"kind": "PATH", "value": "skills/review", "label": "review"}], "exclude": []
+    }]);
+    let PrewarmedSandboxControlEvent::Assignment {
+        execution_config, ..
+    } = serde_json::from_value(fixture).unwrap()
+    else {
+        panic!("expected assignment")
+    };
+    let imports = execution_config.factory_skill_references.unwrap();
+    assert_eq!(imports[0].anonymous_public, Some(true));
+    assert_eq!(imports[0].include[0].value, "skills/review");
+    assert_eq!(
+        imports[0].commit_sha,
+        "0123456789abcdef0123456789abcdef01234567"
+    );
 }
 
 #[test]

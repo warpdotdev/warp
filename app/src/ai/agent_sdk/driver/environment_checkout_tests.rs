@@ -29,6 +29,70 @@ use super::{CachedCheckout, attempt_cached_checkout};
 use super::{Git, capture, mirror_key, optional_mirror_root, run};
 
 #[test]
+#[cfg(unix)]
+fn public_checkout_fetches_only_the_pin_without_customer_git_settings() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fixture_test(
+        "public_checkout_fetches_only_the_pin_without_customer_git_settings",
+        |fixture| {
+            let sha = fixture.pinned();
+            let mut request =
+                fixture.request("public", Some(RepositoryHeadRef::CommitSha(sha.clone())));
+            request.source.repo_owner = "warpdotdev".into();
+            request.source.repo_name = "factory-components".into();
+            request.expected_sha = Some(sha.clone());
+            request.anonymous_public = true;
+            let batch = fixture.batch(vec![request]);
+            let shim = fixture.root.join("git");
+            fs::write(
+                &shim,
+                format!(
+                    r#"#!/bin/sh
+PATH="${{PATH#*:}}"
+test "$GIT_CONFIG_NOSYSTEM" = 1 && test "$GIT_TERMINAL_PROMPT" = 0 || exit 1
+test -z "$GIT_ASKPASS$GIT_CONFIG_COUNT$GITHUB_TOKEN" || exit 1
+test "$GIT_ALLOW_PROTOCOL" = https && test "${{HOME%/.git}}" -ef . || exit 1
+case " $* " in
+  *" fetch "*)
+    case "$*" in
+      *" https://github.com/warpdotdev/factory-components.git {sha}") ;;
+      *) exit 1 ;;
+    esac
+    GIT_ALLOW_PROTOCOL=file exec git fetch --depth=1 --no-tags 'file://{origin}' {sha} ;;
+  *) exec git "$@" ;;
+esac
+"#,
+                    origin = fixture.origin().display()
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&shim, fs::Permissions::from_mode(0o700)).unwrap();
+            // The fixture runs in a dedicated subprocess.
+            unsafe {
+                std::env::set_var(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        fixture.root.display(),
+                        std::env::var("PATH").unwrap()
+                    ),
+                );
+                std::env::set_var("GIT_ASKPASS", "fixture-askpass");
+                std::env::set_var("GIT_CONFIG_COUNT", "1");
+                std::env::set_var("GITHUB_TOKEN", "fixture-token");
+            }
+            let outcomes = checkout_batch(&batch, None).unwrap();
+            assert_succeeded(&outcomes);
+            assert_eq!(outcomes[0].resolved_head.as_ref(), Some(&sha));
+            assert!(fixture.work().join("public/PINNED").is_file());
+            let repeated = checkout_batch(&batch, None).unwrap();
+            assert_eq!(repeated[0].failure, Some(CheckoutFailureKind::Clone));
+        },
+    );
+}
+
+#[test]
 fn managed_azure_checkout_fills_a_repo_credential_from_the_host_store() {
     fixture_test(
         "managed_azure_checkout_fills_a_repo_credential_from_the_host_store",
@@ -2462,6 +2526,7 @@ impl Fixture {
     }
     fn request(&self, name: &str, head: Option<RepositoryHeadRef>) -> CheckoutRequest {
         CheckoutRequest {
+            anonymous_public: false,
             expected_sha: None,
             remove_origin: false,
             reuse_objects_from: None,

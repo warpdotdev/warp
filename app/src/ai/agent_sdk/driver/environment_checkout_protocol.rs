@@ -52,6 +52,8 @@ pub struct CheckoutRequest {
     /// Optional object source for a legacy checkout after the forge confirms the revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reuse_objects_from: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anonymous_public: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +202,16 @@ impl CheckoutRequest {
     pub fn validate(&self) -> Result<(), &'static str> {
         let owner = &self.source.repo_owner;
         let repo = &self.source.repo_name;
+        if self.anonymous_public
+            && (self.source.code_forge != RepositoryForge::GitHub
+                || owner != "warpdotdev"
+                || repo != "factory-components"
+                || !matches!(self.head, Some(RepositoryHeadRef::CommitSha(_)))
+                || self.expected_sha.is_none()
+                || self.remove_origin)
+        {
+            return Err("invalid anonymous public checkout");
+        }
         let azure = self.source.code_forge == RepositoryForge::AzureDevOps;
         let valid_segment = |value: &str| {
             !value.is_empty()

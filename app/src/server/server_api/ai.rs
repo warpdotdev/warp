@@ -94,6 +94,7 @@ use warp_graphql::queries::codebase_context_config::{
 #[cfg(not(target_family = "wasm"))]
 use warp_graphql::queries::execution_config::{
     BootstrapTaskResult, ExecutionBootstrap, ExecutionBootstrapVariables, ExecutionConfiguration,
+    SkillReferenceSupport,
 };
 use warp_graphql::queries::free_available_models::{
     FreeAvailableModels, FreeAvailableModelsInput, FreeAvailableModelsResult,
@@ -2335,8 +2336,8 @@ impl ServerApi {
         workload_token: String,
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
-        let mut response = None;
-        for factory_skill_references in [true, false] {
+        let mut skill_references = SkillReferenceSupport::AnonymousPublic;
+        let response = loop {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
@@ -2355,21 +2356,16 @@ impl ServerApi {
                     },
                     request_context: get_request_context(),
                 },
-                factory_skill_references,
+                skill_references,
             )?;
             match self.send_graphql_request(operation, None).await {
-                // A server released before imported skill references rejects the field, and the
-                // run then loads none.
-                Err(error)
-                    if factory_skill_references
-                        && unknown_factory_skill_references_schema(&error) => {}
-                result => {
-                    response = Some(result?);
-                    break;
+                Ok(response) => break response,
+                Err(error) => {
+                    skill_references =
+                        skill_reference_fallback(skill_references, &error).ok_or(error)?;
                 }
             }
-        }
-        let response = response.context("Execution bootstrap returned no response")?;
+        };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
                 output.task.execution_config,
@@ -2678,10 +2674,36 @@ fn into_git_credential_with_refresh_after(
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn unknown_factory_skill_references_schema(error: &anyhow::Error) -> bool {
-    error.to_string().contains(
-        "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
-    )
+fn skill_reference_fallback(
+    current: SkillReferenceSupport,
+    error: &anyhow::Error,
+) -> Option<SkillReferenceSupport> {
+    let fallback =
+        |message: &str| {
+            if current != SkillReferenceSupport::None && message.contains(
+            "Cannot query field \"factorySkillReferences\" on type \"ExecutionConfiguration\"",
+        ) {
+            Some(SkillReferenceSupport::None)
+        } else if current == SkillReferenceSupport::AnonymousPublic && message.contains(
+            "Cannot query field \"anonymousPublic\" on type \"FactoryImportedSkillReference\"",
+        ) {
+            Some(SkillReferenceSupport::Imports)
+        } else {
+            None
+        }
+        };
+    match error.downcast_ref::<GraphQLError>() {
+        Some(GraphQLError::HttpError {
+            status: http::StatusCode::UNPROCESSABLE_ENTITY | http::StatusCode::BAD_REQUEST,
+            body,
+        }) => serde_json::from_str::<cynic::GraphQlResponse<serde_json::Value>>(body)
+            .ok()?
+            .errors?
+            .iter()
+            .find_map(|error| fallback(&error.message)),
+        Some(_) => None,
+        None => fallback(&error.to_string()),
+    }
 }
 
 fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {

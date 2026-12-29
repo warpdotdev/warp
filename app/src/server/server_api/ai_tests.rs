@@ -2714,6 +2714,47 @@ fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_
 }
 
 #[test]
+fn execution_bootstrap_preserves_imports_when_anonymous_public_is_unknown() {
+    let mut response = execution_bootstrap_response();
+    response["data"]["task"]["task"]["executionConfig"]["factorySkillReferences"] = json!([{
+        "importFile": "imports/shared.yaml", "forge": "GITHUB", "owner": "acme", "repo": "shared",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567", "requestedRef": null,
+        "include": [{"kind": "PATH", "value": "skills/qa", "label": "qa"}], "exclude": []
+    }]);
+    let mut server = warp_core::channel::ChannelState::mock_server();
+    let rejected = server
+        .mock("POST", "/graphql/v2?op=ExecutionBootstrap")
+        .match_body(Matcher::Regex("anonymousPublic".into()))
+        .with_status(422)
+        .with_body(json!({"errors": [{
+            "message": "Cannot query field \"anonymousPublic\" on type \"FactoryImportedSkillReference\"."
+        }]}).to_string())
+        .create();
+    let accepted = server
+        .mock("POST", "/graphql/v2?op=ExecutionBootstrap")
+        .match_request(|request| {
+            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+            let query = body["query"].as_str().unwrap();
+            query.contains("factorySkillReferences") && !query.contains("anonymousPublic")
+        })
+        .with_body(response.to_string())
+        .create();
+
+    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
+        "task-one",
+        "1",
+        "token-success".into(),
+        false,
+    ))
+    .unwrap();
+    let imports = data.config.factory_skill_references.unwrap();
+    assert_eq!(imports[0].repo, "shared");
+    assert_eq!(imports[0].anonymous_public, None);
+    rejected.assert();
+    accepted.assert();
+}
+
+#[test]
 fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
     let query_selects_references = |request: &Request| {
         let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();

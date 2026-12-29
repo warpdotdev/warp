@@ -5473,6 +5473,7 @@ type FactoryImportedSkillReference {
   The import file's path in the Factory definition.
   """
   importFile: String!
+  anonymousPublic: Boolean!
   forge: CodeForge!
   owner: String!
   repo: String!

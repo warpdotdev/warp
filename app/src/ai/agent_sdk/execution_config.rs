@@ -210,6 +210,7 @@ pub(super) fn imported_skill_references(
             let requested_ref = reference.requested_ref.clone();
             ImportedSkillReference {
                 import_file,
+                anonymous_public: reference.anonymous_public.unwrap_or_default(),
                 reference: imported_skill_reference_file(reference, &mut labels),
                 requested_ref,
                 labels,
@@ -230,6 +231,27 @@ fn imported_skill_reference_file(
     };
     let commit =
         SkillSourceRef::sha(&reference.commit_sha).ok_or(SkillReferenceParseError::MalformedRef)?;
+    if reference.anonymous_public == Some(true) {
+        let [selector] = reference.include.as_slice() else {
+            return Err(SkillReferenceParseError::MalformedSource);
+        };
+        if !reference.exclude.is_empty()
+            || selector.kind != FactorySkillSelectorKind::Path
+            || !selector
+                .value
+                .strip_prefix("skills/")
+                .is_some_and(|folder| {
+                    !folder.is_empty()
+                        && !folder.starts_with('.')
+                        && !folder.ends_with('.')
+                        && folder
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(&b))
+                })
+        {
+            return Err(SkillReferenceParseError::MalformedSource);
+        }
+    }
     let mut include = Vec::with_capacity(reference.include.len());
     for selector in reference.include {
         let entry = skill_selector_entry(&selector)?;

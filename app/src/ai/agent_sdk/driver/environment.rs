@@ -1432,6 +1432,7 @@ fn checkout_requests_batch(
                     head: request.checkout.clone(),
                     fetch_branch_only: request.fetch_branch_only,
                     expected_sha: request.expected_sha.clone(),
+                    anonymous_public: false,
                     remove_origin: false,
                     reuse_objects_from: None,
                 })
@@ -1667,7 +1668,7 @@ pub(super) fn checkout_skill_sources(
 ) -> impl Future<Output = Option<CheckoutReport>> + use<> {
     let spawner = ctx.spawner();
     // The execution preparation policy covers only the run's own repositories, so skill sources
-    // check out under legacy preparation instead. Credentials are unchanged.
+    // check out under legacy preparation instead.
     let legacy_preparation = true;
     async move {
         let checkout = Box::pin(execute_checkout_helper(

@@ -509,7 +509,7 @@ fn worker_references_load_at_agent_level_with_definition_relative_labels() {
     let checkout = fixture.root.join("source");
     write_skill(&checkout.join(".agents/skills/shared"));
     let source = &discovery.levels[0].files[0].parsed.as_ref().unwrap().source;
-    let checkouts = HashMap::from([(identity(source), Ok((checkout, None)))]);
+    let checkouts = HashMap::from([(identity(source, false), Ok((checkout, None)))]);
     let (skill_dirs, report, _) = materialize(&discovery, &checkouts);
     let [file] = report.references.as_slice() else {
         panic!("{report:?}");
@@ -875,6 +875,7 @@ fn checkouts_stop_at_the_helper_batch_limit() {
         "acme".to_owned(),
         format!("repo-{MAX_CHECKOUT_REQUESTS}"),
         None,
+        false,
     );
     assert_eq!(planned[&last], Err(UnresolvedReason::CloneFailed));
 }
@@ -925,6 +926,7 @@ fn sources_are_checked_out_once_per_identity_and_ref() {
         "platform/backend".to_owned(),
         "skills".to_owned(),
         None,
+        false,
     );
     assert_eq!(planned[&nested], Err(UnresolvedReason::CloneFailed));
 }
@@ -940,6 +942,7 @@ fn imported(
 ) -> ImportedSkillReference {
     ImportedSkillReference {
         import_file: import_file.to_owned(),
+        anonymous_public: false,
         reference: Ok(SkillReferenceFile {
             source: SkillSource {
                 code_forge: GITHUB,
@@ -1203,6 +1206,132 @@ fn shared_targets_reuse_direct_checkouts_but_not_different_revisions() {
     );
 }
 
+#[test]
+fn public_and_configured_sources_do_not_share_objects_even_at_the_same_commit() {
+    let mut fixture = Fixture::new(&[(
+        "skills/own.yaml",
+        &format!("source: warpdotdev/factory-components@{APPLIED_COMMIT}\ninclude: [own]\n"),
+    )]);
+    fixture.imports = vec![
+        public_import("skills/review", APPLIED_COMMIT),
+        public_import("skills/qa", APPLIED_COMMIT),
+    ];
+    let discovery = fixture.discovery(GITHUB);
+    let (batch, _) = discovery.plan_sources(
+        &[SourceRepo::new(
+            CodeForge::GitHub,
+            "warpdotdev".into(),
+            "factory-components".into(),
+        )],
+        &HashMap::new(),
+    );
+
+    let [configured, public] = batch.repositories.as_slice() else {
+        panic!("{batch:?}")
+    };
+    assert!(!configured.anonymous_public);
+    assert!(configured.reuse_objects_from.is_some());
+    assert!(public.anonymous_public);
+    assert!(public.reuse_objects_from.is_none());
+    assert_eq!(public.expected_sha.as_deref(), Some(APPLIED_COMMIT));
+    assert!(batch.validate().is_ok());
+}
+
+fn public_import(path: &str, sha: &str) -> ImportedSkillReference {
+    let mut reference = imported(
+        "imports/warp.yaml",
+        "factory-components",
+        &[(path, false, path)],
+        &[],
+    );
+    reference.anonymous_public = true;
+    let source = &mut reference.reference.as_mut().unwrap().source;
+    source.owner = "warpdotdev".into();
+    source.reference = SkillSourceRef::sha(sha);
+    reference
+}
+
+#[test]
+fn public_skills_load_only_the_verified_folder_without_a_definition_checkout() {
+    let fixture = Fixture::new(&[]);
+    let checkout = fixture.root.join("out/sources/0-factory-components");
+    write_skill(&checkout.join("skills/review"));
+    write_skill(&checkout.join("skills/other"));
+    let repo = git2::Repository::init(&checkout).unwrap();
+    let signature = git2::Signature::now("Fixture", "fixture@example.com").unwrap();
+    let tree = repo.index().unwrap().write_tree().unwrap();
+    let commit = repo
+        .commit(
+            Some("HEAD"),
+            &signature,
+            &signature,
+            "init",
+            &repo.find_tree(tree).unwrap(),
+            &[],
+        )
+        .unwrap();
+    repo.set_head_detached(commit).unwrap();
+    let sha = commit.to_string();
+    let discovery = SkillReferenceDiscovery {
+        root: fixture.root.join("out"),
+        workspace_root: fixture.root.clone(),
+        factory_forge: None,
+        configured_dirs: vec![],
+        resolved_dirs: vec![],
+        levels: discover(&[], &[], None, vec![public_import("skills/review", &sha)]),
+    };
+    let (batch, planned) = discovery.plan_sources(&[], &HashMap::new());
+    let mut report = CheckoutReport {
+        outcomes: vec![CheckoutOutcome {
+            request_index: 0,
+            failure: None,
+            resolved_head: Some(sha.clone()),
+            duration_ms: 0,
+            diagnostics: String::new(),
+        }],
+        ..Default::default()
+    };
+    let (dirs, result, sources) = materialize(
+        &discovery,
+        &checkouts(planned.clone(), &batch, Some(&report)),
+    );
+    assert_eq!(dirs, [fixture.generated(0)]);
+    assert_eq!(loaded(&result.references[0]), ["skills/review"]);
+    assert_eq!(sources[&dirs[0].join("review/SKILL.md")].resolved_sha, sha);
+    assert!(!dirs[0].join("other").exists());
+
+    report.outcomes[0].resolved_head = Some(APPLIED_COMMIT.to_owned());
+    assert!(
+        checkouts(planned.clone(), &batch, Some(&report))
+            .values()
+            .all(Result::is_err)
+    );
+    assert!(
+        checkouts(planned, &batch, None)
+            .values()
+            .all(Result::is_err)
+    );
+}
+
+#[test]
+fn local_skills_outrank_public_imports() {
+    let mut fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join("skills/review"));
+    let checkout = fixture.root.join("source");
+    write_skill(&checkout.join("skills/review"));
+    fixture.imports = vec![public_import("skills/review", APPLIED_COMMIT)];
+    let discovery = fixture.discovery(None);
+    let source = &fixture.imports[0].reference.as_ref().unwrap().source;
+    let checkouts = HashMap::from([(
+        identity(source, true),
+        Ok((checkout, Some(APPLIED_COMMIT.into()))),
+    )]);
+    let (_, result, sources) = materialize(&discovery, &checkouts);
+    assert_eq!(result.warning_count(), 0);
+    assert!(result.references[0].loaded.is_empty());
+    assert!(sources.is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn shared_yaml_cannot_follow_a_symlink_outside_the_checkout() {
@@ -1251,7 +1380,7 @@ fn shared_targets_share_the_initial_checkout_limit() {
     let mut resolved = checkouts(planned, &batch, Some(&result));
     resolved.extend((1..MAX_CHECKOUT_REQUESTS).map(|i| {
         (
-            (GITHUB, "acme".into(), format!("repo-{i}"), None),
+            (GITHUB, "acme".into(), format!("repo-{i}"), None, false),
             Err(UnresolvedReason::CloneFailed),
         )
     }));
@@ -1259,9 +1388,21 @@ fn shared_targets_share_the_initial_checkout_limit() {
     let (targets, planned) = discovery.plan_sources(&[], &resolved);
     assert!(targets.repositories.is_empty());
     assert_eq!(
-        planned[&(GITHUB, "acme".into(), "tools".into(), None)],
+        planned[&(GITHUB, "acme".into(), "tools".into(), None, false)],
         Err(UnresolvedReason::CloneFailed)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn public_skill_cannot_link_to_a_sibling_component() {
+    let fixture = Fixture::new(&[]);
+    write_skill(&fixture.root.join("skills/other"));
+    std::os::unix::fs::symlink("other", fixture.root.join("skills/alias")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/alias").is_err());
+    write_skill(&fixture.root.join("skills/review"));
+    std::os::unix::fs::symlink("../other", fixture.root.join("skills/review/link")).unwrap();
+    assert!(public_skill_at(&fixture.root, "skills/review").is_err());
 }
 
 #[test]

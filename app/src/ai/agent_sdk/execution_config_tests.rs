@@ -182,6 +182,51 @@ fn execution_factory_definition_sha_accepts_only_full_commit_ids() {
 }
 
 #[test]
+fn public_skill_references_require_one_exact_folder() {
+    let reference = |kind, path: &str| FactoryImportedSkillReference {
+        import_file: "imports/warp.yaml".into(),
+        anonymous_public: Some(true),
+        forge: CodeForge::GitHub,
+        owner: "warpdotdev".into(),
+        repo: "factory-components".into(),
+        commit_sha: "0123456789abcdef0123456789abcdef01234567".into(),
+        requested_ref: None,
+        include: vec![FactorySkillSelector {
+            kind,
+            value: path.into(),
+            label: "qa".into(),
+        }],
+        exclude: vec![],
+    };
+    let path = FactorySkillSelectorKind::Path;
+    let parse = |reference| imported_skill_references(Some(vec![reference])).remove(0);
+    let valid = parse(reference(path, "skills/qa@2"));
+    assert!(valid.anonymous_public);
+    assert!(valid.reference.is_ok());
+    assert!(
+        parse(reference(FactorySkillSelectorKind::PathGlob, "skills/qa"))
+            .reference
+            .is_err()
+    );
+    for value in [
+        "skills/*",
+        "skills/",
+        "skills/../qa",
+        "skills/qa/SKILL.md",
+        "skills/a\\b",
+        "other/qa",
+    ] {
+        assert!(parse(reference(path, value)).reference.is_err(), "{value}");
+    }
+    let mut multiple = reference(path, "skills/qa");
+    multiple.include.push(multiple.include[0].clone());
+    assert!(parse(multiple).reference.is_err());
+    let mut excluded = reference(path, "skills/qa");
+    excluded.exclude.clone_from(&excluded.include);
+    assert!(parse(excluded).reference.is_err());
+}
+
+#[test]
 fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
     let selector = |kind, value: &str, label: &str| FactorySkillSelector {
         kind,
@@ -190,6 +235,7 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
     };
     let reference = |forge, commit_sha: &str| FactoryImportedSkillReference {
         import_file: "imports/slim.yaml".to_owned(),
+        anonymous_public: None,
         forge,
         owner: "acme".to_owned(),
         repo: "shared".to_owned(),
@@ -211,6 +257,7 @@ fn imported_skill_references_convert_and_keep_unusable_ones_as_errors() {
         .try_into()
         .unwrap();
     let file = loaded.reference.unwrap();
+    assert!(!loaded.anonymous_public);
     assert_eq!(file.source.reference, SkillSourceRef::sha(commit));
     assert_eq!(
         file.include,
