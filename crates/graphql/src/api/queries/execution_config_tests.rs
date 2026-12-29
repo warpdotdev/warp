@@ -1,4 +1,4 @@
-use super::{ExecutionBootstrap, ExecutionBootstrapVariables, FactorySkillReferencesQueryMode};
+use super::{ExecutionBootstrap, ExecutionBootstrapVariables};
 use crate::api::queries::task_attachments::TaskInput;
 use crate::api::queries::task_secrets::TaskSecretsInput;
 use crate::request_context::{ClientContext, OsContext, RequestContext};
@@ -7,11 +7,8 @@ use crate::request_context::{ClientContext, OsContext, RequestContext};
 fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
         let supports_assignment_commands = !supports_deferred_repositories;
-        for (supports_session_lifecycle_events, skill_references_mode) in [
-            (false, FactorySkillReferencesQueryMode::None),
-            (true, FactorySkillReferencesQueryMode::V1),
-            (true, FactorySkillReferencesQueryMode::V2),
-        ] {
+        for supports_session_lifecycle_events in [false, true] {
+            let supports_factory_skill_references = supports_session_lifecycle_events;
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
@@ -19,6 +16,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     supports_deferred_repositories,
                     supports_session_agent_messages: supports_deferred_repositories,
                     supports_session_lifecycle_events,
+                    supports_runtime_skill_references: supports_factory_skill_references,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: "task".into(),
@@ -37,7 +35,7 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                         },
                     },
                 },
-                skill_references_mode,
+                supports_factory_skill_references,
             )
             .unwrap();
             let query = operation.query;
@@ -52,6 +50,9 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             );
             assert!(
                 query.contains("supportsSessionLifecycleEvents: $supportsSessionLifecycleEvents")
+                    && query.contains(
+                        "supportsRuntimeSkillReferences: $supportsRuntimeSkillReferences"
+                    )
             );
             assert_eq!(query.matches("taskSecrets(").count(), 1);
             assert!(query.contains("gateway {"));
@@ -94,18 +95,11 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     .any(|line| line.trim() == "sessionLifecycleEvents"),
                 supports_session_lifecycle_events
             );
-            assert_eq!(
-                query.contains("factorySkillReferences {"),
-                skill_references_mode == FactorySkillReferencesQueryMode::V1
-            );
-            assert_eq!(
-                query.contains("factorySkillReferencesV2 {"),
-                skill_references_mode == FactorySkillReferencesQueryMode::V2
-            );
-            for field in ["commitSha", "requestedRef"] {
+            // Servers released before this field reject a query that selects it.
+            for field in ["factorySkillReferences", "commitSha", "requestedRef"] {
                 assert_eq!(
                     query.contains(field),
-                    skill_references_mode != FactorySkillReferencesQueryMode::None,
+                    supports_factory_skill_references,
                     "{field}"
                 );
             }
@@ -263,13 +257,9 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
 }
 
 #[test]
-fn factory_skill_references_v2_decode_optional_commit_and_all_selector_kinds() {
-    let config: super::ExecutionConfiguration =
-        serde_json::from_value(configuration_json()).unwrap();
-    assert!(config.factory_skill_references_v2.is_none());
-
+fn factory_skill_references_decode_nullable_commit_and_all_selector_kinds() {
     let mut json = configuration_json();
-    json["factorySkillReferencesV2"] = serde_json::json!([{
+    json["factorySkillReferences"] = serde_json::json!([{
         "importFile": "imports/shared.yaml",
         "forge": "GITHUB",
         "owner": "warpdotdev",
@@ -285,25 +275,16 @@ fn factory_skill_references_v2_decode_optional_commit_and_all_selector_kinds() {
         "exclude": [{"kind": "NAME", "value": "legacy", "label": "legacy"}],
     }]);
     let config: super::ExecutionConfiguration = serde_json::from_value(json).unwrap();
-    let [reference] = config
-        .factory_skill_references_v2
-        .unwrap()
-        .try_into()
-        .unwrap();
-    assert_eq!(reference.import_file, "imports/shared.yaml");
+    let [reference] = config.factory_skill_references.unwrap().try_into().unwrap();
     assert_eq!(reference.commit_sha, None);
     assert_eq!(reference.requested_ref.as_deref(), Some("develop"));
     assert_eq!(
         reference.include.iter().map(|s| s.kind).collect::<Vec<_>>(),
         vec![
-            super::FactorySkillSelectorKindV2::Name,
-            super::FactorySkillSelectorKindV2::NameGlob,
-            super::FactorySkillSelectorKindV2::Path,
-            super::FactorySkillSelectorKindV2::PathGlob,
+            super::FactorySkillSelectorKind::Name,
+            super::FactorySkillSelectorKind::NameGlob,
+            super::FactorySkillSelectorKind::Path,
+            super::FactorySkillSelectorKind::PathGlob,
         ]
-    );
-    assert_eq!(
-        reference.exclude[0].kind,
-        super::FactorySkillSelectorKindV2::Name
     );
 }

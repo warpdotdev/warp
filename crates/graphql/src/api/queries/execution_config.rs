@@ -13,6 +13,7 @@ pub struct ExecutionBootstrapVariables {
     pub supports_deferred_repositories: bool,
     pub supports_session_agent_messages: bool,
     pub supports_session_lifecycle_events: bool,
+    pub supports_runtime_skill_references: bool,
     pub secrets_input: TaskSecretsInput,
     pub task_input: TaskInput,
     pub request_context: RequestContext,
@@ -27,19 +28,12 @@ pub struct ExecutionBootstrap {
     pub task: BootstrapTaskResult,
 }
 
-/// Selects which imported skill references field to request in `ExecutionBootstrap`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FactorySkillReferencesQueryMode {
-    None,
-    V1,
-    V2,
-}
-
 impl ExecutionBootstrap {
-    /// Builds the query with the requested imported skill reference field mode.
+    /// Builds the query. `supports_factory_skill_references` selects a field that servers released
+    /// before it reject.
     pub fn build_with_capabilities(
         variables: ExecutionBootstrapVariables,
-        skill_references_mode: FactorySkillReferencesQueryMode,
+        supports_factory_skill_references: bool,
     ) -> Result<cynic::Operation<Self, ExecutionBootstrapVariables>, cynic::OperationBuildError>
     {
         let supports_assignment_commands = variables.supports_assignment_commands;
@@ -59,14 +53,8 @@ impl ExecutionBootstrap {
         if supports_session_lifecycle_events {
             builder = builder.with_feature_enabled("session_lifecycle_events");
         }
-        match skill_references_mode {
-            FactorySkillReferencesQueryMode::None => {}
-            FactorySkillReferencesQueryMode::V1 => {
-                builder = builder.with_feature_enabled("factory_skill_references");
-            }
-            FactorySkillReferencesQueryMode::V2 => {
-                builder = builder.with_feature_enabled("factory_skill_references_v2");
-            }
+        if supports_factory_skill_references {
+            builder = builder.with_feature_enabled("factory_skill_references");
         }
         builder.build()
     }
@@ -94,7 +82,7 @@ pub struct BootstrapTaskOutput {
 #[derive(cynic::QueryFragment, Debug)]
 #[cynic(graphql_type = "Task", variables = "ExecutionBootstrapVariables")]
 pub struct BootstrapTask {
-    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events)]
+    #[arguments(executionId: $execution_id, supportsAssignmentCommands: $supports_assignment_commands, supportsDeferredRepositories: $supports_deferred_repositories, supportsAgentHooks: true, supportsDeferredAgentHooks: $supports_deferred_repositories, supportsSessionAgentMessages: $supports_session_agent_messages, supportsSessionLifecycleEvents: $supports_session_lifecycle_events, supportsRuntimeSkillReferences: $supports_runtime_skill_references)]
     pub execution_config: ExecutionConfiguration,
     pub attachments: Vec<TaskAttachment>,
 }
@@ -119,8 +107,6 @@ pub struct ExecutionConfiguration {
     pub factory_skill_dirs: Vec<String>,
     #[cynic(feature = "factory_skill_references")]
     pub factory_skill_references: Option<Vec<FactoryImportedSkillReference>>,
-    #[cynic(feature = "factory_skill_references_v2")]
-    pub factory_skill_references_v2: Option<Vec<FactoryImportedSkillReferenceV2>>,
     pub factory_branch: Option<FactoryBranchExecutionConfig>,
     pub computer_use_enabled: bool,
     pub computer_use_model_id: Option<String>,
@@ -202,7 +188,7 @@ pub struct FactoryImportedSkillReference {
     pub forge: CodeForge,
     pub owner: String,
     pub repo: String,
-    pub commit_sha: String,
+    pub commit_sha: Option<String>,
     pub requested_ref: Option<String>,
     pub include: Vec<FactorySkillSelector>,
     pub exclude: Vec<FactorySkillSelector>,
@@ -217,35 +203,6 @@ pub struct FactorySkillSelector {
 
 #[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FactorySkillSelectorKind {
-    #[cynic(rename = "PATH")]
-    Path,
-    #[cynic(rename = "PATH_GLOB")]
-    PathGlob,
-    #[cynic(fallback)]
-    Unknown,
-}
-
-#[derive(cynic::QueryFragment, Clone, Debug)]
-pub struct FactoryImportedSkillReferenceV2 {
-    pub import_file: String,
-    pub forge: CodeForge,
-    pub owner: String,
-    pub repo: String,
-    pub commit_sha: Option<String>,
-    pub requested_ref: Option<String>,
-    pub include: Vec<FactorySkillSelectorV2>,
-    pub exclude: Vec<FactorySkillSelectorV2>,
-}
-
-#[derive(cynic::QueryFragment, Clone, Debug)]
-pub struct FactorySkillSelectorV2 {
-    pub kind: FactorySkillSelectorKindV2,
-    pub value: String,
-    pub label: String,
-}
-
-#[derive(cynic::Enum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FactorySkillSelectorKindV2 {
     #[cynic(rename = "NAME")]
     Name,
     #[cynic(rename = "NAME_GLOB")]

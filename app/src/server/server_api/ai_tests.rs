@@ -2715,30 +2715,18 @@ fn task_git_credentials_request_error_classifies_reqwest_errors_without_leaking_
 
 #[test]
 fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
-    let query_contains = |needle: &'static str| {
-        move |request: &Request| {
-            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-            body["query"].as_str().unwrap().contains(needle)
-        }
+    let query_selects_references = |request: &Request| {
+        let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+        body["query"]
+            .as_str()
+            .unwrap()
+            .contains("factorySkillReferences")
     };
     let mut server = warp_core::channel::ChannelState::mock_server();
-    let rejected_v2 = server
+    let rejected = server
         .mock("POST", "/graphql/v2")
         .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
-        .match_request(query_contains("factorySkillReferencesV2 {"))
-        .with_status(200)
-        .with_body(
-            json!({"errors": [{
-                "message": "Cannot query field \"factorySkillReferencesV2\" on type \"ExecutionConfiguration\"."
-            }]})
-            .to_string(),
-        )
-        .expect(1)
-        .create();
-    let rejected_v1 = server
-        .mock("POST", "/graphql/v2")
-        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
-        .match_request(query_contains("factorySkillReferences {"))
+        .match_request(query_selects_references)
         .with_status(200)
         .with_body(
             json!({"errors": [{
@@ -2754,11 +2742,7 @@ fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
             "op".into(),
             "ExecutionBootstrap".into(),
         ))
-        .match_request(|request| {
-            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-            let q = body["query"].as_str().unwrap();
-            !q.contains("factorySkillReferences")
-        })
+        .match_request(move |request| !query_selects_references(request))
         .with_status(200)
         .with_body(execution_bootstrap_response().to_string())
         .expect(1)
@@ -2772,62 +2756,7 @@ fn execution_bootstrap_retries_without_imported_skills_for_an_older_server() {
     ))
     .unwrap();
 
-    assert!(data.config.factory_skill_references_v2.is_none());
     assert!(data.config.factory_skill_references.is_none());
-    rejected_v2.assert();
-    rejected_v1.assert();
+    rejected.assert();
     accepted.assert();
-}
-
-#[test]
-fn execution_bootstrap_falls_back_from_v2_to_v1_for_previous_server() {
-    let mut server = warp_core::channel::ChannelState::mock_server();
-    let rejected_v2 = server
-        .mock("POST", "/graphql/v2")
-        .match_query(Matcher::UrlEncoded("op".into(), "ExecutionBootstrap".into()))
-        .match_request(|request| {
-            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-            body["query"]
-                .as_str()
-                .unwrap()
-                .contains("factorySkillReferencesV2 {")
-        })
-        .with_status(200)
-        .with_body(
-            json!({"errors": [{
-                "message": "Cannot query field \"factorySkillReferencesV2\" on type \"ExecutionConfiguration\"."
-            }]})
-            .to_string(),
-        )
-        .expect(1)
-        .create();
-    let accepted_v1 = server
-        .mock("POST", "/graphql/v2")
-        .match_query(Matcher::UrlEncoded(
-            "op".into(),
-            "ExecutionBootstrap".into(),
-        ))
-        .match_request(|request| {
-            let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-            body["query"]
-                .as_str()
-                .unwrap()
-                .contains("factorySkillReferences {")
-        })
-        .with_status(200)
-        .with_body(execution_bootstrap_response().to_string())
-        .expect(1)
-        .create();
-
-    let data = block_on(execution_bootstrap_server_api().get_execution_bootstrap(
-        "task-one",
-        "1",
-        "token-success".into(),
-        false,
-    ))
-    .unwrap();
-
-    assert!(data.config.factory_skill_references_v2.is_none());
-    rejected_v2.assert();
-    accepted_v1.assert();
 }

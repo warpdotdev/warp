@@ -94,7 +94,6 @@ use warp_graphql::queries::codebase_context_config::{
 #[cfg(not(target_family = "wasm"))]
 use warp_graphql::queries::execution_config::{
     BootstrapTaskResult, ExecutionBootstrap, ExecutionBootstrapVariables, ExecutionConfiguration,
-    FactorySkillReferencesQueryMode,
 };
 use warp_graphql::queries::free_available_models::{
     FreeAvailableModels, FreeAvailableModelsInput, FreeAvailableModelsResult,
@@ -2337,11 +2336,7 @@ impl ServerApi {
         supports_deferred_repositories: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut response = None;
-        for skill_references_mode in [
-            FactorySkillReferencesQueryMode::V2,
-            FactorySkillReferencesQueryMode::V1,
-            FactorySkillReferencesQueryMode::None,
-        ] {
+        for factory_skill_references in [true, false] {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: execution_id.to_string().into(),
@@ -2350,6 +2345,7 @@ impl ServerApi {
                     supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
                     supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
                         .is_enabled(),
+                    supports_runtime_skill_references: factory_skill_references,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: task_id.to_string().into(),
@@ -2360,14 +2356,13 @@ impl ServerApi {
                     },
                     request_context: get_request_context(),
                 },
-                skill_references_mode,
+                factory_skill_references,
             )?;
             match self.send_graphql_request(operation, None).await {
+                // A server released before imported skill references rejects the field, and the
+                // run then loads none.
                 Err(error)
-                    if skill_references_mode == FactorySkillReferencesQueryMode::V2
-                        && unknown_factory_skill_references_v2_schema(&error) => {}
-                Err(error)
-                    if skill_references_mode == FactorySkillReferencesQueryMode::V1
+                    if factory_skill_references
                         && unknown_factory_skill_references_schema(&error) => {}
                 result => {
                     response = Some(result?);
@@ -2681,13 +2676,6 @@ fn into_git_credential_with_refresh_after(
         host: credential.host,
         refresh_after: credential.refresh_after.map(|time| time.utc()),
     }
-}
-
-#[cfg(not(target_family = "wasm"))]
-fn unknown_factory_skill_references_v2_schema(error: &anyhow::Error) -> bool {
-    error.to_string().contains(
-        "Cannot query field \"factorySkillReferencesV2\" on type \"ExecutionConfiguration\"",
-    )
 }
 
 #[cfg(not(target_family = "wasm"))]
