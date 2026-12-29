@@ -589,7 +589,7 @@ fn request_deadline_preserves_completed_results() {
 }
 
 #[test]
-fn standby_assignment_preserves_public_skill_pins() {
+fn fresh_assignment_decodes_nullable_fields_and_hosted_skills() {
     let mut fixture: serde_json::Value =
         serde_json::from_str(include_str!("testdata/prewarmed_assignment_fresh_run.json")).unwrap();
     fixture["execution_config"]["factorySkillReferences"] = serde_json::json!([{
@@ -598,25 +598,7 @@ fn standby_assignment_preserves_public_skill_pins() {
         "commitSha": "0123456789abcdef0123456789abcdef01234567", "requestedRef": null,
         "include": [{"kind": "PATH", "value": "skills/review", "label": "review"}], "exclude": []
     }]);
-    let PrewarmedSandboxControlEvent::Assignment {
-        execution_config, ..
-    } = serde_json::from_value(fixture).unwrap()
-    else {
-        panic!("expected assignment")
-    };
-    let imports = execution_config.factory_skill_references.unwrap();
-    assert_eq!(imports[0].anonymous_public, Some(true));
-    assert_eq!(imports[0].include[0].value, "skills/review");
-    assert_eq!(
-        imports[0].commit_sha,
-        "0123456789abcdef0123456789abcdef01234567"
-    );
-}
-
-#[test]
-fn fresh_assignment_fixture_decodes_nullable_control_fields() {
-    let fixture = include_str!("testdata/prewarmed_assignment_fresh_run.json");
-    let event: PrewarmedSandboxControlEvent = serde_json::from_str(fixture).unwrap();
+    let event: PrewarmedSandboxControlEvent = serde_json::from_value(fixture).unwrap();
     let PrewarmedSandboxControlEvent::Assignment {
         generation,
         execution_config,
@@ -634,6 +616,14 @@ fn fresh_assignment_fixture_decodes_nullable_control_fields() {
         "550e8400-e29b-41d4-a716-446655440000"
     );
     assert_eq!(execution_config.execution_id.inner(), "42");
+    let [skill] = execution_config
+        .factory_skill_references
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(skill.anonymous_public, Some(true));
+    assert_eq!(skill.include[0].value, "skills/review");
+    assert_eq!(skill.commit_sha, "0123456789abcdef0123456789abcdef01234567");
     assert_eq!(runtime_env["WARP_SANDBOX_DEADLINE"], "1767225600");
     assert!(execution_config.conversation_id.is_none());
     assert!(execution_config.repositories[0].ref_.is_none());

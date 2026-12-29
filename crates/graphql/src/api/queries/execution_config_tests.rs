@@ -1,4 +1,5 @@
-use super::{ExecutionBootstrap, ExecutionBootstrapVariables, SkillReferenceSupport};
+use super::SkillReferenceSupport::{AnonymousPublic, Imports, None as NoSkills};
+use super::{ExecutionBootstrap, ExecutionBootstrapVariables};
 use crate::api::queries::task_attachments::TaskInput;
 use crate::api::queries::task_secrets::TaskSecretsInput;
 use crate::request_context::{ClientContext, OsContext, RequestContext};
@@ -7,14 +8,10 @@ use crate::request_context::{ClientContext, OsContext, RequestContext};
 fn bootstrap_fetches_all_task_data_in_one_operation() {
     for supports_deferred_repositories in [false, true] {
         let supports_assignment_commands = !supports_deferred_repositories;
-        for supports_session_lifecycle_events in [false, true] {
-            let skill_references = if !supports_session_lifecycle_events {
-                SkillReferenceSupport::None
-            } else if supports_deferred_repositories {
-                SkillReferenceSupport::AnonymousPublic
-            } else {
-                SkillReferenceSupport::Imports
-            };
+        for (supports_session_lifecycle_events, skill_references) in [false, true]
+            .into_iter()
+            .flat_map(|enabled| [NoSkills, Imports, AnonymousPublic].map(|mode| (enabled, mode)))
+        {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
                     execution_id: "execution".into(),
@@ -100,12 +97,12 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
             // Servers released before this field reject a query that selects it.
             assert_eq!(
                 query.contains("anonymousPublic"),
-                skill_references == SkillReferenceSupport::AnonymousPublic
+                skill_references == AnonymousPublic
             );
             for field in ["factorySkillReferences", "commitSha", "requestedRef"] {
                 assert_eq!(
                     query.contains(field),
-                    skill_references != SkillReferenceSupport::None,
+                    skill_references != NoSkills,
                     "{field}"
                 );
             }

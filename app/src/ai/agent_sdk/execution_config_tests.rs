@@ -1,3 +1,4 @@
+use warp_graphql::queries::execution_config::FactorySkillSelectorKind::{Path, PathGlob};
 use warp_graphql::queries::execution_config::{
     ExecutionRepositoryRef, FactoryBranchExecutionConfig, SessionSharingAccessLevel,
     SessionSharingSubjectType,
@@ -183,47 +184,43 @@ fn execution_factory_definition_sha_accepts_only_full_commit_ids() {
 
 #[test]
 fn public_skill_references_require_one_exact_folder() {
-    let reference = |kind, path: &str| FactoryImportedSkillReference {
-        import_file: "imports/warp.yaml".into(),
-        anonymous_public: Some(true),
-        forge: CodeForge::GitHub,
-        owner: "warpdotdev".into(),
-        repo: "factory-components".into(),
-        commit_sha: "0123456789abcdef0123456789abcdef01234567".into(),
-        requested_ref: None,
-        include: vec![FactorySkillSelector {
-            kind,
-            value: path.into(),
-            label: "qa".into(),
-        }],
-        exclude: vec![],
+    let selector = |kind, value: &str| FactorySkillSelector {
+        kind,
+        value: value.into(),
+        label: "qa".into(),
     };
-    let path = FactorySkillSelectorKind::Path;
-    let parse = |reference| imported_skill_references(Some(vec![reference])).remove(0);
-    let valid = parse(reference(path, "skills/qa@2"));
+    let parse = |include, exclude| {
+        imported_skill_references(Some(vec![FactoryImportedSkillReference {
+            import_file: "imports/warp.yaml".into(),
+            anonymous_public: Some(true),
+            forge: CodeForge::GitHub,
+            owner: "warpdotdev".into(),
+            repo: "factory-components".into(),
+            commit_sha: "0123456789abcdef0123456789abcdef01234567".into(),
+            requested_ref: None,
+            include,
+            exclude,
+        }]))
+        .remove(0)
+    };
+    let qa = selector(Path, "skills/qa@2");
+    let valid = parse(vec![qa.clone()], vec![]);
     assert!(valid.anonymous_public);
     assert!(valid.reference.is_ok());
-    assert!(
-        parse(reference(FactorySkillSelectorKind::PathGlob, "skills/qa"))
-            .reference
-            .is_err()
-    );
-    for value in [
-        "skills/*",
-        "skills/",
-        "skills/../qa",
-        "skills/qa/SKILL.md",
-        "skills/a\\b",
-        "other/qa",
+    for (kind, value) in [
+        (PathGlob, "skills/qa"),
+        (Path, "skills/*"),
+        (Path, "skills/"),
+        (Path, "skills/../qa"),
+        (Path, "skills/qa/SKILL.md"),
+        (Path, "skills/a\\b"),
+        (Path, "other/qa"),
     ] {
-        assert!(parse(reference(path, value)).reference.is_err(), "{value}");
+        let invalid = parse(vec![selector(kind, value)], vec![]);
+        assert!(invalid.reference.is_err(), "{value}");
     }
-    let mut multiple = reference(path, "skills/qa");
-    multiple.include.push(multiple.include[0].clone());
-    assert!(parse(multiple).reference.is_err());
-    let mut excluded = reference(path, "skills/qa");
-    excluded.exclude.clone_from(&excluded.include);
-    assert!(parse(excluded).reference.is_err());
+    assert!(parse(vec![qa.clone(); 2], vec![]).reference.is_err());
+    assert!(parse(vec![qa.clone()], vec![qa]).reference.is_err());
 }
 
 #[test]
