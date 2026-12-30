@@ -13,7 +13,6 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: renewal.then_some(1),
             supports_code_forge_instances: renewal.then_some(true),
-            supports_per_host_agent_preparation: renewal.then_some(true),
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(if renewal { 2 } else { 1 }),
             runner_preparation_contract_version: Some(1),
@@ -41,7 +40,7 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
         2
     );
     assert_eq!(
-        current["variables"]["input"]["supportsPerHostAgentPreparation"],
+        current["variables"]["input"]["supportsCodeForgeInstances"],
         true
     );
     let legacy = PrewarmedSandboxConfig::build_with_renewal(variables(false), false).unwrap();
@@ -59,7 +58,7 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
     );
     assert!(
         legacy["variables"]["input"]
-            .get("supportsPerHostAgentPreparation")
+            .get("supportsCodeForgeInstances")
             .is_none()
     );
 }
@@ -70,7 +69,6 @@ fn serializes_configuration_mutation_without_workload_token_input() {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: None,
             supports_code_forge_instances: None,
-            supports_per_host_agent_preparation: None,
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(1),
             runner_preparation_contract_version: Some(1),
@@ -260,7 +258,6 @@ fn rejects_invalid_workload_token_headers() {
             input: PrewarmedSandboxConfigInput {
                 standby_credential_renewal_contract_version: None,
                 supports_code_forge_instances: None,
-                supports_per_host_agent_preparation: None,
                 sandbox_id: "sandbox".into(),
                 github_credential_contract_version: Some(1),
                 runner_preparation_contract_version: Some(1),
