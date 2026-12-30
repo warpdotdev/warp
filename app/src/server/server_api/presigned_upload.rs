@@ -16,6 +16,7 @@ use super::harness_support::{UploadFieldValue, UploadTarget};
 #[cfg(not(target_family = "wasm"))]
 pub(crate) static CRC32C: Crc<u32> = Crc::<u32>::new(&CRC_32_ISCSI);
 const CONTENT_LENGTH_HEADER_NAME: &str = "content-length";
+const CONTENT_TYPE_HEADER_NAME: &str = "content-type";
 #[cfg(feature = "local_fs")]
 const FILE_UPLOAD_CHUNK_SIZE: usize = 64 * 1024;
 
@@ -224,7 +225,13 @@ fn build_upload_request<'a>(
         other => return Err(anyhow!("Unsupported HTTP method: {other}")),
     };
 
+    let is_multipart = !target.fields.is_empty();
     for (name, value) in &target.headers {
+        // reqwest sets the multipart Content-Type with its generated boundary, and S3 rejects a
+        // POST that carries a second one. Multipart targets send the object type as a form field.
+        if is_multipart && name.eq_ignore_ascii_case(CONTENT_TYPE_HEADER_NAME) {
+            continue;
+        }
         request = request.header(*name, *value);
     }
 
