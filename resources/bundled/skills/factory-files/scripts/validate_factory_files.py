@@ -3,7 +3,6 @@
 
 Usage:
     python3 validate_factory_files.py [FACTORY_ROOT] [--json] [--server-root URL]
-                                     [--factory-uid UID]
 
 FACTORY_ROOT defaults to the current directory and must contain factory.yaml.
 
@@ -22,9 +21,9 @@ the server cannot be reached this script says so and validates nothing.
 The script selects resources by path and discovers explicit local blueprint
 prompt-file references. The server alone interprets and validates the tree.
 
-Use --factory-uid with WARP_API_KEY to validate shared component imports
-against a registered Factory. This dry run does not replace apply-time checks
-such as model, environment, secret, and provider alias resolution.
+This dry run does not resolve shared component imports or run apply-time checks
+such as model, environment, secret, and provider alias resolution; run a
+Factory plan or PR check after pushing for full authenticated validation.
 
 Exit codes:
     0  the server validated the tree and found no problem
@@ -35,7 +34,6 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import http.client
 import json
 import os
 import re
@@ -48,8 +46,6 @@ from typing import Any, Optional
 
 DEFAULT_SERVER_ROOT = "https://app.warp.dev"
 VALIDATE_PATH = "/api/v1/factory-files/validate"
-SCOPED_VALIDATE_PATH = "/api/v1/factory/{uid}/validate"
-SHARED_COMPONENT_CHECK = "blueprint_availability"
 WORKER_DIRECTORIES = ("agents", "workers")
 RESOURCE_DIRECTORIES = (
     "agents",
@@ -82,7 +78,6 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_REMOTE_FILES = 2048
 MAX_REMOTE_FILE_BYTES = 256 * 1024
 MAX_REMOTE_CONTENT_BYTES = 2 * 1024 * 1024
-MAX_ERROR_BYTES = 16 * 1024
 
 _YAML_QUOTED = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
 _BLOCK_ENTRY = re.compile(rf"^ *(?P<key>{_YAML_QUOTED}|[^ \t:#][^:]*?):(?=\s|$)(?P<value>.*)$")
@@ -437,30 +432,26 @@ class Outcome:
         schema_version: str,
         problems: list[Problem],
         deferred: Optional[list[dict[str, Any]]] = None,
-        shared_components_checked: bool = False,
-        imports_without_factory_uid: bool = False,
+        has_imports: bool = False,
     ):
         self.schema_version = schema_version
         self.problems = problems
         self.deferred = deferred or []
-        self.shared_components_checked = shared_components_checked
-        self.imports_without_factory_uid = imports_without_factory_uid
+        self.has_imports = has_imports
 
     def disclosure(self) -> str:
         """The sentence the agent must repeat. Never claim more than ran."""
-        prefix = f"Validated with the warp-server parser for {self.schema_version}; "
-        if self.imports_without_factory_uid:
+        base = (
+            f"Validated with the warp-server parser for {self.schema_version}; "
+            "state-dependent apply checks were not run."
+        )
+        if self.has_imports:
             return (
-                prefix
-                + "state-dependent apply checks were not run. Warning: imported blueprints "
-                "and staffing were not resolved. Use --factory-uid with WARP_API_KEY."
+                base
+                + " Warning: imported blueprints and staffing were not resolved; "
+                "run a Factory plan or PR check after pushing."
             )
-        if self.shared_components_checked:
-            return (
-                prefix
-                + "shared component checks ran, but other state-dependent apply checks were not run."
-            )
-        return prefix + "state-dependent apply checks were not run."
+        return base
 
 
 def server_root(argument: Optional[str]) -> str:
@@ -479,15 +470,7 @@ def server_root(argument: Optional[str]) -> str:
     return chosen.rstrip("/")
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    # urllib can forward Authorization when it follows a POST redirect as a GET.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def _fetch(
-    url: str, data: Optional[bytes], token: Optional[str], *, allow_redirects: bool = True
-) -> bytes:
+def _fetch(url: str, data: Optional[bytes], token: Optional[str]) -> bytes:
     """Send one request and return its raw body, letting errors propagate."""
     headers = {"Accept": "application/json"}
     if data is not None:
@@ -495,61 +478,16 @@ def _fetch(
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(url, data=data, headers=headers)
-    open_url = (
-        urllib.request.urlopen
-        if allow_redirects
-        else urllib.request.build_opener(_NoRedirect()).open
-    )
-    with open_url(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         return response.read(MAX_RESPONSE_BYTES + 1)
 
 
-def _forbidden_detail(error: urllib.error.HTTPError, token: Optional[str]) -> str:
-    try:
-        with error:
-            raw = error.read(MAX_ERROR_BYTES + 1)
-        if len(raw) > MAX_ERROR_BYTES:
-            return ""
-        payload = json.loads(raw)
-    except (OSError, ValueError, RecursionError, http.client.HTTPException):
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-    for key in ("detail", "message", "error", "title"):
-        detail = payload.get(key)
-        if isinstance(detail, str) and detail.strip():
-            if token:
-                detail = detail.replace(token, "[redacted]")
-            printable = "".join(char if char.isprintable() else " " for char in detail)
-            return " ".join(printable.split())[:500]
-    return ""
-
-
-def _request_json(
-    url: str, token: Optional[str] = None, payload: Optional[Any] = None, *, scoped: bool = False
-) -> Any:
-    """Post or fetch JSON, turning every failure class into NotValidated.
-
-    Only unscoped validation can recover from a stale token by retrying without it.
-    """
+def _request_json(url: str, token: Optional[str] = None, payload: Optional[Any] = None) -> Any:
+    """Post or fetch JSON, turning every failure class into NotValidated."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     try:
-        body = _fetch(url, data, token, allow_redirects=not scoped)
+        body = _fetch(url, data, token)
     except urllib.error.HTTPError as error:
-        if scoped and error.code == 401:
-            error.close()
-            raise NotValidated(
-                "Factory-scoped validation rejected WARP_API_KEY (HTTP 401); "
-                "check that the key is valid on the selected server"
-            ) from error
-        if scoped and error.code == 403:
-            detail = _forbidden_detail(error, token)
-            hint = f" Server detail: {detail}" if detail else ""
-            raise NotValidated(
-                "Factory-scoped validation was forbidden (HTTP 403). "
-                "Read access alone is insufficient for new or unpinned external imports, "
-                "which require source.plan permission." + hint
-            ) from error
         if token and error.code in (401, 403):
             print(
                 f"WARP_API_KEY was rejected with HTTP {error.code}; retrying without it, "
@@ -576,19 +514,11 @@ def _request_json(
         raise NotValidated(f"the server response was not JSON: {error}") from error
 
 
-def validate(root: Path, base_url: str, factory_uid: Optional[str] = None) -> Outcome:
-    """Submit the tree to the server, optionally in a registered Factory's scope."""
-    scoped = factory_uid is not None
+def validate(root: Path, base_url: str) -> Outcome:
+    """Submit the tree to the server."""
     token = os.environ.get("WARP_API_KEY")
-    endpoint = VALIDATE_PATH
-    if factory_uid is not None:
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", factory_uid):
-            raise NotValidated("--factory-uid must be a Factory UID, not a URL or path")
-        if not token or not token.strip():
-            raise NotValidated("--factory-uid requires WARP_API_KEY")
-        endpoint = SCOPED_VALIDATE_PATH.format(uid=factory_uid)
     files, problems = collect_tree(root)
-    response = _request_json(base_url + endpoint, token=token, payload={"files": files}, scoped=scoped)
+    response = _request_json(base_url + VALIDATE_PATH, token=token, payload={"files": files})
     if not isinstance(response, dict) or not isinstance(response.get("diagnostics"), list):
         raise NotValidated("the validation response was malformed")
 
@@ -609,22 +539,14 @@ def validate(root: Path, base_url: str, factory_uid: Optional[str] = None) -> Ou
         entry for entry in response.get("deferred_resolutions", []) if isinstance(entry, dict)
     ]
     reported = response.get("schema_version")
-    checks_not_run = response.get("state_dependent_checks_not_run")
-    shared_components_checked = (
-        isinstance(checks_not_run, list)
-        and all(isinstance(check, str) for check in checks_not_run)
-        and SHARED_COMPONENT_CHECK not in checks_not_run
-    )
-    imports_without_factory_uid = not scoped and (
-        any(classify(file["path"])[0] == "import" for file in files)
-        or any(classify(problem.path)[0] == "import" for problem in problems)
+    has_imports = any(classify(file["path"])[0] == "import" for file in files) or any(
+        classify(problem.path)[0] == "import" for problem in problems
     )
     return Outcome(
         reported if isinstance(reported, str) and reported else "unknown",
         problems,
         deferred,
-        shared_components_checked=shared_components_checked,
-        imports_without_factory_uid=imports_without_factory_uid,
+        has_imports=has_imports,
     )
 
 
@@ -632,10 +554,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", default=".", help="Factory root containing factory.yaml")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
-    parser.add_argument(
-        "--factory-uid",
-        help="validate shared component imports against this registered Factory (requires WARP_API_KEY)",
-    )
     parser.add_argument(
         "--server-root",
         default=None,
@@ -646,7 +564,7 @@ def main() -> int:
 
     root = Path(args.root).resolve()
     try:
-        outcome = validate(root, server_root(args.server_root), args.factory_uid)
+        outcome = validate(root, server_root(args.server_root))
     except NotValidated as reason:
         report = (
             f"This tree was NOT validated: {reason}. Nothing here says the files are "
