@@ -271,8 +271,13 @@ fn assignment_rotates_separate_git_files_and_revokes_one_host() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, factory, per_host, providers| {
-                    assert!(!partial && factory && per_host && providers.is_none());
+                .returning(|req| {
+                    assert!(
+                        !req.accepts_partial_refresh
+                            && req.use_factory_repositories
+                            && req.per_host
+                            && req.providers.is_none()
+                    );
                     Ok(mixed())
                 });
             let client: Arc<dyn AIClient> = Arc::new(client);
@@ -395,8 +400,8 @@ fn unsupported_schema_does_not_downgrade_refresh() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, _, per_host, providers| {
-                    assert!(partial && per_host && providers.is_some());
+                .returning(|req| {
+                    assert!(req.accepts_partial_refresh && req.per_host && req.providers.is_some());
                     Err(TaskGitCredentialsError::Request(anyhow!(
                         "Field providers is not defined by type TaskGitCredentialsInput"
                     )))

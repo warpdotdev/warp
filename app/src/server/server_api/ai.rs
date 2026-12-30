@@ -1309,6 +1309,17 @@ impl std::fmt::Debug for GitCredential {
     }
 }
 
+/// Parameters for fetching restricted task Git credentials.
+#[derive(Clone)]
+pub struct RestrictedTaskGitCredentialsRequest {
+    pub task_id: String,
+    pub workload_token: String,
+    pub accepts_partial_refresh: bool,
+    pub use_factory_repositories: bool,
+    pub per_host: bool,
+    pub providers: Option<Vec<TaskGitCredentialProvider>>,
+}
+
 /// One credential-retrieval cycle's outcome.
 #[derive(Clone, Default)]
 pub struct TaskGitCredentialsResponse {
@@ -2169,12 +2180,7 @@ pub trait AIClient: 'static + Send + Sync {
 
     async fn get_restricted_task_git_credentials(
         &self,
-        task_id: String,
-        workload_token: String,
-        accepts_partial_refresh: bool,
-        use_factory_repositories: bool,
-        per_host: bool,
-        providers: Option<Vec<TaskGitCredentialProvider>>,
+        request: RestrictedTaskGitCredentialsRequest,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError>;
 
     /// Authorizes a REMOTE-2661 debug agent prompt against a retained environment-setup-failure
@@ -4029,22 +4035,17 @@ impl AIClient for ServerApi {
 
     async fn get_restricted_task_git_credentials(
         &self,
-        task_id: String,
-        workload_token: String,
-        accepts_partial_refresh: bool,
-        use_factory_repositories: bool,
-        per_host: bool,
-        providers: Option<Vec<TaskGitCredentialProvider>>,
+        request: RestrictedTaskGitCredentialsRequest,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
         let variables = RestrictedTaskGitCredentialsVariables {
             input: RestrictedTaskGitCredentialsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-                accepts_partial_refresh: Some(accepts_partial_refresh),
-                use_factory_repositories: use_factory_repositories.then_some(true),
-                github_credential_contract_version: Some(if per_host { 2 } else { 1 }),
-                supports_code_forge_instances: per_host.then_some(true),
-                providers,
+                task_id: cynic::Id::new(request.task_id),
+                workload_token: request.workload_token,
+                accepts_partial_refresh: Some(request.accepts_partial_refresh),
+                use_factory_repositories: request.use_factory_repositories.then_some(true),
+                github_credential_contract_version: Some(if request.per_host { 2 } else { 1 }),
+                supports_code_forge_instances: request.per_host.then_some(true),
+                providers: request.providers,
             },
             request_context: get_request_context(),
         };

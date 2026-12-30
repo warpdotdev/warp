@@ -35,9 +35,9 @@ fn bootstrap_accepts_code_storage_without_github() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, _, _, providers| {
-                    assert!(!partial);
-                    assert!(providers.is_none());
+                .returning(|req| {
+                    assert!(!req.accepts_partial_refresh);
+                    assert!(req.providers.is_none());
                     Ok(other_response("warp-staging.code.storage"))
                 });
             let client: Arc<dyn AIClient> = Arc::new(client);
@@ -342,12 +342,12 @@ fn selective_request_uses_due_providers_only() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|task, token, partial, factory, _, providers| {
-                    assert_eq!(task, "task");
-                    assert_eq!(token, "test-workload");
-                    assert!(partial && factory);
+                .returning(|req| {
+                    assert_eq!(req.task_id, "task");
+                    assert_eq!(req.workload_token, "test-workload");
+                    assert!(req.accepts_partial_refresh && req.use_factory_repositories);
                     assert_eq!(
-                        providers,
+                        req.providers,
                         Some(vec![
                             TaskGitCredentialProvider::Gitlab,
                             TaskGitCredentialProvider::AzureDevops,
@@ -378,18 +378,18 @@ fn schema_fallback_retains_restricted_contract_and_reports_full_selection() -> R
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(2)
-                .returning(move |task, token, partial, factory, _, providers| {
-                    assert_eq!(task, "task");
-                    assert_eq!(token, "test-workload");
-                    assert!(partial && factory);
+                .returning(move |req| {
+                    assert_eq!(req.task_id, "task");
+                    assert_eq!(req.workload_token, "test-workload");
+                    assert!(req.accepts_partial_refresh && req.use_factory_repositories);
                     calls += 1;
                     if calls == 1 {
-                        assert_eq!(providers, Some(vec![TaskGitCredentialProvider::Gitlab]));
+                        assert_eq!(req.providers, Some(vec![TaskGitCredentialProvider::Gitlab]));
                         Err(TaskGitCredentialsError::Request(anyhow::anyhow!(
                             "Field \"providers\" is not defined by type \"TaskGitCredentialsInput\""
                         )))
                     } else {
-                        assert!(providers.is_none());
+                        assert!(req.providers.is_none());
                         Ok(response())
                     }
                 });
@@ -431,7 +431,7 @@ fn unrelated_errors_do_not_trigger_provider_fallback() -> Result<()> {
                 client
                     .expect_get_restricted_task_git_credentials()
                     .times(1)
-                    .returning(move |_, _, _, _, _, _| {
+                    .returning(move |_| {
                         Err(TaskGitCredentialsError::Request(anyhow::anyhow!(message)))
                     });
                 let client: Arc<dyn AIClient> = Arc::new(client);
