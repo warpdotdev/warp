@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::io::Write as _;
+use std::path::Path;
 use std::sync::Arc;
 
 use chrono::TimeDelta;
@@ -325,7 +326,7 @@ fn assignment_rotates_separate_git_files_and_revokes_one_host() -> Result<()> {
                 "restricted_per_host"
             );
             assert_eq!(env[OsStr::new("GH_ENTERPRISE_TOKEN")], "");
-            assert_eq!(env[OsStr::new("GH_CONFIG_DIR")], dir.join("gh").as_os_str());
+            assert_eq!(Path::new(&env[OsStr::new("GH_CONFIG_DIR")]), dir.join("gh"));
 
             let mut next = mixed();
             next.credentials[1].token = "rotated-test-token".into();
