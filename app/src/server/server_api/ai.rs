@@ -2733,6 +2733,7 @@ fn skill_reference_fallback(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn credential_forge(
     forge: warp_graphql::queries::execution_config::CodeForge,
 ) -> cloud_object_models::CodeForge {
