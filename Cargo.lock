@@ -8110,18 +8110,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
-name = "mac-notification-sys"
-version = "0.6.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65fd3f75411f4725061682ed91f131946e912859d0044d39c4ec0aac818d7621"
-dependencies = [
- "cc",
- "objc2 0.6.3",
- "objc2-foundation 0.3.2",
- "time",
-]
-
-[[package]]
 name = "mac_address"
 version = "1.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8970,20 +8958,6 @@ dependencies = [
  "notify",
  "notify-types",
  "walkdir",
-]
-
-[[package]]
-name = "notify-rust"
-version = "4.11.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6442248665a5aa2514e794af3b39661a8e73033b1cc5e59899e1276117ee4400"
-dependencies = [
- "futures-lite 2.6.1",
- "log",
- "mac-notification-sys",
- "serde",
- "tauri-winrt-notification",
- "zbus",
 ]
 
 [[package]]
@@ -16431,7 +16405,6 @@ dependencies = [
  "bimap",
  "bindgen 0.70.1",
  "block",
- "blocking",
  "bytemuck",
  "cc",
  "cfg-if",
@@ -16474,7 +16447,6 @@ dependencies = [
  "memmap2",
  "native-dialog",
  "nix 0.26.4",
- "notify-rust",
  "num-traits",
  "objc",
  "objc2 0.6.3",
@@ -16509,6 +16481,8 @@ dependencies = [
  "warpui_core",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "wgpu",
  "windows 0.62.2",

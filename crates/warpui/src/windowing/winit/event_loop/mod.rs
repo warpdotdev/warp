@@ -26,6 +26,8 @@ use self::key_events::convert_keyboard_input_event;
 use super::CustomEvent;
 use super::app::ClipboardEvent;
 use super::window::DEFAULT_TITLEBAR_HEIGHT;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use super::window::wayland::WaylandActivation;
 #[cfg(windows)]
 use super::windows::{WindowsNetworkConnectionPoint, add_network_connection_listener};
 use crate::Event::{ClearMarkedText, SetMarkedText, TypedCharacters};
@@ -243,6 +245,8 @@ struct State {
     windows: HashMap<winit::window::WindowId, WindowState>,
     pending_active_window_change: Option<ActiveWindowChange>,
 
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    wayland_activation: Option<WaylandActivation>,
     #[cfg(windows)]
     network_connection_listener: Option<WindowsNetworkConnectionPoint>,
 }
@@ -548,6 +552,8 @@ impl EventLoop {
                         if winit::platform::x11::ActiveEventLoopExtX11::is_x11(window_target) {
                             crate::windowing::WindowingSystem::X11
                         } else {
+                            self.state.wayland_activation =
+                                WaylandActivation::new(window_target.owned_display_handle());
                             crate::windowing::WindowingSystem::Wayland
                         };
                     log::info!("Running app with windowing system: {windowing_system:?}");
@@ -786,8 +792,34 @@ impl EventLoop {
             }) => {
                 self.send_notification(notification_info, window_id);
             }
+            #[cfg(windows)]
             Event::UserEvent(CustomEvent::FocusWindow { window_id }) => {
                 self.focus_window(window_id);
+            }
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            Event::UserEvent(CustomEvent::NotificationClicked {
+                window_id,
+                response,
+                activation_token,
+            }) => {
+                let Some(window) = self
+                    .ui_app
+                    .read(|ctx| ctx.windows().platform_window(window_id))
+                else {
+                    return;
+                };
+                let window = downcast_window(window.as_ref());
+                if let (Some(activation), Some(token)) =
+                    (&mut self.state.wayland_activation, activation_token)
+                {
+                    activation.activate(window, token);
+                }
+                // The app's pane routing already brings its window to the front.
+                if response.data().is_some() {
+                    self.callbacks.notification_clicked(response);
+                } else {
+                    window.focus();
+                }
             }
             Event::UserEvent(CustomEvent::RequestNotificationPermissions(callback)) => {
                 self.request_notification_permissions(callback);
@@ -1402,6 +1434,7 @@ impl EventLoop {
         });
     }
 
+    #[cfg(windows)]
     fn focus_window(&mut self, window_id: WindowId) {
         self.ui_app.update(|ctx| {
             let Some(window) = ctx.windows().platform_window(window_id) else {

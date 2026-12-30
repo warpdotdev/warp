@@ -1,4 +1,6 @@
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub(super) mod wayland;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod x11;
 
 #[cfg(windows)]
