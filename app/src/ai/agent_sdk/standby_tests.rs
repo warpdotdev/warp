@@ -59,6 +59,7 @@ fn unsupported_deferred_preparation_fails_before_workspace_setup() {
             &foreground,
             preparation_config(),
             false,
+            false,
             &setup_events,
             None,
         )
@@ -85,7 +86,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
         let mut claude = preparation_config();
         claude.preparation.harness = "claude".into();
         claude.preparation.factory_skill_dirs = vec!["../outside".into()];
-        let error = prepare(&foreground, claude, true, &setup_events, None)
+        let error = prepare(&foreground, claude, false, true, &setup_events, None)
             .await
             .err()
             .unwrap();
@@ -100,7 +101,7 @@ fn preparation_validates_the_workspace_before_metadata_access() {
         let mut codex = preparation_config();
         codex.preparation.harness = "codex".into();
         codex.preparation.factory_skill_dirs = vec!["../outside".into()];
-        let error = prepare(&foreground, codex, true, &setup_events, None)
+        let error = prepare(&foreground, codex, false, true, &setup_events, None)
             .await
             .err()
             .unwrap();
@@ -150,7 +151,7 @@ fn invalid_preparation_inputs_fail_before_driver_creation_or_metadata_access() {
             unknown_repository,
             unknown_deferred_repository,
         ] {
-            let error = prepare(&foreground, config, true, &setup_events, None)
+            let error = prepare(&foreground, config, false, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");
@@ -178,7 +179,7 @@ fn skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
         ] {
             let mut config = preparation_config();
             config.preparation.skills = specs.into_iter().map(str::to_owned).collect();
-            let error = prepare(&foreground, config, true, &setup_events, None)
+            let error = prepare(&foreground, config, true, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");
@@ -225,7 +226,7 @@ fn global_skill_checkout_collisions_fail_before_cloning_or_metadata_access() {
             });
             let mut config = preparation_config();
             config.preparation.skills = configured.into_iter().map(str::to_owned).collect();
-            let error = prepare(&foreground, config, true, &setup_events, None)
+            let error = prepare(&foreground, config, true, true, &setup_events, None)
                 .await
                 .err()
                 .expect("preparation should fail");

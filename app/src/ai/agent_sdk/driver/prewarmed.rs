@@ -337,7 +337,7 @@ impl AgentDriver {
             .then(|| execution_config::credential_repositories(&config))
             .transpose()
             .map_err(AgentDriverError::ConfigBuildFailed)?;
-        let repositories = if expected.is_some() {
+        let repositories = if runner_preparation && expected.is_some() {
             // Runner pools have no prior checkouts. Workspace preparation sets local authors.
             Vec::new()
         } else if runner_preparation {
@@ -379,7 +379,7 @@ impl AgentDriver {
                     ai_client,
                     use_factory_repositories,
                     expected.as_deref(),
-                    &repositories,
+                    (!runner_preparation || expected.is_none()).then_some(repositories.as_slice()),
                 )
                 .await
                 .map_err(AgentDriverError::GitCredentialsFetchFailed)
