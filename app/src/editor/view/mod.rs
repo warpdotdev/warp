@@ -7495,6 +7495,11 @@ impl EditorView {
             .unwrap_or_else(|| TextColors::from_appearance(appearance))
     }
 
+    #[cfg(test)]
+    pub fn effective_text_colors(&self, appearance: &Appearance) -> TextColors {
+        self.text_colors(appearance)
+    }
+
     pub fn line_height(&self, font_cache: &FontCache, appearance: &Appearance) -> f32 {
         // Copy the font family ID so that it can be moved into the closure.
         let font_family = self.font_family(appearance);

@@ -831,11 +831,7 @@ impl WarpAgentPageView {
                 text: TextOptions {
                     font_size_override: Some(appearance.ui_font_size()),
                     font_family_override: Some(appearance.monospace_font_family()),
-                    text_colors_override: Some(TextColors {
-                        default_color: appearance.theme().active_ui_text_color(),
-                        disabled_color: appearance.theme().disabled_ui_text_color(),
-                        hint_color: appearance.theme().disabled_ui_text_color(),
-                    }),
+                    text_colors_override: Some(editor_text_colors(appearance)),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -1151,20 +1147,22 @@ impl WarpAgentPageView {
                 me.submit_grok_code(code, ctx);
             }
         });
-        // Keep the snapshotted editor text colors in sync with theme changes,
-        // like the API key editors above.
-        #[cfg(not(target_family = "wasm"))]
-        {
-            let grok_code_editor = grok_code_editor.clone();
-            ctx.subscribe_to_model(&Appearance::handle(ctx), move |_, _, event, ctx| {
-                if let AppearanceEvent::ThemeChanged = event {
-                    let colors = editor_text_colors(Appearance::as_ref(ctx));
-                    grok_code_editor.update(ctx, move |editor, ctx| {
-                        editor.set_text_colors(colors, ctx);
+        // Refresh snapshotted `text_colors_override` values whenever the theme changes.
+        ctx.subscribe_to_model(&Appearance::handle(ctx), |me, _, event, ctx| {
+            if let AppearanceEvent::ThemeChanged = event {
+                let colors = editor_text_colors(Appearance::as_ref(ctx));
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let grok_colors = colors.clone();
+                    me.grok_code_editor.update(ctx, |editor, ctx| {
+                        editor.set_text_colors(grok_colors, ctx);
                     });
                 }
-            });
-        }
+                me.autodetection_denylist_editor.update(ctx, |editor, ctx| {
+                    editor.set_text_colors(colors, ctx);
+                });
+            }
+        });
         // Subscribe to WarpConfig to refresh router views when files change.
         #[cfg(feature = "local_fs")]
         ctx.subscribe_to_model(
@@ -6167,11 +6165,7 @@ impl AwsBedrockWidget {
                 text: TextOptions {
                     font_size_override: Some(appearance.ui_font_size()),
                     font_family_override: Some(appearance.monospace_font_family()),
-                    text_colors_override: Some(TextColors {
-                        default_color: appearance.theme().active_ui_text_color(),
-                        disabled_color: appearance.theme().disabled_ui_text_color(),
-                        hint_color: appearance.theme().disabled_ui_text_color(),
-                    }),
+                    text_colors_override: Some(editor_text_colors(appearance)),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -6215,11 +6209,7 @@ impl AwsBedrockWidget {
                 text: TextOptions {
                     font_size_override: Some(appearance.ui_font_size()),
                     font_family_override: Some(appearance.monospace_font_family()),
-                    text_colors_override: Some(TextColors {
-                        default_color: appearance.theme().active_ui_text_color(),
-                        disabled_color: appearance.theme().disabled_ui_text_color(),
-                        hint_color: appearance.theme().disabled_ui_text_color(),
-                    }),
+                    text_colors_override: Some(editor_text_colors(appearance)),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -6264,6 +6254,21 @@ impl AwsBedrockWidget {
         });
         refresh_credentials_button.update(ctx, |button, ctx| {
             button.set_disabled(!is_usage_enabled, ctx);
+        });
+
+        let aws_command_editor = aws_auth_refresh_command_editor.clone();
+        let aws_profile_editor = aws_auth_refresh_profile_editor.clone();
+        ctx.subscribe_to_model(&Appearance::handle(ctx), move |_, _, event, ctx| {
+            if let AppearanceEvent::ThemeChanged = event {
+                let colors = editor_text_colors(Appearance::as_ref(ctx));
+                let profile_colors = colors.clone();
+                aws_command_editor.update(ctx, |editor, ctx| {
+                    editor.set_text_colors(colors, ctx);
+                });
+                aws_profile_editor.update(ctx, |editor, ctx| {
+                    editor.set_text_colors(profile_colors, ctx);
+                });
+            }
         });
 
         // Keep enablement in sync with the Global AI toggle.
