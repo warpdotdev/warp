@@ -96,3 +96,4 @@ serde_json.workspace = true
 
 [build-dependencies]
 cfg_aliases = "0.2.1"
+cc = "1.0"

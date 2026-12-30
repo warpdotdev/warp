@@ -1,18 +1,5 @@
-//! macOS screen recording via a supervised ffmpeg `avfoundation` sidecar process.
-//!
-//! Capture is streamed straight to an ephemeral MP4 on disk (H.264 / yuv420p);
-//! nothing is buffered in memory. `stop` sends SIGINT so ffmpeg finalizes the
-//! container (writes the moov atom) instead of leaving a truncated file.
-//!
-//! This mirrors [`crate::linux::recording`] structurally, swapping only the
-//! ffmpeg input device from `x11grab` (`$DISPLAY`) to `avfoundation`
-//! (`Capture screen 0:none`). The shared
-//! [`RecordingHandle`](crate::RecordingHandle) lifecycle, encode settings, and
-//! bounded-capture (`-t` input option / `-fs`)
-//! handling are identical to Linux; see the
-//! code-split note in the REMOTE-2160 spec for why the
-//! `wait_for_first_output` / `ffmpeg_error_tail` / SIGINT-finalize logic is
-//! duplicated between the two recorder modules.
+//! macOS recording: ScreenCaptureKit for an isolated window, or a supervised ffmpeg
+//! `avfoundation` sidecar for the main display.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -58,6 +45,9 @@ impl Recorder {
 #[async_trait]
 impl crate::Recorder for Recorder {
     async fn start(&self, config: RecordingConfig) -> Result<RecordingHandle, RecordingError> {
+        if matches!(config.target, crate::Target::Window { .. }) {
+            return super::window_recording::start(config).await;
+        }
         // libx264 with yuv420p requires even dimensions.
         let (width, height) = main_display_dimensions();
         let width = width & !1;
@@ -67,15 +57,6 @@ impl crate::Recorder for Recorder {
                 reason: format!("invalid display dimensions {width}x{height}"),
             });
         }
-
-        // TODO(vkodithala): implement window-scoped recording for macOS. ffmpeg's
-        // avfoundation input captures a whole display (`Capture screen <N>`), not a
-        // specific window, so `config.target` (`Target::Window { window_id, .. }`)
-        // is currently ignored and the main display is always recorded. Window
-        // scoping needs either a `-vf crop=W:H:X:Y` filter chained off the display
-        // capture (using `mac::window::window_by_id` for CGWindowBounds) or a
-        // ScreenCaptureKit per-window pipeline replacing the avfoundation sidecar.
-        // Follow-on; whole-screen only for now.
 
         let (path, log_path, log_file) = crate::recording_paths::new_recording_path()?;
 
@@ -112,11 +93,15 @@ impl crate::Recorder for Recorder {
             path,
             started_at: Instant::now(),
             process: Some(process),
+            native: None,
             cleanup_on_drop: true,
         })
     }
 
     async fn stop(&self, mut handle: RecordingHandle) -> Result<RecordingOutput, RecordingError> {
+        if handle.native.is_some() {
+            return super::window_recording::stop(handle).await;
+        }
         let width = handle.width;
         let height = handle.height;
         let path = handle.path.clone();

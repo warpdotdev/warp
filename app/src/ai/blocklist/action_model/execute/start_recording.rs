@@ -56,6 +56,17 @@ impl StartRecordingExecutor {
         else {
             return ActionExecution::InvalidAction;
         };
+        if cfg!(target_os = "macos")
+            && !FeatureFlag::BackgroundComputerUse.is_enabled()
+            && matches!(window, Some(computer_use::Target::Window { .. }))
+        {
+            return ActionExecution::Sync(AIAgentActionResultType::StartRecording(
+                StartRecordingResult::Error(
+                    "Window recording requires background computer use; screen capture was not started."
+                        .to_string(),
+                ),
+            ));
+        }
         // Only honor a window target when background computer use is enabled; otherwise fall back
         // to whole-screen capture, keeping behavior byte-identical to the pre-existing path.
         let target = if FeatureFlag::BackgroundComputerUse.is_enabled() {
