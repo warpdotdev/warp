@@ -209,7 +209,7 @@ fn agent_assignment_preserves_setup_identity_without_eager_checkouts() -> Result
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, _, _, _, _| Ok(mixed()));
+                .returning(|_| Ok(mixed()));
             let client: Arc<dyn AIClient> = Arc::new(client);
             block_on(install_assignment_credentials(
                 "task",
