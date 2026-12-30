@@ -2783,6 +2783,7 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
             || message.contains("is not defined by type"))
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn is_unknown_execution_features_schema_error(error: &anyhow::Error) -> bool {
     let message = error.to_string();
     message.contains("Unknown argument \"capabilities\"")
