@@ -9,7 +9,7 @@ use futures::future::{AbortHandle, Abortable, Shared};
 use instant::Instant;
 use parking_lot::Mutex;
 use warp_harness_usage::ExtractionOutcome;
-use warp_harness_usage::api::HarnessUsageRequest;
+use warp_harness_usage::api::{HarnessSessionOrigin, HarnessUsageRequest};
 use warpui::r#async::executor::Background;
 use warpui::r#async::{FutureExt as _, Timer};
 use warpui::duration_with_jitter;
@@ -64,12 +64,14 @@ struct ReportingState {
     pending: Option<HarnessUsageRequest>,
     active: Option<ActivePublisher>,
     closing: bool,
+    session_origin: Option<HarnessSessionOrigin>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct CaptureIdentity {
     execution_id: i64,
     sequence: i64,
+    session_origin: Option<HarnessSessionOrigin>,
 }
 
 impl CaptureIdentity {
@@ -86,12 +88,14 @@ impl CaptureIdentity {
                         extracted.diagnostics.reasons
                     );
                 }
-                Some(HarnessUsageRequest::new(
+                let mut request = HarnessUsageRequest::new(
                     self.execution_id,
                     self.sequence,
                     captured_at,
                     extracted.snapshot,
-                ))
+                );
+                request.session_origin = self.session_origin;
+                Some(request)
             }
             ExtractionOutcome::Unavailable(diagnostics) => {
                 log::debug!(
@@ -132,6 +136,13 @@ impl UsageReporter {
         }
     }
 
+    pub(super) fn set_session_origin(&self, origin: HarnessSessionOrigin) {
+        let mut state = self.state.lock();
+        if state.sequence == 0 {
+            state.session_origin = Some(origin);
+        }
+    }
+
     pub(super) fn is_enabled(&self) -> bool {
         matches!(&self.state.lock().lifecycle, ReportingLifecycle::Active(_))
     }
@@ -154,6 +165,8 @@ impl UsageReporter {
         Some(CaptureIdentity {
             execution_id,
             sequence: next,
+            // Server support must be deployed before clients send session origin.
+            session_origin: state.session_origin,
         })
     }
 

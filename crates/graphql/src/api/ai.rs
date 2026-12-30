@@ -195,6 +195,7 @@ pub enum AgentHarness {
     ClaudeCode,
     Gemini,
     Pi,
+    Antigravity,
     Codex,
     #[cynic(fallback)]
     Other(String),

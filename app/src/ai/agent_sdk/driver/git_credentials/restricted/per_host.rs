@@ -160,6 +160,7 @@ fn validate(
             token: credential.token,
             username: credential.username,
             email: credential.email,
+            refresh_after: None,
         });
     }
     if previous.is_none() {

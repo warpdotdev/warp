@@ -42,6 +42,7 @@ fn test_unique_skills_dedupes_identical_skills_same_dir() {
 
     let content = "---\nname: test-skill\ndescription: A test skill\n---\nContent here";
     let skill = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(skill_path1.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),
@@ -52,6 +53,7 @@ fn test_unique_skills_dedupes_identical_skills_same_dir() {
     };
 
     let skill2 = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(skill_path2.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),
@@ -91,6 +93,7 @@ fn test_unique_skills_does_not_dedupe_different_dirs() {
 
     let content = "---\nname: test-skill\ndescription: A test skill\n---\nContent here";
     let home_skill = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(home_path.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),
@@ -101,6 +104,7 @@ fn test_unique_skills_does_not_dedupe_different_dirs() {
     };
 
     let project_skill = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(project_path.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),
@@ -146,6 +150,7 @@ fn test_unique_skills_does_not_dedupe_different_content() {
     let content2 = "---\nname: test-skill\ndescription: A test skill\n---\nDifferent content";
 
     let skill1 = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(skill_path1.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),
@@ -156,6 +161,7 @@ fn test_unique_skills_does_not_dedupe_different_content() {
     };
 
     let skill2 = ParsedSkill {
+        referenced_source: None,
         path: LocalOrRemotePath::Local(skill_path2.clone()),
         name: "test-skill".to_string(),
         description: "A test skill".to_string(),

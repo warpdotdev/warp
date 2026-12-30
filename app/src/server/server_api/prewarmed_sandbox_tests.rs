@@ -16,21 +16,30 @@ const CONFIGURATION_JSON: &str = include_str!(
 );
 
 #[test]
-fn renewal_contract_requires_known_provider_margin() {
+fn renewal_contract_validates_assignment_margin_bounds() {
     let legacy = parse_configuration();
     assert!(!legacy.standby_renewal);
     assert_eq!(legacy.assignment_margin, Duration::from_secs(300));
-    for (version, margin, valid) in [
-        (Some(1), Some(120), true),
-        (Some(1), Some(300), true),
-        (Some(1), None, false),
-        (Some(2), Some(300), false),
-        (Some(1), Some(0), false),
+    for (version, margin, expected) in [
+        (Some(1), Some(1), Some(1)),
+        (Some(1), Some(30), Some(30)),
+        (Some(1), Some(60), Some(60)),
+        (Some(1), Some(120), Some(120)),
+        (Some(1), Some(300), Some(300)),
+        (Some(1), Some(-1), None),
+        (Some(1), Some(0), None),
+        (Some(1), Some(301), None),
+        (Some(1), None, None),
+        (Some(2), Some(300), None),
     ] {
         let mut wire = wire_configuration();
         wire.standby_credential_renewal_contract_version = version;
         wire.standby_assignment_margin_seconds = margin;
-        assert_eq!(PrewarmedSandboxConfiguration::try_from(wire).is_ok(), valid);
+        let parsed = PrewarmedSandboxConfiguration::try_from(wire);
+        assert_eq!(
+            parsed.ok().map(|config| config.assignment_margin),
+            expected.map(Duration::from_secs),
+        );
     }
 }
 
@@ -131,6 +140,10 @@ fn control_origin_override_leaves_status_on_the_server_root() {
 fn native_control_headers_are_sensitive() {
     let request =
         control_request("ws://localhost/control", "access-marker", "workload-marker").unwrap();
+    assert_eq!(
+        request.headers()["x-warp-supports-hosted-skill-references"],
+        "true"
+    );
     for name in ["authorization", PREWARMED_SANDBOX_WORKLOAD_TOKEN_HEADER] {
         assert!(request.headers()[name].is_sensitive());
     }
@@ -577,9 +590,16 @@ fn request_deadline_preserves_completed_results() {
 }
 
 #[test]
-fn fresh_assignment_fixture_decodes_nullable_control_fields() {
-    let fixture = include_str!("testdata/prewarmed_assignment_fresh_run.json");
-    let event: PrewarmedSandboxControlEvent = serde_json::from_str(fixture).unwrap();
+fn fresh_assignment_decodes_nullable_fields_and_hosted_skills() {
+    let mut fixture: serde_json::Value =
+        serde_json::from_str(include_str!("testdata/prewarmed_assignment_fresh_run.json")).unwrap();
+    fixture["execution_config"]["factorySkillReferences"] = serde_json::json!([{
+        "importFile": "imports/warp.yaml", "anonymousPublic": true,
+        "forge": "GITHUB", "owner": "warpdotdev", "repo": "factory-components",
+        "commitSha": "0123456789abcdef0123456789abcdef01234567", "requestedRef": null,
+        "include": [{"kind": "PATH", "value": "skills/review", "label": "review"}], "exclude": []
+    }]);
+    let event: PrewarmedSandboxControlEvent = serde_json::from_value(fixture).unwrap();
     let PrewarmedSandboxControlEvent::Assignment {
         generation,
         execution_config,
@@ -597,6 +617,14 @@ fn fresh_assignment_fixture_decodes_nullable_control_fields() {
         "550e8400-e29b-41d4-a716-446655440000"
     );
     assert_eq!(execution_config.execution_id.inner(), "42");
+    let [skill] = execution_config
+        .factory_skill_references
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(skill.anonymous_public, Some(true));
+    assert_eq!(skill.include[0].value, "skills/review");
+    assert_eq!(skill.commit_sha, "0123456789abcdef0123456789abcdef01234567");
     assert_eq!(runtime_env["WARP_SANDBOX_DEADLINE"], "1767225600");
     assert!(execution_config.conversation_id.is_none());
     assert!(execution_config.repositories[0].ref_.is_none());

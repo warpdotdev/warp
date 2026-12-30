@@ -18,3 +18,10 @@ fn local_child_harnesses_are_local_only_by_default() {
     assert!(!DEBUG_FLAGS.contains(&FeatureFlag::LocalClaudeCodexChildHarnesses));
     assert!(!DOGFOOD_FLAGS.contains(&FeatureFlag::LocalClaudeCodexChildHarnesses));
 }
+
+#[test]
+fn computer_use_narration_is_dogfood_only_by_default() {
+    assert!(DOGFOOD_FLAGS.contains(&FeatureFlag::ComputerUseNarration));
+    assert!(!PREVIEW_FLAGS.contains(&FeatureFlag::ComputerUseNarration));
+    assert!(!RELEASE_FLAGS.contains(&FeatureFlag::ComputerUseNarration));
+}

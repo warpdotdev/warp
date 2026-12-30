@@ -15,7 +15,12 @@ struct ClockState {
 
 #[test]
 fn repeated_renewal_keeps_credentials_usable_for_twelve_hours_on_both_hosts() {
-    for margin in [Duration::from_secs(120), Duration::from_secs(300)] {
+    for margin in [
+        Duration::from_secs(30),
+        Duration::from_secs(60),
+        Duration::from_secs(120),
+        Duration::from_secs(300),
+    ] {
         let clock = TestClock::new();
         let mut pool = LocalPool::new();
         let deadline = clock.now() + TimeDelta::hours(12);
@@ -119,6 +124,17 @@ impl TestClock {
 #[test]
 fn refresh_lead_tracks_issuer_lifetime_and_assignment_margin() {
     let now = TestClock::new().now();
+    let hosted_reduced =
+        Schedule::issued(now, now + TimeDelta::minutes(10), Duration::from_secs(30)).unwrap();
+    assert_eq!(hosted_reduced.refresh_at, now + TimeDelta::minutes(7));
+    assert_eq!(hosted_reduced.safe_until, now + TimeDelta::seconds(555));
+    let self_hosted_reduced =
+        Schedule::issued(now, now + TimeDelta::minutes(10), Duration::from_secs(60)).unwrap();
+    assert_eq!(self_hosted_reduced.refresh_at, now + TimeDelta::minutes(7));
+    assert_eq!(
+        self_hosted_reduced.safe_until,
+        now + TimeDelta::seconds(525)
+    );
     let short =
         Schedule::issued(now, now + TimeDelta::minutes(10), Duration::from_secs(300)).unwrap();
     assert_eq!(short.refresh_at, now + TimeDelta::seconds(265));

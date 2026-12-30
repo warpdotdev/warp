@@ -2,6 +2,7 @@ use warp_graphql_schema::schema;
 
 use crate::error::UserFacingError;
 use crate::request_context::RequestContext;
+use crate::scalars::Time;
 
 /// A GraphQL query to fetch git credentials for a specific task.
 ///
@@ -65,6 +66,72 @@ pub struct TaskGitCredentialsOutput {
     pub failed_hosts: Vec<String>,
     #[cynic(feature = "code_forge_instances")]
     pub removed_hosts: Option<Vec<String>>,
+}
+
+/// [`TaskGitCredentials`] plus each credential's `refreshAfter`. It is a separate operation so
+/// a server that has not deployed the field can still validate [`TaskGitCredentials`].
+#[derive(cynic::QueryFragment, Debug)]
+#[cynic(graphql_type = "RootQuery", variables = "TaskGitCredentialsVariables")]
+pub struct TaskGitCredentialsWithRefreshAfter {
+    #[arguments(input: $input, requestContext: $request_context)]
+    pub task_git_credentials: TaskGitCredentialsWithRefreshAfterResult,
+}
+
+impl TaskGitCredentialsWithRefreshAfter {
+    pub fn build_with_capabilities(
+        variables: TaskGitCredentialsVariables,
+    ) -> Result<cynic::Operation<Self, TaskGitCredentialsVariables>, cynic::OperationBuildError>
+    {
+        let enabled = variables.input.supports_code_forge_instances == Some(true);
+        let mut builder = cynic::OperationBuilder::query().with_variables(variables);
+        if enabled {
+            builder = builder.with_feature_enabled("code_forge_instances");
+        }
+        builder.build()
+    }
+}
+
+crate::client::define_operation! {
+    task_git_credentials_with_refresh_after(TaskGitCredentialsVariables) -> TaskGitCredentialsWithRefreshAfter;
+}
+
+#[derive(cynic::InlineFragments, Debug)]
+#[cynic(graphql_type = "TaskGitCredentialsResult")]
+pub enum TaskGitCredentialsWithRefreshAfterResult {
+    TaskGitCredentialsOutput(TaskGitCredentialsWithRefreshAfterOutput),
+    UserFacingError(UserFacingError),
+    #[cynic(fallback)]
+    Unknown,
+}
+
+#[derive(cynic::QueryFragment, Debug)]
+#[cynic(graphql_type = "TaskGitCredentialsOutput")]
+pub struct TaskGitCredentialsWithRefreshAfterOutput {
+    pub credentials: Vec<TaskGitCredentialWithRefreshAfter>,
+    pub failed_hosts: Vec<String>,
+    #[cynic(feature = "code_forge_instances")]
+    pub removed_hosts: Option<Vec<String>>,
+}
+
+#[derive(cynic::QueryFragment)]
+#[cynic(graphql_type = "TaskGitCredential")]
+pub struct TaskGitCredentialWithRefreshAfter {
+    #[cynic(feature = "code_forge_instances")]
+    pub code_forge: Option<super::execution_config::CodeForge>,
+    pub token: String,
+    pub username: Option<String>,
+    pub email: Option<String>,
+    pub host: String,
+    pub refresh_after: Option<Time>,
+}
+
+impl std::fmt::Debug for TaskGitCredentialWithRefreshAfter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TaskGitCredentialWithRefreshAfter")
+            .field("host", &self.host)
+            .field("refresh_after", &self.refresh_after)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Pre-#16215 operation: omits `acceptsPartialRefresh` and `failedHosts` so a

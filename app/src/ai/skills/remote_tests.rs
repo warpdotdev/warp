@@ -6,6 +6,7 @@ use super::*;
 
 fn daemon_skill(id: &str, content: &str) -> ParsedSkill {
     ParsedSkill {
+        referenced_source: None,
         name: id.to_string(),
         description: format!("{id} description"),
         path: LocalOrRemotePath::Local(format!("/daemon/bundled/skills/{id}/SKILL.md").into()),

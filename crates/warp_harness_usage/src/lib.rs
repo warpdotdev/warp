@@ -4,6 +4,7 @@
 //! produces typed snapshots with attribution, tool calls, and coverage diagnostics.
 pub mod api;
 
+mod antigravity;
 mod capture;
 mod claude;
 mod codex;
@@ -13,6 +14,7 @@ mod tools;
 
 use std::collections::BTreeMap;
 
+pub use antigravity::AntigravityUsageAccumulator;
 pub use capture::{
     CaptureDiagnostics, JsonlCapture, JsonlDiagnostics, JsonlLimits, JsonlReadStatus, parse_jsonl,
 };
@@ -65,7 +67,7 @@ pub enum ExtractionOutcome {
     Unavailable(ExtractionDiagnostics),
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 struct Findings {
     reasons: ReasonCounts,
     tokens_partial: bool,

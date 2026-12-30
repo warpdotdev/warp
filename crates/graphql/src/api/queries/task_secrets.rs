@@ -111,6 +111,7 @@ impl std::fmt::Debug for ManagedSecretLlmProviderApiKeyValue {
 
 #[derive(cynic::QueryFragment)]
 pub struct TaskGatewayConfiguration {
+    pub reasoning_effort: Option<String>,
     pub version: i32,
     pub model_id: String,
     pub protocol: String,

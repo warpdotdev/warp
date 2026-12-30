@@ -40,6 +40,7 @@ fn cancellation_finalization_skips_upload_even_without_actions() {
             FinalizeReason::RunCancelled,
             false,
             uploader,
+            app.update(|ctx| ServerApiProvider::as_ref(ctx).get()),
             None,
         )
         .await;
@@ -82,6 +83,7 @@ fn agent_discard_finalization_skips_upload() {
             FinalizeReason::StoppedByAgent,
             false,
             uploader,
+            app.update(|ctx| ServerApiProvider::as_ref(ctx).get()),
             None,
         )
         .await;
@@ -125,6 +127,7 @@ fn empty_actions_finalization_is_an_error_without_upload() {
             FinalizeReason::StoppedByAgent,
             true,
             uploader,
+            app.update(|ctx| ServerApiProvider::as_ref(ctx).get()),
             None,
         )
         .await;

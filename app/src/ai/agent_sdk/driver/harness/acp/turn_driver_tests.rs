@@ -8,6 +8,8 @@ use futures::future::join;
 use futures::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
 use serde_json::{Value, json};
 use session_sharing_protocol::common::AgentAttachment;
+use warp_harness_usage::ExtractionOutcome;
+use warp_harness_usage::api::{AntigravityUsage, CoverageStatus, HarnessUsageSnapshot};
 use warp_multi_agent_api::client_action::Action;
 use warp_multi_agent_api::message::Message as MessageKind;
 use warp_multi_agent_api::response_event::StreamInit;
@@ -571,6 +573,7 @@ struct ReportedAction {
 #[derive(Default)]
 struct RecordingTelemetry {
     actions: Mutex<Vec<ReportedAction>>,
+    opening_sends: Mutex<usize>,
 }
 
 impl RecordingTelemetry {
@@ -586,6 +589,10 @@ impl RecordingTelemetry {
 }
 
 impl TurnTelemetry for RecordingTelemetry {
+    fn initial_prompt_sent(&self, _sent: SetupTimestamp) {
+        *self.opening_sends.lock() += 1;
+    }
+
     fn action(
         &self,
         event: AcpActionEvent,
@@ -698,6 +705,7 @@ fn start(
         telemetry: telemetry.clone(),
         state: state.clone(),
         harness: Harness::Unknown,
+        watch_progress: false,
         turn,
         session_id: SESSION.to_owned(),
         suppressed_startup_message: None,
@@ -721,6 +729,7 @@ fn start(
         steering: None,
         awaiting_steer: VecDeque::new(),
         late_steers: Mutex::new(FuturesUnordered::new()),
+        antigravity_usage: None,
     };
     let fixture = Fixture {
         agent: FakeAgent {
@@ -748,6 +757,131 @@ fn start_manual() -> (TurnDriver, AcpTurnMapper, Fixture, Arc<ManualTimers>) {
     let timers = Arc::new(ManualTimers::default());
     driver.timer_factory = timers.factory();
     (driver, mapper, fixture, timers)
+}
+
+#[test]
+fn silent_claude_code_turn_fails_without_waiting_for_the_agent_to_respond() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Claude;
+    driver.watch_progress = true;
+    let script = async {
+        fixture.agent.next_prompt().await;
+        timers.take(ACP_PROGRESS_TIMEOUT).await.send(()).unwrap();
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "internal_error",
+        settling: false,
+    }));
+}
+
+#[test]
+fn codex_deadline_refreshes_on_output_but_not_on_retry_notices() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Codex;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "session_info_update",
+                        "_meta": { "codex": { "error": { "willRetry": true } } },
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.send_chunk("working").await;
+        let _next_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        assert!(first_deadline.send(()).is_err());
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(1).await;
+        fixture.unbind()
+    };
+    let ((host, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert_eq!(
+        timers.requested(),
+        vec![ACP_PROGRESS_TIMEOUT, ACP_PROGRESS_TIMEOUT],
+    );
+    assert!(!state.progress_timed_out());
+    assert!(host.events().contains(&HostEvent::Finished {
+        stream: host.streams()[0].clone(),
+        reason: "done",
+        settling: false,
+    }));
+}
+
+#[test]
+fn progress_deadline_pauses_until_a_tool_finishes() {
+    let (mut driver, mut mapper, mut fixture, timers) = start_manual();
+    driver.harness = Harness::Pi;
+    driver.watch_progress = true;
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        let first_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": "command",
+                        "kind": "execute",
+                        "status": "in_progress",
+                    },
+                },
+            }))
+            .await;
+        fixture.agent.read_barrier().await;
+        fixture.agent.send_chunk("tool still running").await;
+        fixture
+            .host
+            .wait_for(|events| {
+                events.iter().any(|event| {
+                    matches!(
+                        event,
+                        HostEvent::Texts { texts, .. } if texts == &["tool still running"]
+                    )
+                })
+            })
+            .await;
+        assert!(first_deadline.send(()).is_err());
+        assert_eq!(timers.requested(), vec![ACP_PROGRESS_TIMEOUT]);
+        fixture
+            .agent
+            .send(json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": SESSION,
+                    "update": {
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "command",
+                        "status": "completed",
+                    },
+                },
+            }))
+            .await;
+        let _new_deadline = timers.take(ACP_PROGRESS_TIMEOUT).await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture.host.wait_for_finished(2).await;
+        fixture.unbind()
+    };
+    let ((_, state), ()) = block_on(join(script, driver.run(&mut mapper)));
+    assert!(!state.progress_timed_out());
 }
 
 /// A driver talking to an agent that advertised `_session/steering`.
@@ -1825,7 +1959,7 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
     let (driver, mut mapper, mut fixture) = start_default();
     let (release, blocked) = oneshot::channel();
     *fixture.flush_gate.lock() = Some(blocked);
-    let (host, state) = block_on(async {
+    let (host, state, telemetry) = block_on(async {
         let run = driver.run(&mut mapper);
         futures::pin_mut!(run);
         assert!(futures::poll!(run.as_mut()).is_pending());
@@ -1834,10 +1968,12 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
         assert!(futures::poll!(run.as_mut()).is_pending());
         assert!(fixture.host.queued_rows.lock().is_empty());
         assert!(!fixture.state.is_settling());
+        assert_eq!(*fixture.telemetry.opening_sends.lock(), 0);
         release.send(()).unwrap();
 
         let script = async {
             fixture.agent.expect_cancel().await;
+            assert_eq!(*fixture.telemetry.opening_sends.lock(), 1);
             fixture.agent.respond(&first, "cancelled").await;
             let second = fixture.agent.next_prompt().await;
             assert_eq!(
@@ -1846,13 +1982,14 @@ fn a_follow_up_cannot_begin_cancellation_until_the_prompt_flush_completes() {
             );
             fixture.agent.respond(&second, "end_turn").await;
             fixture.host.wait_for_finished(1).await;
-            fixture.unbind()
+            fixture.unbind_with_telemetry()
         };
         let (result, ()) = join(script, run).await;
         result
     });
     assert_eq!(host.streams().len(), 2, "{:?}", host.events());
     assert!(!state.is_settling());
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]
@@ -2279,10 +2416,11 @@ fn opening_inbox_batch_runs_on_the_initial_stream_without_an_idle_boundary() {
         assert_eq!(ended_count(&fixture.host.events()), 0);
         fixture.agent.respond(&prompt, "end_turn").await;
         fixture.host.wait_for_finished(1).await;
-        fixture.unbind()
+        fixture.unbind_with_telemetry()
     };
-    let ((host, _), ()) = block_on(join(script, driver.run(&mut mapper)));
+    let ((host, _, telemetry), ()) = block_on(join(script, driver.run(&mut mapper)));
     assert_eq!(host.streams().len(), 1);
+    assert_eq!(*telemetry.opening_sends.lock(), 1);
 }
 
 #[test]
@@ -3087,4 +3225,113 @@ fn follow_ups_a_prompt_could_not_carry_are_steered_into_its_turn() {
     )));
     assert!(host.queued_rows.lock().is_empty());
     assert!(!state.is_settling());
+}
+
+#[test]
+fn antigravity_usage_updates_accumulate_per_model_across_config_changes() {
+    let (mut driver, mut mapper, mut fixture) = start_default();
+    let usage = Arc::new(Mutex::new(AntigravityUsageAccumulator::new(Some(
+        "gemini-2.5-pro".to_owned(),
+    ))));
+    driver.harness = Harness::Antigravity;
+    driver.antigravity_usage = Some(usage.clone());
+
+    let update = |update: Value| {
+        json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {"sessionId": SESSION, "update": update}
+        })
+    };
+    let usage_update = |turn_usage: Value| {
+        update(json!({
+            "sessionUpdate": "usage_update",
+            "used": 110,
+            "size": 32768,
+            "_meta": {"antigravity": {"turnUsage": turn_usage}}
+        }))
+    };
+    let single_request = usage_update(json!({
+        "inputTokens": 10, "outputTokens": 10, "cachedReadTokens": 90,
+        "thoughtTokens": 3, "totalTokens": 110
+    }));
+    let script = async {
+        let prompt = fixture.agent.next_prompt().await;
+        fixture.agent.send(single_request.clone()).await;
+        fixture
+            .agent
+            .send(update(json!({
+                "sessionUpdate": "usage_update", "used": 110, "size": 32768
+            })))
+            .await;
+        fixture
+            .agent
+            .send(update(json!({
+                "sessionUpdate": "config_option_update",
+                "configOptions": [{
+                    "id": "model", "category": "model", "type": "select",
+                    "currentValue": "gemini-2.5-flash"
+                }]
+            })))
+            .await;
+        fixture
+            .agent
+            .send(usage_update(json!({
+                "inputTokens": 20, "outputTokens": 20, "cachedReadTokens": 180,
+                "thoughtTokens": 6, "totalTokens": 220
+            })))
+            .await;
+        fixture.agent.respond(&prompt, "end_turn").await;
+        fixture
+            .host
+            .wait_for(|events| matches!(events.last(), Some(HostEvent::Finished { .. })))
+            .await;
+
+        fixture.send_follow_up("next").await;
+        let next = fixture.agent.next_prompt().await;
+        fixture.agent.send(single_request).await;
+        fixture.agent.respond(&next, "end_turn").await;
+        fixture
+            .host
+            .wait_for(|events| matches!(events.last(), Some(HostEvent::Finished { .. })))
+            .await;
+        fixture.unbind()
+    };
+    let (_, ()) = block_on(join(script, driver.run(&mut mapper)));
+
+    let ExtractionOutcome::Usable(extracted) = usage.lock().snapshot() else {
+        panic!("expected usable Antigravity snapshot");
+    };
+    let HarnessUsageSnapshot::Antigravity(snapshot) = extracted.snapshot else {
+        panic!("expected Antigravity snapshot");
+    };
+    assert_eq!(snapshot.coverage.token_status, CoverageStatus::Known);
+    assert_eq!(snapshot.coverage.tool_status, CoverageStatus::Unavailable);
+    assert_eq!(
+        snapshot.payload.usage,
+        Some(AntigravityUsage {
+            input_tokens: Some(300),
+            output_tokens: Some(30),
+            cached_read_tokens: Some(270),
+            thought_tokens: Some(9),
+            total_tokens: Some(330),
+        })
+    );
+    assert_eq!(snapshot.payload.attribution.len(), 2);
+    assert_eq!(
+        snapshot.payload.attribution[0].attribution.model.as_deref(),
+        Some("gemini-2.5-flash")
+    );
+    assert_eq!(
+        snapshot.payload.attribution[0].usage.input_tokens,
+        Some(200)
+    );
+    assert_eq!(
+        snapshot.payload.attribution[1].attribution.model.as_deref(),
+        Some("gemini-2.5-pro")
+    );
+    assert_eq!(
+        snapshot.payload.attribution[1].usage.input_tokens,
+        Some(100)
+    );
 }

@@ -210,8 +210,7 @@ fn shared_session_injections_go_to_the_prompt_sink_instead_of_the_queue() {
                     ctx,
                 );
                 let relayed = prompts.try_recv().unwrap();
-                assert!(relayed.text.ends_with("\n\nfollow-up"));
-                assert!(relayed.text.contains("coauthor_user_uid: \"\""));
+                assert_eq!(relayed.text, "follow-up");
                 assert!(
                     matches!(
                         relayed.attachments.as_slice(),
@@ -307,12 +306,13 @@ fn injections_queued_before_the_sink_exists_are_relayed_when_it_is_installed() {
                     "with no sink and setup pending, injections are held in the queue"
                 );
 
+                controller.set_harness_commit_attribution(true);
                 controller.set_external_harness_prompt_sink(sink, ctx);
 
                 let first = prompts
                     .try_recv()
                     .expect("first prompt is relayed on install");
-                assert_eq!(first.text, base.format_third_party_prompt("first"));
+                assert_eq!(first.text, base.format_third_party_prompt("first", true));
                 assert!(first.text.contains("coauthor_user_uid: \"viewer-uid\""));
                 assert!(
                     matches!(
@@ -572,9 +572,11 @@ fn displayed_harness_prompt_is_not_wrapped_again_when_relayed() {
                         firebase_uid: "alice".into(),
                         ..Default::default()
                     }))),
+                    true,
                 );
                 controller.show_external_harness_prompt_queued(id, &prompt, ctx);
                 let (sink, prompts) = async_channel::unbounded();
+                controller.set_harness_commit_attribution(true);
                 controller.set_external_harness_prompt_sink(sink, ctx);
 
                 let relayed = prompts.try_recv().unwrap();
@@ -590,7 +592,8 @@ fn displayed_harness_prompt_is_not_wrapped_again_when_relayed() {
 #[test]
 fn external_harness_prompt_preserves_controls_and_authoritative_query_text() {
     for text in ["/clear", "!git status", "&background", "\u{3}"] {
-        let prompt = ExternalHarnessPrompt::new(text.into(), vec![], ParticipantId::new(), None);
+        let prompt =
+            ExternalHarnessPrompt::new(text.into(), vec![], ParticipantId::new(), None, true);
         assert_eq!(prompt.text, text);
     }
 
@@ -602,9 +605,9 @@ fn external_harness_prompt_preserves_controls_and_authoritative_query_text() {
             query: "authoritative".into(),
             ..Default::default()
         })),
+        false,
     );
-    assert!(prompt.text.ends_with("\n\nauthoritative"));
-    assert!(!prompt.text.contains("fallback"));
+    assert_eq!(prompt.text, "authoritative");
 }
 
 #[test]

@@ -8,10 +8,12 @@ license.workspace = true
 [[bin]]
 name = "apply_overrides"
 required-features = ["cli"]
+test = false
 
 [[bin]]
 name = "version_compare"
 required-features = ["cli"]
+test = false
 
 [features]
 default = ["cli"]

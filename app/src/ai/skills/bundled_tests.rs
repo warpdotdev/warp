@@ -9,6 +9,7 @@ fn bundled_skill(content: &str) -> BundledSkill {
     bundled_skill.insert_for_testing(
         "test-skill",
         ParsedSkill {
+            referenced_source: None,
             name: "test-skill".to_string(),
             description: "Test skill".to_string(),
             path: LocalOrRemotePath::Local("/bundled/skills/test-skill/SKILL.md".into()),

@@ -48,6 +48,7 @@ impl ExternalHarnessPrompt {
         attachments: Vec<AgentAttachment>,
         participant_id: ParticipantId,
         base: Option<BaseUserQuery>,
+        commit_attribution: bool,
     ) -> Self {
         let mut query = base
             .unwrap_or_else(|| BaseUserQuery::unattributed("shared_session_author_unavailable"))
@@ -58,7 +59,7 @@ impl ExternalHarnessPrompt {
         }
         let base = BaseUserQuery::from_proto(query);
         Self {
-            text: base.format_third_party_prompt(""),
+            text: base.format_third_party_prompt("", commit_attribution),
             attachments,
             participant_id,
             base: Some(base),
@@ -72,6 +73,15 @@ impl ExternalHarnessPrompt {
 pub(crate) struct ExternalHarnessCancel;
 
 impl BlocklistAIController {
+    pub(crate) fn set_harness_commit_attribution(&mut self, enabled: bool) {
+        self.harness_commit_attribution = enabled;
+    }
+
+    #[cfg(feature = "local_tty")]
+    pub(crate) fn harness_commit_attribution(&self) -> bool {
+        self.harness_commit_attribution
+    }
+
     /// Diverts prompts injected into the bound native conversation to an external harness.
     /// Shared-session prompts that were queued for the conversation before the sink existed
     /// (the conversation is bound at driver construction, long before the harness is up) are
@@ -254,6 +264,7 @@ impl BlocklistAIController {
                         attachments.to_vec(),
                         participant_id.clone(),
                         row.base_user_query().cloned(),
+                        self.harness_commit_attribution,
                     ),
                 ))
             })

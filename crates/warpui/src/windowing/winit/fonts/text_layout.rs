@@ -116,25 +116,37 @@ impl<'a> RunBuilder<'a> {
 /// Though this is modeled internally as a `Vec`, use a new type to limit the API since some
 /// functions on a `Vec` (such as reordering) would break the mapping of index to text style.
 pub(super) struct TextStylesMap {
-    styles: Vec<TextStyle>,
+    entries: Vec<(TextStyle, Option<(f32, f32)>)>,
 }
 
 impl TextStylesMap {
-    pub(super) fn insert(&mut self, text_style: TextStyle) -> usize {
-        let size = self.styles.len();
-        self.styles.push(text_style);
+    pub(super) fn insert(
+        &mut self,
+        text_style: TextStyle,
+        requested_ascent_descent: Option<(f32, f32)>,
+    ) -> usize {
+        let size = self.entries.len();
+        self.entries.push((text_style, requested_ascent_descent));
         size
     }
 
     /// Gets the [`TextStyle`] at the given index. If no style is at the index, a default
     /// `TextStyle` is returned.
     pub(super) fn get(&self, index: usize) -> TextStyle {
-        self.styles.get(index).copied().unwrap_or_default()
+        self.entries
+            .get(index)
+            .map(|(style, _)| *style)
+            .unwrap_or_default()
+    }
+
+    /// Gets the scaled `(ascent, descent)` of the requested font for the style run at `index`.
+    pub(super) fn requested_ascent_descent(&self, index: usize) -> Option<(f32, f32)> {
+        self.entries.get(index).and_then(|(_, metrics)| *metrics)
     }
 
     pub(super) fn new() -> Self {
         Self {
-            styles: Default::default(),
+            entries: Default::default(),
         }
     }
 }

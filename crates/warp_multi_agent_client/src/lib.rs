@@ -50,6 +50,17 @@ pub async fn generate_multi_agent_output(
     request: &warp_multi_agent_api::Request,
     team_uid: Option<String>,
 ) -> Result<OutputStream, Error> {
+    generate_multi_agent_output_with_dispatch_observer(client, request, team_uid, None::<fn()>)
+        .await
+}
+
+/// Opens a response stream with an optional callback at initial HTTP dispatch.
+pub async fn generate_multi_agent_output_with_dispatch_observer(
+    client: &BaseClient,
+    request: &warp_multi_agent_api::Request,
+    team_uid: Option<String>,
+    mut on_dispatch: Option<impl FnOnce() + Send + 'static>,
+) -> Result<OutputStream, Error> {
     let auth_token = client
         .get_or_refresh_access_token()
         .await
@@ -77,7 +88,13 @@ pub async fn generate_multi_agent_output(
         request_builder = request_builder.header(TEAM_UID_HEADER, team_uid);
     }
 
-    let raw_stream = client.wrap_eventsource_with_iap_detection(request_builder.eventsource());
+    let mut raw_stream = client.wrap_eventsource_with_iap_detection(request_builder.eventsource());
+    let raw_stream = futures::stream::poll_fn(move |cx| {
+        if let Some(on_dispatch) = on_dispatch.take() {
+            on_dispatch();
+        }
+        raw_stream.poll_next_unpin(cx)
+    });
     let output_stream = raw_stream.filter_map(|event| async {
         match event {
             Ok(reqwest_eventsource::Event::Message(message_event)) => {

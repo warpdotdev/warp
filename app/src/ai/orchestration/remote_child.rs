@@ -107,6 +107,8 @@ pub struct PreparedRemoteChildLaunch {
 /// Failure while constructing the remote child request, before calling the server.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PrepareRemoteChildLaunchError {
+    #[error("Configure Antigravity on the Factory worker, not as a child harness override.")]
+    AntigravityOverride,
     #[error("Remote child agents require the parent run_id to be available.")]
     MissingParentRunId,
     #[error("Failed to resolve child agent skills: {}", references.join(", "))]
@@ -232,6 +234,9 @@ pub fn prepare_remote_child_launch(
     ctx: &AppContext,
 ) -> Result<PreparedRemoteChildLaunch, PrepareRemoteChildLaunchError> {
     let orchestration_harness = config.orchestration_harness();
+    if orchestration_harness == Harness::Antigravity {
+        return Err(PrepareRemoteChildLaunchError::AntigravityOverride);
+    }
     let RemoteChildLaunchConfig {
         environment_id,
         skill_references,
@@ -292,7 +297,11 @@ pub fn prepare_remote_child_launch(
                 codex_auth_secret_name: None,
                 pi_auth_secret_name: Some(name),
             }),
-            Harness::Oz | Harness::OpenCode | Harness::Gemini | Harness::Unknown => None,
+            Harness::Oz
+            | Harness::OpenCode
+            | Harness::Gemini
+            | Harness::Antigravity
+            | Harness::Unknown => None,
         });
     let spawn_request = SpawnAgentRequest {
         delegated_github_coauthor_user_uid: request.delegated_github_coauthor_user_uid.clone(),

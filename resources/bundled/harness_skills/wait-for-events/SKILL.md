@@ -8,7 +8,8 @@ Wait for inbound lifecycle or message events from other agents.
 
 ## When to use
 - Use this skill when you have spawned a child agent run through the `oz-child-agent-orchestration` skill and cannot make further progress until they reply.
-- As a child, wait only when you expect a response from your parent, for example immediately after sending it a question. Do not wait merely to remain available after completing your assigned task.
+- As a child, wait only when you expect a response from your parent, for example after asking a question it might be able to answer. Do not wait merely to remain available after completing your assigned task.
+- If you know the requester must answer and you cannot continue, use `oz-finish-task` to report blocked instead. This applies whether you are a parent or a child.
 - Drain your inbox first. Do not wait while there are unread messages or lifecycle events. Follow `oz-child-agent-orchestration` for listing, reading, and acknowledging messages.
 - Do not use this skill as a substitute for `oz-finish-task`. Use `oz-finish-task` when your overall assigned task is complete, or when you are stopping with a blocker rather than waiting for an expected response.
 

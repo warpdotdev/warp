@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::fs::{DirBuilder, File};
 use std::mem::MaybeUninit;
 use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::{io, ptr};
 
@@ -34,7 +34,7 @@ use super::event_loop::{PTY_TOKEN, SIGNALS_TOKEN};
 use super::spawner::{PtyHandle, PtySpawnHooks, PtySpawnInfo, PtySpawner};
 use super::{ChildEvent, EventedPty, EventedReadWrite, PtyOptions, SizeInfo};
 use crate::ASSETS;
-use crate::bootstrap::raw_init_shell_script_for_shell;
+use crate::bootstrap::{raw_init_shell_script_for_shell, script_for_shell};
 use crate::local_tty::docker_sandbox::{DOCKER_SANDBOX_HOME_DIR, DockerSandboxShellStarter};
 use crate::local_tty::shell::{
     DirectShellStarter, ShellStarter, extra_path_entries, ssh_socket_dir,
@@ -42,6 +42,115 @@ use crate::local_tty::shell::{
 use crate::shell::{ShellType, shell_escape_single_quotes};
 
 const BASH_HISTORY_SIZE_SENTINEL: &str = "57265949261";
+
+/// File descriptor number inherited by local Unix shells when Warp delivers the
+/// bootstrap script via an anonymous pipe instead of writing it through the PTY.
+pub const BOOTSTRAP_SCRIPT_FD: RawFd = 3;
+
+/// Maximum bootstrap script size we will pre-fill into a pipe before spawning
+/// the shell (matches the 64 KiB pipe buffer capacity on macOS and Linux).
+const MAX_BOOTSTRAP_PIPE_BYTES: usize = 65_536;
+
+/// Creates an anonymous pipe pre-filled with the shell's bootstrap script and
+/// returns the read end for inheritance by the spawned child process.
+///
+/// Returns `None` if the shell shouldn't use a pipe FD (e.g. Fish, which has no
+/// persistent builtin to close an inherited FD), if the script exceeds the safe
+/// pipe buffer capacity, or if pipe setup fails. Callers fall back to the
+/// standard bootstrap delivery path in all `None` cases.
+fn create_bootstrap_pipe_fd(shell_type: ShellType) -> Option<OwnedFd> {
+    match shell_type {
+        ShellType::Zsh | ShellType::Bash | ShellType::PowerShell => {}
+        ShellType::Fish => return None,
+    }
+
+    let script = script_for_shell(shell_type, &ASSETS);
+    if script.len() > MAX_BOOTSTRAP_PIPE_BYTES {
+        log::warn!(
+            "Bootstrap script for {} is {} bytes (exceeds {MAX_BOOTSTRAP_PIPE_BYTES}-byte pipe \
+             limit); falling back to standard bootstrap delivery",
+            shell_type.name(),
+            script.len(),
+        );
+        return None;
+    }
+
+    let mut fds = [0 as c_int; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        log::warn!(
+            "Failed to create bootstrap pipe for {}: {}; falling back to standard bootstrap \
+             delivery",
+            shell_type.name(),
+            io::Error::last_os_error(),
+        );
+        return None;
+    }
+
+    // Wrap both ends immediately so they are always closed on error paths, and
+    // mark both FD_CLOEXEC so nothing leaks before pre_exec dup2s the read end.
+    let read_fd = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+    let write_fd = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+    unsafe {
+        if libc::fcntl(read_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) < 0
+            || libc::fcntl(write_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) < 0
+        {
+            log::warn!(
+                "Failed to set FD_CLOEXEC on bootstrap pipe for {}: {}",
+                shell_type.name(),
+                io::Error::last_os_error(),
+            );
+            return None;
+        }
+
+        // Use non-blocking writes so we can never deadlock if a system has a
+        // smaller pipe buffer than expected.
+        let flags = libc::fcntl(write_fd.as_raw_fd(), libc::F_GETFL, 0);
+        if flags < 0
+            || libc::fcntl(
+                write_fd.as_raw_fd(),
+                libc::F_SETFL,
+                flags | libc::O_NONBLOCK,
+            ) < 0
+        {
+            log::warn!(
+                "Failed to set O_NONBLOCK on bootstrap pipe for {}: {}",
+                shell_type.name(),
+                io::Error::last_os_error(),
+            );
+            return None;
+        }
+    }
+
+    let mut written = 0;
+    while written < script.len() {
+        let res = unsafe {
+            libc::write(
+                write_fd.as_raw_fd(),
+                script[written..].as_ptr() as *const libc::c_void,
+                script.len() - written,
+            )
+        };
+        if res > 0 {
+            written += res as usize;
+        } else {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            log::warn!(
+                "Failed to pre-fill bootstrap pipe for {} ({written}/{} bytes written): {err}; \
+                 falling back to standard bootstrap delivery",
+                shell_type.name(),
+                script.len(),
+            );
+            return None;
+        }
+    }
+
+    // Close the write end so the shell sees EOF immediately after reading the script.
+    drop(write_fd);
+    Some(read_fd)
+}
 
 /// Get raw fds for leader/follower ends of a new PTY.
 fn make_pty(size: winsize) -> Result<(RawFd, RawFd)> {
@@ -207,6 +316,7 @@ fn parse_passwd_line(line: &str, uid: u32) -> Option<CurrentUser> {
 pub struct Pty {
     pty_handle: Box<dyn PtyHandle>,
     fd: File,
+    bootstrap_fd_shell: Option<ShellType>,
     token: mio::Token,
     signals: Signals,
     signals_token: mio::Token,
@@ -216,6 +326,7 @@ pub struct Pty {
 pub struct PtySpawnResult {
     pub pid: u32,
     pub leader_fd: i32,
+    pub bootstrap_fd_shell: Option<ShellType>,
 }
 
 pub(super) fn spawn(options: PtyOptions) -> Result<PtySpawnInfo> {
@@ -251,6 +362,7 @@ pub(super) fn spawn(options: PtyOptions) -> Result<PtySpawnInfo> {
         }
     };
 
+    let shell_type = shell_starter.shell_type();
     let command = build_host_shell_command(
         shell_starter,
         window_id,
@@ -263,7 +375,8 @@ pub(super) fn spawn(options: PtyOptions) -> Result<PtySpawnInfo> {
         node_version_chip_enabled,
     );
 
-    spawn_command_in_pty(command, &size, close_fds)
+    let bootstrap_fd = create_bootstrap_pipe_fd(shell_type).map(|fd| (fd, shell_type));
+    spawn_command_in_pty(command, &size, close_fds, bootstrap_fd)
 }
 
 /// Builds the `Command` for a host-shell PTY session: executable, args,
@@ -464,8 +577,11 @@ fn spawn_command_in_pty(
     mut command: Command,
     size: &SizeInfo,
     close_fds: bool,
+    bootstrap_fd: Option<(OwnedFd, ShellType)>,
 ) -> Result<PtySpawnInfo> {
     let (leader, follower) = make_pty(size.to_winsize())?;
+    let bootstrap_raw_fd = bootstrap_fd.as_ref().map(|(fd, _)| fd.as_raw_fd());
+    let bootstrap_fd_shell = bootstrap_fd.as_ref().map(|(_, shell_type)| *shell_type);
 
     // Close the follower at the end of this function.
     // We need to keep it alive long enough for fork().
@@ -536,12 +652,25 @@ fn spawn_command_in_pty(
             #[allow(clippy::cast_lossless)]
             cvt(libc::ioctl(follower, TIOCSCTTY as _, 0))?;
 
+            // Expose the pre-filled bootstrap pipe on BOOTSTRAP_SCRIPT_FD without
+            // FD_CLOEXEC so it survives exec into the login shell.
+            if let Some(src_fd) = bootstrap_raw_fd {
+                if src_fd != BOOTSTRAP_SCRIPT_FD {
+                    cvt(libc::dup2(src_fd, BOOTSTRAP_SCRIPT_FD))?;
+                } else {
+                    cvt(libc::fcntl(BOOTSTRAP_SCRIPT_FD, libc::F_SETFD, 0))?;
+                }
+            }
+
             // Close all other FDs to avoid leaking any other non-pty FDs
             // into the shell process.  Don't propagate up errors, as most
             // of these won't be active file descriptors, and attempting to
             // close() them produces EINVAL.
             if close_fds {
                 for fd in 3..fdlimit {
+                    if bootstrap_raw_fd.is_some() && fd == BOOTSTRAP_SCRIPT_FD {
+                        continue;
+                    }
                     libc::close(fd);
                 }
             }
@@ -582,6 +711,7 @@ fn spawn_command_in_pty(
         result: PtySpawnResult {
             pid: spawned.id(),
             leader_fd: leader,
+            bootstrap_fd_shell,
         },
         child: spawned,
     })
@@ -601,10 +731,16 @@ impl Pty {
         let signals = Signals::new([signal_hook::consts::SIGCHLD])
             .context("error preparing signal handling")?;
 
-        let (PtySpawnResult { pid, leader_fd }, pty_handle) = PtySpawner::handle(ctx)
-            .update(ctx, |pty_spawner, ctx| {
-                pty_spawner.spawn_pty(options, hooks, ctx)
-            })?;
+        let (
+            PtySpawnResult {
+                pid,
+                leader_fd,
+                bootstrap_fd_shell,
+            },
+            pty_handle,
+        ) = PtySpawner::handle(ctx).update(ctx, |pty_spawner, ctx| {
+            pty_spawner.spawn_pty(options, hooks, ctx)
+        })?;
 
         log::info!(
             "Successfully spawned child {} process with pid {}",
@@ -623,6 +759,7 @@ impl Pty {
         let mut pty = Pty {
             pty_handle,
             fd,
+            bootstrap_fd_shell,
             token: PTY_TOKEN,
             signals,
             signals_token: SIGNALS_TOKEN,
@@ -637,6 +774,10 @@ impl Pty {
 
     pub fn get_fd(&self) -> RawFd {
         self.fd.as_raw_fd()
+    }
+
+    pub fn bootstrap_fd_shell(&self) -> Option<ShellType> {
+        self.bootstrap_fd_shell
     }
 }
 
@@ -806,7 +947,7 @@ fn spawn_docker_sandbox(
         node_version_chip_enabled,
     );
 
-    spawn_command_in_pty(command, &size, close_fds)
+    spawn_command_in_pty(command, &size, close_fds, None)
 }
 
 /// Builds the `Command` for a Docker-sandbox PTY session: `sbx run`

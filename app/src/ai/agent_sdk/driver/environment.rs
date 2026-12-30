@@ -14,6 +14,7 @@ use futures::channel::oneshot;
 use futures::future::{Either, join_all, select};
 use instant::Instant;
 use repo_metadata::repositories::{DetectedRepositories, RepoDetectionSource};
+use secret_redaction::redact_secrets;
 use warp_cli::agent::{
     RepositoryForge, RepositoryHeadRef, RepositoryIdentity, RepositoryPreparationOverride,
 };
@@ -44,7 +45,8 @@ use crate::server::telemetry::secret_redaction::redact_secrets_in_string;
 const CODEBASE_INDEX_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 const CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… clone output truncated …\n";
 const CLONE_RETRY_DELAY: Duration = Duration::from_secs(3);
-const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str = "\n… setup command output truncated …\n";
+pub(super) const SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER: &str =
+    "\n… setup command output truncated …\n";
 const SETUP_COMMAND_TIMEOUT: Duration = Duration::from_mins(30);
 const SETUP_COMMAND_CWD_RESET_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKOUT_HELPER_TIMEOUT: Duration = Duration::from_mins(30);
@@ -93,11 +95,25 @@ impl ShellCommandKind {
             (
                 Self::Assignment,
                 PrepareEnvironmentError::TerminalDriver {
-                    source: AgentDriverError::SetupCommandExitedShell { mut command },
+                    source:
+                        AgentDriverError::SetupCommandExitedShell {
+                            mut command,
+                            output,
+                        },
                 },
             ) => {
+                redact_secrets(&mut command);
                 redact_secrets_in_string(&mut command);
-                PrepareEnvironmentError::AssignmentCommandExitedShell { command }
+                let output = output
+                    .map(|mut output| {
+                        redact_secrets(&mut output);
+                        failure_output::prepare_failure_output(
+                            &output,
+                            SETUP_COMMAND_OUTPUT_TRUNCATION_MARKER,
+                        )
+                    })
+                    .filter(|output| !output.is_empty());
+                PrepareEnvironmentError::AssignmentCommandExitedShell { command, output }
             }
             (_, error) => error,
         }
@@ -137,7 +153,12 @@ pub(super) async fn run_shell_commands(
                     });
                 }
                 // Many installers recognize CI and avoid interactive prompts.
-                execute_command("export CI=true".to_string(), spawner).await?;
+                let shell_type = active_shell_type(spawner).await;
+                let set_ci = match shell_type {
+                    ShellType::PowerShell => "$env:CI = 'true'",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "export CI=true",
+                };
+                execute_command(set_ci.to_string(), spawner).await?;
                 for (index, command) in commands.into_iter().enumerate() {
                     let command_index = index + 1;
                     let mut command_for_error = command.clone();
@@ -177,7 +198,11 @@ pub(super) async fn run_shell_commands(
                     log::info!("Successfully completed {name} command #{command_index}");
                 }
                 // Keep the harness out of CI mode while retaining other shell exports.
-                execute_command("unset CI".to_string(), spawner).await?;
+                let unset_ci = match shell_type {
+                    ShellType::PowerShell => "Remove-Item Env:CI",
+                    ShellType::Bash | ShellType::Zsh | ShellType::Fish => "unset CI",
+                };
+                execute_command(unset_ci.to_string(), spawner).await?;
                 Ok(())
             }
             .await;
@@ -262,9 +287,16 @@ pub enum PrepareEnvironmentError {
         timeout_seconds: u64,
     },
     #[error(
-        "The shell exited during assignment command `{command}`, so the run could not continue."
+        "The shell exited during assignment command `{command}`, so the run could not continue. \
+         Commands that run `exit` or fail under `set -e` terminate the persistent setup shell; \
+         run fallible steps in a subshell or check why the command exited. Check your assignment \
+         commands.{}",
+        setup_command_output_suffix(.output.as_deref())
     )]
-    AssignmentCommandExitedShell { command: String },
+    AssignmentCommandExitedShell {
+        command: String,
+        output: Option<String>,
+    },
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
@@ -287,7 +319,7 @@ pub enum PrepareEnvironmentError {
     TerminalDriver { source: AgentDriverError },
 }
 
-fn setup_command_output_suffix(output: Option<&str>) -> String {
+pub(super) fn setup_command_output_suffix(output: Option<&str>) -> String {
     output
         .filter(|output| !output.is_empty())
         .map(|output| format!("\nCommand output:\n{output}"))
@@ -410,6 +442,7 @@ pub(crate) struct WorkspaceConfiguration {
     /// The commit a Factory branch run checks its run-scoped definition clone out at. `None` keeps
     /// the clone on the definition repository's default branch.
     pub factory_definition_sha: Option<String>,
+    pub imported_skill_references: Vec<super::ImportedSkillReference>,
     /// Retains an explicitly selected environment even when it has no repositories or commands.
     pub has_environment: bool,
     pub(super) preparation_policy: Option<PreparationPolicy>,
@@ -561,6 +594,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: environment.is_some(),
             clone_requests,
             preparation_policy: None,
@@ -586,6 +620,7 @@ impl WorkspaceConfiguration {
             factory_skill_dirs: None,
             definition_skill_dirs: None,
             factory_definition_sha: None,
+            imported_skill_references: Vec::new(),
             has_environment: false,
             clone_requests,
             preparation_policy: None,
@@ -676,6 +711,7 @@ pub(crate) fn prepare_environment(
             factory_skill_dirs: _,
             definition_skill_dirs: _,
             factory_definition_sha: _,
+            imported_skill_references: _,
             clone_requests,
             has_environment: _,
             deferred_repos: _,
@@ -1051,7 +1087,7 @@ fn record_codebase_indexing(
 // doesn't recognize. Unlike `None`, a future server can assign the latter to
 // a real repository before this client updates, so callers must treat it as
 // an ordinary "can't clone this" outcome rather than an invariant violation.
-fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
+pub(super) fn repository_forge_for_repo(repo: &SourceRepo) -> Option<RepositoryForge> {
     match repo.code_forge {
         Some(CodeForge::GitHub) => Some(RepositoryForge::GitHub),
         Some(CodeForge::GitLab) => Some(RepositoryForge::GitLab),
@@ -1273,6 +1309,7 @@ fn build_checkout_helper_command(
     report_file: &Path,
     remove_origins_only: bool,
     legacy_preparation: bool,
+    managed_azure_devops_credentials: bool,
     shell_type: ShellType,
 ) -> String {
     let quote = |path: &Path| {
@@ -1299,8 +1336,13 @@ fn build_checkout_helper_command(
     } else {
         ""
     };
+    let credentials = if managed_azure_devops_credentials {
+        " --managed-azure-devops-credentials"
+    } else {
+        ""
+    };
     format!(
-        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{suffix}",
+        "{prefix}{} environment-checkout --requests-file {} --report-file {}{operation}{preparation}{credentials}{suffix}",
         quote(executable),
         quote(requests_file),
         quote(report_file)
@@ -1338,6 +1380,12 @@ fn read_checkout_report(path: &Path, request_count: usize) -> Option<CheckoutRep
                 .username
                 .as_deref()
                 .and_then(sanitize_git_credential_username);
+            if let Some(checkout_name) = &mut credential.checkout_name {
+                *checkout_name = failure_output::prepare_failure_output(
+                    checkout_name,
+                    CLONE_FAILURE_OUTPUT_TRUNCATION_MARKER,
+                );
+            }
         }
     }
     Some(report)
@@ -1412,7 +1460,9 @@ fn checkout_requests_batch(
                     head: request.checkout.clone(),
                     fetch_branch_only: request.fetch_branch_only,
                     expected_sha: request.expected_sha.clone(),
+                    anonymous_public: false,
                     remove_origin: false,
+                    reuse_objects_from: None,
                 })
             })
             .collect::<Result<Vec<_>, PrepareEnvironmentError>>()?,
@@ -1484,6 +1534,9 @@ async fn execute_checkout_helper(
         &report_file,
         remove_origins_only,
         legacy_preparation,
+        !remove_origins_only
+            && cfg!(windows)
+            && git_credentials::has_managed_azure_devops_credentials(),
         active_shell_type(spawner).await,
     );
     let result = await_checkout_helper(
@@ -1599,11 +1652,9 @@ fn merge_clone_failure_identity(
     if let Some(previous) = current.take() {
         latest.author = latest.author.or(previous.author);
         for credential in previous.credentials {
-            if let Some(updated) = latest
-                .credentials
-                .iter_mut()
-                .find(|updated| updated.host == credential.host)
-            {
+            if let Some(updated) = latest.credentials.iter_mut().find(|updated| {
+                updated.host == credential.host && updated.checkout_name == credential.checkout_name
+            }) {
                 if updated.username.is_none() {
                     updated.username = credential.username;
                 }
@@ -1645,7 +1696,7 @@ pub(super) fn checkout_skill_sources(
 ) -> impl Future<Output = Option<CheckoutReport>> + use<> {
     let spawner = ctx.spawner();
     // The execution preparation policy covers only the run's own repositories, so skill sources
-    // check out under legacy preparation instead. Credentials are unchanged.
+    // check out under legacy preparation instead.
     let legacy_preparation = true;
     async move {
         let checkout = Box::pin(execute_checkout_helper(
