@@ -20,6 +20,8 @@ fn bootstrap_fetches_all_task_data_in_one_operation() {
                     supports_session_agent_messages: supports_deferred_repositories,
                     supports_session_lifecycle_events,
                     supports_code_forge_instances: false,
+                    supports_execution_features: false,
+                    capabilities: None,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: "task".into(),
@@ -259,4 +261,53 @@ fn hook_sources_decode_and_an_unknown_value_is_kept_as_unknown() {
     assert_eq!(sources[1].on_ask, super::AgentHookOnAsk::Unknown);
     assert!(!sources[1].allow_deferred);
     assert!(sources[1].repository.is_none());
+}
+
+#[test]
+fn bootstrap_gates_capabilities_and_enabled_features_on_execution_features() {
+    for supports_execution_features in [false, true] {
+        let operation = ExecutionBootstrap::build_with_capabilities(
+            ExecutionBootstrapVariables {
+                execution_id: "execution".into(),
+                supports_assignment_commands: true,
+                supports_deferred_repositories: false,
+                supports_session_agent_messages: false,
+                supports_session_lifecycle_events: false,
+                supports_code_forge_instances: true,
+                supports_execution_features,
+                capabilities: Some(vec!["factory_third_party_mcp_messaging".to_owned()]),
+                secrets_input: TaskSecretsInput {
+                    include_gateway: Some(true),
+                    task_id: "task".into(),
+                    workload_token: "token".to_owned(),
+                },
+                task_input: TaskInput {
+                    task_id: "task".into(),
+                },
+                request_context: RequestContext {
+                    client_context: ClientContext { version: None },
+                    os_context: OsContext {
+                        category: None,
+                        linux_kernel_version: None,
+                        name: None,
+                        version: None,
+                    },
+                },
+            },
+            NoSkills,
+        )
+        .unwrap();
+        let query = operation.query;
+        assert_eq!(query.matches("executionConfig(").count(), 1);
+        assert!(query.contains("supportsCodeForgeInstances: true"));
+        assert!(query.contains("gitHost"));
+        assert_eq!(
+            query.contains("capabilities: $capabilities"),
+            supports_execution_features
+        );
+        assert_eq!(
+            query.lines().any(|line| line.trim() == "enabledFeatures"),
+            supports_execution_features
+        );
+    }
 }

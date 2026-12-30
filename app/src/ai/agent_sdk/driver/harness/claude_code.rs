@@ -33,7 +33,7 @@ use super::harness_persistence::{
     HarnessPersistence, PersistenceOutcome, save_transcript_and_block,
 };
 use super::json_utils::{read_json_file_or_default, write_json_file};
-use super::skill_dirs_publish::HarnessSupportSkills;
+use super::skill_dirs_publish::{BundledHarnessSkillExclusions, HarnessSupportSkills};
 use super::transcript_persistence::{
     UploadedTranscriptUsage, capture_transcript_with_retry, upload_captured_transcript,
 };
@@ -161,6 +161,7 @@ impl ThirdPartyHarness for ClaudeHarness {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        _bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         _resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         _third_party_harness_model_config: Option<&HarnessModelConfig>,

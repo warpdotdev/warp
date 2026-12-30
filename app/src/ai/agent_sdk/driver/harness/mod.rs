@@ -74,7 +74,9 @@ use codex_transcript::CodexResumeInfo;
 use gemini::GeminiHarness;
 use harness_persistence::{HarnessPersistence, PersistenceOutcome};
 use pi::pi_env_vars;
-pub(crate) use skill_dirs_publish::{HarnessSupportSkills, create_symlink};
+pub(crate) use skill_dirs_publish::{
+    BundledHarnessSkillExclusions, HarnessSupportSkills, create_symlink,
+};
 pub(crate) use telemetry::ThirdPartyHarnessTelemetryEvent;
 
 const HARNESS_FAILURE_OUTPUT_TRUNCATION_MARKER: &str = "\n… harness output truncated …\n";
@@ -347,6 +349,7 @@ pub(crate) trait ThirdPartyHarness: Send + Sync {
         resolved_env_vars: &HashMap<OsString, OsString>,
         skill_dirs: &[PathBuf],
         factory_repository_contract: bool,
+        bundled_harness_skill_exclusions: BundledHarnessSkillExclusions,
         resolved_secrets: &HashMap<String, ManagedSecretValue>,
         resolved_mcp_servers: &ResolvedMCPServers,
         third_party_harness_model_config: Option<&HarnessModelConfig>,

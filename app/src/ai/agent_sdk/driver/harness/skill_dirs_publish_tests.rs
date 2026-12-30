@@ -690,3 +690,87 @@ fn write_published_skill_paths_to_git_exclude_is_idempotent_and_preserves_existi
         },
     );
 }
+
+#[test]
+fn bundled_harness_skill_exclusions_map_enabled_features_and_ignore_unknown_keys() {
+    assert_eq!(
+        BundledHarnessSkillExclusions::from_enabled_features(&[]),
+        BundledHarnessSkillExclusions::default()
+    );
+    assert_eq!(
+        BundledHarnessSkillExclusions::from_enabled_features(&[
+            "unknown_future_flag".to_owned(),
+            EXECUTION_FEATURE_FACTORY_THIRD_PARTY_MCP_MESSAGING.to_owned(),
+        ]),
+        BundledHarnessSkillExclusions {
+            omit_child_agent_orchestration: true,
+            omit_wait_for_events: false,
+        }
+    );
+    assert_eq!(
+        BundledHarnessSkillExclusions::from_enabled_features(&[
+            EXECUTION_FEATURE_FACTORY_THIRD_PARTY_MCP_MESSAGING.to_owned(),
+            EXECUTION_FEATURE_FACTORY_MCP_WAIT_FOR_EVENTS.to_owned(),
+        ]),
+        BundledHarnessSkillExclusions {
+            omit_child_agent_orchestration: true,
+            omit_wait_for_events: true,
+        }
+    );
+}
+
+#[test]
+fn bundled_harness_skill_exclusions_filter_only_requested_bundled_skills() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/bundled/harness_skills");
+    let all_dirs = skill_dirs_from_source_dirs([&source]);
+
+    let cases = [
+        (BundledHarnessSkillExclusions::default(), true, true),
+        (
+            BundledHarnessSkillExclusions {
+                omit_child_agent_orchestration: true,
+                omit_wait_for_events: false,
+            },
+            false,
+            true,
+        ),
+        (
+            BundledHarnessSkillExclusions {
+                omit_child_agent_orchestration: false,
+                omit_wait_for_events: true,
+            },
+            true,
+            false,
+        ),
+        (
+            BundledHarnessSkillExclusions {
+                omit_child_agent_orchestration: true,
+                omit_wait_for_events: true,
+            },
+            false,
+            false,
+        ),
+    ];
+
+    for (exclusions, expect_orchestration, expect_wait) in cases {
+        let target_root = TempDir::new().unwrap();
+        let filtered: Vec<_> = all_dirs
+            .iter()
+            .filter(|dir| !exclusions.omits_skill(dir))
+            .collect();
+        publish_skill_dirs(target_root.path(), filtered, true);
+
+        assert_eq!(
+            target_root
+                .path()
+                .join("oz-child-agent-orchestration")
+                .exists(),
+            expect_orchestration
+        );
+        assert_eq!(
+            target_root.path().join("wait-for-events").exists(),
+            expect_wait
+        );
+        assert!(target_root.path().join("oz-finish-task").exists());
+    }
+}

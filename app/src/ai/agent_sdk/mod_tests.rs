@@ -896,6 +896,7 @@ pub(crate) fn agent_driver_options() -> AgentDriverOptions {
         task_id: None,
         execution_id: None,
         use_factory_repositories: false,
+        bundled_harness_skill_exclusions: Default::default(),
         github_credential_mode: Default::default(),
         credential_store_owner: None,
         experimental: None,

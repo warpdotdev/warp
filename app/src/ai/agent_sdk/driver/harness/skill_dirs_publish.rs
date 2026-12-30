@@ -71,6 +71,42 @@ const SANDBOX_BACKUP_SUFFIX: &str = ".backup";
 /// when a real, non-symlink entry already occupies its real name.
 const NON_SANDBOX_ALTERNATE_NAME_PREFIX: &str = "warp-";
 
+pub(crate) const EXECUTION_FEATURE_FACTORY_THIRD_PARTY_MCP_MESSAGING: &str =
+    "factory_third_party_mcp_messaging";
+pub(crate) const EXECUTION_FEATURE_FACTORY_MCP_WAIT_FOR_EVENTS: &str =
+    "factory_mcp_wait_for_events";
+
+const CHILD_AGENT_ORCHESTRATION_SKILL: &str = "oz-child-agent-orchestration";
+const WAIT_FOR_EVENTS_SKILL: &str = "wait-for-events";
+
+/// Bundled harness-support skills to omit when the run supplies MCP equivalents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BundledHarnessSkillExclusions {
+    pub(crate) omit_child_agent_orchestration: bool,
+    pub(crate) omit_wait_for_events: bool,
+}
+
+impl BundledHarnessSkillExclusions {
+    pub(crate) fn from_enabled_features(features: &[String]) -> Self {
+        Self {
+            omit_child_agent_orchestration: features
+                .iter()
+                .any(|f| f == EXECUTION_FEATURE_FACTORY_THIRD_PARTY_MCP_MESSAGING),
+            omit_wait_for_events: features
+                .iter()
+                .any(|f| f == EXECUTION_FEATURE_FACTORY_MCP_WAIT_FOR_EVENTS),
+        }
+    }
+
+    fn omits_skill(&self, source_dir: &Path) -> bool {
+        let Some(name) = source_dir.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        (self.omit_child_agent_orchestration && name == CHILD_AGENT_ORCHESTRATION_SKILL)
+            || (self.omit_wait_for_events && name == WAIT_FOR_EVENTS_SKILL)
+    }
+}
+
 /// Where a run's Oz harness-support skills (`oz-finish-task`, `oz-report-pr`, ...) come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HarnessSupportSkills {
@@ -78,7 +114,7 @@ pub(crate) enum HarnessSupportSkills {
     Plugin,
     /// Published from the copies shipped in Warp's bundled resources, for transports that
     /// never run a plugin install.
-    Bundled,
+    Bundled(BundledHarnessSkillExclusions),
 }
 
 /// The bundled directory holding Oz's harness-support skills, when the bundled resources are
@@ -99,10 +135,12 @@ pub(super) fn publish_skills_for_harness(
 ) -> Result<Vec<PathBuf>> {
     let source_dirs = resolve_skills_dirs(working_dir, configured_source_dirs.to_vec());
     let mut bundled_skill_dirs = bundled_factory_mcp_skill_dirs(bundled_resources_dir());
-    if harness_support_skills == HarnessSupportSkills::Bundled {
-        bundled_skill_dirs.extend(skill_dirs_from_source_dirs(
-            bundled_harness_support_skills_dir(),
-        ));
+    if let HarnessSupportSkills::Bundled(exclusions) = harness_support_skills {
+        bundled_skill_dirs.extend(
+            skill_dirs_from_source_dirs(bundled_harness_support_skills_dir())
+                .into_iter()
+                .filter(|dir| !exclusions.omits_skill(dir)),
+        );
     }
     let configured_skill_dirs = skill_dirs_from_source_dirs(&source_dirs);
     let deferred_skill_dir = if factory_repository_contract {
