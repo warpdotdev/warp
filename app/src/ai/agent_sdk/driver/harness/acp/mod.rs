@@ -69,7 +69,7 @@ use warpui::{ModelContext, ModelHandle, ModelSpawner, SingletonEntity};
 use self::attachments::AttachmentResolver;
 use self::bridge::{BridgeListener, bridge_command};
 use self::cli_transcript::CliTranscriptKind;
-use self::connection::{AcpConnection, RpcError};
+use self::connection::{AUTHENTICATION_REQUIRED, AcpConnection, RpcError};
 use self::launch::AcpLaunchSpec;
 use self::manifest::HarnessManifest;
 use self::mapping::AcpTurnMapper;
@@ -116,7 +116,7 @@ use super::{
 };
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::conversation::AIConversation;
-use crate::ai::agent::{BaseUserQuery, CancellationReason};
+use crate::ai::agent::{BaseUserQuery, CancellationReason, RenderableAIError};
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::attachment_utils::{DownloadedAttachment, attachments_download_dir};
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
@@ -712,7 +712,7 @@ impl AcpHarnessRunner {
                 // is the run's configuration rather than a defect worth paging on.
                 if let Some(rpc_error) = error
                     .downcast_ref::<RpcError>()
-                    .filter(|error| error.code == -32000)
+                    .filter(|error| error.code == AUTHENTICATION_REQUIRED)
                 {
                     let rpc_detail = rpc_error.detail();
                     match sanitized_output.as_deref() {
@@ -1682,6 +1682,20 @@ impl TurnHost for DriverTurnHost {
         )
         .await
         .map_err(|error| anyhow!("{error}"))
+    }
+
+    async fn fail_turn(&self, stream_id: ResponseStreamId, error: RenderableAIError) {
+        let failed = with_ai_controller(
+            &self.foreground,
+            &self.terminal_driver,
+            move |controller, ctx| {
+                controller.fail_external_harness_turn(&stream_id, error, ctx);
+            },
+        )
+        .await;
+        if failed.is_err() {
+            log::warn!("Agent driver dropped before the failed ACP turn could be finished");
+        }
     }
 
     async fn cancel_turn(&self, stream_id: ResponseStreamId, by: TurnCancellation) {

@@ -191,6 +191,10 @@ pub fn failed_output_presentation(
         RenderableAIError::CloudStartupFailed(msg) => {
             FailedOutputPresentation::Message(msg.clone())
         }
+        RenderableAIError::HarnessAuthFailed { message }
+        | RenderableAIError::ProviderUsageLimit { message } => {
+            FailedOutputPresentation::Message(message.clone())
+        }
         RenderableAIError::ChatGPTSubscriptionError { .. }
             if conversation_uses_warp_credits_instead_of_chatgpt =>
         {
