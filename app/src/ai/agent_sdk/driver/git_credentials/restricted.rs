@@ -31,7 +31,7 @@ use super::{
     unique_credentials_by_host, write_gh_hosts_yml, write_git_credentials,
 };
 use crate::server::retry_strategies::with_retry;
-use crate::server::server_api::ai::AIClient;
+use crate::server::server_api::ai::{AIClient, RestrictedTaskGitCredentialsRequest};
 
 mod per_host;
 
@@ -512,28 +512,28 @@ async fn fetch(
         .map_err(|error| TaskGitCredentialsError::Request(error.into()))?
         .token;
     let response = ai_client
-        .get_restricted_task_git_credentials(
-            task_id.to_owned(),
-            token.clone(),
+        .get_restricted_task_git_credentials(RestrictedTaskGitCredentialsRequest {
+            task_id: task_id.to_owned(),
+            workload_token: token.clone(),
             accepts_partial_refresh,
             use_factory_repositories,
             per_host,
-            providers.clone(),
-        )
+            providers: providers.clone(),
+        })
         .await;
     match response {
         Err(error)
             if !per_host && providers.is_some() && is_unknown_provider_schema_error(&error) =>
         {
             let response = ai_client
-                .get_restricted_task_git_credentials(
-                    task_id.to_owned(),
-                    token,
+                .get_restricted_task_git_credentials(RestrictedTaskGitCredentialsRequest {
+                    task_id: task_id.to_owned(),
+                    workload_token: token,
                     accepts_partial_refresh,
                     use_factory_repositories,
-                    false,
-                    None,
-                )
+                    per_host: false,
+                    providers: None,
+                })
                 .await?;
             Ok((response, None))
         }

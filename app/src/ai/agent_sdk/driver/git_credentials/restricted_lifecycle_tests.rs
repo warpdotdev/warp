@@ -85,12 +85,12 @@ fn bootstrap_retries_only_raw_fetch_with_one_prepared_store() -> Result<()> {
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(4)
-                .returning(move |task, workload, partial, factory, _, providers| {
-                    assert_eq!(task, "task");
-                    assert_eq!(workload, "workload-test-token");
-                    assert!(!partial);
-                    assert!(providers.is_none());
-                    assert!(factory);
+                .returning(move |req| {
+                    assert_eq!(req.task_id, "task");
+                    assert_eq!(req.workload_token, "workload-test-token");
+                    assert!(!req.accepts_partial_refresh);
+                    assert!(req.providers.is_none());
+                    assert!(req.use_factory_repositories);
                     assert_eq!(
                         fs::read_to_string(expected_directory.join("credentials")).unwrap(),
                         ""
@@ -131,9 +131,9 @@ fn bootstrap_validation_failure_is_not_retried_and_closes_store() -> Result<()> 
             client
                 .expect_get_restricted_task_git_credentials()
                 .times(1)
-                .returning(|_, _, partial, _, _, providers| {
-                    assert!(!partial);
-                    assert!(providers.is_none());
+                .returning(|req| {
+                    assert!(!req.accepts_partial_refresh);
+                    assert!(req.providers.is_none());
                     let mut response = response();
                     response.credentials[0].repository_scope = None;
                     Ok(response)
