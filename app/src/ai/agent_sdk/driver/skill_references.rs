@@ -238,7 +238,14 @@ impl SkillReferenceDiscovery {
                     let name = OsStr::new(&repo.repo);
                     (Path::new(name).file_name() == Some(name)).then(|| {
                         (
-                            (forge, repo.owner.to_lowercase(), repo.repo.to_lowercase()),
+                            RepositoryIdentity {
+                                code_forge: forge,
+                                git_host: repo.git_host.clone(),
+                                code_forge_instance_uid: repo.code_forge_instance_uid.clone(),
+                                repo_owner: repo.owner.clone(),
+                                repo_name: repo.repo.clone(),
+                            }
+                            .identity(),
                             self.workspace_root.join(name),
                         )
                     })
@@ -707,6 +714,8 @@ fn plan_checkouts(
             .replace(|character: char| !character.is_ascii_alphanumeric(), "-");
         let request = CheckoutRequest {
             source: RepositoryIdentity {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: forge,
                 repo_owner: source.owner.clone(),
                 repo_name: source.repo.clone(),
@@ -965,6 +974,8 @@ fn materialize(
                                 generated.join(&candidate.name).join(SKILL_FILE),
                                 ReferencedSkillSource {
                                     repository: RepositoryIdentity {
+                                        git_host: None,
+                                        code_forge_instance_uid: None,
                                         code_forge,
                                         repo_owner: file.source.owner.clone(),
                                         repo_name: file.source.repo.clone(),

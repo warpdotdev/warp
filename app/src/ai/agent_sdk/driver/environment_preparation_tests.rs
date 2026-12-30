@@ -11,6 +11,8 @@ fn request(owner: &str, repo: &str) -> CheckoutRequest {
     CheckoutRequest {
         anonymous_public: false,
         source: RepositoryIdentity {
+            git_host: None,
+            code_forge_instance_uid: None,
             code_forge: RepositoryForge::GitHub,
             repo_owner: owner.into(),
             repo_name: repo.into(),
@@ -32,6 +34,7 @@ fn policy(root: &TempDir) -> PreparationPolicy {
         supports_deferred_repositories: true,
         eager: Vec::new(),
         deferred: Vec::new(),
+        deferred_git_identities: None,
         deferred_hooks: Vec::new(),
     }
 }

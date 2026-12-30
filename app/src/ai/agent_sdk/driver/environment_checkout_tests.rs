@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -321,6 +322,36 @@ fn skill_source_does_not_reuse_local_objects_when_origin_cannot_confirm_revision
             assert_eq!(outcomes[0].failure, Some(CheckoutFailureKind::Clone));
             assert!(!fixture.work().join("skill-source").exists());
         },
+    );
+}
+
+#[test]
+fn github_mirrors_are_qualified_by_host_and_instance() {
+    let first = CheckoutRequest {
+        source: RepositoryIdentity {
+            code_forge: RepositoryForge::GitHub,
+            git_host: Some("github.company.com".into()),
+            code_forge_instance_uid: Some("enterprise".into()),
+            repo_owner: "owner".into(),
+            repo_name: "repo".into(),
+        },
+        checkout_name: "repo".into(),
+        head: None,
+        expected_sha: None,
+        fetch_branch_only: false,
+        remove_origin: false,
+        anonymous_public: false,
+        reuse_objects_from: None,
+    };
+    let mut second = first.clone();
+    second.source.git_host = Some("github.other.com".into());
+    assert_ne!(mirror_key(&first), mirror_key(&second));
+    let mut replacement = first.clone();
+    replacement.source.code_forge_instance_uid = Some("other".into());
+    assert_ne!(mirror_key(&first), mirror_key(&replacement));
+    assert_eq!(
+        super::source_repo(&first).https_clone_url(),
+        "https://github.company.com/owner/repo.git"
     );
 }
 
@@ -2162,6 +2193,8 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
             );
             let root = dunce::canonicalize(fixture.work()).unwrap();
             let mut selected = fixture.request("original", None);
+            selected.source.git_host = Some("source.example.test".into());
+            selected.source.code_forge_instance_uid = Some("enterprise".into());
             selected.source.repo_owner = "configured".into();
             selected.source.repo_name = "original".into();
             let mut frozen = fixture.request("original", Some(RepositoryHeadRef::Branch(branch)));
@@ -2178,6 +2211,10 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                 execution_id: "execution".into(),
                 working_dir: root.clone(),
                 supports_deferred_repositories: true,
+                deferred_git_identities: Some(HashMap::from([(
+                    frozen.source.host().to_owned(),
+                    ("remote-bot".into(), "remote-bot@example.test".into()),
+                )])),
                 eager: Vec::new(),
                 deferred: vec![
                     PreparationRepository {
@@ -2313,6 +2350,14 @@ fn execution_policy_checkout_enforces_binding_and_preparation() {
                 Some(CheckoutFailureKind::VerifyHead)
             );
             assert_eq!(git(&root.join("original"), &["rev-parse", "HEAD"]), sha);
+            assert_eq!(
+                git(&root.join("original"), &["config", "--local", "user.name"]),
+                "remote-bot"
+            );
+            assert_eq!(
+                git(&root.join("original"), &["config", "--local", "user.email"]),
+                "remote-bot@example.test"
+            );
             eager.remove_origin = false;
             batch.repositories = vec![eager];
             invoke(&batch, &env, false, false, "success", "eager-clone");
@@ -2537,6 +2582,8 @@ impl Fixture {
             reuse_objects_from: None,
 
             source: RepositoryIdentity {
+                git_host: None,
+                code_forge_instance_uid: None,
                 code_forge: RepositoryForge::GitHub,
                 repo_owner: "fixtures".to_owned(),
                 repo_name: "source".to_owned(),

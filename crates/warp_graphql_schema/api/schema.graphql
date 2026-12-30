@@ -2965,6 +2965,7 @@ type PopulateMerkleTreeCacheOutput implements Response {
 union PopulateMerkleTreeCacheResult = PopulateMerkleTreeCacheOutput | UserFacingError
 
 input PrewarmedSandboxConfigInput {
+  supportsCodeForgeInstances: Boolean
   standbyCredentialRenewalContractVersion: Int
   githubCredentialContractVersion: Int
   runnerPreparationContractVersion: Int
@@ -4074,7 +4075,7 @@ type Task {
   """
   Configuration for the active cloud execution. Requires the execution's workload token.
   """
-  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false): ExecutionConfiguration!
+  executionConfig(executionId: ID!, supportsAssignmentCommands: Boolean = false, supportsDeferredRepositories: Boolean = false, supportsAgentHooks: Boolean = false, supportsDeferredAgentHooks: Boolean = false, supportsSessionAgentMessages: Boolean = false, supportsSessionLifecycleEvents: Boolean = false, supportsCodeForgeInstances: Boolean = false): ExecutionConfiguration!
 
   """The ID of the task."""
   taskId: ID!
@@ -4100,8 +4101,10 @@ type TaskAttachment {
 
 """A set of git credentials for a single hosting provider."""
 type TaskGitCredential {
+  githubCredentialMode: GitHubCredentialMode
   expiresAt: Time
   repositoryScope: String
+  codeForge: CodeForge
 
   """
   The time after which the server replaces this credential. The replaced
@@ -4109,7 +4112,6 @@ type TaskGitCredential {
   Null when the server does not replace the credential on a schedule.
   """
   refreshAfter: Time
-
   """
   The email address associated with the token, if available.
   Null for service-account (installation) tokens.
@@ -4138,6 +4140,7 @@ input TaskGitCredentialsInput {
   Requires acceptsPartialRefresh and a nonempty list.
   """
   providers: [TaskGitCredentialProvider!]
+  supportsCodeForgeInstances: Boolean
   """
   Whether the caller can handle a response in which one forge's credential is
   fresh and another's failed. A caller that opts in must merge the fresh
@@ -4159,6 +4162,7 @@ input TaskGitCredentialsInput {
 
 type TaskGitCredentialsOutput implements Response {
   githubCredentialMode: GitHubCredentialMode!
+  removedHosts: [String!]!
   """The credentials that were freshly issued this cycle, one per host."""
   credentials: [TaskGitCredential!]!
 
@@ -5412,6 +5416,8 @@ type ExecutionRepositoryRef {
 
 
 type ExecutionRepository {
+  gitHost: String
+  codeForgeInstanceUid: ID
   forge: CodeForge!
   owner: String!
   name: String!
@@ -5605,6 +5611,8 @@ enum CodeForge {
 }
 
 type SourceRepo {
+  gitHost: String
+  codeForgeInstanceUid: ID
   codeForge: CodeForge!
   owner: String!
   repo: String!

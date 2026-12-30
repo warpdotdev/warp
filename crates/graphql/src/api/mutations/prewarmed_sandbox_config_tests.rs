@@ -12,6 +12,7 @@ fn renewal_negotiation_omits_new_schema_fields_on_legacy_servers() {
     let variables = |renewal: bool| PrewarmedSandboxConfigVariables {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: renewal.then_some(1),
+            supports_code_forge_instances: None,
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(1),
             runner_preparation_contract_version: Some(1),
@@ -52,6 +53,7 @@ fn serializes_configuration_mutation_without_workload_token_input() {
     let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
         input: PrewarmedSandboxConfigInput {
             standby_credential_renewal_contract_version: None,
+            supports_code_forge_instances: None,
             sandbox_id: "sandbox".into(),
             github_credential_contract_version: Some(1),
             runner_preparation_contract_version: Some(1),
@@ -240,6 +242,7 @@ fn rejects_invalid_workload_token_headers() {
         let operation = PrewarmedSandboxConfig::build(PrewarmedSandboxConfigVariables {
             input: PrewarmedSandboxConfigInput {
                 standby_credential_renewal_contract_version: None,
+                supports_code_forge_instances: None,
                 sandbox_id: "sandbox".into(),
                 github_credential_contract_version: Some(1),
                 runner_preparation_contract_version: Some(1),

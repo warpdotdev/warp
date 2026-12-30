@@ -6,8 +6,8 @@ use std::{fmt, io};
 
 use anyhow::anyhow;
 use async_compat::Compat;
+use build_cache::RepoCacheKey;
 use build_cache::metadata::CacheUsage;
-use build_cache::{RepoCacheKey, RepoIdentity};
 use cloud_object_models::{CodeForge, SourceRepo};
 use command::Stdio;
 use command::r#async::Command;
@@ -21,8 +21,6 @@ use warp_cli::agent::{RepositoryForge, RepositoryHeadRef};
 use warp_cli::environment_checkout::EnvironmentCheckoutArgs;
 use warp_features::FeatureFlag;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::cache_setup;
 use super::environment_checkout_protocol::{
     CheckoutBatch, CheckoutFailureKind, CheckoutOutcome, CheckoutReport, CheckoutRequest,
     CloneFailureCredentialIdentity, CloneFailureIdentityDiagnostics, is_valid_git_object_id,
@@ -31,8 +29,8 @@ use super::environment_checkout_protocol::{
 use super::environment_preparation::{
     CheckoutMarker, DeferredHookSpec, ResolvedPreparation, write_checkout_marker,
 };
-use super::failure_output;
 use super::git_credentials::READ_ONLY_CREDENTIAL_HELPER;
+use super::{cache_setup, failure_output};
 
 const CHECKOUT_WORKERS: usize = 4;
 const CAPTURE_BYTES: usize = 64 * 1024;
@@ -74,7 +72,7 @@ fn repository_label(request: &CheckoutRequest) -> String {
     failure_output::prepare_failure_output(
         &format!(
             "{}/{}/{} (checkout {})",
-            repo.code_forge.unwrap_or_default().host(),
+            repo.host(),
             repo.owner,
             repo.repo,
             request.checkout_name
@@ -355,7 +353,7 @@ async fn collect_failure_identity(
         .await
         .and_then(|stdout| git_credential_username(&stdout));
         CloneFailureCredentialIdentity {
-            host: repo.code_forge.unwrap_or_default().host().to_owned(),
+            host: request.source.host().to_owned(),
             checkout_name: Some(failure_output::prepare_failure_output(
                 &request.checkout_name,
                 OUTPUT_TRUNCATION_MARKER,
@@ -441,21 +439,20 @@ fn source_repo(request: &CheckoutRequest) -> SourceRepo {
         RepositoryForge::GitLab => CodeForge::GitLab,
         RepositoryForge::AzureDevOps => CodeForge::AzureDevOps,
     };
-    SourceRepo::new(
+    let mut repo = SourceRepo::new(
         forge,
         request.source.repo_owner.clone(),
         request.source.repo_name.clone(),
-    )
+    );
+    repo.git_host = request.source.git_host.clone();
+    repo.code_forge_instance_uid = request.source.code_forge_instance_uid.clone();
+    repo
 }
 
 /// Returns the cache key that identifies the mirror for the request's source repository.
 fn mirror_key(request: &CheckoutRequest) -> RepoCacheKey {
     let repo = source_repo(request);
-    RepoCacheKey::derive(&RepoIdentity::new(
-        repo.code_forge.unwrap_or_default().host(),
-        repo.owner,
-        repo.repo,
-    ))
+    RepoCacheKey::derive(&cache_setup::repository_cache_identity(&repo))
 }
 
 /// Runs every request in the batch, returning one outcome per request in order. Requests that
@@ -569,6 +566,21 @@ async fn checkout_batch_with_preparation(
                             .and_then(|source| source.as_ref())
                     {
                         let target = batch.working_dir.join(&request.checkout_name);
+                        if let Some(authors) = &prep.policy.deferred_git_identities {
+                            let (name, email) = authors
+                                .get(request.source.host())
+                                .ok_or(CheckoutFailureKind::Checkout)?;
+                            for (key, value) in [("user.name", name), ("user.email", email)] {
+                                if git.run("checkout author", &target, &["config", "--local", key, value]).await.is_err() {
+                                    rollback_checkout_target(
+                                        &target,
+                                        "could not remove checkout after author configuration failure",
+                                        &mut git,
+                                    ).await?;
+                                    return Err(CheckoutFailureKind::Checkout);
+                                }
+                            }
+                        }
                         let matching_specs = prep
                             .policy
                             .deferred_hooks

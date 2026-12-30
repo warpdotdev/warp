@@ -34,7 +34,7 @@ use crate::ai::agent_sdk::driver::agent_setup::configured_skills::{
 use crate::ai::agent_sdk::driver::agent_setup::resolve_global_skills;
 use crate::ai::agent_sdk::driver::environment::{WorkspaceConfiguration, merge_repos_deduped};
 use crate::ai::agent_sdk::driver::git_credentials::restricted::{
-    self, CredentialStoreGuard, ManagedStoreOwner,
+    self, CredentialStoreGuard, ManagedStoreOwner, RunGitHubCredentialMode,
 };
 use crate::ai::agent_sdk::driver::mcp_startup::harness_takes_computer_use_config;
 use crate::ai::agent_sdk::driver::{
@@ -44,7 +44,7 @@ use crate::ai::agent_sdk::driver::{
 use crate::ai::agent_sdk::setup_observability::{SetupClientEventReporter, SetupStep};
 use crate::ai::agent_sdk::{AgentDriverRunner, config_file, execution_config, mcp_config};
 use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::GitCredential;
+use crate::server::server_api::ai::{GitCredential, credential_forge};
 use crate::server::server_api::prewarmed_sandbox::{
     PrewarmedSandboxClient, PrewarmedSandboxConfiguration, PrewarmedSandboxControlEvent,
     PrewarmedSandboxControlStream, PrewarmedSandboxState, is_prewarmed_sandbox_unavailable,
@@ -293,6 +293,7 @@ fn validate_configuration_refresh(
             && refreshed.git_credentials.iter().all(|credential| {
                 expected.git_credentials.iter().any(|previous| {
                     credential.host == previous.host
+                        && credential.code_forge == previous.code_forge
                         && credential.username == previous.username
                         && credential.email == previous.email
                         && credential.repository_scope == previous.repository_scope
@@ -338,6 +339,7 @@ async fn renew_configuration_credentials(
                     .git_credentials
                     .into_iter()
                     .map(|credential| GitCredential {
+                        code_forge: credential.code_forge.map(credential_forge),
                         host: credential.host,
                         username: credential.username,
                         token: credential.token,
@@ -889,6 +891,7 @@ async fn prepare(
                     .git_credentials
                     .iter()
                     .map(|credential| GitCredential {
+                        code_forge: credential.code_forge.map(credential_forge),
                         host: credential.host.clone(),
                         token: credential.token.clone(),
                         username: credential.username.clone(),
@@ -963,7 +966,12 @@ async fn prepare(
         Vec::new()
     };
     let options = AgentDriverOptions {
-        github_credential_mode: config.github_credential_mode,
+        github_credential_mode: match config.github_credential_mode {
+            GitHubCredentialMode::Legacy => RunGitHubCredentialMode::Legacy,
+            GitHubCredentialMode::RestrictedInstallation => {
+                RunGitHubCredentialMode::RestrictedInstallation
+            }
+        },
         credential_store_owner: Some(ManagedStoreOwner::Standby {
             sandbox_id: config.sandbox_id,
             generation: config.generation,

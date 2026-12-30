@@ -16,10 +16,10 @@ use warp_cli::share::{ShareAccessLevel, ShareRequest, ShareSubject};
 use warp_graphql::ai::AgentHarness;
 use warp_graphql::queries::execution_config::{
     AgentHookFormat, AgentHookLevel, AgentHookOnAsk, AgentHookSource, CloudProviderClientConfigs,
-    CodeForge, ExecutionRepository, ExecutionRepositoryRefType, FactoryBranchExecutionConfig,
-    FactoryImportedSkillReference, FactorySkillSelector, FactorySkillSelectorKind,
-    SessionSharingAccessLevel, SessionSharingAclSpec, SessionSharingSubjectType,
-    SourceRepo as ConfigSourceRepo,
+    CodeForge, ExecutionConfiguration, ExecutionRepository, ExecutionRepositoryRefType,
+    FactoryBranchExecutionConfig, FactoryImportedSkillReference, FactorySkillSelector,
+    FactorySkillSelectorKind, SessionSharingAccessLevel, SessionSharingAclSpec,
+    SessionSharingSubjectType, SourceRepo as ConfigSourceRepo,
 };
 
 use super::driver::ImportedSkillReference;
@@ -66,11 +66,11 @@ fn forge(forge: CodeForge) -> anyhow::Result<RuntimeForge> {
 }
 
 fn source_repo(source: ConfigSourceRepo) -> anyhow::Result<SourceRepo> {
-    Ok(SourceRepo::new(
-        forge(source.code_forge)?,
-        source.owner,
-        source.repo,
-    ))
+    let mut repo = SourceRepo::new(forge(source.code_forge)?, source.owner, source.repo);
+    repo.git_host = source.git_host;
+    repo.code_forge_instance_uid = source.code_forge_instance_uid.map(cynic::Id::into_inner);
+    repo.validate_host().map_err(anyhow::Error::msg)?;
+    Ok(repo)
 }
 
 pub(super) fn repositories(
@@ -79,7 +79,11 @@ pub(super) fn repositories(
     repositories
         .into_iter()
         .map(|repo| {
-            let source = SourceRepo::new(forge(repo.forge)?, repo.owner, repo.name);
+            let mut source = SourceRepo::new(forge(repo.forge)?, repo.owner, repo.name);
+            source.git_host = repo.git_host;
+            source.code_forge_instance_uid =
+                repo.code_forge_instance_uid.map(cynic::Id::into_inner);
+            source.validate_host().map_err(anyhow::Error::msg)?;
             let checkout = repo
                 .ref_
                 .map(|reference| match reference.type_ {
@@ -104,6 +108,21 @@ pub(super) fn repositories(
             })
         })
         .collect()
+}
+
+pub(super) fn credential_repositories(
+    config: &ExecutionConfiguration,
+) -> anyhow::Result<Vec<SourceRepo>> {
+    let checkouts = config
+        .repositories
+        .iter()
+        .chain(config.deferred_repositories.iter().flatten())
+        .cloned()
+        .collect();
+    Ok(repositories(checkouts)?
+        .into_iter()
+        .flat_map(|repo| std::iter::once(repo.source).chain(repo.clone_from))
+        .collect())
 }
 
 pub(super) fn deferred_repositories(

@@ -18,11 +18,11 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
+use cloud_object_models::CodeForge;
 // Use the project's allowed Command wrapper (not std::process::Command, which is
 // disallowed by clippy rules because it flashes a terminal window on Windows).
 use command::blocking::Command as BlockingCommand;
 use instant::Instant;
-use warp_graphql::queries::task_restricted_git_credentials::GitHubCredentialMode;
 use warp_isolation_platform::IsolationPlatformError;
 use warp_util::path::resolve_executable;
 use warpui::r#async::Timer;
@@ -33,8 +33,9 @@ use crate::server::server_api::ai::{
 
 pub(crate) mod restricted;
 pub(crate) use restricted::{
-    ManagedStoreOwner, bootstrap_restricted_credentials, close_restricted_credentials,
-    credential_mode, restricted_child_environment, validate_restricted_child_environment,
+    ManagedStoreOwner, RunGitHubCredentialMode, bootstrap_restricted_credentials,
+    close_restricted_credentials, credential_mode, restricted_child_environment,
+    validate_restricted_child_environment,
 };
 
 /// How long to wait between credential refresh attempts (~50 minutes, staying
@@ -324,7 +325,6 @@ fn write_azure_cli_auth(credentials: &[GitCredential], home: &Path) -> Result<()
         let auth_dir = prepare_azure_devops_auth_dir(home)?;
         return write_azure_cli_token(&auth_dir, &credential.token);
     }
-
     let Some(azure_cli) = resolve_executable(AZURE_CLI_FILENAME) else {
         log::warn!("Azure CLI not found; skipped Azure DevOps CLI authentication");
         return Ok(());
@@ -367,11 +367,50 @@ fn prepend_azure_cli_wrapper_to_path_for_home(
 }
 
 fn git_credentials_line(cred: &GitCredential) -> String {
-    let userinfo = match &cred.username {
-        Some(username) => format!("{username}:{}", cred.token),
-        None => format!("x-access-token:{}", cred.token),
-    };
-    format!("https://{}@{}", userinfo, cred.host)
+    let mut url = url::Url::parse(&format!("https://{}", cred.host)).expect("validated git host");
+    url.set_username(
+        &cred
+            .username
+            .as_deref()
+            .unwrap_or("x-access-token")
+            .replace('%', "%25"),
+    )
+    .expect("HTTPS username");
+    url.set_password(Some(&cred.token.replace('%', "%25")))
+        .expect("HTTPS password");
+    url.as_str().trim_end_matches('/').to_owned()
+}
+
+fn remove_credentials_for_hosts(hosts: &[String]) -> Result<()> {
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    for host in hosts {
+        warp_cli::agent::validate_git_host(host).map_err(anyhow::Error::msg)?;
+    }
+    let home = home_dir()?;
+    clear_git_credential_hosts(&home.join(".git-credentials"), hosts)?;
+    let gh_path = gh_config_dir(&home).join(GH_HOSTS_FILENAME);
+    for host in hosts {
+        clear_cli_host_auth(&gh_path, None, host, "oauth_token")?;
+    }
+    if hosts.iter().any(|host| host == GLAB_HOST) {
+        clear_cli_host_auth(
+            &home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
+            Some("hosts"),
+            GLAB_HOST,
+            "token",
+        )?;
+    }
+    if hosts.iter().any(|host| host == AZURE_DEVOPS_HOST) {
+        let path = azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME);
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }
 
 fn host_of_credentials_line(line: &str) -> Option<&str> {
@@ -385,11 +424,32 @@ fn unique_credentials_by_host(credentials: &[GitCredential]) -> Result<Vec<GitCr
     let mut index_by_host = HashMap::new();
     let mut unique = Vec::new();
     for cred in credentials {
+        warp_cli::agent::validate_git_host(&cred.host).map_err(anyhow::Error::msg)?;
+        if let Some(forge) = cred.code_forge {
+            let matches_host = match cred.host.as_str() {
+                GITHUB_HOST => forge == CodeForge::GitHub,
+                GLAB_HOST => forge == CodeForge::GitLab,
+                AZURE_DEVOPS_HOST => forge == CodeForge::AzureDevOps,
+                _ => forge == CodeForge::GitHub,
+            };
+            anyhow::ensure!(matches_host, "Git credential forge does not match its host");
+        }
+        if cred.token.is_empty() || cred.token.bytes().any(|byte| byte.is_ascii_control()) {
+            bail!("Invalid git credential token");
+        }
+        if cred
+            .username
+            .as_ref()
+            .is_some_and(|username| username.bytes().any(|byte| byte.is_ascii_control()))
+        {
+            bail!("Invalid git credential username");
+        }
         if let Some(&index) = index_by_host.get(&cred.host) {
             let existing: &GitCredential = &unique[index];
             if existing.token != cred.token
                 || existing.username != cred.username
                 || existing.email != cred.email
+                || existing.code_forge != cred.code_forge
             {
                 bail!(
                     "Conflicting git credentials for host {}; refusing to write duplicate mapping keys",
@@ -516,7 +576,10 @@ fn resolve_gh_config_dir(
 fn write_gh_hosts_yml(credentials: &[GitCredential], gh_config_dir: &Path) -> Result<()> {
     let github_credentials = credentials
         .iter()
-        .filter(|credential| credential.host == GITHUB_HOST)
+        .filter(|credential| {
+            credential.code_forge == Some(CodeForge::GitHub)
+                || (credential.code_forge.is_none() && credential.host == GITHUB_HOST)
+        })
         .collect::<Vec<_>>();
     if github_credentials.is_empty() {
         return Ok(());
@@ -723,8 +786,7 @@ fn update_assignment_git_identity(credentials: &[GitCredential], repositories: &
             let replacement = identity_of(
                 credentials
                     .iter()
-                    .find(|credential| credential.host == host)
-                    .or_else(|| credentials.first()),
+                    .find(|credential| credential.host == host),
             );
             if current == previous {
                 run_repository_git_config(path, "user.name", &replacement.0);
@@ -804,26 +866,7 @@ pub(crate) fn clear_standby_provider_credentials() -> Result<()> {
     if hosts.is_empty() {
         return Ok(());
     }
-    let home = home_dir()?;
-    let path = home.join(".git-credentials");
-    clear_git_credential_hosts(&path, &hosts)?;
-    if hosts.iter().any(|host| host == GLAB_HOST) {
-        clear_cli_host_auth(
-            &home.join(".config/glab-cli").join(GLAB_CONFIG_FILENAME),
-            Some("hosts"),
-            GLAB_HOST,
-            "token",
-        )?;
-    }
-    if hosts.iter().any(|managed| managed == AZURE_DEVOPS_HOST) {
-        let path = azure_devops_auth_dir(&home).join(AZURE_DEVOPS_TOKEN_FILENAME);
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Ok(())
+    remove_credentials_for_hosts(&hosts)
 }
 
 /// Run a git config command, logging a warning on failure rather than
@@ -984,10 +1027,7 @@ fn select_host_identity<'a>(
     identities: &'a [HostIdentity],
     host: &str,
 ) -> Option<&'a HostIdentity> {
-    identities
-        .iter()
-        .find(|identity| identity.host == host)
-        .or_else(|| identities.first())
+    identities.iter().find(|identity| identity.host == host)
 }
 
 pub(super) fn has_managed_azure_devops_credentials() -> bool {
@@ -998,7 +1038,7 @@ pub(super) fn has_managed_azure_devops_credentials() -> bool {
     })
 }
 
-fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
+pub(super) fn recorded_identity_for_host(host: &str) -> Option<(String, String)> {
     let stored = HOST_IDENTITIES.read().ok()?;
     let matched = select_host_identity(&stored, host)?;
     Some((matched.name.clone(), matched.email.clone()))
@@ -1188,9 +1228,9 @@ async fn try_refresh(
     task_id: &str,
     ai_client: &Arc<dyn AIClient>,
     use_factory_repositories: bool,
-    mode: GitHubCredentialMode,
+    mode: RunGitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
-    if mode == GitHubCredentialMode::RestrictedInstallation {
+    if mode.is_restricted() {
         return restricted::refresh_restricted_credentials(
             task_id,
             ai_client,
@@ -1266,12 +1306,12 @@ pub(crate) async fn refresh_loop(
     task_id: String,
     ai_client: Arc<dyn AIClient>,
     use_factory_repositories: bool,
-    mode: GitHubCredentialMode,
+    mode: RunGitHubCredentialMode,
 ) -> Result<(), TaskGitCredentialsError> {
     let owner = ManagedStoreOwner::Task(task_id.clone());
     let mut early_refreshes = 0u32;
     loop {
-        if mode == GitHubCredentialMode::RestrictedInstallation {
+        if mode.is_restricted() {
             let interval = restricted::refresh_delay(&task_id, Instant::now());
             restricted::with_expiry(&owner, Timer::after(interval))
                 .await
@@ -1325,7 +1365,7 @@ pub(crate) async fn refresh_loop(
             }
         }
         if failed {
-            if mode == GitHubCredentialMode::RestrictedInstallation
+            if mode.is_restricted()
                 && let Err(error) = restricted::schedule_refresh_retry(&owner, Instant::now())
             {
                 log::error!("Could not schedule restricted GitHub refresh retry: {error:#}");

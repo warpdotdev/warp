@@ -995,6 +995,10 @@ pub struct AgentRunEnvironmentSnapshotRequest {
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct AgentRunRepositoryRevision {
     pub code_forge: CodeForge,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_forge_instance_uid: Option<String>,
     pub repo_owner: String,
     pub repo_name: String,
     pub checkout_path: String,
@@ -1278,6 +1282,8 @@ pub struct CreateFileArtifactUploadResponse {
 /// Credentials for one managed Git host.
 #[derive(Clone, serde::Deserialize)]
 pub struct GitCredential {
+    #[serde(default)]
+    pub code_forge: Option<cloud_object_models::CodeForge>,
     /// The provider's OAuth or installation access token.
     pub token: String,
     /// The provider-specific git username, when available.
@@ -1301,6 +1307,17 @@ impl std::fmt::Debug for GitCredential {
             .field("refresh_after", &self.refresh_after)
             .finish()
     }
+}
+
+/// Parameters for fetching restricted task Git credentials.
+#[derive(Clone)]
+pub struct RestrictedTaskGitCredentialsRequest {
+    pub task_id: String,
+    pub workload_token: String,
+    pub accepts_partial_refresh: bool,
+    pub use_factory_repositories: bool,
+    pub per_host: bool,
+    pub providers: Option<Vec<TaskGitCredentialProvider>>,
 }
 
 /// One credential-retrieval cycle's outcome.
@@ -2163,11 +2180,7 @@ pub trait AIClient: 'static + Send + Sync {
 
     async fn get_restricted_task_git_credentials(
         &self,
-        task_id: String,
-        workload_token: String,
-        accepts_partial_refresh: bool,
-        use_factory_repositories: bool,
-        providers: Option<Vec<TaskGitCredentialProvider>>,
+        request: RestrictedTaskGitCredentialsRequest,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError>;
 
     /// Authorizes a REMOTE-2661 debug agent prompt against a retained environment-setup-failure
@@ -2335,8 +2348,10 @@ impl ServerApi {
         execution_id: &str,
         workload_token: String,
         supports_deferred_repositories: bool,
+        require_instances: bool,
     ) -> anyhow::Result<ExecutionBootstrapData> {
         let mut skill_references = SkillReferenceSupport::AnonymousPublic;
+        let mut supports_code_forge_instances = true;
         let response = loop {
             let operation = ExecutionBootstrap::build_with_capabilities(
                 ExecutionBootstrapVariables {
@@ -2346,6 +2361,7 @@ impl ServerApi {
                     supports_session_agent_messages: FeatureFlag::SessionAgentMessages.is_enabled(),
                     supports_session_lifecycle_events: FeatureFlag::SessionLifecycleEvents
                         .is_enabled(),
+                    supports_code_forge_instances,
                     secrets_input: TaskSecretsInput {
                         include_gateway: Some(true),
                         task_id: task_id.to_string().into(),
@@ -2360,6 +2376,13 @@ impl ServerApi {
             )?;
             match self.send_graphql_request(operation, None).await {
                 Ok(response) => break response,
+                Err(error)
+                    if supports_code_forge_instances
+                        && !require_instances
+                        && is_unknown_code_forge_schema_error(&error) =>
+                {
+                    supports_code_forge_instances = false;
+                }
                 Err(error) => {
                     skill_references =
                         skill_reference_fallback(skill_references, &error).ok_or(error)?;
@@ -2368,7 +2391,15 @@ impl ServerApi {
         };
         let (config, attachments) = match response.task {
             BootstrapTaskResult::TaskOutput(output) => (
-                output.task.execution_config,
+                output
+                    .task
+                    .qualified_execution_config
+                    .or(if require_instances {
+                        None
+                    } else {
+                        output.task.execution_config
+                    })
+                    .context("Missing execution configuration")?,
                 Ok(task_attachments_from_list(output.task.attachments)),
             ),
             BootstrapTaskResult::UserFacingError(error) => {
@@ -2653,6 +2684,7 @@ impl ServerApi {
 
 pub(super) fn into_git_credential(credential: TaskGitCredential) -> GitCredential {
     GitCredential {
+        code_forge: None,
         token: credential.token,
         username: credential.username,
         email: credential.email,
@@ -2665,6 +2697,7 @@ fn into_git_credential_with_refresh_after(
     credential: TaskGitCredentialWithRefreshAfter,
 ) -> GitCredential {
     GitCredential {
+        code_forge: None,
         token: credential.token,
         username: credential.username,
         email: credential.email,
@@ -2706,6 +2739,26 @@ fn skill_reference_fallback(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn credential_forge(
+    forge: warp_graphql::queries::execution_config::CodeForge,
+) -> cloud_object_models::CodeForge {
+    match forge {
+        warp_graphql::queries::execution_config::CodeForge::GitHub => {
+            cloud_object_models::CodeForge::GitHub
+        }
+        warp_graphql::queries::execution_config::CodeForge::GitLab => {
+            cloud_object_models::CodeForge::GitLab
+        }
+        warp_graphql::queries::execution_config::CodeForge::AzureDevOps => {
+            cloud_object_models::CodeForge::AzureDevOps
+        }
+        warp_graphql::queries::execution_config::CodeForge::Unknown => {
+            cloud_object_models::CodeForge::Unknown
+        }
+    }
+}
+
 fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bool {
     let TaskGitCredentialsError::Request(error) = error else {
         return false;
@@ -2718,6 +2771,22 @@ fn is_unknown_git_credential_schema_error(error: &TaskGitCredentialsError) -> bo
         && (message.contains("Cannot query field")
             || message.contains("Unknown argument")
             || message.contains("is not defined by type"))
+}
+
+pub(super) fn is_unknown_code_forge_schema_error(error: &anyhow::Error) -> bool {
+    let message = error.to_string();
+    message.contains("Unknown argument \"supportsCodeForgeInstances\"")
+        || message.contains("Field \"supportsCodeForgeInstances\" is not defined by type")
+        || ["gitHost", "codeForgeInstanceUid", "removedHosts"]
+            .into_iter()
+            .any(|field| message.contains(&format!("Cannot query field \"{field}\"")))
+        || ["TaskGitCredential", "RestrictedTaskGitCredential"]
+            .into_iter()
+            .any(|kind| {
+                message.contains(&format!(
+                    "Cannot query field \"codeForge\" on type \"{kind}\""
+                ))
+            })
 }
 
 /// Convert a cynic `FileArtifactUploadField` into the shared [`UploadField`]
@@ -3966,24 +4035,22 @@ impl AIClient for ServerApi {
 
     async fn get_restricted_task_git_credentials(
         &self,
-        task_id: String,
-        workload_token: String,
-        accepts_partial_refresh: bool,
-        use_factory_repositories: bool,
-        providers: Option<Vec<TaskGitCredentialProvider>>,
+        request: RestrictedTaskGitCredentialsRequest,
     ) -> Result<RestrictedTaskGitCredentialsOutput, TaskGitCredentialsError> {
         let variables = RestrictedTaskGitCredentialsVariables {
             input: RestrictedTaskGitCredentialsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-                accepts_partial_refresh: Some(accepts_partial_refresh),
-                use_factory_repositories: use_factory_repositories.then_some(true),
-                github_credential_contract_version: Some(1),
-                providers,
+                task_id: cynic::Id::new(request.task_id),
+                workload_token: request.workload_token,
+                accepts_partial_refresh: Some(request.accepts_partial_refresh),
+                use_factory_repositories: request.use_factory_repositories.then_some(true),
+                github_credential_contract_version: Some(if request.per_host { 2 } else { 1 }),
+                supports_code_forge_instances: request.per_host.then_some(true),
+                providers: request.providers,
             },
             request_context: get_request_context(),
         };
-        let operation = RestrictedTaskGitCredentials::build(variables);
+        let operation = RestrictedTaskGitCredentials::build_with_capabilities(variables)
+            .map_err(|error| TaskGitCredentialsError::Request(error.into()))?;
         let response = self
             .send_graphql_request(operation, None)
             .await
