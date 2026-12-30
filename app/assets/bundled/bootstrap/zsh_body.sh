@@ -404,6 +404,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
       local escaped_git_head=""
       local escaped_git_branch=""
       local escaped_kube_config=""
+      local escaped_home_env=""
 
       # Only fill these fields once we've finished bootstrapping, as the
       # blocks created during the bootstrap process don't have visible
@@ -473,9 +474,22 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
               fi
           fi
 
-        if [[ -n ${KUBECONFIG:-} ]]; then
-          escaped_kube_config=$(warp_escape_json $KUBECONFIG)
+        # Only an exported KUBECONFIG reaches kubectl. Escaping forks sed, so redo it only when
+        # KUBECONFIG changes.
+        if [[ -n ${KUBECONFIG:-} && ${(t)KUBECONFIG} == *export* ]]; then
+          if [[ $KUBECONFIG != "${_WARP_KUBE_CONFIG_CACHE_KEY:-}" ]]; then
+            typeset -g _WARP_KUBE_CONFIG_CACHE_KEY=$KUBECONFIG
+            typeset -g _WARP_KUBE_CONFIG_CACHE_VALUE=$(warp_escape_json "$KUBECONFIG")
+          fi
+          escaped_kube_config=${_WARP_KUBE_CONFIG_CACHE_VALUE:-}
         fi
+        # kubectl's default kubeconfig is under HOME as exported now, not as at startup.
+        # Escaping forks sed, so redo it only when HOME changes.
+        if [[ ${HOME:-} != "${_WARP_HOME_ENV_CACHE_KEY:-}" ]]; then
+          typeset -g _WARP_HOME_ENV_CACHE_KEY=${HOME:-}
+          typeset -g _WARP_HOME_ENV_CACHE_VALUE=$(warp_escape_json "${HOME:-}")
+        fi
+        escaped_home_env=${_WARP_HOME_ENV_CACHE_VALUE:-}
 
         # Note: We explicitly do _not_ use command -p here, as `git` is a command that can be
         # installed in non-standard locations and so is not always available on the shell's
@@ -516,6 +530,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
       \"conda_env\": \"$escaped_conda_env\",
       \"node_version\": \"$escaped_node_version\",
       \"kube_config\": \"$escaped_kube_config\",
+      \"home_env\": \"$escaped_home_env\",
       \"session_id\": $WARP_SESSION_ID
       }}"
       warp_send_json_message "$escaped_json"
