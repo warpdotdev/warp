@@ -1131,6 +1131,7 @@ pub struct TextSectionsProps<'a, V, A: 'static> {
     pub starting_code_section_index: &'a mut usize,
     pub starting_table_section_index: &'a mut usize,
     pub starting_image_section_index: &'a mut usize,
+    pub starting_mermaid_section_index: &'a mut usize,
     pub sections: &'a [AIAgentTextSection],
     pub selectable: bool,
     pub text_color: ColorU,
@@ -1146,6 +1147,7 @@ pub struct TextSectionsProps<'a, V, A: 'static> {
     /// `Hoverable` sees the same handle across frames and `is_hovered()` can
     /// actually latch.
     pub image_section_tooltip_handles: &'a [MouseStateHandle],
+    pub mermaid_download_button_handles: &'a [MouseStateHandle],
     pub open_code_block_action_factory: Option<OpenCodeBlockActionFactory<A>>,
     pub copy_code_action_factory: Option<CopyCodeActionFactory<A>>,
     pub detected_links: Option<&'a DetectedLinksState>,
@@ -1348,12 +1350,18 @@ pub fn render_text_sections<V: View, A: Action>(
                 ));
             }
             AIAgentTextSection::MermaidDiagram { diagram } => {
+                let download_button_handle = props
+                    .mermaid_download_button_handles
+                    .get(*props.starting_mermaid_section_index)
+                    .cloned();
+                *props.starting_mermaid_section_index += 1;
                 column.add_child(render_mermaid_diagram_section(
                     diagram,
                     props.text_color,
                     section_index,
                     props.copy_code_action_factory,
                     &lightbox_collection,
+                    download_button_handle,
                     app,
                 ));
             }
@@ -2173,6 +2181,7 @@ fn render_mermaid_diagram_section<A: Action>(
     section_index: usize,
     copy_action_factory: Option<CopyCodeActionFactory<A>>,
     lightbox_collection: &VisualMarkdownLightboxCollection,
+    download_button_handle: Option<MouseStateHandle>,
     app: &AppContext,
 ) -> Box<dyn Element> {
     if !FeatureFlag::BlocklistMarkdownImages.is_enabled()
@@ -2186,9 +2195,10 @@ fn render_mermaid_diagram_section<A: Action>(
     if matches!(asset_state, AssetState::FailedToLoad(_)) {
         return render_visual_markdown_fallback(&diagram.markdown_source, text_color, app);
     }
+    let is_loaded = matches!(asset_state, AssetState::Loaded { .. });
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let sizing = if matches!(asset_state, AssetState::Loaded { .. }) {
+    let sizing = if is_loaded {
         VisualMarkdownSizing::FitWidth {
             max_height: mermaid_section_max_height(app),
         }
@@ -2199,6 +2209,7 @@ fn render_mermaid_diagram_section<A: Action>(
             max_width: None,
         }
     };
+    let download_asset_source = asset_source.clone();
     let mermaid_block = render_visual_markdown_block(
         asset_source,
         diagram.markdown_source.clone(),
@@ -2218,9 +2229,33 @@ fn render_mermaid_diagram_section<A: Action>(
         .with_uniform_padding(MERMAID_CANVAS_PADDING)
         .finish();
 
+    let header_action = if is_loaded && let Some(mouse_state) = download_button_handle {
+        let tooltip_builder = appearance.ui_builder().clone();
+        Some(
+            icon_button(appearance, Icon::Download, false, mouse_state)
+                .with_tooltip(move || {
+                    tooltip_builder
+                        .tool_tip("Download PNG".to_string())
+                        .build()
+                        .finish()
+                })
+                .build()
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(WorkspaceAction::DownloadImageAsPng {
+                        asset_source: download_asset_source.clone(),
+                        default_filename: "mermaid-diagram.png".to_string(),
+                    });
+                })
+                .finish(),
+        )
+    } else {
+        None
+    };
+
     render_visual_card(
         "Mermaid diagram".to_string(),
         Icon::Dataflow,
+        header_action,
         Container::new(mermaid_canvas)
             .with_background(theme.background())
             .finish(),
@@ -2353,6 +2388,7 @@ fn render_visual_markdown_block<A: Action>(
 fn render_visual_card(
     title: String,
     icon: Icon,
+    header_action: Option<Box<dyn Element>>,
     body: Box<dyn Element>,
     app: &AppContext,
 ) -> Box<dyn Element> {
@@ -2364,30 +2400,31 @@ fn render_visual_card(
         .with_width(16.)
         .with_height(16.)
         .finish();
-    let header = Container::new(
-        Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(12.)
-            .with_child(header_icon)
-            .with_child(
-                Expanded::new(
-                    1.,
-                    Text::new(
-                        title,
-                        appearance.ui_font_family(),
-                        appearance.monospace_font_size(),
-                    )
-                    .with_color(header_text_color)
-                    .finish(),
+    let mut header_row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(12.)
+        .with_child(header_icon)
+        .with_child(
+            Expanded::new(
+                1.,
+                Text::new(
+                    title,
+                    appearance.ui_font_family(),
+                    appearance.monospace_font_size(),
                 )
+                .with_color(header_text_color)
                 .finish(),
             )
             .finish(),
-    )
-    .with_background(header_background)
-    .with_horizontal_padding(VISUAL_CARD_HEADER_HORIZONTAL_PADDING)
-    .with_vertical_padding(VISUAL_CARD_HEADER_VERTICAL_PADDING)
-    .finish();
+        );
+    if let Some(header_action) = header_action {
+        header_row.add_child(header_action);
+    }
+    let header = Container::new(header_row.finish())
+        .with_background(header_background)
+        .with_horizontal_padding(VISUAL_CARD_HEADER_HORIZONTAL_PADDING)
+        .with_vertical_padding(VISUAL_CARD_HEADER_VERTICAL_PADDING)
+        .finish();
 
     Container::new(Flex::column().with_child(header).with_child(body).finish())
         .with_border(Border::all(1.).with_border_fill(theme.outline()))

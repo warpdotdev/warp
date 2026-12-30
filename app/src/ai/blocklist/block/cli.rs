@@ -1084,6 +1084,7 @@ impl View for CLISubagentView {
             let mut text_section_index = 0;
             let mut table_section_index = 0;
             let mut image_section_index = 0;
+            let mut mermaid_section_index = 0;
 
             fn copy_code_action(snippet: String) -> CLISubagentAction {
                 CLISubagentAction::CopyCode(snippet)
@@ -1106,6 +1107,7 @@ impl View for CLISubagentView {
                                 starting_code_section_index: &mut code_section_index,
                                 starting_table_section_index: &mut table_section_index,
                                 starting_image_section_index: &mut image_section_index,
+                                starting_mermaid_section_index: &mut mermaid_section_index,
                                 sections,
                                 is_selecting_text: self
                                     .state_handles
@@ -1124,6 +1126,7 @@ impl View for CLISubagentView {
                                 // CLI subagent blocks don't render block-list images yet,
                                 // so there are no per-image tooltip handles to thread.
                                 image_section_tooltip_handles: &[],
+                                mermaid_download_button_handles: &[],
                                 open_code_block_action_factory: Some(&open_code_block_action),
                                 copy_code_action_factory: Some(&copy_code_action),
                                 detected_links: Some(&self.link_detection_state),

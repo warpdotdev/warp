@@ -10,6 +10,8 @@ use warpui::keymap::{FixedBinding, Keystroke};
 use warpui::prelude::*;
 use warpui::{AppContext, BlurContext, Element, Entity, SingletonEntity, View, ViewContext};
 
+use super::WorkspaceAction;
+
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
     let view_id = id!(LightboxView::ui_name());
@@ -54,6 +56,8 @@ pub enum LightboxViewAction {
     NavigatePrevious,
     /// Navigate to the next image.
     NavigateNext,
+    /// Download the currently displayed image as a PNG file.
+    Download,
 }
 
 /// A view that renders a full-window lightbox overlay.
@@ -188,6 +192,9 @@ impl View for LightboxView {
                             ctx.dispatch_typed_action(LightboxViewAction::NavigateNext);
                         }
                     })),
+                    on_download: Some(Arc::new(|ctx, _| {
+                        ctx.dispatch_typed_action(LightboxViewAction::Download);
+                    })),
                 },
             },
         )
@@ -214,6 +221,26 @@ impl TypedActionView for LightboxView {
                     self.current_index += 1;
                     self.lightbox.reset_viewport();
                     ctx.notify();
+                }
+            }
+            LightboxViewAction::Download => {
+                if let Some(current) = self.params.images.get(self.current_index)
+                    && let lightbox::LightboxImageSource::Resolved { asset_source } =
+                        &current.source
+                {
+                    let is_svg = matches!(
+                        AssetCache::as_ref(ctx).load_asset::<ImageType>(asset_source.clone()),
+                        AssetState::Loaded { data } if matches!(data.as_ref(), ImageType::Svg { .. })
+                    );
+                    let default_filename = if is_svg {
+                        "mermaid-diagram.png".to_string()
+                    } else {
+                        "image.png".to_string()
+                    };
+                    ctx.dispatch_typed_action(&WorkspaceAction::DownloadImageAsPng {
+                        asset_source: asset_source.clone(),
+                        default_filename,
+                    });
                 }
             }
         }

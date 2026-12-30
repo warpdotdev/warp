@@ -80,6 +80,7 @@ pub type NavigateHandler = Arc<dyn Fn(NavigationDirection, &mut EventContext, &A
 #[derive(Default)]
 pub struct Lightbox {
     close_button: button::Button,
+    download_button: button::Button,
     prev_button: button::Button,
     next_button: button::Button,
     zoom_in_button: button::Button,
@@ -119,6 +120,9 @@ impl crate::Params for Params<'_> {
 /// A function that handles dismiss events.
 pub type DismissHandler = Arc<dyn Fn(&mut EventContext, &AppContext)>;
 
+/// A function that handles download events for the currently displayed image.
+pub type DownloadHandler = Arc<dyn Fn(&mut EventContext, &AppContext)>;
+
 pub struct Options {
     /// Optional keystroke associated with the dismiss action. This will be rendered alongside
     /// the dismiss button in the dialog, but the caller is responsible for adding a keybinding.
@@ -127,6 +131,10 @@ pub struct Options {
     /// Handler to invoke when the user navigates between images.
     /// If `None`, navigation buttons are not shown.
     pub on_navigate: Option<NavigateHandler>,
+
+    /// Handler to invoke when the user clicks the Download button on a loaded image.
+    /// If `None`, the Download button is not shown.
+    pub on_download: Option<DownloadHandler>,
 }
 
 impl crate::Options for Options {
@@ -134,6 +142,7 @@ impl crate::Options for Options {
         Self {
             dismiss_keystroke: None,
             on_navigate: None,
+            on_download: None,
         }
     }
 }
@@ -291,8 +300,30 @@ impl Component for Lightbox {
                 ),
             );
         }
+        let mut top_right_controls = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(8.);
+        if matches!(params.current_image_state, CurrentImageState::Loaded { .. })
+            && let Some(on_download) = params.options.on_download
+        {
+            top_right_controls.add_child(self.download_button.render(
+                appearance,
+                button::Params {
+                    content: button::Content::IconAndLabel(Icon::Download, "Download".into()),
+                    theme: &ButtonTheme,
+                    options: button::Options {
+                        size: button::Size::Small,
+                        on_click: Some(Box::new(move |ctx, app, _| {
+                            on_download(ctx, app);
+                        })),
+                        ..button::Options::default(appearance)
+                    },
+                },
+            ));
+        }
+        top_right_controls.add_child(close_button);
         content.add_positioned_child(
-            close_button,
+            top_right_controls.finish(),
             OffsetPositioning::offset_from_parent(
                 vec2f(-12., 12.),
                 ParentOffsetBounds::Unbounded,
