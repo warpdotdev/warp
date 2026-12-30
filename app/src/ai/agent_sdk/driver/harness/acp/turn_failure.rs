@@ -7,7 +7,9 @@
 use serde_json::Value;
 use warp_cli::agent::Harness;
 
-use super::connection::{AUTHENTICATION_REQUIRED, INTERNAL_ERROR, RpcError};
+use super::connection::{
+    AUTHENTICATION_REQUIRED, INTERNAL_ERROR, RpcError, truncate_rendered_data,
+};
 use crate::ai::agent::RenderableAIError;
 
 /// The Codex adapter's code for its app-server exiting under a turn.
@@ -168,7 +170,7 @@ fn format_turn_auth_error(harness: Harness, rpc_error: &RpcError) -> String {
 
 fn format_provider_usage_limit_error(harness: Harness, rpc_error: &RpcError) -> Option<String> {
     if let Some(detail) = extract_anthropic_usage_limit_detail(rpc_error) {
-        let separator = sentence_separator(detail);
+        let separator = sentence_separator(&detail);
         return Some(format!(
             "Provider API usage limit reached for harness '{harness}': {detail}{separator}Check your provider workspace billing and usage limits."
         ));
@@ -187,13 +189,15 @@ fn format_provider_usage_limit_error(harness: Harness, rpc_error: &RpcError) -> 
     None
 }
 
-fn extract_anthropic_usage_limit_detail(rpc_error: &RpcError) -> Option<&str> {
-    if let Some(idx) = rpc_error.message.find(ANTHROPIC_USAGE_LIMIT_PHRASE) {
-        return Some(rpc_error.message[idx..].trim());
-    }
-    let data_str = rpc_error.data.as_ref()?.as_str()?;
-    let idx = data_str.find(ANTHROPIC_USAGE_LIMIT_PHRASE)?;
-    Some(data_str[idx..].trim())
+fn extract_anthropic_usage_limit_detail(rpc_error: &RpcError) -> Option<String> {
+    let raw = if let Some(idx) = rpc_error.message.find(ANTHROPIC_USAGE_LIMIT_PHRASE) {
+        rpc_error.message[idx..].trim()
+    } else {
+        let data_str = rpc_error.data.as_ref()?.as_str()?;
+        let idx = data_str.find(ANTHROPIC_USAGE_LIMIT_PHRASE)?;
+        data_str[idx..].trim()
+    };
+    Some(truncate_rendered_data(raw))
 }
 
 fn sentence_separator(text: &str) -> &'static str {

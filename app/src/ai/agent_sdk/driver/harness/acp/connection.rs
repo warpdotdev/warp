@@ -36,9 +36,18 @@ pub(super) const INTERNAL_ERROR: i64 = -32603;
 pub(super) const AUTHENTICATION_REQUIRED: i64 = -32000;
 /// ACP's code for a request naming a resource, such as a session, the agent does not have.
 const RESOURCE_NOT_FOUND: i64 = -32002;
-/// Bounds the rendered `data` so an agent that attaches a large payload (a backtrace, a whole
+/// Bounds rendered error text so an agent that attaches a large payload (a backtrace, a whole
 /// API response) cannot flood the task status.
-const MAX_RENDERED_DATA_CHARS: usize = 1000;
+pub(super) const MAX_RENDERED_DATA_CHARS: usize = 1000;
+
+/// Truncates `text` to [`MAX_RENDERED_DATA_CHARS`] characters, appending `'…'` when shortened.
+pub(super) fn truncate_rendered_data(text: &str) -> String {
+    let mut rendered: String = text.chars().take(MAX_RENDERED_DATA_CHARS).collect();
+    if rendered.len() < text.len() {
+        rendered.push('…');
+    }
+    rendered
+}
 
 /// A JSON-RPC error, either answered by the agent or returned to it for a request it made to us.
 #[derive(Debug, Deserialize, thiserror::Error)]
@@ -79,10 +88,7 @@ impl RpcError {
         if data.is_empty() || data == self.message {
             return self.message.clone();
         }
-        let mut rendered: String = data.chars().take(MAX_RENDERED_DATA_CHARS).collect();
-        if rendered.len() < data.len() {
-            rendered.push('…');
-        }
+        let rendered = truncate_rendered_data(&data);
         format!("{}: {rendered}", self.message)
     }
 

@@ -1,6 +1,7 @@
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
+use super::super::connection::MAX_RENDERED_DATA_CHARS;
 use super::*;
 
 const UNANSWERED_SERVER_TOOL: &str = "Internal error: Claude ended the turn without returning \
@@ -284,4 +285,26 @@ fn classify_user_facing_turn_error_handles_auth_and_usage_limit_variants() {
     assert!(classify_user_facing_turn_error(Harness::Claude, &unrecognized).is_none());
     let non_rpc = anyhow!("transport closed");
     assert!(classify_user_facing_turn_error(Harness::Claude, &non_rpc).is_none());
+}
+
+#[test]
+fn overlong_anthropic_usage_limit_payload_is_truncated_to_bound() {
+    let padding = "x".repeat(MAX_RENDERED_DATA_CHARS + 250);
+    let overlong = format!(
+        "API Error: 400 You have reached your specified workspace API usage limits. {padding}"
+    );
+    let error = anyhow::Error::new(rpc_error(-32603, "Internal error", Some(json!(overlong))));
+    let Some(RenderableAIError::ProviderUsageLimit { message }) =
+        classify_user_facing_turn_error(Harness::Claude, &error)
+    else {
+        panic!("expected ProviderUsageLimit");
+    };
+    let expected_prefix = "Provider API usage limit reached for harness 'claude': ";
+    let expected_suffix = ". Check your provider workspace billing and usage limits.";
+    let detail = message
+        .strip_prefix(expected_prefix)
+        .and_then(|rest| rest.strip_suffix(expected_suffix))
+        .expect("expected usage-limit wrapper around truncated detail");
+    assert!(detail.ends_with('…'), "{detail}");
+    assert_eq!(detail.chars().count(), MAX_RENDERED_DATA_CHARS + 1);
 }
